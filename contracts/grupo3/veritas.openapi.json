@@ -1,0 +1,1063 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "VeritasAcademia UCAB",
+    "version": "0.1.0",
+    "description": "Group 3 proposal for central platform review. Relative paths. Verified student delegation required."
+  },
+  "paths": {
+    "/api/v1/veritas/auditorias": {
+      "post": {
+        "operationId": "veritas_audit",
+        "summary": "Start a private citation audit",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "example": "retry-123"
+          },
+          {
+            "in": "header",
+            "name": "X-Confirmation-Id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "example": "approval-123"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Start a private citation audit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Job"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "data": {
+                    "operationId": "op1",
+                    "status": "queued",
+                    "statusUrl": "/api/v1/veritas/operaciones/op1"
+                  },
+                  "meta": {
+                    "requestId": "req-1",
+                    "generatedAt": "2026-12-12T14:00:00Z",
+                    "completeness": "complete",
+                    "warnings": [],
+                    "missingFields": []
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid syntax or missing header",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Invalid syntax or missing header",
+                  "status": 400,
+                  "code": "INVALID_SYNTAX_OR_MISSING_HEADER",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid delegation",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Invalid delegation",
+                  "status": 401,
+                  "code": "INVALID_DELEGATION",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Resource or confirmation denied",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Resource or confirmation denied",
+                  "status": 403,
+                  "code": "RESOURCE_OR_CONFIRMATION_DENIED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource missing or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Resource missing or expired",
+                  "status": 404,
+                  "code": "RESOURCE_MISSING_OR_EXPIRED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency conflict or stale input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Idempotency conflict or stale input",
+                  "status": 409,
+                  "code": "IDEMPOTENCY_CONFLICT_OR_STALE_INPUT",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Insufficient or inconsistent data",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Insufficient or inconsistent data",
+                  "status": 422,
+                  "code": "INSUFFICIENT_OR_INCONSISTENT_DATA",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Rate limit exceeded",
+                  "status": 429,
+                  "code": "RATE_LIMIT_EXCEEDED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Dependency unavailable",
+                  "status": 503,
+                  "code": "DEPENDENCY_UNAVAILABLE",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          }
+        },
+        "x-confirmationPolicy": "explicit",
+        "x-permission": "veritas:audit",
+        "x-timeoutSeconds": 5,
+        "x-agent-alias": "veritas_audit",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Draft"
+              },
+              "example": {
+                "documentId": "doc1",
+                "format": "pdf"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/veritas/operaciones/{operationId}": {
+      "get": {
+        "operationId": "veritas_status",
+        "summary": "Check progress and retrieve findings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operationId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "example": "op1"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Check progress and retrieve findings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Progress"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false
+                },
+                "examples": {
+                  "complete": {
+                    "value": {
+                      "data": {
+                        "operationId": "op1",
+                        "status": "succeeded",
+                        "expiresAt": "2026-12-19T14:00:00Z",
+                        "claims": [
+                          "Practice improved recall."
+                        ],
+                        "findings": [
+                          {
+                            "citation": "A. Example (2025). Recall.",
+                            "match": "matched",
+                            "recordUrl": "https://example.org/record/1",
+                            "notice": "none_reported",
+                            "publication": "journal",
+                            "score": 75,
+                            "source": "OpenAlex",
+                            "checkedAt": "2026-12-12T14:00:00Z",
+                            "alternatives": [
+                              {
+                                "title": "Delayed recall",
+                                "url": "https://example.org/record/2",
+                                "reason": "Compares a longer delay. Review manually."
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      "meta": {
+                        "requestId": "req-1",
+                        "generatedAt": "2026-12-12T14:00:00Z",
+                        "completeness": "complete",
+                        "warnings": [],
+                        "missingFields": []
+                      }
+                    }
+                  },
+                  "partial": {
+                    "value": {
+                      "data": {
+                        "operationId": "op1",
+                        "status": "succeeded",
+                        "expiresAt": "2026-12-19T14:00:00Z",
+                        "claims": [
+                          "Practice improved recall."
+                        ],
+                        "findings": [
+                          {
+                            "citation": "A. Example (2025). Recall.",
+                            "match": "unavailable",
+                            "recordUrl": null,
+                            "notice": "unknown",
+                            "publication": "unknown",
+                            "score": null,
+                            "source": "OpenAlex",
+                            "checkedAt": "2026-12-12T14:00:00Z",
+                            "alternatives": []
+                          },
+                          {
+                            "citation": "A. Example (2025). Recall.",
+                            "match": "matched",
+                            "recordUrl": "https://example.org/record/1",
+                            "notice": "none_reported",
+                            "publication": "journal",
+                            "score": 75,
+                            "source": "OpenAlex",
+                            "checkedAt": "2026-12-12T14:00:00Z",
+                            "alternatives": [
+                              {
+                                "title": "Delayed recall",
+                                "url": "https://example.org/record/2",
+                                "reason": "Compares a longer delay. Review manually."
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      "meta": {
+                        "requestId": "req-1",
+                        "generatedAt": "2026-12-12T14:00:00Z",
+                        "completeness": "partial",
+                        "warnings": [
+                          "Lookup unavailable"
+                        ],
+                        "missingFields": [
+                          "findings[0].recordUrl"
+                        ]
+                      }
+                    }
+                  },
+                  "failed": {
+                    "value": {
+                      "data": {
+                        "operationId": "op1",
+                        "status": "failed",
+                        "error": {
+                          "type": "about:blank",
+                          "title": "Sources unavailable",
+                          "status": 503,
+                          "code": "SOURCES_UNAVAILABLE",
+                          "requestId": "req-1"
+                        }
+                      },
+                      "meta": {
+                        "requestId": "req-1",
+                        "generatedAt": "2026-12-12T14:00:00Z",
+                        "completeness": "complete",
+                        "warnings": [],
+                        "missingFields": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid syntax or missing header",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Invalid syntax or missing header",
+                  "status": 400,
+                  "code": "INVALID_SYNTAX_OR_MISSING_HEADER",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid delegation",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Invalid delegation",
+                  "status": 401,
+                  "code": "INVALID_DELEGATION",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Resource or confirmation denied",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Resource or confirmation denied",
+                  "status": 403,
+                  "code": "RESOURCE_OR_CONFIRMATION_DENIED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource missing or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Resource missing or expired",
+                  "status": 404,
+                  "code": "RESOURCE_MISSING_OR_EXPIRED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Rate limit exceeded",
+                  "status": 429,
+                  "code": "RATE_LIMIT_EXCEEDED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Dependency unavailable",
+                  "status": 503,
+                  "code": "DEPENDENCY_UNAVAILABLE",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          }
+        },
+        "x-confirmationPolicy": "not_required",
+        "x-permission": "veritas:read",
+        "x-timeoutSeconds": 5,
+        "x-agent-alias": "veritas_status"
+      }
+    },
+    "/api/v1/veritas/operaciones/{operationId}/exportaciones/{style}": {
+      "get": {
+        "operationId": "veritas_export",
+        "summary": "Download report or bibliography",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operationId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "example": "op1"
+          },
+          {
+            "in": "path",
+            "name": "style",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "report",
+                "apa7",
+                "ieee"
+              ]
+            },
+            "example": "apa7"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Download report or bibliography",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TextExport"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "data": {
+                    "filename": "references.txt",
+                    "mediaType": "text/plain",
+                    "content": "Example, A. (2025). Recall. https://example.org/record/1"
+                  },
+                  "meta": {
+                    "requestId": "req-1",
+                    "generatedAt": "2026-12-12T14:00:00Z",
+                    "completeness": "complete",
+                    "warnings": [],
+                    "missingFields": []
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid syntax or missing header",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Invalid syntax or missing header",
+                  "status": 400,
+                  "code": "INVALID_SYNTAX_OR_MISSING_HEADER",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid delegation",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Invalid delegation",
+                  "status": 401,
+                  "code": "INVALID_DELEGATION",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Resource or confirmation denied",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Resource or confirmation denied",
+                  "status": 403,
+                  "code": "RESOURCE_OR_CONFIRMATION_DENIED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource missing or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Resource missing or expired",
+                  "status": 404,
+                  "code": "RESOURCE_MISSING_OR_EXPIRED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Rate limit exceeded",
+                  "status": 429,
+                  "code": "RATE_LIMIT_EXCEEDED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Dependency unavailable",
+                  "status": 503,
+                  "code": "DEPENDENCY_UNAVAILABLE",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Audit not successful yet. Check status.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Audit not ready",
+                  "status": 409,
+                  "code": "NOT_READY",
+                  "requestId": "req-3"
+                }
+              }
+            }
+          }
+        },
+        "x-confirmationPolicy": "not_required",
+        "x-permission": "veritas:read",
+        "x-timeoutSeconds": 5,
+        "x-agent-alias": "veritas_export"
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Meta": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completeness": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "partial"
+            ]
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "minItems": 0,
+            "maxItems": 100
+          },
+          "missingFields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "minItems": 0,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "requestId",
+          "generatedAt",
+          "completeness",
+          "warnings",
+          "missingFields"
+        ],
+        "additionalProperties": false
+      },
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "type": "integer",
+            "enum": [
+              400,
+              401,
+              403,
+              404,
+              409,
+              422,
+              429,
+              503
+            ]
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "requestId"
+        ],
+        "additionalProperties": false
+      },
+      "Draft": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "pdf",
+              "docx",
+              "txt"
+            ]
+          }
+        },
+        "required": [
+          "documentId",
+          "format"
+        ],
+        "additionalProperties": false
+      },
+      "Job": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "processing"
+            ]
+          },
+          "statusUrl": {
+            "type": "string",
+            "format": "uri-reference"
+          }
+        },
+        "required": [
+          "operationId",
+          "status",
+          "statusUrl"
+        ],
+        "additionalProperties": false
+      },
+      "Finding": {
+        "type": "object",
+        "properties": {
+          "citation": {
+            "type": "string",
+            "minLength": 1
+          },
+          "match": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "not_found",
+              "ambiguous",
+              "unavailable"
+            ]
+          },
+          "recordUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "notice": {
+            "type": "string",
+            "enum": [
+              "retracted",
+              "corrected",
+              "none_reported",
+              "unknown"
+            ]
+          },
+          "publication": {
+            "type": "string",
+            "enum": [
+              "journal",
+              "conference",
+              "preprint",
+              "other",
+              "unknown"
+            ]
+          },
+          "score": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "OpenAlex",
+              "Crossref"
+            ]
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "alternatives": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "url": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "required": [
+                "title",
+                "url",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0,
+            "maxItems": 3
+          }
+        },
+        "required": [
+          "citation",
+          "match",
+          "recordUrl",
+          "notice",
+          "publication",
+          "score",
+          "source",
+          "checkedAt",
+          "alternatives"
+        ],
+        "additionalProperties": false
+      },
+      "Audit": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "succeeded"
+            ]
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "claims": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 0,
+            "maxItems": 200
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "minItems": 0,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "operationId",
+          "status",
+          "expiresAt",
+          "claims",
+          "findings"
+        ],
+        "additionalProperties": false
+      },
+      "Progress": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Job"
+          },
+          {
+            "$ref": "#/components/schemas/Audit"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "operationId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "failed"
+                ]
+              },
+              "error": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            },
+            "required": [
+              "operationId",
+              "status",
+              "error"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "TextExport": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "mediaType": {
+            "type": "string",
+            "enum": [
+              "text/plain"
+            ]
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "mediaType",
+          "content"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "securitySchemes": {
+      "Delegation": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Proposed platform credential binding caller and student. Issuer and audience pending."
+      }
+    }
+  },
+  "security": [
+    {
+      "Delegation": []
+    }
+  ]
+}

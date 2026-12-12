@@ -1,0 +1,699 @@
+{
+  "asyncapi": "3.0.0",
+  "info": {
+    "title": "Eventos propuestos del proveedor Grupo 2",
+    "version": "0.1.0",
+    "description": "Contrato lógico, no integrado. Broker, direcciones físicas, seguridad y bindings pendientes de plataforma. G2 publica tres tipos. Incluye un consumo tentativo de un evento de G1, reservado y sin acuerdo."
+  },
+  "defaultContentType": "application/json",
+  "x-service-ids": [
+    "g2.boomerang",
+    "g2.refcheck"
+  ],
+  "x-transport-state": "pending",
+  "x-delivery-proposal": {
+    "eventLogRetentionDays": 7,
+    "deliveryRetryWindowHours": 24,
+    "deduplicationKey": "eventId",
+    "ordering": "por resourceId; se descarta una resourceVersion menor que la ya aplicada",
+    "recovery": "Un consumidor fuera de la ventana reconstruye su estado por API autorizada.",
+    "status": "Propuesta de G2 pendiente de acuerdo con plataforma."
+  },
+  "channels": {
+    "boomerang_intercambio_actualizado": {
+      "address": "boomerang.intercambio.actualizado.v1",
+      "description": "Canal lógico propuesto; transporte, permisos de suscripción y bindings pendientes de plataforma.",
+      "messages": {
+        "event": {
+          "$ref": "#/components/messages/boomerang_intercambio_actualizado"
+        }
+      }
+    },
+    "boomerang_sesion_finalizada": {
+      "address": "boomerang.sesion.finalizada.v1",
+      "description": "Canal lógico propuesto; transporte, permisos de suscripción y bindings pendientes de plataforma.",
+      "messages": {
+        "event": {
+          "$ref": "#/components/messages/boomerang_sesion_finalizada"
+        }
+      }
+    },
+    "refcheck_auditoria_finalizada": {
+      "address": "refcheck.auditoria.finalizada.v1",
+      "description": "Canal lógico propuesto; transporte, permisos de suscripción y bindings pendientes de plataforma.",
+      "messages": {
+        "event": {
+          "$ref": "#/components/messages/refcheck_auditoria_finalizada"
+        }
+      }
+    },
+    "syncnotes_material_indexado": {
+      "address": "syncnotes.material.indexado.v1",
+      "description": "Canal del productor G1; G2 no está entre sus consumidores propuestos. Reservado.",
+      "messages": {
+        "event": {
+          "$ref": "#/components/messages/syncnotes_material_indexado"
+        }
+      }
+    }
+  },
+  "operations": {
+    "publish_boomerang_intercambio_actualizado": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/boomerang_intercambio_actualizado"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/boomerang_intercambio_actualizado/messages/event"
+        }
+      ],
+      "summary": "Cambio de estado persistido de un intercambio, visto por un integrante.",
+      "x-contract-state": "proposed",
+      "x-producer": "g2.boomerang",
+      "x-proposed-consumers": "Plataforma, para avisar al estudiante en el canal conversacional y refrescar su seguimiento (propuesto). Ningún otro consumidor acordado; un planificador de otro grupo podría interesarse en state=scheduled, pero no se ha solicitado ni pactado.",
+      "x-emission": "Después de persistir cada cambio de estado. Se publica un mensaje por integrante (data.ownerId): quien solo está autorizado para un estudiante no aprende nada de los demás. resourceId=exchangeId; resourceVersion=version del intercambio.",
+      "x-consumer-reaction": "El consumidor avisa o refresca y, si necesita detalle, llama a boomerang_consultar_intercambio con la identidad del estudiante. No acepta, rechaza ni agenda nada automáticamente."
+    },
+    "publish_boomerang_sesion_finalizada": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/boomerang_sesion_finalizada"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/boomerang_sesion_finalizada/messages/event"
+        }
+      ],
+      "summary": "Una sesión agendada llegó a su hora de fin.",
+      "x-contract-state": "proposed",
+      "x-producer": "g2.boomerang",
+      "x-proposed-consumers": "Plataforma, para invitar al estudiante a valorar (propuesto). Ningún otro consumidor acordado.",
+      "x-emission": "Al pasar endAt de una sesión en state=scheduled. Un mensaje por integrante (teacher y learner). resourceId=sessionId; resourceVersion=1.",
+      "x-consumer-reaction": "El consumidor puede recordar al estudiante que valore; la valoración solo se registra con boomerang_valorar_sesion y confirmación explícita."
+    },
+    "publish_refcheck_auditoria_finalizada": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/refcheck_auditoria_finalizada"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/refcheck_auditoria_finalizada/messages/event"
+        }
+      ],
+      "summary": "Un trabajo de auditoría bibliográfica llegó a estado terminal.",
+      "x-contract-state": "proposed",
+      "x-producer": "g2.refcheck",
+      "x-proposed-consumers": "Plataforma, para entregar el resultado al chat cuando el estudiante ya no está esperando (propuesto). Ningún otro consumidor acordado.",
+      "x-emission": "Después de persistir el estado terminal del trabajo. resourceId=operationId del trabajo (no el operationId estático de OpenAPI); resourceVersion=1; correlationId=requestId de la solicitud que lo inició.",
+      "x-consumer-reaction": "El consumidor avisa al estudiante y, si quiere el contenido, llama a refcheck_consultar_auditoria con su identidad. No comparte ni exporta nada automáticamente."
+    },
+    "consume_syncnotes_material_indexado": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/syncnotes_material_indexado"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/syncnotes_material_indexado/messages/event"
+        }
+      ],
+      "summary": "Dependencia tentativa para acreditar puntos por material aportado; pendiente de G1.",
+      "x-contract-state": "reserved",
+      "x-producer": "g1.syncnotes",
+      "x-consumer": "g2.boomerang",
+      "x-agreement": "Ninguno. Nombre, esquema, productor y autorización de suscripción deben ser aceptados por G1 (o por quien responda por el servicio de material).",
+      "x-consumer-reaction": "Acreditaría una sola vez puntos al autor del material (data.ownerId), deduplicando por resourceId. No lee el contenido del material."
+    }
+  },
+  "components": {
+    "messages": {
+      "boomerang_intercambio_actualizado": {
+        "name": "boomerang.intercambio.actualizado.v1",
+        "title": "Cambio de estado persistido de un intercambio, visto por un integrante.",
+        "summary": "Un intercambio (ciclo o cadena) fue propuesto por una ronda, confirmado por todos, agendado, finalizado o cancelado. Es un hecho registrado, no una orden.",
+        "contentType": "application/json",
+        "payload": {
+          "$ref": "#/components/schemas/boomerang_intercambio_actualizado"
+        },
+        "correlationId": {
+          "location": "$message.payload#/correlationId"
+        },
+        "examples": [
+          {
+            "name": "Propuesta creada por una ronda",
+            "payload": {
+              "eventId": "event-example-11",
+              "type": "boomerang.intercambio.actualizado.v1",
+              "producer": "g2.boomerang",
+              "occurredAt": "2026-12-09T10:00:00-04:00",
+              "schemaVersion": 1,
+              "resourceId": "exchange-example-01",
+              "resourceVersion": 1,
+              "correlationId": null,
+              "data": {
+                "ownerId": "student-example-01",
+                "state": "proposed",
+                "cancelReason": null,
+                "roundId": "round-example-01",
+                "responseDeadline": "2026-12-11T10:00:00-04:00"
+              }
+            }
+          },
+          {
+            "name": "Ciclo disuelto por un rechazo",
+            "payload": {
+              "eventId": "event-example-12",
+              "type": "boomerang.intercambio.actualizado.v1",
+              "producer": "g2.boomerang",
+              "occurredAt": "2026-12-09T10:00:00-04:00",
+              "schemaVersion": 1,
+              "resourceId": "exchange-example-01",
+              "resourceVersion": 2,
+              "correlationId": "req-example-01",
+              "data": {
+                "ownerId": "student-example-01",
+                "state": "cancelled",
+                "cancelReason": "rejected",
+                "roundId": "round-example-01",
+                "responseDeadline": null
+              }
+            }
+          }
+        ]
+      },
+      "boomerang_sesion_finalizada": {
+        "name": "boomerang.sesion.finalizada.v1",
+        "title": "Una sesión agendada llegó a su hora de fin.",
+        "summary": "La sesión terminó según su horario y queda abierta la valoración. No afirma que la sesión se haya realizado.",
+        "contentType": "application/json",
+        "payload": {
+          "$ref": "#/components/schemas/boomerang_sesion_finalizada"
+        },
+        "correlationId": {
+          "location": "$message.payload#/correlationId"
+        },
+        "examples": [
+          {
+            "name": "Sesión terminada",
+            "payload": {
+              "eventId": "event-example-21",
+              "type": "boomerang.sesion.finalizada.v1",
+              "producer": "g2.boomerang",
+              "occurredAt": "2026-12-09T10:00:00-04:00",
+              "schemaVersion": 1,
+              "resourceId": "session-example-01",
+              "resourceVersion": 1,
+              "correlationId": null,
+              "data": {
+                "ownerId": "student-example-01",
+                "exchangeId": "exchange-example-01",
+                "ratingDueAt": "2026-12-21T15:00:00-04:00"
+              }
+            }
+          }
+        ]
+      },
+      "refcheck_auditoria_finalizada": {
+        "name": "refcheck.auditoria.finalizada.v1",
+        "title": "Un trabajo de auditoría bibliográfica llegó a estado terminal.",
+        "summary": "El trabajo iniciado con refcheck_iniciar_auditoria terminó, con éxito o con fallo. Evento opcional: el estado siempre puede recuperarse por statusUrl.",
+        "contentType": "application/json",
+        "payload": {
+          "$ref": "#/components/schemas/refcheck_auditoria_finalizada"
+        },
+        "correlationId": {
+          "location": "$message.payload#/correlationId"
+        },
+        "examples": [
+          {
+            "name": "Auditoría lista",
+            "payload": {
+              "eventId": "event-example-31",
+              "type": "refcheck.auditoria.finalizada.v1",
+              "producer": "g2.refcheck",
+              "occurredAt": "2026-12-09T10:00:00-04:00",
+              "schemaVersion": 1,
+              "resourceId": "op-example-01",
+              "resourceVersion": 1,
+              "correlationId": "req-example-01",
+              "data": {
+                "ownerId": "student-example-01",
+                "outcome": "succeeded",
+                "auditId": "audit-example-01",
+                "errorCode": null
+              }
+            }
+          },
+          {
+            "name": "Auditoría fallida",
+            "payload": {
+              "eventId": "event-example-32",
+              "type": "refcheck.auditoria.finalizada.v1",
+              "producer": "g2.refcheck",
+              "occurredAt": "2026-12-09T10:00:00-04:00",
+              "schemaVersion": 1,
+              "resourceId": "op-example-01",
+              "resourceVersion": 1,
+              "correlationId": "req-example-01",
+              "data": {
+                "ownerId": "student-example-01",
+                "outcome": "failed",
+                "auditId": null,
+                "errorCode": "REFERENCES_SECTION_NOT_FOUND"
+              }
+            }
+          }
+        ]
+      },
+      "syncnotes_material_indexado": {
+        "name": "syncnotes.material.indexado.v1",
+        "title": "Dependencia tentativa para acreditar puntos por material aportado; pendiente de G1.",
+        "contentType": "application/json",
+        "payload": {
+          "$ref": "#/components/schemas/syncnotes_material_indexado"
+        },
+        "correlationId": {
+          "location": "$message.payload#/correlationId"
+        },
+        "examples": [
+          {
+            "name": "Ejemplo sintético, copiado de la propuesta de G1",
+            "payload": {
+              "eventId": "event-example-g1-1",
+              "type": "syncnotes.material.indexado.v1",
+              "producer": "g1.syncnotes",
+              "occurredAt": "2026-12-09T10:00:00-04:00",
+              "schemaVersion": 1,
+              "resourceId": "resource-example-01",
+              "resourceVersion": 1,
+              "correlationId": "req-example-01",
+              "data": {
+                "ownerId": "student-example-01",
+                "operationId": "op-example-01"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "schemas": {
+      "boomerang_intercambio_actualizado": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Único por mensaje; base de la deduplicación."
+          },
+          "type": {
+            "type": "string",
+            "const": "boomerang.intercambio.actualizado.v1"
+          },
+          "producer": {
+            "type": "string",
+            "const": "g2.boomerang"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1
+          },
+          "resourceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "resourceVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Los consumidores no aplican una versión menor sobre una mayor."
+          },
+          "correlationId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "requestId del recorrido que originó el cambio; null si lo originó un proceso programado."
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ownerId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Integrante al que se refiere este mensaje."
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "proposed",
+                  "confirmed",
+                  "scheduled",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "cancelReason": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "rejected",
+                      "response_expired",
+                      "cancelled_by_participant",
+                      "scheduling_failed",
+                      "participant_data_deleted"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "roundId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "responseDeadline": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Solo relevante con state=proposed."
+              }
+            },
+            "required": [
+              "ownerId",
+              "state",
+              "cancelReason",
+              "roundId",
+              "responseDeadline"
+            ]
+          }
+        },
+        "required": [
+          "eventId",
+          "type",
+          "producer",
+          "occurredAt",
+          "schemaVersion",
+          "resourceId",
+          "resourceVersion",
+          "correlationId",
+          "data"
+        ]
+      },
+      "boomerang_sesion_finalizada": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Único por mensaje; base de la deduplicación."
+          },
+          "type": {
+            "type": "string",
+            "const": "boomerang.sesion.finalizada.v1"
+          },
+          "producer": {
+            "type": "string",
+            "const": "g2.boomerang"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1
+          },
+          "resourceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "resourceVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Los consumidores no aplican una versión menor sobre una mayor."
+          },
+          "correlationId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "requestId del recorrido que originó el cambio; null si lo originó un proceso programado."
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ownerId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "exchangeId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "ratingDueAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Fin de la ventana de valoración."
+              }
+            },
+            "required": [
+              "ownerId",
+              "exchangeId",
+              "ratingDueAt"
+            ]
+          }
+        },
+        "required": [
+          "eventId",
+          "type",
+          "producer",
+          "occurredAt",
+          "schemaVersion",
+          "resourceId",
+          "resourceVersion",
+          "correlationId",
+          "data"
+        ]
+      },
+      "refcheck_auditoria_finalizada": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Único por mensaje; base de la deduplicación."
+          },
+          "type": {
+            "type": "string",
+            "const": "refcheck.auditoria.finalizada.v1"
+          },
+          "producer": {
+            "type": "string",
+            "const": "g2.refcheck"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1
+          },
+          "resourceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "resourceVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Los consumidores no aplican una versión menor sobre una mayor."
+          },
+          "correlationId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "requestId del recorrido que originó el cambio; null si lo originó un proceso programado."
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ownerId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "succeeded",
+                  "failed"
+                ]
+              },
+              "auditId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Auditoría creada; null si outcome=failed."
+              },
+              "errorCode": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Código del fallo; null si outcome=succeeded."
+              }
+            },
+            "required": [
+              "ownerId",
+              "outcome",
+              "auditId",
+              "errorCode"
+            ]
+          }
+        },
+        "required": [
+          "eventId",
+          "type",
+          "producer",
+          "occurredAt",
+          "schemaVersion",
+          "resourceId",
+          "resourceVersion",
+          "correlationId",
+          "data"
+        ]
+      },
+      "syncnotes_material_indexado": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "const": "syncnotes.material.indexado.v1"
+          },
+          "producer": {
+            "type": "string",
+            "const": "g1.syncnotes"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1
+          },
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resourceVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ownerId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operationId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ownerId",
+              "operationId"
+            ]
+          }
+        },
+        "required": [
+          "eventId",
+          "type",
+          "producer",
+          "occurredAt",
+          "schemaVersion",
+          "resourceId",
+          "resourceVersion",
+          "correlationId",
+          "data"
+        ],
+        "description": "Copia del esquema propuesto por G1; si G1 lo cambia, prevalece el suyo."
+      }
+    }
+  }
+}

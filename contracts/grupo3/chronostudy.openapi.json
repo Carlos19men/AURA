@@ -1,0 +1,1369 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "ChronoStudy UCAB",
+    "version": "0.1.1",
+    "description": "Group 3 proposal for central platform review. Relative paths. Verified student delegation required."
+  },
+  "paths": {
+    "/api/v1/chronostudy/planes": {
+      "post": {
+        "operationId": "chronostudy_create",
+        "summary": "Create a private study proposal",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "example": "retry-123"
+          },
+          {
+            "in": "header",
+            "name": "X-Confirmation-Id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "example": "approval-123"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Create a private study proposal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Plan"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "data": {
+                    "planId": "p1",
+                    "expiresAt": "2027-01-11T14:00:00Z",
+                    "free": [
+                      {
+                        "start": "2026-12-13T12:30:00Z",
+                        "end": "2026-12-13T14:00:00Z"
+                      }
+                    ],
+                    "effort": [
+                      {
+                        "evaluationId": "e1",
+                        "estimatedMinutes": 80,
+                        "unscheduledMinutes": 0
+                      }
+                    ],
+                    "sessions": [
+                      {
+                        "sessionId": "s1",
+                        "evaluationId": "e1",
+                        "interval": {
+                          "start": "2026-12-13T12:30:00Z",
+                          "end": "2026-12-13T13:10:00Z"
+                        }
+                      },
+                      {
+                        "sessionId": "s2",
+                        "evaluationId": "e1",
+                        "interval": {
+                          "start": "2026-12-13T13:20:00Z",
+                          "end": "2026-12-13T14:00:00Z"
+                        }
+                      }
+                    ]
+                  },
+                  "meta": {
+                    "requestId": "req-1",
+                    "generatedAt": "2026-12-12T14:00:00Z",
+                    "completeness": "complete",
+                    "warnings": [],
+                    "missingFields": []
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid syntax or missing header",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Invalid syntax or missing header",
+                  "status": 400,
+                  "code": "INVALID_SYNTAX_OR_MISSING_HEADER",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid delegation",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Invalid delegation",
+                  "status": 401,
+                  "code": "INVALID_DELEGATION",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Resource or confirmation denied",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Resource or confirmation denied",
+                  "status": 403,
+                  "code": "RESOURCE_OR_CONFIRMATION_DENIED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource missing or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Resource missing or expired",
+                  "status": 404,
+                  "code": "RESOURCE_MISSING_OR_EXPIRED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency conflict or stale input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Idempotency conflict or stale input",
+                  "status": 409,
+                  "code": "IDEMPOTENCY_CONFLICT_OR_STALE_INPUT",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Insufficient or inconsistent data",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Insufficient or inconsistent data",
+                  "status": 422,
+                  "code": "INSUFFICIENT_OR_INCONSISTENT_DATA",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Rate limit exceeded",
+                  "status": 429,
+                  "code": "RATE_LIMIT_EXCEEDED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Dependency unavailable",
+                  "status": 503,
+                  "code": "DEPENDENCY_UNAVAILABLE",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          }
+        },
+        "x-confirmationPolicy": "explicit",
+        "x-permission": "chronostudy:create",
+        "x-timeoutSeconds": 10,
+        "x-agent-alias": "chronostudy_create",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Schedule"
+              },
+              "example": {
+                "source": "manual",
+                "asOf": "2026-12-12T14:00:00Z",
+                "periodId": "term-1",
+                "windows": [
+                  {
+                    "start": "2026-12-13T12:00:00Z",
+                    "end": "2026-12-13T14:00:00Z"
+                  }
+                ],
+                "busy": [
+                  {
+                    "start": "2026-12-13T12:00:00Z",
+                    "end": "2026-12-13T12:30:00Z"
+                  }
+                ],
+                "assessments": [
+                  {
+                    "evaluationId": "e1",
+                    "topic": "Graphs",
+                    "dueAt": "2026-12-16T12:00:00Z",
+                    "weightPercent": 20,
+                    "difficulty": 3,
+                    "mastery": 2
+                  }
+                ],
+                "minimumMinutes": 25
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chronostudy/planes/{planId}": {
+      "get": {
+        "operationId": "chronostudy_read",
+        "summary": "Retrieve a saved proposal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "planId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "example": "p1"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Retrieve a saved proposal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Plan"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false
+                },
+                "examples": {
+                  "complete": {
+                    "value": {
+                      "data": {
+                        "planId": "p1",
+                        "expiresAt": "2027-01-11T14:00:00Z",
+                        "free": [
+                          {
+                            "start": "2026-12-13T12:30:00Z",
+                            "end": "2026-12-13T14:00:00Z"
+                          }
+                        ],
+                        "effort": [
+                          {
+                            "evaluationId": "e1",
+                            "estimatedMinutes": 80,
+                            "unscheduledMinutes": 0
+                          }
+                        ],
+                        "sessions": [
+                          {
+                            "sessionId": "s1",
+                            "evaluationId": "e1",
+                            "interval": {
+                              "start": "2026-12-13T12:30:00Z",
+                              "end": "2026-12-13T13:10:00Z"
+                            }
+                          },
+                          {
+                            "sessionId": "s2",
+                            "evaluationId": "e1",
+                            "interval": {
+                              "start": "2026-12-13T13:20:00Z",
+                              "end": "2026-12-13T14:00:00Z"
+                            }
+                          }
+                        ]
+                      },
+                      "meta": {
+                        "requestId": "req-1",
+                        "generatedAt": "2026-12-12T14:00:00Z",
+                        "completeness": "complete",
+                        "warnings": [],
+                        "missingFields": []
+                      }
+                    }
+                  },
+                  "partial": {
+                    "value": {
+                      "data": {
+                        "planId": "p1",
+                        "expiresAt": "2027-01-11T14:00:00Z",
+                        "free": [],
+                        "effort": [
+                          {
+                            "evaluationId": "e1",
+                            "estimatedMinutes": 80,
+                            "unscheduledMinutes": 80
+                          }
+                        ],
+                        "sessions": []
+                      },
+                      "meta": {
+                        "requestId": "req-1",
+                        "generatedAt": "2026-12-12T14:00:00Z",
+                        "completeness": "partial",
+                        "warnings": [
+                          "Insufficient capacity"
+                        ],
+                        "missingFields": [
+                          "sessions"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid syntax or missing header",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Invalid syntax or missing header",
+                  "status": 400,
+                  "code": "INVALID_SYNTAX_OR_MISSING_HEADER",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid delegation",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Invalid delegation",
+                  "status": 401,
+                  "code": "INVALID_DELEGATION",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Resource or confirmation denied",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Resource or confirmation denied",
+                  "status": 403,
+                  "code": "RESOURCE_OR_CONFIRMATION_DENIED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource missing or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Resource missing or expired",
+                  "status": 404,
+                  "code": "RESOURCE_MISSING_OR_EXPIRED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Rate limit exceeded",
+                  "status": 429,
+                  "code": "RATE_LIMIT_EXCEEDED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Dependency unavailable",
+                  "status": 503,
+                  "code": "DEPENDENCY_UNAVAILABLE",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          }
+        },
+        "x-confirmationPolicy": "not_required",
+        "x-permission": "chronostudy:read",
+        "x-timeoutSeconds": 5,
+        "x-agent-alias": "chronostudy_read"
+      }
+    },
+    "/api/v1/chronostudy/planes/{planId}/reajustes": {
+      "post": {
+        "operationId": "chronostudy_revise",
+        "summary": "Create an independent revision",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "planId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "example": "p1"
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "example": "retry-123"
+          },
+          {
+            "in": "header",
+            "name": "X-Confirmation-Id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "example": "approval-123"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Create an independent revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Plan"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "data": {
+                    "planId": "p2",
+                    "expiresAt": "2027-01-11T14:00:00Z",
+                    "free": [
+                      {
+                        "start": "2026-12-13T12:30:00Z",
+                        "end": "2026-12-13T14:00:00Z"
+                      }
+                    ],
+                    "effort": [
+                      {
+                        "evaluationId": "e1",
+                        "estimatedMinutes": 80,
+                        "unscheduledMinutes": 0
+                      }
+                    ],
+                    "sessions": [
+                      {
+                        "sessionId": "new-s1",
+                        "evaluationId": "e1",
+                        "interval": {
+                          "start": "2026-12-13T12:30:00Z",
+                          "end": "2026-12-13T13:10:00Z"
+                        }
+                      },
+                      {
+                        "sessionId": "new-s2",
+                        "evaluationId": "e1",
+                        "interval": {
+                          "start": "2026-12-13T13:20:00Z",
+                          "end": "2026-12-13T14:00:00Z"
+                        }
+                      }
+                    ]
+                  },
+                  "meta": {
+                    "requestId": "req-1",
+                    "generatedAt": "2026-12-12T14:00:00Z",
+                    "completeness": "complete",
+                    "warnings": [],
+                    "missingFields": []
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid syntax or missing header",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Invalid syntax or missing header",
+                  "status": 400,
+                  "code": "INVALID_SYNTAX_OR_MISSING_HEADER",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid delegation",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Invalid delegation",
+                  "status": 401,
+                  "code": "INVALID_DELEGATION",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Resource or confirmation denied",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Resource or confirmation denied",
+                  "status": 403,
+                  "code": "RESOURCE_OR_CONFIRMATION_DENIED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource missing or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Resource missing or expired",
+                  "status": 404,
+                  "code": "RESOURCE_MISSING_OR_EXPIRED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency conflict or stale input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Idempotency conflict or stale input",
+                  "status": 409,
+                  "code": "IDEMPOTENCY_CONFLICT_OR_STALE_INPUT",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Insufficient or inconsistent data",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Insufficient or inconsistent data",
+                  "status": 422,
+                  "code": "INSUFFICIENT_OR_INCONSISTENT_DATA",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Rate limit exceeded",
+                  "status": 429,
+                  "code": "RATE_LIMIT_EXCEEDED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Dependency unavailable",
+                  "status": 503,
+                  "code": "DEPENDENCY_UNAVAILABLE",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          }
+        },
+        "x-confirmationPolicy": "explicit",
+        "x-permission": "chronostudy:revise",
+        "x-timeoutSeconds": 10,
+        "x-agent-alias": "chronostudy_revise",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Revision"
+              },
+              "example": {
+                "schedule": {
+                  "source": "manual",
+                  "asOf": "2026-12-12T14:00:00Z",
+                  "periodId": "term-1",
+                  "windows": [
+                    {
+                      "start": "2026-12-13T12:00:00Z",
+                      "end": "2026-12-13T14:00:00Z"
+                    }
+                  ],
+                  "busy": [
+                    {
+                      "start": "2026-12-13T12:00:00Z",
+                      "end": "2026-12-13T12:30:00Z"
+                    }
+                  ],
+                  "assessments": [
+                    {
+                      "evaluationId": "e1",
+                      "topic": "Graphs",
+                      "dueAt": "2026-12-17T12:00:00Z",
+                      "weightPercent": 20,
+                      "difficulty": 3,
+                      "mastery": 2
+                    }
+                  ],
+                  "minimumMinutes": 25
+                },
+                "missedSessionIds": []
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chronostudy/planes/{planId}/calendario": {
+      "get": {
+        "operationId": "chronostudy_export",
+        "summary": "Download an iCalendar snapshot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "planId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "example": "p1"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Download an iCalendar snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Calendar"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "data": {
+                    "filename": "p1.ics",
+                    "mediaType": "text/calendar",
+                    "content": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//G3//ChronoStudy//EN\r\nBEGIN:VEVENT\r\nUID:s1@example.org\r\nDTSTAMP:20261212T140000Z\r\nDTSTART:20261213T123000Z\r\nDTEND:20261213T131000Z\r\nSUMMARY:Graphs\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:s2@example.org\r\nDTSTAMP:20261212T140000Z\r\nDTSTART:20261213T132000Z\r\nDTEND:20261213T140000Z\r\nSUMMARY:Graphs\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+                  },
+                  "meta": {
+                    "requestId": "req-1",
+                    "generatedAt": "2026-12-12T14:00:00Z",
+                    "completeness": "complete",
+                    "warnings": [],
+                    "missingFields": []
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid syntax or missing header",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Invalid syntax or missing header",
+                  "status": 400,
+                  "code": "INVALID_SYNTAX_OR_MISSING_HEADER",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid delegation",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Invalid delegation",
+                  "status": 401,
+                  "code": "INVALID_DELEGATION",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Resource or confirmation denied",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Resource or confirmation denied",
+                  "status": 403,
+                  "code": "RESOURCE_OR_CONFIRMATION_DENIED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource missing or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Resource missing or expired",
+                  "status": 404,
+                  "code": "RESOURCE_MISSING_OR_EXPIRED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Rate limit exceeded",
+                  "status": 429,
+                  "code": "RATE_LIMIT_EXCEEDED",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Dependency unavailable",
+                  "status": 503,
+                  "code": "DEPENDENCY_UNAVAILABLE",
+                  "requestId": "req-2"
+                }
+              }
+            }
+          }
+        },
+        "x-confirmationPolicy": "not_required",
+        "x-permission": "chronostudy:read",
+        "x-timeoutSeconds": 5,
+        "x-agent-alias": "chronostudy_export"
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Meta": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completeness": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "partial"
+            ]
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "minItems": 0,
+            "maxItems": 100
+          },
+          "missingFields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "minItems": 0,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "requestId",
+          "generatedAt",
+          "completeness",
+          "warnings",
+          "missingFields"
+        ],
+        "additionalProperties": false
+      },
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "type": "integer",
+            "enum": [
+              400,
+              401,
+              403,
+              404,
+              409,
+              422,
+              429,
+              503
+            ]
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "requestId"
+        ],
+        "additionalProperties": false
+      },
+      "Interval": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "additionalProperties": false
+      },
+      "Assessment": {
+        "type": "object",
+        "properties": {
+          "evaluationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "topic": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "dueAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "weightPercent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "difficulty": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "mastery": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5
+          }
+        },
+        "required": [
+          "evaluationId",
+          "topic",
+          "dueAt",
+          "weightPercent",
+          "difficulty",
+          "mastery"
+        ],
+        "additionalProperties": false
+      },
+      "Schedule": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "syncacademia"
+            ],
+            "description": "Manual input or delegated HTTP lookup by ChronoStudy against SyncAcademia 0.1.3. Linked mode reserved for test doubles pending joint approval."
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "periodId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "windows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Interval"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "busy": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Interval"
+            },
+            "minItems": 0,
+            "maxItems": 1000
+          },
+          "assessments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Assessment"
+            },
+            "minItems": 1,
+            "maxItems": 30
+          },
+          "minimumMinutes": {
+            "type": "integer",
+            "minimum": 15,
+            "maximum": 50
+          }
+        },
+        "required": [
+          "source",
+          "asOf",
+          "periodId",
+          "windows",
+          "busy",
+          "assessments",
+          "minimumMinutes"
+        ],
+        "additionalProperties": false
+      },
+      "Revision": {
+        "type": "object",
+        "properties": {
+          "schedule": {
+            "$ref": "#/components/schemas/Schedule"
+          },
+          "missedSessionIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "minItems": 0,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "schedule",
+          "missedSessionIds"
+        ],
+        "additionalProperties": false
+      },
+      "Plan": {
+        "type": "object",
+        "properties": {
+          "planId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "free": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "end": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "start",
+                "end"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0,
+            "maxItems": 1100
+          },
+          "effort": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "evaluationId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "estimatedMinutes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 44640
+                },
+                "unscheduledMinutes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 44640
+                }
+              },
+              "required": [
+                "evaluationId",
+                "estimatedMinutes",
+                "unscheduledMinutes"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0,
+            "maxItems": 30
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "evaluationId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "interval": {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "end": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "sessionId",
+                "evaluationId",
+                "interval"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0,
+            "maxItems": 2000
+          }
+        },
+        "required": [
+          "planId",
+          "expiresAt",
+          "free",
+          "effort",
+          "sessions"
+        ],
+        "additionalProperties": false
+      },
+      "Calendar": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "mediaType": {
+            "type": "string",
+            "enum": [
+              "text/calendar"
+            ]
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "filename",
+          "mediaType",
+          "content"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "securitySchemes": {
+      "Delegation": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Proposed platform credential binding caller and student. Issuer and audience pending."
+      }
+    }
+  },
+  "security": [
+    {
+      "Delegation": []
+    }
+  ]
+}
