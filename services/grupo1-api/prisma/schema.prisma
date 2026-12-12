@@ -57,6 +57,63 @@ enum AudienceType {
   USER
 }
 
+enum AcademicPeriodStatus {
+  PLANNED
+  ACTIVE
+  CLOSED
+  ARCHIVED
+}
+
+enum AcademicEventType {
+  CLASS
+  EXAM
+  DEADLINE
+  STUDY
+  OTHER
+}
+
+enum AcademicEventStatus {
+  ACTIVE
+  CANCELLED
+  DRAFT
+}
+
+enum InstitutionalResourceType {
+  LIBRARY
+  LABORATORY
+}
+
+enum InstitutionalResourceStatus {
+  ACTIVE
+  INACTIVE
+  REQUIRES_CONFIRMATION
+}
+
+enum ResourceAvailabilityStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum AcademicSourceType {
+  PDF
+  MANUAL
+  SEED
+  EXTERNAL
+}
+
+enum AcademicImportOperationType {
+  SCHEDULE_IMPORT
+  ACADEMIC_DATA_IMPORT
+  RESOURCE_IMPORT
+}
+
+enum AcademicImportOperationStatus {
+  QUEUED
+  PROCESSING
+  SUCCEEDED
+  FAILED
+}
+
 model Owner {
   id          String               @id @default(uuid()) @db.Uuid
   externalId  String               @unique @map("external_id")
@@ -172,4 +229,153 @@ model Source {
 
   @@index([materialId, sourceType])
   @@map("sources")
+}
+
+model AcademicOwner {
+  id          String          @id @default(uuid()) @db.Uuid
+  externalId  String          @unique @map("external_id")
+  displayName String?         @map("display_name")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+  courses     Course[]
+  events      AcademicEvent[]
+
+  @@map("academic_owners")
+}
+
+model AcademicPeriod {
+  id         String               @id @default(uuid()) @db.Uuid
+  externalId String               @unique @map("external_id")
+  name       String
+  startsAt   DateTime             @map("starts_at")
+  endsAt     DateTime             @map("ends_at")
+  status     AcademicPeriodStatus
+  createdAt  DateTime             @default(now()) @map("created_at")
+  updatedAt  DateTime             @updatedAt @map("updated_at")
+  courses    Course[]
+  events     AcademicEvent[]
+
+  @@index([status])
+  @@index([startsAt, endsAt])
+  @@map("academic_periods")
+}
+
+model Course {
+  id               String          @id @default(uuid()) @db.Uuid
+  subjectId        String          @map("subject_id")
+  courseOfferingId String?         @map("course_offering_id")
+  name             String
+  section          String?
+  periodId         String          @map("period_id") @db.Uuid
+  ownerId          String          @map("owner_id") @db.Uuid
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+  period           AcademicPeriod  @relation(fields: [periodId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  owner            AcademicOwner   @relation(fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  events           AcademicEvent[]
+
+  @@index([ownerId, periodId])
+  @@index([periodId])
+  @@index([subjectId])
+  @@map("courses")
+}
+
+model AcademicEvent {
+  id          String              @id @default(uuid()) @db.Uuid
+  ownerId     String              @map("owner_id") @db.Uuid
+  periodId    String              @map("period_id") @db.Uuid
+  courseId    String?             @map("course_id") @db.Uuid
+  eventType   AcademicEventType   @map("event_type")
+  title       String
+  description String?
+  startsAt    DateTime            @map("starts_at")
+  endsAt      DateTime            @map("ends_at")
+  location    String?
+  sourceId    String?             @map("source_id") @db.Uuid
+  status      AcademicEventStatus @default(ACTIVE)
+  dedupeKey   String              @map("dedupe_key")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+  owner       AcademicOwner       @relation(fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  period      AcademicPeriod      @relation(fields: [periodId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  course      Course?             @relation(fields: [courseId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  source      AcademicSource?     @relation(fields: [sourceId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@unique([ownerId, periodId, dedupeKey])
+  @@index([ownerId, periodId])
+  @@index([courseId, startsAt])
+  @@index([sourceId])
+  @@index([status])
+  @@map("academic_events")
+}
+
+model InstitutionalResource {
+  id           String                      @id @default(uuid()) @db.Uuid
+  resourceType InstitutionalResourceType   @map("resource_type")
+  name         String
+  location     String?
+  status       InstitutionalResourceStatus @default(ACTIVE)
+  createdAt    DateTime                    @default(now()) @map("created_at")
+  updatedAt    DateTime                    @updatedAt @map("updated_at")
+  availability ResourceAvailability[]
+
+  @@index([resourceType, status])
+  @@index([status])
+  @@map("institutional_resources")
+}
+
+model ResourceAvailability {
+  id                   String                     @id @default(uuid()) @db.Uuid
+  resourceId           String                     @map("resource_id") @db.Uuid
+  dayOfWeek            Int                        @map("day_of_week") @db.SmallInt
+  opensAt              DateTime                   @map("opens_at") @db.Time(0)
+  closesAt             DateTime                   @map("closes_at") @db.Time(0)
+  validFrom            DateTime                   @map("valid_from") @db.Date
+  validUntil           DateTime?                  @map("valid_until") @db.Date
+  extraordinaryWarning Boolean                    @default(false) @map("extraordinary_warning")
+  status               ResourceAvailabilityStatus @default(ACTIVE)
+  sourceId             String?                    @map("source_id") @db.Uuid
+  resource             InstitutionalResource      @relation(fields: [resourceId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  source               AcademicSource?            @relation(fields: [sourceId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@unique([resourceId, dayOfWeek, opensAt, closesAt, validFrom])
+  @@index([resourceId, dayOfWeek])
+  @@index([sourceId])
+  @@index([status])
+  @@map("resource_availability")
+}
+
+model AcademicSource {
+  id             String                 @id @default(uuid()) @db.Uuid
+  sourceType     AcademicSourceType     @map("source_type")
+  documentId     String?                @map("document_id")
+  uploadedBy     String?                @map("uploaded_by")
+  checksum       String?
+  metadata       Json?
+  createdAt      DateTime               @default(now()) @map("created_at")
+  updatedAt      DateTime               @updatedAt @map("updated_at")
+  events         AcademicEvent[]
+  availabilities ResourceAvailability[]
+  operations     ImportOperation[]
+
+  @@index([sourceType])
+  @@index([documentId])
+  @@map("academic_sources")
+}
+
+model ImportOperation {
+  id            String                        @id @default(uuid()) @db.Uuid
+  sourceId      String                        @map("source_id") @db.Uuid
+  operationType AcademicImportOperationType   @map("operation_type")
+  status        AcademicImportOperationStatus @default(QUEUED)
+  errorCode     String?                       @map("error_code")
+  errorMessage  String?                       @map("error_message")
+  createdAt     DateTime                      @default(now()) @map("created_at")
+  startedAt     DateTime?                     @map("started_at")
+  completedAt   DateTime?                     @map("completed_at")
+  source        AcademicSource                @relation(fields: [sourceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([sourceId])
+  @@index([status])
+  @@map("import_operations")
 }
