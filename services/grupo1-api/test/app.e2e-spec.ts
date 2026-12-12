@@ -51,6 +51,27 @@ describe('AppController (e2e)', () => {
       });
   });
 
+  it('/api/v1/syncnotes (GET)', () => {
+    return request(app.getHttpServer())
+      .get('/api/v1/syncnotes')
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toMatchObject({
+          status: 'ok',
+          module: 'syncnotes',
+        });
+      });
+  });
+
+  it('/docs-json includes the SyncNotes route', () => {
+    return request(app.getHttpServer())
+      .get('/docs-json')
+      .expect(200)
+      .expect((response) => {
+        expect(response.body.paths['/api/v1/syncnotes']).toBeDefined();
+      });
+  });
+
   afterEach(async () => {
     await app.close();
   });
