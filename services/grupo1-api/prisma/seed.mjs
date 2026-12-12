@@ -50,4 +50,173 @@ const material = await prisma.studyMaterial.upsert({
 });
 
 console.log(`Seeded private material ${material.id} for owner ${owner.id}`);
+
+const academicOwner = await prisma.academicOwner.upsert({
+  where: { externalId: 'fixture-student-001' },
+  update: { displayName: 'Fixture Student' },
+  create: {
+    externalId: 'fixture-student-001',
+    displayName: 'Fixture Student',
+  },
+});
+
+const academicPeriod = await prisma.academicPeriod.upsert({
+  where: { externalId: 'period-2026-1' },
+  update: {
+    name: '2026-1',
+    startsAt: new Date('2026-01-12T00:00:00.000Z'),
+    endsAt: new Date('2026-07-31T23:59:59.000Z'),
+    status: 'ACTIVE',
+  },
+  create: {
+    externalId: 'period-2026-1',
+    name: '2026-1',
+    startsAt: new Date('2026-01-12T00:00:00.000Z'),
+    endsAt: new Date('2026-07-31T23:59:59.000Z'),
+    status: 'ACTIVE',
+  },
+});
+
+const academicSource = await prisma.academicSource.upsert({
+  where: { id: '00000000-0000-4000-8000-000000000101' },
+  update: {
+    sourceType: 'PDF',
+    documentId: 'fixture-schedule-001',
+    uploadedBy: academicOwner.externalId,
+  },
+  create: {
+    id: '00000000-0000-4000-8000-000000000101',
+    sourceType: 'PDF',
+    documentId: 'fixture-schedule-001',
+    uploadedBy: academicOwner.externalId,
+    metadata: { pages: 1, synthetic: true },
+  },
+});
+
+const course = await prisma.course.upsert({
+  where: { id: '00000000-0000-4000-8000-000000000102' },
+  update: {
+    subjectId: 'subject-calculo-1',
+    courseOfferingId: 'offering-calculo-1-2026-1-a',
+    name: 'Cálculo I',
+    section: 'A',
+    periodId: academicPeriod.id,
+    ownerId: academicOwner.id,
+  },
+  create: {
+    id: '00000000-0000-4000-8000-000000000102',
+    subjectId: 'subject-calculo-1',
+    courseOfferingId: 'offering-calculo-1-2026-1-a',
+    name: 'Cálculo I',
+    section: 'A',
+    periodId: academicPeriod.id,
+    ownerId: academicOwner.id,
+  },
+});
+
+await prisma.academicEvent.upsert({
+  where: { id: '00000000-0000-4000-8000-000000000103' },
+  update: {
+    ownerId: academicOwner.id,
+    periodId: academicPeriod.id,
+    courseId: course.id,
+    eventType: 'CLASS',
+    title: 'Cálculo I',
+    startsAt: new Date('2026-01-12T08:00:00.000Z'),
+    endsAt: new Date('2026-01-12T10:00:00.000Z'),
+    location: 'Aula 201',
+    sourceId: academicSource.id,
+    status: 'ACTIVE',
+  },
+  create: {
+    id: '00000000-0000-4000-8000-000000000103',
+    ownerId: academicOwner.id,
+    periodId: academicPeriod.id,
+    courseId: course.id,
+    eventType: 'CLASS',
+    title: 'Cálculo I',
+    startsAt: new Date('2026-01-12T08:00:00.000Z'),
+    endsAt: new Date('2026-01-12T10:00:00.000Z'),
+    location: 'Aula 201',
+    sourceId: academicSource.id,
+    dedupeKey: 'fixture-student-001|period-2026-1|calculo-2026-01-12-0800',
+  },
+});
+
+const resource = await prisma.institutionalResource.upsert({
+  where: { id: '00000000-0000-4000-8000-000000000104' },
+  update: {
+    resourceType: 'LIBRARY',
+    name: 'Biblioteca Central',
+    location: 'Campus principal',
+    status: 'REQUIRES_CONFIRMATION',
+  },
+  create: {
+    id: '00000000-0000-4000-8000-000000000104',
+    resourceType: 'LIBRARY',
+    name: 'Biblioteca Central',
+    location: 'Campus principal',
+    status: 'REQUIRES_CONFIRMATION',
+  },
+});
+
+const manualSource = await prisma.academicSource.upsert({
+  where: { id: '00000000-0000-4000-8000-000000000105' },
+  update: { sourceType: 'MANUAL', documentId: 'fixture-library-manual-001' },
+  create: {
+    id: '00000000-0000-4000-8000-000000000105',
+    sourceType: 'MANUAL',
+    documentId: 'fixture-library-manual-001',
+    metadata: { synthetic: true },
+  },
+});
+
+await prisma.resourceAvailability.upsert({
+  where: { id: '00000000-0000-4000-8000-000000000106' },
+  update: {
+    resourceId: resource.id,
+    dayOfWeek: 1,
+    opensAt: new Date('1970-01-01T08:00:00.000Z'),
+    closesAt: new Date('1970-01-01T18:00:00.000Z'),
+    validFrom: new Date('2026-01-01T00:00:00.000Z'),
+    validUntil: null,
+    extraordinaryWarning: true,
+    status: 'ACTIVE',
+    sourceId: manualSource.id,
+  },
+  create: {
+    id: '00000000-0000-4000-8000-000000000106',
+    resourceId: resource.id,
+    dayOfWeek: 1,
+    opensAt: new Date('1970-01-01T08:00:00.000Z'),
+    closesAt: new Date('1970-01-01T18:00:00.000Z'),
+    validFrom: new Date('2026-01-01T00:00:00.000Z'),
+    extraordinaryWarning: true,
+    status: 'ACTIVE',
+    sourceId: manualSource.id,
+  },
+});
+
+await prisma.importOperation.upsert({
+  where: { id: '00000000-0000-4000-8000-000000000107' },
+  update: {
+    sourceId: academicSource.id,
+    operationType: 'SCHEDULE_IMPORT',
+    status: 'SUCCEEDED',
+    startedAt: new Date('2026-01-01T12:00:00.000Z'),
+    completedAt: new Date('2026-01-01T12:00:05.000Z'),
+  },
+  create: {
+    id: '00000000-0000-4000-8000-000000000107',
+    sourceId: academicSource.id,
+    operationType: 'SCHEDULE_IMPORT',
+    status: 'SUCCEEDED',
+    startedAt: new Date('2026-01-01T12:00:00.000Z'),
+    completedAt: new Date('2026-01-01T12:00:05.000Z'),
+  },
+});
+
+console.log(
+  `Seeded academic period ${academicPeriod.externalId} for owner ${academicOwner.externalId}`,
+);
 await prisma.$disconnect();
