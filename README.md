@@ -12,14 +12,14 @@ Plataforma académica colaborativa del Proyecto 2 de Computación en la Nube.
 - `infra/docker`: configuración del entorno local.
 - `docs`: alcance, backlogs, decisiones y guías del proyecto.
 
-Los documentos de `docs/` y `contracts/` forman parte del repositorio y se
-comparten con los colaboradores. `.gitignore` no excluye esas carpetas. Antes de
-subir documentación, revisa que esté aprobada para compartir y que no contenga
-credenciales, datos personales ni archivos de prueba sensibles.
+Las guías enlazadas abajo pueden versionarse y compartirse con los
+colaboradores. Los borradores restantes de `docs/` se mantienen locales mediante
+`.gitignore`; para publicar uno, primero se revisa y se habilita expresamente.
+No se deben subir credenciales, datos personales ni archivos de prueba sensibles.
 
 ## Documentación del equipo
 
-- [Política de contribución](CONTRIBUTING.md): ramas, cambios y revisiones.
+- [Política de contribución](docs/CONTRIBUTING.md): ramas, cambios y revisiones.
 - [Desarrollo local](docs/desarrollo-local.md): requisitos y arranque local.
 - [Contratos y servicios](docs/politicas/contratos-y-servicios.md): límites y
   cambios de interfaces entre grupos.
@@ -43,6 +43,9 @@ Gemini se configurará en el backend cuando se implemente su adaptador.
 
 ## Ramas
 
-La propuesta inicial contempla `main`, `develop`, `chat` y `api/grupo1` a
-`api/grupo4`. El flujo se considera provisional hasta que el equipo lo ratifique.
-Las ramas ordenan cambios; las carpetas y contratos delimitan responsabilidades.
+Se usan `main`, `develop`, `chat` y `api/grupo1` a `api/grupo4`.
+Cada equipo abre su PR hacia `develop`; `@Carlos19men` revisa y fusiona.
+Solo `@Carlos19men` promueve cambios desde `develop` a `main`. Consulta
+[la política completa](docs/CONTRIBUTING.md) antes de abrir una PR.
+La [configuración de protección en GitHub](docs/politicas/configuracion-github.md)
+debe aplicarse para que estas reglas se hagan cumplir en el servidor.
