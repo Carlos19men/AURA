@@ -1,0 +1,3666 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Contrato G1 - SyncAcademia",
+    "version": "0.1.1",
+    "description": "Interfaz declarada de G1. No integrable ni verificada; identidad, entorno, límites ratificados y consumidores se coordinan antes de conexión real."
+  },
+  "x-service-id": "g1.syncacademia",
+  "x-integration-state": "declared",
+  "x-auth-integration": "Emisor, audiencia, identidad de servicio y delegación pendientes. Bearer es propuesta; no se acepta identidad sin verificación.",
+  "security": [
+    {
+      "platformBearer": []
+    }
+  ],
+  "paths": {
+    "/api/v1/syncacademia/importaciones/horario": {
+      "post": {
+        "operationId": "syncacademia_importar_horario",
+        "summary": "Extraer un horario PDF privado.",
+        "description": "Interfaz propuesta; no desplegada. Consultar ficha de G1 para condiciones y límites.",
+        "x-delivery-state": "proposed",
+        "x-effect": "private_processing",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": [
+          "syncacademia:write"
+        ],
+        "x-agent": {
+          "exposed": true,
+          "alias": "syncacademia_importar_horario"
+        },
+        "x-initial-timeout-ms": 2000,
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Deduplicación propuesta de 24 h por identidad, operación y contenido."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportRequest"
+              },
+              "example": {
+                "documentId": "doc-example-01",
+                "periodId": "period-example-01"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Aceptado; consultar statusUrl.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Accepted"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                },
+                "example": {
+                  "data": {
+                    "operationId": "op-example-01",
+                    "status": "queued",
+                    "statusUrl": "/api/v1/syncacademia/operaciones/op-example-01"
+                  },
+                  "meta": {
+                    "requestId": "req-example-01",
+                    "generatedAt": "2026-12-06T10:00:00-04:00",
+                    "completeness": "complete",
+                    "warnings": [],
+                    "missingFields": []
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_REQUIRED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "AUTHENTICATION_REQUIRED",
+                  "status": 401,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "AUTHENTICATION_REQUIRED",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ACCESS_DENIED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "ACCESS_DENIED",
+                  "status": 403,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "ACCESS_DENIED",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "RESOURCE_NOT_FOUND",
+                  "status": 404,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "RESOURCE_NOT_FOUND",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+                  "status": 409,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "FILE_TOO_LARGE",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "FILE_TOO_LARGE",
+                  "status": 413,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "FILE_TOO_LARGE",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "UNSUPPORTED_FORMAT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "UNSUPPORTED_FORMAT",
+                  "status": 415,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "UNSUPPORTED_FORMAT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_OR_INSUFFICIENT_INPUT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "INVALID_OR_INSUFFICIENT_INPUT",
+                  "status": 422,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "INVALID_OR_INSUFFICIENT_INPUT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "RATE_LIMITED",
+                  "status": 429,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "RATE_LIMITED",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "DEPENDENCY_UNAVAILABLE",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "DEPENDENCY_UNAVAILABLE",
+                  "status": 503,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "DEPENDENCY_UNAVAILABLE",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "PROCESSING_DEADLINE_EXCEEDED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "PROCESSING_DEADLINE_EXCEEDED",
+                  "status": 504,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "PROCESSING_DEADLINE_EXCEEDED",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/syncacademia/operaciones/{operationId}": {
+      "get": {
+        "operationId": "syncacademia_consultar_operacion",
+        "summary": "Consultar trabajo autorizado.",
+        "description": "Interfaz propuesta; no desplegada. Consultar ficha de G1 para condiciones y límites.",
+        "x-delivery-state": "proposed",
+        "x-effect": "query",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": [
+          "syncacademia:read"
+        ],
+        "x-agent": {
+          "exposed": false,
+          "alias": "syncacademia_consultar_operacion"
+        },
+        "x-initial-timeout-ms": 3000,
+        "parameters": [
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resultado estructurado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Operation"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                },
+                "example": {
+                  "data": {
+                    "operationId": "op-example-01",
+                  "status": "needs_input",
+                    "createdAt": "2026-12-06T10:00:00-04:00",
+                    "updatedAt": "2026-12-06T10:01:00-04:00",
+                    "expiresAt": "2026-12-13T10:01:00-04:00",
+                    "resultRefs": [
+                      {
+                        "kind": "import",
+                        "resourceId": "import-example-01",
+                        "url": "/api/v1/syncacademia/importaciones/import-example-01"
+                      }
+                    ],
+                    "error": null
+                  },
+                  "meta": {
+                    "requestId": "req-example-01",
+                    "generatedAt": "2026-12-06T10:00:00-04:00",
+                    "completeness": "complete",
+                    "warnings": [],
+                    "missingFields": []
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_REQUIRED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "AUTHENTICATION_REQUIRED",
+                  "status": 401,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "AUTHENTICATION_REQUIRED",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ACCESS_DENIED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "ACCESS_DENIED",
+                  "status": 403,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "ACCESS_DENIED",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "RESOURCE_NOT_FOUND",
+                  "status": 404,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "RESOURCE_NOT_FOUND",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+                  "status": 409,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "FILE_TOO_LARGE",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "FILE_TOO_LARGE",
+                  "status": 413,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "FILE_TOO_LARGE",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "UNSUPPORTED_FORMAT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "UNSUPPORTED_FORMAT",
+                  "status": 415,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "UNSUPPORTED_FORMAT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_OR_INSUFFICIENT_INPUT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "INVALID_OR_INSUFFICIENT_INPUT",
+                  "status": 422,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "INVALID_OR_INSUFFICIENT_INPUT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "RATE_LIMITED",
+                  "status": 429,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "RATE_LIMITED",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "DEPENDENCY_UNAVAILABLE",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "DEPENDENCY_UNAVAILABLE",
+                  "status": 503,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "DEPENDENCY_UNAVAILABLE",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "PROCESSING_DEADLINE_EXCEEDED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "PROCESSING_DEADLINE_EXCEEDED",
+                  "status": 504,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "PROCESSING_DEADLINE_EXCEEDED",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/syncacademia/importaciones/{importId}": {
+      "get": {
+        "operationId": "syncacademia_consultar_extraccion",
+        "summary": "Revisar extracción antes de confirmar.",
+        "description": "Interfaz propuesta; no desplegada. Consultar ficha de G1 para condiciones y límites.",
+        "x-delivery-state": "proposed",
+        "x-effect": "query",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": [
+          "syncacademia:read"
+        ],
+        "x-agent": {
+          "exposed": true,
+          "alias": "syncacademia_consultar_extraccion"
+        },
+        "x-initial-timeout-ms": 3000,
+        "parameters": [
+          {
+            "name": "importId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resultado estructurado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ImportDraft"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                },
+                "example": {
+                  "data": {
+                    "importId": "import-example-01",
+                    "version": 1,
+                    "periodId": "period-example-01",
+                    "documentId": "doc-example-01",
+                    "classes": [
+                      {
+                        "subjectId": "subject-example-01",
+                        "courseOfferingId": "offering-example-01",
+                        "title": "Asignatura de ejemplo",
+                        "dayOfWeek": 2,
+                        "startLocalTime": "10:00",
+                        "endLocalTime": "12:00",
+                        "timeZone": "America/Caracas",
+                        "startsOn": "2026-12-07",
+                        "endsOn": "2027-02-28",
+                        "room": "Aula de ejemplo",
+                        "teacher": null,
+                        "modality": "in_person"
+                      }
+                    ],
+                    "issues": []
+                  },
+                  "meta": {
+                    "requestId": "req-example-01",
+                    "generatedAt": "2026-12-06T10:00:00-04:00",
+                    "completeness": "complete",
+                    "warnings": [],
+                    "missingFields": []
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_REQUIRED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "AUTHENTICATION_REQUIRED",
+                  "status": 401,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "AUTHENTICATION_REQUIRED",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ACCESS_DENIED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "ACCESS_DENIED",
+                  "status": 403,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "ACCESS_DENIED",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "RESOURCE_NOT_FOUND",
+                  "status": 404,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "RESOURCE_NOT_FOUND",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+                  "status": 409,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "FILE_TOO_LARGE",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "FILE_TOO_LARGE",
+                  "status": 413,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "FILE_TOO_LARGE",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "UNSUPPORTED_FORMAT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "UNSUPPORTED_FORMAT",
+                  "status": 415,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "UNSUPPORTED_FORMAT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_OR_INSUFFICIENT_INPUT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "INVALID_OR_INSUFFICIENT_INPUT",
+                  "status": 422,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "INVALID_OR_INSUFFICIENT_INPUT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "RATE_LIMITED",
+                  "status": 429,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "RATE_LIMITED",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "DEPENDENCY_UNAVAILABLE",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "DEPENDENCY_UNAVAILABLE",
+                  "status": 503,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "DEPENDENCY_UNAVAILABLE",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "PROCESSING_DEADLINE_EXCEEDED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "PROCESSING_DEADLINE_EXCEEDED",
+                  "status": 504,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "PROCESSING_DEADLINE_EXCEEDED",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/syncacademia/importaciones/{importId}/confirmacion": {
+      "post": {
+        "operationId": "syncacademia_confirmar_horario",
+        "summary": "Confirmar carga personal.",
+        "description": "Interfaz propuesta; no desplegada. Consultar ficha de G1 para condiciones y límites.",
+        "x-delivery-state": "proposed",
+        "x-effect": "write",
+        "x-confirmation-policy": "explicit",
+        "x-permissions": [
+          "syncacademia:write"
+        ],
+        "x-agent": {
+          "exposed": true,
+          "alias": "syncacademia_confirmar_horario"
+        },
+        "x-initial-timeout-ms": 3000,
+        "parameters": [
+          {
+            "name": "importId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Deduplicación propuesta de 24 h por identidad, operación y contenido."
+          },
+          {
+            "name": "X-Confirmation-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Referencia de autorización verificable; la presencia de la cabecera no basta."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmationRequest"
+              },
+              "example": {
+                "expectedVersion": 1,
+                "classes": [
+                  {
+                    "subjectId": "subject-example-01",
+                    "courseOfferingId": "offering-example-01",
+                    "title": "Asignatura de ejemplo",
+                    "dayOfWeek": 2,
+                    "startLocalTime": "10:00",
+                    "endLocalTime": "12:00",
+                    "timeZone": "America/Caracas",
+                    "startsOn": "2026-12-07",
+                    "endsOn": "2027-02-28",
+                    "room": "Aula de ejemplo",
+                    "teacher": null,
+                    "modality": "in_person"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resultado estructurado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AcademicLoad"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                },
+                "example": {
+                  "data": {
+                    "loadId": "load-example-01",
+                    "periodId": "period-example-01",
+                    "version": 1,
+                    "confirmedAt": "2026-12-06T10:00:00-04:00"
+                  },
+                  "meta": {
+                    "requestId": "req-example-01",
+                    "generatedAt": "2026-12-06T10:00:00-04:00",
+                    "completeness": "complete",
+                    "warnings": [],
+                    "missingFields": []
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_REQUIRED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "AUTHENTICATION_REQUIRED",
+                  "status": 401,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "AUTHENTICATION_REQUIRED",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ACCESS_DENIED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "ACCESS_DENIED",
+                  "status": 403,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "ACCESS_DENIED",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "RESOURCE_NOT_FOUND",
+                  "status": 404,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "RESOURCE_NOT_FOUND",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+                  "status": 409,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "FILE_TOO_LARGE",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "FILE_TOO_LARGE",
+                  "status": 413,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "FILE_TOO_LARGE",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "UNSUPPORTED_FORMAT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "UNSUPPORTED_FORMAT",
+                  "status": 415,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "UNSUPPORTED_FORMAT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_OR_INSUFFICIENT_INPUT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "INVALID_OR_INSUFFICIENT_INPUT",
+                  "status": 422,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "INVALID_OR_INSUFFICIENT_INPUT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "RATE_LIMITED",
+                  "status": 429,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "RATE_LIMITED",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "DEPENDENCY_UNAVAILABLE",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "DEPENDENCY_UNAVAILABLE",
+                  "status": 503,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "DEPENDENCY_UNAVAILABLE",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "PROCESSING_DEADLINE_EXCEEDED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "PROCESSING_DEADLINE_EXCEEDED",
+                  "status": 504,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "PROCESSING_DEADLINE_EXCEEDED",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/syncacademia/agenda": {
+      "get": {
+        "operationId": "syncacademia_consultar_agenda",
+        "summary": "Consultar agenda académica autorizada.",
+        "description": "Interfaz propuesta; no desplegada. Consultar ficha de G1 para condiciones y límites.",
+        "x-delivery-state": "proposed",
+        "x-effect": "query",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": [
+          "syncacademia:read"
+        ],
+        "x-agent": {
+          "exposed": true,
+          "alias": "syncacademia_consultar_agenda"
+        },
+        "x-initial-timeout-ms": 3000,
+        "parameters": [
+          {
+            "name": "periodId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resultado estructurado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Agenda"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                },
+                "example": {
+                  "data": {
+                    "periodId": "period-example-01",
+                    "classes": [],
+                    "evaluations": [
+                      {
+                        "evaluationId": "eval-example-01",
+                        "subjectId": "subject-example-01",
+                        "courseOfferingId": "offering-example-01",
+                        "periodId": "period-example-01",
+                        "title": "Taller de ejemplo",
+                        "dueAt": "2026-12-11T16:00:00-04:00",
+                        "kind": "workshop",
+                        "weightPercent": null,
+                        "state": "scheduled",
+                        "version": 1,
+                        "source": {
+                          "sourceId": "src-example-01",
+                          "title": "Documento de ejemplo, no dato real UCAB",
+                          "documentId": "doc-example-01",
+                          "version": 1,
+                          "reviewedAt": "2026-12-06T10:00:00-04:00",
+                          "validFrom": "2026-12-01",
+                          "validUntil": "2027-03-01",
+                          "validationScope": "project_review"
+                        }
+                      }
+                    ],
+                    "academicDates": []
+                  },
+                  "meta": {
+                    "requestId": "req-example-01",
+                    "generatedAt": "2026-12-06T10:00:00-04:00",
+                    "completeness": "complete",
+                    "warnings": [],
+                    "missingFields": []
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_REQUIRED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "AUTHENTICATION_REQUIRED",
+                  "status": 401,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "AUTHENTICATION_REQUIRED",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ACCESS_DENIED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "ACCESS_DENIED",
+                  "status": 403,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "ACCESS_DENIED",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "RESOURCE_NOT_FOUND",
+                  "status": 404,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "RESOURCE_NOT_FOUND",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+                  "status": 409,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "FILE_TOO_LARGE",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "FILE_TOO_LARGE",
+                  "status": 413,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "FILE_TOO_LARGE",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "UNSUPPORTED_FORMAT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "UNSUPPORTED_FORMAT",
+                  "status": 415,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "UNSUPPORTED_FORMAT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_OR_INSUFFICIENT_INPUT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "INVALID_OR_INSUFFICIENT_INPUT",
+                  "status": 422,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "INVALID_OR_INSUFFICIENT_INPUT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "RATE_LIMITED",
+                  "status": 429,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "RATE_LIMITED",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "DEPENDENCY_UNAVAILABLE",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "DEPENDENCY_UNAVAILABLE",
+                  "status": 503,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "DEPENDENCY_UNAVAILABLE",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "PROCESSING_DEADLINE_EXCEEDED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "PROCESSING_DEADLINE_EXCEEDED",
+                  "status": 504,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "PROCESSING_DEADLINE_EXCEEDED",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/syncacademia/evaluaciones/{evaluationId}": {
+      "get": {
+        "operationId": "syncacademia_consultar_evaluacion",
+        "summary": "Consultar evaluación y versión.",
+        "description": "Interfaz propuesta; no desplegada. Consultar ficha de G1 para condiciones y límites.",
+        "x-delivery-state": "proposed",
+        "x-effect": "query",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": [
+          "syncacademia:read"
+        ],
+        "x-agent": {
+          "exposed": true,
+          "alias": "syncacademia_consultar_evaluacion"
+        },
+        "x-initial-timeout-ms": 3000,
+        "parameters": [
+          {
+            "name": "evaluationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resultado estructurado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Evaluation"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                },
+                "example": {
+                  "data": {
+                    "evaluationId": "eval-example-01",
+                    "subjectId": "subject-example-01",
+                    "courseOfferingId": "offering-example-01",
+                    "periodId": "period-example-01",
+                    "title": "Taller de ejemplo",
+                    "dueAt": "2026-12-11T16:00:00-04:00",
+                    "kind": "workshop",
+                    "weightPercent": null,
+                    "state": "scheduled",
+                    "version": 1,
+                    "source": {
+                      "sourceId": "src-example-01",
+                      "title": "Documento de ejemplo, no dato real UCAB",
+                      "documentId": "doc-example-01",
+                      "version": 1,
+                      "reviewedAt": "2026-12-06T10:00:00-04:00",
+                      "validFrom": "2026-12-01",
+                      "validUntil": "2027-03-01",
+                      "validationScope": "project_review"
+                    }
+                  },
+                  "meta": {
+                    "requestId": "req-example-01",
+                    "generatedAt": "2026-12-06T10:00:00-04:00",
+                    "completeness": "complete",
+                    "warnings": [],
+                    "missingFields": []
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_REQUIRED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "AUTHENTICATION_REQUIRED",
+                  "status": 401,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "AUTHENTICATION_REQUIRED",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ACCESS_DENIED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "ACCESS_DENIED",
+                  "status": 403,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "ACCESS_DENIED",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "RESOURCE_NOT_FOUND",
+                  "status": 404,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "RESOURCE_NOT_FOUND",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+                  "status": 409,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "FILE_TOO_LARGE",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "FILE_TOO_LARGE",
+                  "status": 413,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "FILE_TOO_LARGE",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "UNSUPPORTED_FORMAT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "UNSUPPORTED_FORMAT",
+                  "status": 415,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "UNSUPPORTED_FORMAT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_OR_INSUFFICIENT_INPUT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "INVALID_OR_INSUFFICIENT_INPUT",
+                  "status": 422,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "INVALID_OR_INSUFFICIENT_INPUT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "RATE_LIMITED",
+                  "status": 429,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "RATE_LIMITED",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "DEPENDENCY_UNAVAILABLE",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "DEPENDENCY_UNAVAILABLE",
+                  "status": 503,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "DEPENDENCY_UNAVAILABLE",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "PROCESSING_DEADLINE_EXCEEDED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "PROCESSING_DEADLINE_EXCEEDED",
+                  "status": 504,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "PROCESSING_DEADLINE_EXCEEDED",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/syncacademia/recursos": {
+      "get": {
+        "operationId": "syncacademia_consultar_recursos",
+        "summary": "Consultar recursos orientativos; no reservar.",
+        "description": "Interfaz propuesta; no desplegada. Consultar ficha de G1 para condiciones y límites.",
+        "x-delivery-state": "proposed",
+        "x-effect": "query",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": [
+          "syncacademia:read"
+        ],
+        "x-agent": {
+          "exposed": true,
+          "alias": "syncacademia_consultar_recursos"
+        },
+        "x-initial-timeout-ms": 3000,
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "laboratory",
+                "library",
+                "study_room"
+              ]
+            }
+          },
+          {
+            "name": "campus",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "capability",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resultado estructurado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ResourcePage"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                },
+                "example": {
+                  "data": {
+                    "items": [
+                      {
+                        "resourceId": "resource-example-01",
+                        "kind": "laboratory",
+                        "name": "Laboratorio de ejemplo",
+                        "campus": "Guayana (ejemplo)",
+                        "location": "Ubicación de ejemplo",
+                        "capabilities": [
+                          "software-example"
+                        ],
+                        "weeklyWindows": [
+                          {
+                            "dayOfWeek": 2,
+                            "startLocalTime": "14:00",
+                            "endLocalTime": "16:00",
+                            "timeZone": "America/Caracas"
+                          }
+                        ],
+                        "conditions": [
+                          "Consultar al encargado antes de utilizarlo."
+                        ],
+                        "requiresOnSiteConfirmation": true,
+                        "knownExceptions": [],
+                        "source": {
+                          "sourceId": "src-example-01",
+                          "title": "Documento de ejemplo, no dato real UCAB",
+                          "documentId": "doc-example-01",
+                          "version": 1,
+                          "reviewedAt": "2026-12-06T10:00:00-04:00",
+                          "validFrom": "2026-12-01",
+                          "validUntil": "2027-03-01",
+                          "validationScope": "project_review"
+                        }
+                      }
+                    ],
+                    "page": {
+                      "nextCursor": null
+                    }
+                  },
+                  "meta": {
+                    "requestId": "req-example-01",
+                    "generatedAt": "2026-12-06T10:00:00-04:00",
+                    "completeness": "complete",
+                    "warnings": [],
+                    "missingFields": []
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_REQUIRED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "AUTHENTICATION_REQUIRED",
+                  "status": 401,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "AUTHENTICATION_REQUIRED",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ACCESS_DENIED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "ACCESS_DENIED",
+                  "status": 403,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "ACCESS_DENIED",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "RESOURCE_NOT_FOUND",
+                  "status": 404,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "RESOURCE_NOT_FOUND",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+                  "status": 409,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "FILE_TOO_LARGE",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "FILE_TOO_LARGE",
+                  "status": 413,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "FILE_TOO_LARGE",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "UNSUPPORTED_FORMAT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "UNSUPPORTED_FORMAT",
+                  "status": 415,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "UNSUPPORTED_FORMAT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_OR_INSUFFICIENT_INPUT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "INVALID_OR_INSUFFICIENT_INPUT",
+                  "status": 422,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "INVALID_OR_INSUFFICIENT_INPUT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "RATE_LIMITED",
+                  "status": 429,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "RATE_LIMITED",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "DEPENDENCY_UNAVAILABLE",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "DEPENDENCY_UNAVAILABLE",
+                  "status": 503,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "DEPENDENCY_UNAVAILABLE",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "PROCESSING_DEADLINE_EXCEEDED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "PROCESSING_DEADLINE_EXCEEDED",
+                  "status": 504,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "PROCESSING_DEADLINE_EXCEEDED",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/syncacademia/referencias/{referenceId}": {
+      "put": {
+        "operationId": "syncacademia_mantener_referencia",
+        "summary": "Mantener referencia documentada con permiso administrativo.",
+        "description": "Interfaz propuesta; no desplegada. Consultar ficha de G1 para condiciones y límites.",
+        "x-delivery-state": "proposed",
+        "x-effect": "write",
+        "x-confirmation-policy": "explicit",
+        "x-permissions": [
+          "syncacademia:admin"
+        ],
+        "x-agent": {
+          "exposed": false,
+          "alias": "syncacademia_mantener_referencia"
+        },
+        "x-initial-timeout-ms": 3000,
+        "parameters": [
+          {
+            "name": "referenceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Deduplicación propuesta de 24 h por identidad, operación y contenido."
+          },
+          {
+            "name": "X-Confirmation-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Referencia de autorización verificable; la presencia de la cabecera no basta."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenceUpsert"
+              },
+              "example": {
+                "expectedVersion": 0,
+                "kind": "resource",
+                "record": {
+                  "resourceId": "resource-example-01",
+                  "kind": "laboratory",
+                  "name": "Laboratorio de ejemplo",
+                  "campus": "Guayana (ejemplo)",
+                  "location": "Ubicación de ejemplo",
+                  "capabilities": [
+                    "software-example"
+                  ],
+                  "weeklyWindows": [
+                    {
+                      "dayOfWeek": 2,
+                      "startLocalTime": "14:00",
+                      "endLocalTime": "16:00",
+                      "timeZone": "America/Caracas"
+                    }
+                  ],
+                  "conditions": [
+                    "Consultar al encargado antes de utilizarlo."
+                  ],
+                  "requiresOnSiteConfirmation": true,
+                  "knownExceptions": [],
+                  "source": {
+                    "sourceId": "src-example-01",
+                    "title": "Documento de ejemplo, no dato real UCAB",
+                    "documentId": "doc-example-01",
+                    "version": 1,
+                    "reviewedAt": "2026-12-06T10:00:00-04:00",
+                    "validFrom": "2026-12-01",
+                    "validUntil": "2027-03-01",
+                    "validationScope": "project_review"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resultado estructurado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ReferenceRecord"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                },
+                "example": {
+                  "data": {
+                    "referenceId": "reference-example-01",
+                    "kind": "resource",
+                    "version": 1,
+                    "updatedAt": "2026-12-06T10:00:00-04:00"
+                  },
+                  "meta": {
+                    "requestId": "req-example-01",
+                    "generatedAt": "2026-12-06T10:00:00-04:00",
+                    "completeness": "complete",
+                    "warnings": [],
+                    "missingFields": []
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_REQUIRED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "AUTHENTICATION_REQUIRED",
+                  "status": 401,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "AUTHENTICATION_REQUIRED",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ACCESS_DENIED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "ACCESS_DENIED",
+                  "status": 403,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "ACCESS_DENIED",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "RESOURCE_NOT_FOUND",
+                  "status": 404,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "RESOURCE_NOT_FOUND",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+                  "status": 409,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "FILE_TOO_LARGE",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "FILE_TOO_LARGE",
+                  "status": 413,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "FILE_TOO_LARGE",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "UNSUPPORTED_FORMAT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "UNSUPPORTED_FORMAT",
+                  "status": 415,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "UNSUPPORTED_FORMAT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_OR_INSUFFICIENT_INPUT",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "INVALID_OR_INSUFFICIENT_INPUT",
+                  "status": 422,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "INVALID_OR_INSUFFICIENT_INPUT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "RATE_LIMITED",
+                  "status": 429,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "RATE_LIMITED",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "DEPENDENCY_UNAVAILABLE",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "DEPENDENCY_UNAVAILABLE",
+                  "status": 503,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "DEPENDENCY_UNAVAILABLE",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "PROCESSING_DEADLINE_EXCEEDED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "PROCESSING_DEADLINE_EXCEEDED",
+                  "status": 504,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "PROCESSING_DEADLINE_EXCEEDED",
+                  "requestId": "req-example-01",
+                  "retryable": true
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "platformBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Credencial verificable de plataforma, no token de Google/Canvas. Mecanismo concreto pendiente."
+      }
+    },
+    "schemas": {
+      "Meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completeness": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "partial"
+            ]
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missingFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "requestId",
+          "generatedAt",
+          "completeness",
+          "warnings",
+          "missingFields"
+        ]
+      },
+      "Problem": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "code": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "retryable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance",
+          "code",
+          "requestId",
+          "retryable"
+        ]
+      },
+      "Source": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sourceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "title": {
+            "type": "string"
+          },
+          "documentId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date"
+          },
+          "validUntil": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "validationScope": {
+            "type": "string",
+            "enum": [
+              "project_review",
+              "institutional_document"
+            ]
+          }
+        },
+        "required": [
+          "sourceId",
+          "title",
+          "documentId",
+          "version",
+          "reviewedAt",
+          "validFrom",
+          "validUntil",
+          "validationScope"
+        ]
+      },
+      "ResultRef": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "import",
+              "academic_load",
+              "reference",
+              "material",
+              "product",
+              "external_publication"
+            ]
+          },
+          "resourceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "url": {
+            "type": "string",
+            "format": "uri-reference"
+          }
+        },
+        "required": [
+          "kind",
+          "resourceId",
+          "url"
+        ]
+      },
+      "Operation": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "processing",
+              "needs_input",
+              "succeeded",
+              "failed"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resultRefs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResultRef"
+            }
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Problem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "operationId",
+          "status",
+          "createdAt",
+          "updatedAt",
+          "expiresAt",
+          "resultRefs",
+          "error"
+        ]
+      },
+      "Accepted": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "processing"
+            ]
+          },
+          "statusUrl": {
+            "type": "string",
+            "format": "uri-reference"
+          }
+        },
+        "required": [
+          "operationId",
+          "status",
+          "statusUrl"
+        ]
+      },
+      "Audience": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "private",
+              "course",
+              "section",
+              "group"
+            ]
+          },
+          "scopeId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "scopeId"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "private"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "scopeId": {
+                  "type": "null"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "scopeId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Page": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "nextCursor"
+        ]
+      },
+      "ConfirmedClass": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subjectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "courseOfferingId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "dayOfWeek": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7
+          },
+          "startLocalTime": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+          },
+          "endLocalTime": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+          },
+          "timeZone": {
+            "type": "string",
+            "const": "America/Caracas"
+          },
+          "startsOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "endsOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "room": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "teacher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "modality": {
+            "type": "string",
+            "enum": [
+              "in_person",
+              "online",
+              "hybrid",
+              "unknown"
+            ]
+          }
+        },
+        "required": [
+          "subjectId",
+          "courseOfferingId",
+          "title",
+          "dayOfWeek",
+          "startLocalTime",
+          "endLocalTime",
+          "timeZone",
+          "startsOn",
+          "endsOn",
+          "room",
+          "teacher",
+          "modality"
+        ]
+      },
+      "DraftClass": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subjectId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "courseOfferingId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "dayOfWeek": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 7
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startLocalTime": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endLocalTime": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timeZone": {
+            "type": "string",
+            "const": "America/Caracas"
+          },
+          "startsOn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endsOn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "room": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "teacher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "modality": {
+            "type": "string",
+            "enum": [
+              "in_person",
+              "online",
+              "hybrid",
+              "unknown"
+            ]
+          }
+        },
+        "required": [
+          "subjectId",
+          "courseOfferingId",
+          "title",
+          "dayOfWeek",
+          "startLocalTime",
+          "endLocalTime",
+          "timeZone",
+          "startsOn",
+          "endsOn",
+          "room",
+          "teacher",
+          "modality"
+        ]
+      },
+      "ImportRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "periodId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "documentId",
+          "periodId"
+        ]
+      },
+      "ImportDraft": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "importId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "periodId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "documentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DraftClass"
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "message"
+              ]
+            }
+          }
+        },
+        "required": [
+          "importId",
+          "version",
+          "periodId",
+          "documentId",
+          "classes",
+          "issues"
+        ]
+      },
+      "ConfirmationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfirmedClass"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "expectedVersion",
+          "classes"
+        ]
+      },
+      "AcademicLoad": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "loadId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "periodId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "confirmedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "loadId",
+          "periodId",
+          "version",
+          "confirmedAt"
+        ]
+      },
+      "ClassOccurrence": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "classId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "subjectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "courseOfferingId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "room": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "teacher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "modality": {
+            "type": "string",
+            "enum": [
+              "in_person",
+              "online",
+              "hybrid",
+              "unknown"
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          }
+        },
+        "required": [
+          "classId",
+          "subjectId",
+          "courseOfferingId",
+          "title",
+          "startAt",
+          "endAt",
+          "room",
+          "teacher",
+          "modality",
+          "source"
+        ]
+      },
+      "Evaluation": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "evaluationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "subjectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "courseOfferingId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "periodId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "title": {
+            "type": "string"
+          },
+          "dueAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "weightPercent": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "cancelled"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          }
+        },
+        "required": [
+          "evaluationId",
+          "subjectId",
+          "courseOfferingId",
+          "periodId",
+          "title",
+          "dueAt",
+          "kind",
+          "weightPercent",
+          "state",
+          "version",
+          "source"
+        ]
+      },
+      "AcademicDate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "academicDateId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "title": {
+            "type": "string"
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "campus": {
+            "type": "string"
+          },
+          "nonTeaching": {
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          }
+        },
+        "required": [
+          "academicDateId",
+          "title",
+          "startAt",
+          "endAt",
+          "campus",
+          "nonTeaching",
+          "source"
+        ]
+      },
+      "Agenda": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "periodId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClassOccurrence"
+            }
+          },
+          "evaluations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Evaluation"
+            }
+          },
+          "academicDates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcademicDate"
+            }
+          }
+        },
+        "required": [
+          "periodId",
+          "classes",
+          "evaluations",
+          "academicDates"
+        ]
+      },
+      "Resource": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "laboratory",
+              "library",
+              "study_room"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "campus": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "weeklyWindows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "dayOfWeek": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 7
+                },
+                "startLocalTime": {
+                  "type": "string",
+                  "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                },
+                "endLocalTime": {
+                  "type": "string",
+                  "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                },
+                "timeZone": {
+                  "type": "string",
+                  "const": "America/Caracas"
+                }
+              },
+              "required": [
+                "dayOfWeek",
+                "startLocalTime",
+                "endLocalTime",
+                "timeZone"
+              ]
+            }
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "requiresOnSiteConfirmation": {
+            "type": "boolean",
+            "const": true
+          },
+          "knownExceptions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "startAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "endAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "startAt",
+                "endAt",
+                "reason"
+              ]
+            }
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          }
+        },
+        "required": [
+          "resourceId",
+          "kind",
+          "name",
+          "campus",
+          "location",
+          "capabilities",
+          "weeklyWindows",
+          "conditions",
+          "requiresOnSiteConfirmation",
+          "knownExceptions",
+          "source"
+        ]
+      },
+      "ResourcePage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Resource"
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/Page"
+          }
+        },
+        "required": [
+          "items",
+          "page"
+        ]
+      },
+      "ReferenceRecord": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "referenceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "resource",
+              "evaluation",
+              "academic_date"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "referenceId",
+          "kind",
+          "version",
+          "updatedAt"
+        ]
+      },
+      "ReferenceUpsert": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "expectedVersion": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "kind": {
+                "type": "string",
+                "const": "resource"
+              },
+              "record": {
+                "$ref": "#/components/schemas/Resource"
+              }
+            },
+            "required": [
+              "expectedVersion",
+              "kind",
+              "record"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "expectedVersion": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "kind": {
+                "type": "string",
+                "const": "evaluation"
+              },
+              "record": {
+                "$ref": "#/components/schemas/Evaluation"
+              }
+            },
+            "required": [
+              "expectedVersion",
+              "kind",
+              "record"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "expectedVersion": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "kind": {
+                "type": "string",
+                "const": "academic_date"
+              },
+              "record": {
+                "$ref": "#/components/schemas/AcademicDate"
+              }
+            },
+            "required": [
+              "expectedVersion",
+              "kind",
+              "record"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "x-limit-status": "Propuesta numérica de diseño, pendiente de ratificación y medición.",
+  "x-input-limits": {
+    "pdfMaxBytes": 20971520,
+    "pdfMaxPages": 100,
+    "agendaMaxDays": 31,
+    "agendaMaxItems": 1000,
+    "extractionMaxSeconds": 120,
+    "reviewExpiryHours": 24
+  }
+}
