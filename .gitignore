@@ -34,4 +34,14 @@ docs/politicas/*
 !docs/politicas/contratos-y-servicios.md
 !docs/politicas/configuracion-github.md
 
+# Public documentation approved for the shared repository.
+!docs/propuesta_de_arquitectura_del_agente_y_stack_tecnol_gico.md
+!docs/CASOS_DE_USO_Y_SERVICIOS.md
+!docs/CONTRATO_MARCO_INTEGRACION_V0_1.md
+!docs/PLANTILLA_CONTRATO_SERVICIO.md
+!docs/BACKLOG_API_GRUPO_1_V0_2.md
+!docs/BACKLOG_CHAT_Y_GRUPO_1_V0_1.md
+!docs/BACKLOG_SYNCACADEMIA_LINEAR_V0_1.md
+!docs/BACKLOG_SYNCNOTES_LINEAR_V0_1.md
+
 .grapify/*
