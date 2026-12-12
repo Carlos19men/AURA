@@ -1,0 +1,175 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MaterialVisibility {
+  PRIVATE
+  SHARED
+}
+
+enum MaterialStatus {
+  ACTIVE
+  ARCHIVED
+  REVOKED
+}
+
+enum MaterialVersionStatus {
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum ContentBlockType {
+  TEXT
+  CODE
+  FORMULA
+  TABLE
+}
+
+enum OperationType {
+  INGEST
+  EXTRACT
+  NORMALIZE
+}
+
+enum OperationStatus {
+  QUEUED
+  PROCESSING
+  SUCCEEDED
+  FAILED
+}
+
+enum SourceType {
+  UPLOAD
+  EXTERNAL_REFERENCE
+}
+
+enum PermissionRole {
+  VIEWER
+}
+
+enum AudienceType {
+  USER
+}
+
+model Owner {
+  id          String               @id @default(uuid()) @db.Uuid
+  externalId  String               @unique @map("external_id")
+  displayName String?              @map("display_name")
+  createdAt   DateTime             @default(now()) @map("created_at")
+  updatedAt   DateTime             @updatedAt @map("updated_at")
+  materials   StudyMaterial[]
+  permissions MaterialPermission[] @relation("PermissionGrantee")
+
+  @@map("owners")
+}
+
+model StudyMaterial {
+  id             String                @id @default(uuid()) @db.Uuid
+  ownerId        String                @map("owner_id") @db.Uuid
+  subjectId      String                @map("subject_id")
+  periodId       String                @map("period_id")
+  title          String
+  visibility     MaterialVisibility    @default(PRIVATE)
+  status         MaterialStatus        @default(ACTIVE)
+  retentionUntil DateTime?             @map("retention_until")
+  createdAt      DateTime              @default(now()) @map("created_at")
+  updatedAt      DateTime              @updatedAt @map("updated_at")
+  owner          Owner                 @relation(fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  versions       MaterialVersion[]
+  operations     ProcessingOperation[]
+  permissions    MaterialPermission[]
+  sources        Source[]
+
+  @@index([ownerId, status])
+  @@index([ownerId, visibility])
+  @@index([subjectId])
+  @@index([periodId])
+  @@map("study_materials")
+}
+
+model MaterialVersion {
+  id            String                @id @default(uuid()) @db.Uuid
+  materialId    String                @map("material_id") @db.Uuid
+  versionNumber Int                   @map("version_number")
+  status        MaterialVersionStatus @default(PROCESSING)
+  checksum      String?
+  createdAt     DateTime              @default(now()) @map("created_at")
+  material      StudyMaterial         @relation(fields: [materialId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  blocks        ContentBlock[]
+  operations    ProcessingOperation[]
+
+  @@unique([materialId, versionNumber])
+  @@index([materialId, status])
+  @@map("material_versions")
+}
+
+model ContentBlock {
+  id            String           @id @default(uuid()) @db.Uuid
+  versionId     String           @map("version_id") @db.Uuid
+  ordinal       Int
+  blockType     ContentBlockType @map("block_type")
+  text          String
+  sourceLocator Json             @map("source_locator") @db.JsonB
+  createdAt     DateTime         @default(now()) @map("created_at")
+  version       MaterialVersion  @relation(fields: [versionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([versionId, ordinal])
+  @@index([versionId, ordinal])
+  @@map("content_blocks")
+}
+
+model ProcessingOperation {
+  id             String           @id @default(uuid()) @db.Uuid
+  materialId     String           @map("material_id") @db.Uuid
+  versionId      String?          @map("version_id") @db.Uuid
+  operationType  OperationType    @map("operation_type")
+  status         OperationStatus  @default(QUEUED)
+  idempotencyKey String?          @unique @map("idempotency_key")
+  errorCode      String?          @map("error_code")
+  errorMessage   String?          @map("error_message")
+  retentionUntil DateTime?        @map("retention_until")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  startedAt      DateTime?        @map("started_at")
+  completedAt    DateTime?        @map("completed_at")
+  material       StudyMaterial    @relation(fields: [materialId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  version        MaterialVersion? @relation(fields: [versionId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([materialId, status])
+  @@index([versionId])
+  @@map("processing_operations")
+}
+
+model MaterialPermission {
+  id         String         @id @default(uuid()) @db.Uuid
+  materialId String         @map("material_id") @db.Uuid
+  granteeId  String         @map("grantee_id") @db.Uuid
+  audience   AudienceType   @default(USER)
+  role       PermissionRole @default(VIEWER)
+  createdAt  DateTime       @default(now()) @map("created_at")
+  material   StudyMaterial  @relation(fields: [materialId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  grantee    Owner          @relation("PermissionGrantee", fields: [granteeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([materialId, granteeId])
+  @@index([granteeId, materialId])
+  @@map("material_permissions")
+}
+
+model Source {
+  id         String        @id @default(uuid()) @db.Uuid
+  materialId String        @map("material_id") @db.Uuid
+  sourceType SourceType    @map("source_type")
+  reference  String?
+  label      String?
+  metadata   Json?
+  createdAt  DateTime      @default(now()) @map("created_at")
+  material   StudyMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([materialId, sourceType])
+  @@map("sources")
+}
