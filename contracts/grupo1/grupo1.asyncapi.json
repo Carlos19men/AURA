@@ -1,0 +1,1366 @@
+{
+  "asyncapi": "3.0.0",
+  "info": {
+    "title": "Eventos propuestos del proveedor Grupo 1",
+    "version": "0.1.1",
+    "description": "Contrato lógico declarado de G1, no integrado. Broker, seguridad y bindings pendientes de plataforma; consumidores G3/G4 son tentativos y deben aprobarse."
+  },
+  "defaultContentType": "application/json",
+  "x-service-ids": [
+    "g1.syncacademia",
+    "g1.syncnotes"
+  ],
+  "x-transport-state": "pending",
+  "channels": {
+    "event_01": {
+      "address": "syncacademia.carga.actualizada.v1",
+      "description": "Canal lógico propuesto; transporte, permisos y bindings pendientes.",
+      "messages": {
+        "event": {
+          "$ref": "#/components/messages/event_01"
+        }
+      }
+    },
+    "event_02": {
+      "address": "syncacademia.evaluacion.actualizada.v1",
+      "description": "Canal lógico propuesto; transporte, permisos y bindings pendientes.",
+      "messages": {
+        "event": {
+          "$ref": "#/components/messages/event_02"
+        }
+      }
+    },
+    "event_03": {
+      "address": "syncacademia.recurso.actualizado.v1",
+      "description": "Canal lógico propuesto; transporte, permisos y bindings pendientes.",
+      "messages": {
+        "event": {
+          "$ref": "#/components/messages/event_03"
+        }
+      }
+    },
+    "event_04": {
+      "address": "syncacademia.calendario.actualizado.v1",
+      "description": "Canal lógico propuesto; transporte, permisos y bindings pendientes.",
+      "messages": {
+        "event": {
+          "$ref": "#/components/messages/event_04"
+        }
+      }
+    },
+    "event_05": {
+      "address": "syncnotes.material.indexado.v1",
+      "description": "Canal lógico propuesto; transporte, permisos y bindings pendientes.",
+      "messages": {
+        "event": {
+          "$ref": "#/components/messages/event_05"
+        }
+      }
+    },
+    "event_06": {
+      "address": "syncnotes.material.audiencia-actualizada.v1",
+      "description": "Canal lógico propuesto; transporte, permisos y bindings pendientes.",
+      "messages": {
+        "event": {
+          "$ref": "#/components/messages/event_06"
+        }
+      }
+    },
+    "event_07": {
+      "address": "syncnotes.material.retirado.v1",
+      "description": "Canal lógico propuesto; transporte, permisos y bindings pendientes.",
+      "messages": {
+        "event": {
+          "$ref": "#/components/messages/event_07"
+        }
+      }
+    },
+    "event_08": {
+      "address": "syncnotes.guia.generada.v1",
+      "description": "Canal lógico propuesto; transporte, permisos y bindings pendientes.",
+      "messages": {
+        "event": {
+          "$ref": "#/components/messages/event_08"
+        }
+      }
+    },
+    "event_09": {
+      "address": "syncnotes.transcripcion.completada.v1",
+      "description": "Canal lógico propuesto; transporte, permisos y bindings pendientes.",
+      "messages": {
+        "event": {
+          "$ref": "#/components/messages/event_09"
+        }
+      }
+    },
+    "event_10": {
+      "address": "syncnotes.publicacion.completada.v1",
+      "description": "Canal lógico propuesto; transporte, permisos y bindings pendientes.",
+      "messages": {
+        "event": {
+          "$ref": "#/components/messages/event_10"
+        }
+      }
+    },
+    "event_11": {
+      "address": "comunidades.pertenencia.actualizada.v1",
+      "description": "Canal lógico propuesto; transporte, permisos y bindings pendientes.",
+      "messages": {
+        "event": {
+          "$ref": "#/components/messages/event_11"
+        }
+      }
+    }
+  },
+  "operations": {
+    "publish_event_01": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/event_01"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/event_01/messages/event"
+        }
+      ],
+      "x-contract-state": "proposed"
+    },
+    "publish_event_02": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/event_02"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/event_02/messages/event"
+        }
+      ],
+      "x-contract-state": "proposed"
+    },
+    "publish_event_03": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/event_03"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/event_03/messages/event"
+        }
+      ],
+      "x-contract-state": "proposed"
+    },
+    "publish_event_04": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/event_04"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/event_04/messages/event"
+        }
+      ],
+      "x-contract-state": "proposed"
+    },
+    "publish_event_05": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/event_05"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/event_05/messages/event"
+        }
+      ],
+      "x-contract-state": "proposed"
+    },
+    "publish_event_06": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/event_06"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/event_06/messages/event"
+        }
+      ],
+      "x-contract-state": "proposed"
+    },
+    "publish_event_07": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/event_07"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/event_07/messages/event"
+        }
+      ],
+      "x-contract-state": "proposed"
+    },
+    "publish_event_08": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/event_08"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/event_08/messages/event"
+        }
+      ],
+      "x-contract-state": "proposed"
+    },
+    "publish_event_09": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/event_09"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/event_09/messages/event"
+        }
+      ],
+      "x-contract-state": "proposed"
+    },
+    "publish_event_10": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/event_10"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/event_10/messages/event"
+        }
+      ],
+      "x-contract-state": "reserved"
+    },
+    "consume_event_11": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/event_11"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/event_11/messages/event"
+        }
+      ],
+      "x-contract-state": "reserved"
+    }
+  },
+  "components": {
+    "messages": {
+      "event_01": {
+        "name": "syncacademia.carga.actualizada.v1",
+        "title": "Carga confirmada por el estudiante y persistida.",
+        "contentType": "application/json",
+        "payload": {
+          "$ref": "#/components/schemas/event_01"
+        },
+        "correlationId": {
+          "location": "$message.payload#/correlationId"
+        },
+        "examples": [
+          {
+            "name": "Ejemplo sintético",
+            "payload": {
+              "eventId": "event-example-1",
+              "type": "syncacademia.carga.actualizada.v1",
+              "producer": "g1.syncacademia",
+              "occurredAt": "2026-12-06T10:00:00-04:00",
+              "schemaVersion": 1,
+              "resourceId": "resource-example-01",
+              "resourceVersion": 1,
+              "correlationId": "req-example-01",
+              "data": {
+                "ownerId": null,
+                "operationId": "op-example-01"
+              }
+            }
+          }
+        ]
+      },
+      "event_02": {
+        "name": "syncacademia.evaluacion.actualizada.v1",
+        "title": "Referencia de evaluación registrada o corregida.",
+        "contentType": "application/json",
+        "payload": {
+          "$ref": "#/components/schemas/event_02"
+        },
+        "correlationId": {
+          "location": "$message.payload#/correlationId"
+        },
+        "examples": [
+          {
+            "name": "Ejemplo sintético",
+            "payload": {
+              "eventId": "event-example-2",
+              "type": "syncacademia.evaluacion.actualizada.v1",
+              "producer": "g1.syncacademia",
+              "occurredAt": "2026-12-06T10:00:00-04:00",
+              "schemaVersion": 1,
+              "resourceId": "resource-example-01",
+              "resourceVersion": 1,
+              "correlationId": "req-example-01",
+              "data": {
+                "ownerId": null,
+                "operationId": "op-example-01"
+              }
+            }
+          }
+        ]
+      },
+      "event_03": {
+        "name": "syncacademia.recurso.actualizado.v1",
+        "title": "Ficha de espacio de referencia registrada o corregida.",
+        "contentType": "application/json",
+        "payload": {
+          "$ref": "#/components/schemas/event_03"
+        },
+        "correlationId": {
+          "location": "$message.payload#/correlationId"
+        },
+        "examples": [
+          {
+            "name": "Ejemplo sintético",
+            "payload": {
+              "eventId": "event-example-3",
+              "type": "syncacademia.recurso.actualizado.v1",
+              "producer": "g1.syncacademia",
+              "occurredAt": "2026-12-06T10:00:00-04:00",
+              "schemaVersion": 1,
+              "resourceId": "resource-example-01",
+              "resourceVersion": 1,
+              "correlationId": "req-example-01",
+              "data": {
+                "ownerId": null,
+                "operationId": "op-example-01"
+              }
+            }
+          }
+        ]
+      },
+      "event_04": {
+        "name": "syncacademia.calendario.actualizado.v1",
+        "title": "Referencia de calendario académico registrada o corregida.",
+        "contentType": "application/json",
+        "payload": {
+          "$ref": "#/components/schemas/event_04"
+        },
+        "correlationId": {
+          "location": "$message.payload#/correlationId"
+        },
+        "examples": [
+          {
+            "name": "Ejemplo sintético",
+            "payload": {
+              "eventId": "event-example-4",
+              "type": "syncacademia.calendario.actualizado.v1",
+              "producer": "g1.syncacademia",
+              "occurredAt": "2026-12-06T10:00:00-04:00",
+              "schemaVersion": 1,
+              "resourceId": "resource-example-01",
+              "resourceVersion": 1,
+              "correlationId": "req-example-01",
+              "data": {
+                "ownerId": null,
+                "operationId": "op-example-01"
+              }
+            }
+          }
+        ]
+      },
+      "event_05": {
+        "name": "syncnotes.material.indexado.v1",
+        "title": "Material procesado y recuperable con autorización.",
+        "contentType": "application/json",
+        "payload": {
+          "$ref": "#/components/schemas/event_05"
+        },
+        "correlationId": {
+          "location": "$message.payload#/correlationId"
+        },
+        "examples": [
+          {
+            "name": "Ejemplo sintético",
+            "payload": {
+              "eventId": "event-example-5",
+              "type": "syncnotes.material.indexado.v1",
+              "producer": "g1.syncnotes",
+              "occurredAt": "2026-12-06T10:00:00-04:00",
+              "schemaVersion": 1,
+              "resourceId": "resource-example-01",
+              "resourceVersion": 1,
+              "correlationId": "req-example-01",
+              "data": {
+                "ownerId": "student-example-01",
+                "operationId": "op-example-01"
+              }
+            }
+          }
+        ]
+      },
+      "event_06": {
+        "name": "syncnotes.material.audiencia-actualizada.v1",
+        "title": "Cambio confirmado de audiencia; no distribución de contenido.",
+        "contentType": "application/json",
+        "payload": {
+          "$ref": "#/components/schemas/event_06"
+        },
+        "correlationId": {
+          "location": "$message.payload#/correlationId"
+        },
+        "examples": [
+          {
+            "name": "Ejemplo sintético",
+            "payload": {
+              "eventId": "event-example-6",
+              "type": "syncnotes.material.audiencia-actualizada.v1",
+              "producer": "g1.syncnotes",
+              "occurredAt": "2026-12-06T10:00:00-04:00",
+              "schemaVersion": 1,
+              "resourceId": "resource-example-01",
+              "resourceVersion": 1,
+              "correlationId": "req-example-01",
+              "data": {
+                "ownerId": "student-example-01",
+                "operationId": "op-example-01"
+              }
+            }
+          }
+        ]
+      },
+      "event_07": {
+        "name": "syncnotes.material.retirado.v1",
+        "title": "Retirada lógica con denegación de accesos nuevos.",
+        "contentType": "application/json",
+        "payload": {
+          "$ref": "#/components/schemas/event_07"
+        },
+        "correlationId": {
+          "location": "$message.payload#/correlationId"
+        },
+        "examples": [
+          {
+            "name": "Ejemplo sintético",
+            "payload": {
+              "eventId": "event-example-7",
+              "type": "syncnotes.material.retirado.v1",
+              "producer": "g1.syncnotes",
+              "occurredAt": "2026-12-06T10:00:00-04:00",
+              "schemaVersion": 1,
+              "resourceId": "resource-example-01",
+              "resourceVersion": 1,
+              "correlationId": "req-example-01",
+              "data": {
+                "ownerId": "student-example-01",
+                "operationId": "op-example-01"
+              }
+            }
+          }
+        ]
+      },
+      "event_08": {
+        "name": "syncnotes.guia.generada.v1",
+        "title": "Guía privada disponible con restricciones de fuentes.",
+        "contentType": "application/json",
+        "payload": {
+          "$ref": "#/components/schemas/event_08"
+        },
+        "correlationId": {
+          "location": "$message.payload#/correlationId"
+        },
+        "examples": [
+          {
+            "name": "Ejemplo sintético",
+            "payload": {
+              "eventId": "event-example-8",
+              "type": "syncnotes.guia.generada.v1",
+              "producer": "g1.syncnotes",
+              "occurredAt": "2026-12-06T10:00:00-04:00",
+              "schemaVersion": 1,
+              "resourceId": "resource-example-01",
+              "resourceVersion": 1,
+              "correlationId": "req-example-01",
+              "data": {
+                "ownerId": "student-example-01",
+                "operationId": "op-example-01"
+              }
+            }
+          }
+        ]
+      },
+      "event_09": {
+        "name": "syncnotes.transcripcion.completada.v1",
+        "title": "Transcripción disponible para propietario autorizado.",
+        "contentType": "application/json",
+        "payload": {
+          "$ref": "#/components/schemas/event_09"
+        },
+        "correlationId": {
+          "location": "$message.payload#/correlationId"
+        },
+        "examples": [
+          {
+            "name": "Ejemplo sintético",
+            "payload": {
+              "eventId": "event-example-9",
+              "type": "syncnotes.transcripcion.completada.v1",
+              "producer": "g1.syncnotes",
+              "occurredAt": "2026-12-06T10:00:00-04:00",
+              "schemaVersion": 1,
+              "resourceId": "resource-example-01",
+              "resourceVersion": 1,
+              "correlationId": "req-example-01",
+              "data": {
+                "ownerId": "student-example-01",
+                "operationId": "op-example-01"
+              }
+            }
+          }
+        ]
+      },
+      "event_10": {
+        "name": "syncnotes.publicacion.completada.v1",
+        "title": "Publicación externa confirmada; capacidad reservada.",
+        "contentType": "application/json",
+        "payload": {
+          "$ref": "#/components/schemas/event_10"
+        },
+        "correlationId": {
+          "location": "$message.payload#/correlationId"
+        },
+        "examples": [
+          {
+            "name": "Ejemplo sintético",
+            "payload": {
+              "eventId": "event-example-10",
+              "type": "syncnotes.publicacion.completada.v1",
+              "producer": "g1.syncnotes",
+              "occurredAt": "2026-12-06T10:00:00-04:00",
+              "schemaVersion": 1,
+              "resourceId": "resource-example-01",
+              "resourceVersion": 1,
+              "correlationId": "req-example-01",
+              "data": {
+                "ownerId": "student-example-01",
+                "operationId": "op-example-01"
+              }
+            }
+          }
+        ]
+      },
+      "event_11": {
+        "name": "comunidades.pertenencia.actualizada.v1",
+        "title": "Dependencia propuesta para invalidación de permisos; pendiente de G4.",
+        "contentType": "application/json",
+        "payload": {
+          "$ref": "#/components/schemas/event_11"
+        },
+        "correlationId": {
+          "location": "$message.payload#/correlationId"
+        },
+        "examples": [
+          {
+            "name": "Ejemplo sintético",
+            "payload": {
+              "eventId": "event-example-11",
+              "type": "comunidades.pertenencia.actualizada.v1",
+              "producer": "g4.comunidades",
+              "occurredAt": "2026-12-06T10:00:00-04:00",
+              "schemaVersion": 1,
+              "resourceId": "resource-example-01",
+              "resourceVersion": 1,
+              "correlationId": "req-example-01",
+              "data": {
+                "ownerId": "student-example-01",
+                "operationId": "op-example-01"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "schemas": {
+      "event_01": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "const": "syncacademia.carga.actualizada.v1"
+          },
+          "producer": {
+            "type": "string",
+            "const": "g1.syncacademia"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1
+          },
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resourceVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ownerId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operationId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ownerId",
+              "operationId"
+            ]
+          }
+        },
+        "required": [
+          "eventId",
+          "type",
+          "producer",
+          "occurredAt",
+          "schemaVersion",
+          "resourceId",
+          "resourceVersion",
+          "correlationId",
+          "data"
+        ]
+      },
+      "event_02": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "const": "syncacademia.evaluacion.actualizada.v1"
+          },
+          "producer": {
+            "type": "string",
+            "const": "g1.syncacademia"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1
+          },
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resourceVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ownerId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operationId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ownerId",
+              "operationId"
+            ]
+          }
+        },
+        "required": [
+          "eventId",
+          "type",
+          "producer",
+          "occurredAt",
+          "schemaVersion",
+          "resourceId",
+          "resourceVersion",
+          "correlationId",
+          "data"
+        ]
+      },
+      "event_03": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "const": "syncacademia.recurso.actualizado.v1"
+          },
+          "producer": {
+            "type": "string",
+            "const": "g1.syncacademia"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1
+          },
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resourceVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ownerId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operationId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ownerId",
+              "operationId"
+            ]
+          }
+        },
+        "required": [
+          "eventId",
+          "type",
+          "producer",
+          "occurredAt",
+          "schemaVersion",
+          "resourceId",
+          "resourceVersion",
+          "correlationId",
+          "data"
+        ]
+      },
+      "event_04": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "const": "syncacademia.calendario.actualizado.v1"
+          },
+          "producer": {
+            "type": "string",
+            "const": "g1.syncacademia"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1
+          },
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resourceVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ownerId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operationId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ownerId",
+              "operationId"
+            ]
+          }
+        },
+        "required": [
+          "eventId",
+          "type",
+          "producer",
+          "occurredAt",
+          "schemaVersion",
+          "resourceId",
+          "resourceVersion",
+          "correlationId",
+          "data"
+        ]
+      },
+      "event_05": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "const": "syncnotes.material.indexado.v1"
+          },
+          "producer": {
+            "type": "string",
+            "const": "g1.syncnotes"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1
+          },
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resourceVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ownerId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operationId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ownerId",
+              "operationId"
+            ]
+          }
+        },
+        "required": [
+          "eventId",
+          "type",
+          "producer",
+          "occurredAt",
+          "schemaVersion",
+          "resourceId",
+          "resourceVersion",
+          "correlationId",
+          "data"
+        ]
+      },
+      "event_06": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "const": "syncnotes.material.audiencia-actualizada.v1"
+          },
+          "producer": {
+            "type": "string",
+            "const": "g1.syncnotes"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1
+          },
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resourceVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ownerId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operationId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ownerId",
+              "operationId"
+            ]
+          }
+        },
+        "required": [
+          "eventId",
+          "type",
+          "producer",
+          "occurredAt",
+          "schemaVersion",
+          "resourceId",
+          "resourceVersion",
+          "correlationId",
+          "data"
+        ]
+      },
+      "event_07": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "const": "syncnotes.material.retirado.v1"
+          },
+          "producer": {
+            "type": "string",
+            "const": "g1.syncnotes"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1
+          },
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resourceVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ownerId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operationId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ownerId",
+              "operationId"
+            ]
+          }
+        },
+        "required": [
+          "eventId",
+          "type",
+          "producer",
+          "occurredAt",
+          "schemaVersion",
+          "resourceId",
+          "resourceVersion",
+          "correlationId",
+          "data"
+        ]
+      },
+      "event_08": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "const": "syncnotes.guia.generada.v1"
+          },
+          "producer": {
+            "type": "string",
+            "const": "g1.syncnotes"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1
+          },
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resourceVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ownerId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operationId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ownerId",
+              "operationId"
+            ]
+          }
+        },
+        "required": [
+          "eventId",
+          "type",
+          "producer",
+          "occurredAt",
+          "schemaVersion",
+          "resourceId",
+          "resourceVersion",
+          "correlationId",
+          "data"
+        ]
+      },
+      "event_09": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "const": "syncnotes.transcripcion.completada.v1"
+          },
+          "producer": {
+            "type": "string",
+            "const": "g1.syncnotes"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1
+          },
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resourceVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ownerId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operationId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ownerId",
+              "operationId"
+            ]
+          }
+        },
+        "required": [
+          "eventId",
+          "type",
+          "producer",
+          "occurredAt",
+          "schemaVersion",
+          "resourceId",
+          "resourceVersion",
+          "correlationId",
+          "data"
+        ]
+      },
+      "event_10": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "const": "syncnotes.publicacion.completada.v1"
+          },
+          "producer": {
+            "type": "string",
+            "const": "g1.syncnotes"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1
+          },
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resourceVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ownerId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operationId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ownerId",
+              "operationId"
+            ]
+          }
+        },
+        "required": [
+          "eventId",
+          "type",
+          "producer",
+          "occurredAt",
+          "schemaVersion",
+          "resourceId",
+          "resourceVersion",
+          "correlationId",
+          "data"
+        ]
+      },
+      "event_11": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "const": "comunidades.pertenencia.actualizada.v1"
+          },
+          "producer": {
+            "type": "string",
+            "const": "g4.comunidades"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1
+          },
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resourceVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ownerId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operationId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ownerId",
+              "operationId"
+            ]
+          }
+        },
+        "required": [
+          "eventId",
+          "type",
+          "producer",
+          "occurredAt",
+          "schemaVersion",
+          "resourceId",
+          "resourceVersion",
+          "correlationId",
+          "data"
+        ]
+      }
+    }
+  }
+}

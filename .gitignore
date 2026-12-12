@@ -33,3 +33,5 @@ docs/*
 docs/politicas/*
 !docs/politicas/contratos-y-servicios.md
 !docs/politicas/configuracion-github.md
+
+.grapify/
