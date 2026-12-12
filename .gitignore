@@ -25,5 +25,11 @@ uploads/
 Thumbs.db
 
 
-!.docs/politicas/*
-docs/
+# Keep planning drafts local; explicitly share the current team guides.
+docs/*
+!docs/CONTRIBUTING.md
+!docs/desarrollo-local.md
+!docs/politicas/
+docs/politicas/*
+!docs/politicas/contratos-y-servicios.md
+!docs/politicas/configuracion-github.md
