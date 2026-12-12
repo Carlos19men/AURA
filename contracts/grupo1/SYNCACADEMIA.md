@@ -1,6 +1,6 @@
 # Ficha de proveedor: g1.syncacademia
 
-**Versión:** 0.1.1 - interfaz declarada de G1, no implementada.  
+**Versión:** 0.1.3 - interfaz declarada de G1, Canvas diferido, no implementada.  
 **Marco:** [contrato común](../../CONTRATO_MARCO_INTEGRACION_V0_1.md). **Resumen:** [respuesta G1](../../RESPUESTA_CONTRATO_GRUPO_1.md).
 
 ## 1. Identificación
@@ -17,7 +17,7 @@
 
 ## 2. Oferta y límites
 
-Se propone importar horarios PDF, confirmar carga personal, consultar clases/evaluaciones y fechas académicas, consultar recursos orientativos y mantener referencias mediante administración. Las referencias de evaluación y calendario se cargan estructuradas con respaldo documental; no se presentan como extracción automática de Canvas.
+Se propone importar horarios PDF, aceptar PDF escaneados mediante OCR, confirmar carga personal, consultar clases/evaluaciones y fechas académicas, consultar recursos orientativos y mantener referencias mediante administración. La sincronización con Canvas se conserva como integración futura condicionada a autorización institucional; no es una dependencia prioritaria del MVP. Las referencias de evaluación y calendario se cargan estructuradas con respaldo documental.
 
 G1 mantiene carga personal, referencias, versiones, procedencia y resultados de extracción. El estudiante confirma su carga; el administrador corrige referencias. Una corrección personal no actualiza la fuente de otros estudiantes. La política avanzada de excepciones personales frente a nuevas importaciones queda reservada: confirmar una nueva carga sustituye la carga personal anterior del mismo período, con aviso y confirmación.
 
@@ -35,7 +35,7 @@ académicos compartidos, los campos mínimos de planificación y los bindings de
 broker quedan pendientes de acuerdo con G3 y plataforma. Hasta entonces, las
 operaciones de G1 pueden probarse con datos sintéticos o dobles etiquetados.
 
-Secretaría, Canvas, Google Calendar y extracción de planes se conservan como ampliaciones condicionadas a acceso y contratos específicos. No hay reservas reales de laboratorio/biblioteca. Las excepciones desconocidas quedan fuera de cobertura y se avisa al estudiante.
+Secretaría, Google Calendar, Canvas y extracción de planes se conservan como ampliaciones condicionadas a acceso y contratos específicos. Canvas requiere OAuth, permisos y endpoints disponibles en la instancia institucional, por lo que queda fuera de la ruta prioritaria del MVP. La carga PDF y los datos semilla administrados por G1 son la fuente inicial. No hay reservas reales de laboratorio/biblioteca. Las excepciones desconocidas quedan fuera de cobertura y se avisa al estudiante.
 
 ## 3. Operaciones declaradas
 
@@ -78,7 +78,7 @@ Todas las escrituras incluyen Idempotency-Key. La confirmación y administració
 
 ## 4. Archivos y conservación
 
-Propuesta: PDF de hasta 20 MiB y 100 páginas; sin contraseña; texto u OCR cuando se soporte. Archivo ilegible/corrupto devuelve error de procesamiento, no una carga vacía válida. OCR y exactitud necesitan corpus de prueba.
+Propuesta aprobada para el MVP: PDF de hasta 20 MiB y 100 páginas; sin contraseña; texto u OCR. Archivo ilegible/corrupto devuelve error de procesamiento, no una carga vacía válida. Canvas queda reservado para una fase posterior y se implementará mediante un adaptador cuando exista autorización institucional.
 
 G1 accede por documentId con permiso acotado; no recibe una URL arbitraria ni credenciales en el mensaje del chat. Copias temporales del original: purga en 24 h después de estado terminal; extracción pendiente: hasta su vencimiento de 24 h; estado/resultados de operación: 7 días; carga confirmada: hasta fin de período +30 días; referencias activas: durante su vigencia. Son propuestas de retención, requieren acuerdo con almacenamiento común y política del proyecto.
 

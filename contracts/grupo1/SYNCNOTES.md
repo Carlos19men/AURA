@@ -1,6 +1,6 @@
 # Ficha de proveedor: g1.syncnotes
 
-**Versión:** 0.1.1 - interfaz declarada de G1, no implementada.  
+**Versión:** 0.1.3 - interfaz declarada de G1, alcance MVP aprobado, no implementada.  
 **Marco:** [contrato común](../../CONTRATO_MARCO_INTEGRACION_V0_1.md). **Resumen:** [respuesta G1](../../RESPUESTA_CONTRATO_GRUPO_1.md).
 
 ## 1. Identificación
@@ -17,11 +17,11 @@
 
 ## 2. Oferta y límites
 
-Se propone incorporación privada, listado y consulta de material; compartir por curso/sección/grupo; retirar acceso; generar guía; transcribir/sintetizar grabación. Publicar productos en Notion/Google Docs se documenta como reservado. La incorporación desde esos proveedores exige conexión autorizada y queda condicionada a su habilitación; PDF adjunto es una entrada adicional propuesta, no sustitución silenciosa de RF-15.
+Se propone incorporación privada, listado y consulta de material; compartir por curso/sección/grupo; retirar acceso; generar guía; transcribir/sintetizar grabación. Para el MVP se aceptan PDF digitales, PDF escaneados mediante OCR y archivos Excel `.xlsx`; el soporte `.xls` queda reservado salvo compatibilidad demostrada. Todo material comienza privado. Publicar productos en Notion/Google Docs se documenta como reservado. La incorporación desde esos proveedores exige conexión autorizada y queda condicionada a su habilitación; PDF y Excel adjuntos son entradas autorizadas mediante `documentId`.
 
 G1 mantiene material, fragmentos, autoría, ámbito, fuente, versiones, consultas y productos. Un proveedor de pertenencias acordado mantiene quién integra curso/sección/grupo; G4 es la contraparte propuesta, no una dependencia que este documento imponga unilateralmente. Una lectura autorizada no concede por sí sola derecho a republicar el aporte de otra persona.
 
-La oferta no incluye directorio paralelo de grupos ni acceso universal a cualquier apunte. Revocar material bloquea nuevas consultas y los productos internos que dependan de él; no se promete borrar automáticamente copias ya publicadas fuera de la plataforma.
+La oferta no incluye directorio paralelo de grupos ni acceso universal a cualquier apunte. Revocar material bloquea nuevas consultas y los productos internos que dependan de él; no se promete borrar automáticamente copias ya publicadas fuera de la plataforma. Los metadatos mínimos son `documentId`, `ownerId`, `fileName`, `fileType`, `fileSize`, `courseId`, `academicPeriodId`, `materialType`, `visibility`, `source` y `createdAt`.
 
 ## 3. Operaciones declaradas
 

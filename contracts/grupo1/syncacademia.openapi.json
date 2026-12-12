@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Contrato G1 - SyncAcademia",
-    "version": "0.1.1",
+    "version": "0.1.3",
     "description": "Interfaz declarada de G1. No integrable ni verificada; identidad, entorno, límites ratificados y consumidores se coordinan antes de conexión real."
   },
   "x-service-id": "g1.syncacademia",
@@ -14,6 +14,38 @@
     }
   ],
   "paths": {
+    "/api/v1/syncacademia/integraciones/canvas/sincronizacion": {
+      "post": {
+        "operationId": "syncacademia_sincronizar_canvas",
+        "summary": "Sincronizar datos académicos autorizados desde Canvas.",
+        "description": "Inicia una sincronización asíncrona de cursos, materias y secciones. Requiere OAuth y permisos institucionales verificados; no recibe tokens ni URLs arbitrarias.",
+        "x-delivery-state": "deferred",
+        "x-effect": "private_processing",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": ["syncacademia:write"],
+        "x-agent": {"exposed": false, "alias": "syncacademia_sincronizar_canvas"},
+        "parameters": [{"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/CanvasSyncRequest"},
+              "example": {"periodId": "period-example-01", "connectionId": "canvas-connection-example-01"}
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Sincronización aceptada; consultar el estado mediante operationId.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AcceptedEnvelope"}}}
+          },
+          "401": {"description": "Identidad o autorización OAuth ausente."},
+          "403": {"description": "La conexión no tiene permisos suficientes en Canvas."},
+          "409": {"description": "Otra sincronización con la misma clave está en conflicto."},
+          "503": {"description": "Canvas no disponible."}
+        }
+      }
+    },
     "/api/v1/syncacademia/importaciones/horario": {
       "post": {
         "operationId": "syncacademia_importar_horario",
@@ -2715,6 +2747,24 @@
           "error"
         ]
       },
+      "CanvasSyncRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "periodId": {"type": "string", "minLength": 1, "maxLength": 128},
+          "connectionId": {"type": "string", "minLength": 1, "maxLength": 128}
+        },
+        "required": ["periodId", "connectionId"]
+      },
+      "AcceptedEnvelope": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "data": {"$ref": "#/components/schemas/Accepted"},
+          "meta": {"$ref": "#/components/schemas/Meta"}
+        },
+        "required": ["data", "meta"]
+      },
       "Accepted": {
         "type": "object",
         "additionalProperties": false,
@@ -3654,7 +3704,12 @@
       }
     }
   },
-  "x-limit-status": "Propuesta numérica de diseño, pendiente de ratificación y medición.",
+  "x-integration-state": "declared",
+  "x-mvp-decisions": {
+    "canvas": {"included": true, "priority": "deferred", "mvpCritical": false, "owner": "syncacademia", "purpose": "Sincronizar cursos, materias y secciones autorizadas del estudiante cuando exista autorización institucional.", "mode": "asynchronous", "requires": ["OAuth", "institutional permissions", "verified Canvas endpoint"], "fallbacks": ["student PDF", "admin seed data"]},
+    "resources": {"laboratories": "admin_seed", "library": "admin_seed", "ordinaryScheduleOnly": true, "requiresOnSiteConfirmation": true}
+  },
+  "x-limit-status": "Approved initial limits for MVP; measure and adjust after corpus testing.",
   "x-input-limits": {
     "pdfMaxBytes": 20971520,
     "pdfMaxPages": 100,

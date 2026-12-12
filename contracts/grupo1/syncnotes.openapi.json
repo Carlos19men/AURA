@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Contrato G1 - SyncNotes",
-    "version": "0.1.1",
+    "version": "0.1.3",
     "description": "Interfaz declarada de G1. No integrable ni verificada; identidad, entorno, límites ratificados y consumidores se coordinan antes de conexión real."
   },
   "x-service-id": "g1.syncnotes",
@@ -4602,7 +4602,16 @@
       }
     }
   },
-  "x-limit-status": "Propuesta numérica de diseño, pendiente de ratificación y medición.",
+  "x-integration-state": "declared",
+  "x-mvp-decisions": {
+    "visibilityDefault": "private",
+    "acceptedFiles": ["application/pdf", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+    "pdf": {"digitalText": true, "ocr": true, "passwordProtected": false},
+    "excel": {"xlsx": true, "xls": "deferred", "macros": false, "recalculateFormulas": false, "preserveSheetAndRange": true},
+    "minimumFileSizeBytes": 1024,
+    "maximumFileSizeBytes": 26214400
+  },
+  "x-limit-status": "Approved initial limits for MVP; measure and adjust after corpus testing.",
   "x-input-limits": {
     "pdfMaxBytes": 20971520,
     "pdfMaxPages": 100,
@@ -4613,7 +4622,8 @@
     "audioProcessingMaxSeconds": 1800
   },
   "x-source-capabilities": {
-    "upload_pdf": "proposed",
+    "upload_pdf": "mvp",
+    "upload_xlsx": "mvp",
     "google_docs": "conditional_on_real_authorization",
     "notion": "conditional_on_real_authorization",
     "audio_mp3_m4a_wav": "proposed",
