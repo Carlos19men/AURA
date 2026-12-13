@@ -9,6 +9,8 @@ import {
 } from './import-worker.service.js';
 import { PdfExtractionService } from './pdf-extraction.service.js';
 import { SYNCNOTES_PDF_DOCUMENT_READER } from './pdf-extraction.types.js';
+import { XlsxExtractionService } from './xlsx-extraction.service.js';
+import { SYNCNOTES_XLSX_DOCUMENT_READER } from './xlsx-extraction.types.js';
 
 @Module({
   controllers: [SyncnotesController],
@@ -25,12 +27,18 @@ import { SYNCNOTES_PDF_DOCUMENT_READER } from './pdf-extraction.types.js';
       useValue: undefined,
     },
     PdfExtractionService,
+    {
+      provide: SYNCNOTES_XLSX_DOCUMENT_READER,
+      useValue: undefined,
+    },
+    XlsxExtractionService,
   ],
   exports: [
     SyncnotesService,
     PrismaService,
     SyncnotesImportWorker,
     PdfExtractionService,
+    XlsxExtractionService,
   ],
 })
 export class SyncnotesModule {}
