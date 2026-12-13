@@ -7,6 +7,8 @@ import {
   SyncnotesImportWorker,
   defaultExecuteImportJob,
 } from './import-worker.service.js';
+import { PdfExtractionService } from './pdf-extraction.service.js';
+import { SYNCNOTES_PDF_DOCUMENT_READER } from './pdf-extraction.types.js';
 
 @Module({
   controllers: [SyncnotesController],
@@ -18,7 +20,17 @@ import {
       useValue: { execute: defaultExecuteImportJob },
     },
     SyncnotesImportWorker,
+    {
+      provide: SYNCNOTES_PDF_DOCUMENT_READER,
+      useValue: undefined,
+    },
+    PdfExtractionService,
   ],
-  exports: [SyncnotesService, PrismaService, SyncnotesImportWorker],
+  exports: [
+    SyncnotesService,
+    PrismaService,
+    SyncnotesImportWorker,
+    PdfExtractionService,
+  ],
 })
 export class SyncnotesModule {}
