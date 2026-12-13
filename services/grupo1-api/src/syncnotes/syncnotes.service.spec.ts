@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { PrismaService } from './prisma.service.js';
 import { SyncnotesService } from './syncnotes.service.js';
 
 describe('SyncnotesService', () => {
@@ -8,7 +9,7 @@ describe('SyncnotesService', () => {
   beforeEach(async () => {
     delete process.env.SYNCNOTES_SERVICE_NAME;
     const moduleFixture: TestingModule = await Test.createTestingModule({
-      providers: [SyncnotesService],
+      providers: [SyncnotesService, PrismaService],
     }).compile();
 
     service = moduleFixture.get(SyncnotesService);
