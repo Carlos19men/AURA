@@ -3,22 +3,11 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
-  UnprocessableEntityException,
-  UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from './prisma.service.js';
-import {
-  ImportMaterialDto,
-  SYNCNOTES_IMPORT_PURPOSES,
-} from './dto/import-material.dto.js';
-
-const PDF_MEDIA_TYPES = new Set(['application/pdf', 'pdf', '.pdf']);
-const XLSX_MEDIA_TYPES = new Set([
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'xlsx',
-  '.xlsx',
-]);
+import { ImportMaterialDto } from './dto/import-material.dto.js';
+import { validateImportMaterialInput } from './import-validation.js';
 
 @Injectable()
 export class SyncnotesService {
@@ -33,38 +22,12 @@ export class SyncnotesService {
   }
 
   async importMaterial(dto: ImportMaterialDto) {
-    this.validateRequiredText(dto.documentId, 'documentId');
-    this.validateRequiredText(dto.ownerId, 'ownerId');
-    this.validateRequiredText(dto.subjectId, 'subjectId');
-    this.validateRequiredText(dto.periodId, 'periodId');
-    this.validateRequiredText(dto.purpose, 'purpose');
+    const validated = validateImportMaterialInput(dto);
 
-    if (this.isArbitraryUrl(dto.documentId)) {
-      throw new UnprocessableEntityException({
-        code: 'INVALID_DOCUMENT_REFERENCE',
-        message: 'documentId must be a document reference, not a URL',
-      });
-    }
-
-    if (!SYNCNOTES_IMPORT_PURPOSES.includes(dto.purpose as never)) {
-      throw new UnprocessableEntityException({
-        code: 'INVALID_PURPOSE',
-        message: 'The import purpose is not supported',
-      });
-    }
-
-    const format = this.resolveFormat(dto.mediaType, dto.extension);
-    if (!format) {
-      throw new UnsupportedMediaTypeException({
-        code: 'UNSUPPORTED_FORMAT',
-        message: 'Only PDF and XLSX documents are supported',
-      });
-    }
-
-    const owner = this.isUuid(dto.ownerId)
-      ? await this.prisma.owner.findUnique({ where: { id: dto.ownerId } })
+    const owner = this.isUuid(validated.ownerId)
+      ? await this.prisma.owner.findUnique({ where: { id: validated.ownerId } })
       : await this.prisma.owner.findUnique({
-          where: { externalId: dto.ownerId.trim() },
+          where: { externalId: validated.ownerId },
         });
     if (!owner) {
       throw new ForbiddenException({
@@ -74,7 +37,7 @@ export class SyncnotesService {
     }
 
     const existingSource = await this.prisma.source.findFirst({
-      where: { reference: dto.documentId },
+      where: { reference: validated.documentId },
       include: { material: { select: { ownerId: true } } },
     });
     if (existingSource && existingSource.material.ownerId !== owner.id) {
@@ -84,31 +47,30 @@ export class SyncnotesService {
       });
     }
 
-    const title =
-      typeof dto.metadata?.title === 'string' && dto.metadata.title.trim()
-        ? dto.metadata.title.trim()
-        : `SyncNotes material ${dto.documentId}`;
     const sourceMetadata = JSON.parse(
       JSON.stringify({
-        purpose: dto.purpose,
-        mediaType: dto.mediaType ?? null,
-        extension: dto.extension ?? null,
-        declaredMetadata: dto.metadata ?? null,
+        purpose: validated.purpose,
+        fileName: validated.fileName,
+        fileSize: validated.fileSize,
+        format: validated.format,
+        mediaType: validated.mediaType,
+        extension: validated.extension,
+        declaredMetadata: validated.metadata ?? null,
       }),
     ) as Prisma.InputJsonValue;
 
     const created = await this.prisma.studyMaterial.create({
       data: {
         ownerId: owner.id,
-        subjectId: dto.subjectId.trim(),
-        periodId: dto.periodId.trim(),
-        title,
+        subjectId: validated.subjectId,
+        periodId: validated.periodId,
+        title: validated.title,
         visibility: 'PRIVATE',
         sources: {
           create: {
             sourceType: 'EXTERNAL_REFERENCE',
-            reference: dto.documentId.trim(),
-            label: format,
+            reference: validated.documentId,
+            label: validated.format,
             metadata: sourceMetadata,
           },
         },
@@ -135,39 +97,6 @@ export class SyncnotesService {
       status: 'queued' as const,
       materialId: created.id,
     };
-  }
-
-  private validateRequiredText(value: string | undefined, field: string): void {
-    if (typeof value !== 'string' || value.trim().length === 0) {
-      throw new UnprocessableEntityException({
-        code: 'INVALID_INPUT',
-        message: `${field} is required`,
-      });
-    }
-  }
-
-  private resolveFormat(
-    mediaType?: string,
-    extension?: string,
-  ): 'pdf' | 'xlsx' | undefined {
-    const declarations = [mediaType, extension]
-      .filter((value): value is string => typeof value === 'string')
-      .map((value) => value.trim().toLowerCase());
-
-    if (declarations.length === 0) {
-      return undefined;
-    }
-    if (declarations.some((value) => PDF_MEDIA_TYPES.has(value))) {
-      return 'pdf';
-    }
-    if (declarations.some((value) => XLSX_MEDIA_TYPES.has(value))) {
-      return 'xlsx';
-    }
-    return undefined;
-  }
-
-  private isArbitraryUrl(documentId: string): boolean {
-    return /^(https?|ftp):\/\//i.test(documentId.trim());
   }
 
   private isUuid(value: string): boolean {

@@ -38,7 +38,9 @@ export class SyncnotesController {
   @Post('materials/import')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
-    summary: 'Registra una referencia autorizada para incorporación privada',
+    summary: 'Valida y registra una referencia autorizada para incorporación privada',
+    description:
+      'Valida metadatos obligatorios, formato PDF o XLSX, consistencia entre MIME, extensión y nombre de archivo, y límites de tamaño configurables antes de registrar la operación en cola. No procesa contenido binario, OCR, macros ni fórmulas.',
   })
   @ApiBody({
     type: ImportMaterialDto,
@@ -50,8 +52,11 @@ export class SyncnotesController {
           subjectId: 'subject-calculo-1',
           periodId: 'period-2026-1',
           purpose: 'study',
+          fileName: 'apuntes-calculo-1.pdf',
+          fileSize: 245760,
           mediaType: 'application/pdf',
-          metadata: { title: 'Apuntes de Cálculo I' },
+          extension: '.pdf',
+          metadata: { title: 'Apuntes de Cálculo I', pageCount: 12 },
         },
       },
       xlsx: {
@@ -61,24 +66,43 @@ export class SyncnotesController {
           subjectId: 'subject-calculo-1',
           periodId: 'period-2026-1',
           purpose: 'course_material',
+          fileName: 'ejercicios-calculo-1.xlsx',
+          fileSize: 65536,
+          mediaType:
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
           extension: '.xlsx',
+          metadata: {
+            title: 'Tabla de ejercicios',
+            sheetCount: 2,
+            sheetNames: ['Limites', 'Derivadas'],
+          },
         },
       },
     },
   })
   @ApiAcceptedResponse({
     type: ImportMaterialAcceptedDto,
-    description: 'Referencia aceptada y operación creada en estado queued',
+    description: 'Referencia validada y operación creada en estado queued',
   })
-  @ApiForbiddenResponse({ type: SyncnotesErrorDto })
+  @ApiForbiddenResponse({
+    type: SyncnotesErrorDto,
+    description: 'Documento no autorizado para el propietario solicitante',
+  })
+  @ApiResponse({
+    status: HttpStatus.PAYLOAD_TOO_LARGE,
+    type: SyncnotesErrorDto,
+    description: 'Tamaño de archivo superior al límite máximo configurado',
+  })
   @ApiResponse({
     status: HttpStatus.UNSUPPORTED_MEDIA_TYPE,
     type: SyncnotesErrorDto,
-    description: 'Formato no permitido',
+    description:
+      'Formato MIME o extensión no permitidos (solo PDF y XLSX sin macros)',
   })
   @ApiUnprocessableEntityResponse({
     type: SyncnotesErrorDto,
-    description: 'Referencia o datos de entrada inválidos',
+    description:
+      'Metadatos obligatorios faltantes, referencia inválida, inconsistencia MIME/extensión o archivo inválido',
   })
   async importMaterial(@Body() dto: ImportMaterialDto) {
     return this.syncnotesService.importMaterial(dto);

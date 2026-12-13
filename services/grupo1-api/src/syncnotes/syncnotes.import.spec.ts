@@ -22,7 +22,10 @@ databaseSuite('SyncNotes document reference import', () => {
     subjectId: 'subject-calculo-1',
     periodId: 'period-2026-1',
     purpose: 'study',
+    fileName: 'apuntes-sinteticos.pdf',
+    fileSize: 4096,
     mediaType: 'application/pdf',
+    extension: '.pdf',
     metadata: { title: 'Apuntes sintéticos' },
   });
 
@@ -34,6 +37,11 @@ databaseSuite('SyncNotes document reference import', () => {
     app = moduleFixture.createNestApplication();
     await app.init();
     prisma = moduleFixture.get(PrismaService);
+  });
+
+  afterEach(() => {
+    delete process.env.SYNCNOTES_MAX_FILE_SIZE_BYTES;
+    delete process.env.SYNCNOTES_MIN_FILE_SIZE_BYTES;
   });
 
   afterAll(async () => {
@@ -60,6 +68,13 @@ databaseSuite('SyncNotes document reference import', () => {
     expect(material?.ownerId).toBe(owner.id);
     expect(material?.visibility).toBe('PRIVATE');
     expect(material?.sources[0]?.reference).toBe(payload.documentId);
+    expect(material?.sources[0]?.metadata).toMatchObject({
+      fileName: 'apuntes-sinteticos.pdf',
+      fileSize: 4096,
+      format: 'pdf',
+      mediaType: 'application/pdf',
+      extension: '.pdf',
+    });
     expect(material?.operations[0]?.status).toBe('QUEUED');
     expect(material?.versions).toHaveLength(0);
   });
@@ -71,8 +86,15 @@ databaseSuite('SyncNotes document reference import', () => {
       .post('/api/v1/syncnotes/materials/import')
       .send({
         ...validPayload(owner.id, `spreadsheet-${randomUUID()}`),
+        fileName: 'ejercicios-calculo.xlsx',
+        fileSize: 8192,
         mediaType: undefined,
         extension: '.xlsx',
+        metadata: {
+          title: 'Ejercicios de Cálculo',
+          sheetCount: 2,
+          sheetNames: ['Hoja1', 'Hoja2'],
+        },
       })
       .expect(202);
 
@@ -83,6 +105,8 @@ databaseSuite('SyncNotes document reference import', () => {
     ['empty documentId', { documentId: '   ' }],
     ['missing subjectId', { subjectId: undefined }],
     ['missing periodId', { periodId: undefined }],
+    ['missing fileName', { fileName: undefined }],
+    ['missing fileSize', { fileSize: undefined }],
   ])('rejects %s with 422', async (_label, override) => {
     const owner = await createOwner();
 
@@ -95,7 +119,7 @@ databaseSuite('SyncNotes document reference import', () => {
       });
   });
 
-  it.each(['.xls', '.docx', 'application/octet-stream'])(
+  it.each(['.xls', '.xlsm', '.docx', 'application/octet-stream'])(
     'rejects unsupported format %s with 415',
     async (declaration) => {
       const owner = await createOwner();
@@ -114,6 +138,65 @@ databaseSuite('SyncNotes document reference import', () => {
     },
   );
 
+  it('rejects MIME and extension mismatch with 422 without creating material', async () => {
+    const owner = await createOwner();
+    const documentId = `mismatch-${randomUUID()}`;
+
+    await request(app.getHttpServer())
+      .post('/api/v1/syncnotes/materials/import')
+      .send({
+        ...validPayload(owner.id, documentId),
+        mediaType: 'application/pdf',
+        extension: '.xlsx',
+      })
+      .expect(422)
+      .expect((response) => {
+        expect(response.body.code).toBe('MEDIA_TYPE_EXTENSION_MISMATCH');
+      });
+
+    const persisted = await prisma.source.findFirst({
+      where: { reference: documentId },
+    });
+    expect(persisted).toBeNull();
+  });
+
+  it('rejects files exceeding configurable max size with 413 without creating material', async () => {
+    process.env.SYNCNOTES_MAX_FILE_SIZE_BYTES = '4096';
+    const owner = await createOwner();
+    const documentId = `oversized-${randomUUID()}`;
+
+    await request(app.getHttpServer())
+      .post('/api/v1/syncnotes/materials/import')
+      .send({
+        ...validPayload(owner.id, documentId),
+        fileSize: 4097,
+      })
+      .expect(413)
+      .expect((response) => {
+        expect(response.body.code).toBe('FILE_TOO_LARGE');
+      });
+
+    const persisted = await prisma.source.findFirst({
+      where: { reference: documentId },
+    });
+    expect(persisted).toBeNull();
+  });
+
+  it('rejects files below minimum size with 422 FILE_TOO_SMALL', async () => {
+    const owner = await createOwner();
+
+    await request(app.getHttpServer())
+      .post('/api/v1/syncnotes/materials/import')
+      .send({
+        ...validPayload(owner.id),
+        fileSize: 512,
+      })
+      .expect(422)
+      .expect((response) => {
+        expect(response.body.code).toBe('FILE_TOO_SMALL');
+      });
+  });
+
   it('rejects an arbitrary URL with 422', async () => {
     const owner = await createOwner();
 
@@ -123,6 +206,47 @@ databaseSuite('SyncNotes document reference import', () => {
       .expect(422)
       .expect((response) => {
         expect(response.body.code).toBe('INVALID_DOCUMENT_REFERENCE');
+      });
+  });
+
+  it('rejects corrupted, protected, or macro-bearing metadata with 422', async () => {
+    const owner = await createOwner();
+
+    await request(app.getHttpServer())
+      .post('/api/v1/syncnotes/materials/import')
+      .send({
+        ...validPayload(owner.id),
+        metadata: { corrupted: true },
+      })
+      .expect(422)
+      .expect((response) => {
+        expect(response.body.code).toBe('CORRUPTED_DOCUMENT');
+      });
+
+    await request(app.getHttpServer())
+      .post('/api/v1/syncnotes/materials/import')
+      .send({
+        ...validPayload(owner.id),
+        metadata: { encrypted: true },
+      })
+      .expect(422)
+      .expect((response) => {
+        expect(response.body.code).toBe('DOCUMENT_PROTECTED');
+      });
+
+    await request(app.getHttpServer())
+      .post('/api/v1/syncnotes/materials/import')
+      .send({
+        ...validPayload(owner.id),
+        fileName: 'libro.xlsx',
+        mediaType:
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        extension: '.xlsx',
+        metadata: { hasMacros: true },
+      })
+      .expect(422)
+      .expect((response) => {
+        expect(response.body.code).toBe('MACROS_NOT_ALLOWED');
       });
   });
 
