@@ -34,7 +34,7 @@ describe('SyncnotesModule', () => {
     });
   });
 
-  it('documents 413, 415, 422 responses and required import metadata in Swagger', async () => {
+  it('documents 202 accepted fields, operation status states, and errors in Swagger', async () => {
     const app = moduleFixture.createNestApplication();
     const swaggerConfig = new DocumentBuilder()
       .setTitle('Grupo 1 API')
@@ -43,7 +43,24 @@ describe('SyncnotesModule', () => {
     const document = SwaggerModule.createDocument(app, swaggerConfig);
     const importOp =
       document.paths['/api/v1/syncnotes/materials/import']?.post;
+    const statusOp =
+      document.paths['/api/v1/syncnotes/operations/{operationId}']?.get;
     const importSchema = document.components?.schemas?.ImportMaterialDto as
+      | { required?: string[]; properties?: Record<string, unknown> }
+      | undefined;
+    const acceptedSchema = document.components?.schemas
+      ?.ImportMaterialAcceptedDto as
+      | { required?: string[]; properties?: Record<string, unknown> }
+      | undefined;
+    const operationStatusSchema = document.components?.schemas
+      ?.OperationStatusDto as
+      | {
+          required?: string[];
+          properties?: Record<string, { enum?: string[] }>;
+        }
+      | undefined;
+    const resultRefSchema = document.components?.schemas
+      ?.OperationResultRefDto as
       | { required?: string[]; properties?: Record<string, unknown> }
       | undefined;
 
@@ -67,6 +84,60 @@ describe('SyncnotesModule', () => {
     expect(importSchema?.properties).toHaveProperty('fileSize');
     expect(importSchema?.properties).toHaveProperty('mediaType');
     expect(importSchema?.properties).toHaveProperty('extension');
+
+    expect(acceptedSchema?.required).toEqual(
+      expect.arrayContaining([
+        'operationId',
+        'status',
+        'statusUrl',
+        'materialId',
+        'expiresAt',
+      ]),
+    );
+    expect(acceptedSchema?.properties).toHaveProperty('statusUrl');
+    expect(acceptedSchema?.properties).toHaveProperty('expiresAt');
+
+    expect(statusOp?.responses).toHaveProperty('200');
+    expect(statusOp?.responses).toHaveProperty('403');
+    expect(statusOp?.responses).toHaveProperty('404');
+
+    const status200 = statusOp?.responses?.['200'] as
+      | {
+          content?: {
+            'application/json'?: {
+              examples?: Record<string, unknown>;
+            };
+          };
+        }
+      | undefined;
+    expect(
+      Object.keys(status200?.content?.['application/json']?.examples ?? {}),
+    ).toEqual(
+      expect.arrayContaining(['queued', 'processing', 'succeeded', 'failed']),
+    );
+
+    expect(operationStatusSchema?.properties?.status?.enum).toEqual([
+      'queued',
+      'processing',
+      'succeeded',
+      'failed',
+    ]);
+    expect(operationStatusSchema?.required).toEqual(
+      expect.arrayContaining([
+        'operationId',
+        'status',
+        'statusUrl',
+        'materialId',
+        'createdAt',
+        'updatedAt',
+        'expiresAt',
+        'resultRefs',
+        'error',
+      ]),
+    );
+    expect(resultRefSchema?.required).toEqual(
+      expect.arrayContaining(['kind', 'resourceId', 'url']),
+    );
 
     await app.close();
   });

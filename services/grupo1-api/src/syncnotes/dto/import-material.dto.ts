@@ -94,14 +94,39 @@ export class ImportMaterialDto {
 }
 
 export class ImportMaterialAcceptedDto {
-  @ApiProperty({ format: 'uuid' })
+  @ApiProperty({
+    format: 'uuid',
+    description: 'Identificador de la operación asíncrona registrada.',
+  })
   operationId!: string;
 
-  @ApiProperty({ example: 'queued' })
+  @ApiProperty({
+    enum: ['queued'],
+    example: 'queued',
+    description: 'Estado inicial de la operación al ser aceptada.',
+  })
   status!: 'queued';
 
-  @ApiProperty({ format: 'uuid' })
+  @ApiProperty({
+    example: '/api/v1/syncnotes/operations/00000000-0000-4000-8000-000000000010',
+    description:
+      'Ruta relativa para consultar el estado y resultado de la operación.',
+  })
+  statusUrl!: string;
+
+  @ApiProperty({
+    format: 'uuid',
+    description: 'Identificador del material privado registrado.',
+  })
   materialId!: string;
+
+  @ApiProperty({
+    format: 'date-time',
+    example: '2026-12-19T10:00:00.000Z',
+    description:
+      'Fecha límite de retención del estado de la operación en formato ISO 8601.',
+  })
+  expiresAt!: string;
 }
 
 export class SyncnotesErrorDto {

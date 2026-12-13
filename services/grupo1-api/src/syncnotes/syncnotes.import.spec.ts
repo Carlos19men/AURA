@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from './prisma.service.js';
+import { SyncnotesImportWorker } from './import-worker.service.js';
 import { SyncnotesModule } from './syncnotes.module.js';
 
 const databaseSuite = process.env.DATABASE_URL ? describe : describe.skip;
@@ -10,6 +11,7 @@ const databaseSuite = process.env.DATABASE_URL ? describe : describe.skip;
 databaseSuite('SyncNotes document reference import', () => {
   let app: INestApplication;
   let prisma: PrismaService;
+  let worker: SyncnotesImportWorker;
 
   const createOwner = () =>
     prisma.owner.create({
@@ -37,9 +39,11 @@ databaseSuite('SyncNotes document reference import', () => {
     app = moduleFixture.createNestApplication();
     await app.init();
     prisma = moduleFixture.get(PrismaService);
+    worker = moduleFixture.get(SyncnotesImportWorker);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await worker.waitForIdle();
     delete process.env.SYNCNOTES_MAX_FILE_SIZE_BYTES;
     delete process.env.SYNCNOTES_MIN_FILE_SIZE_BYTES;
   });
@@ -59,7 +63,13 @@ databaseSuite('SyncNotes document reference import', () => {
 
     expect(response.body).toMatchObject({ status: 'queued' });
     expect(response.body.operationId).toEqual(expect.any(String));
+    expect(response.body.statusUrl).toBe(
+      `/api/v1/syncnotes/operations/${response.body.operationId}`,
+    );
     expect(response.body.materialId).toEqual(expect.any(String));
+    expect(response.body.expiresAt).toEqual(expect.any(String));
+
+    await worker.waitForOperation(response.body.operationId);
 
     const material = await prisma.studyMaterial.findUnique({
       where: { id: response.body.materialId },
@@ -75,7 +85,8 @@ databaseSuite('SyncNotes document reference import', () => {
       mediaType: 'application/pdf',
       extension: '.pdf',
     });
-    expect(material?.operations[0]?.status).toBe('QUEUED');
+    expect(material?.operations[0]?.status).toBe('SUCCEEDED');
+    expect(material?.operations[0]?.retentionUntil).toBeInstanceOf(Date);
     expect(material?.versions).toHaveLength(0);
   });
 
@@ -99,6 +110,11 @@ databaseSuite('SyncNotes document reference import', () => {
       .expect(202);
 
     expect(response.body.status).toBe('queued');
+    expect(response.body.statusUrl).toBe(
+      `/api/v1/syncnotes/operations/${response.body.operationId}`,
+    );
+    expect(response.body.expiresAt).toEqual(expect.any(String));
+    await worker.waitForOperation(response.body.operationId);
   });
 
   it.each([
