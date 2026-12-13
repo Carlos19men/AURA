@@ -45,3 +45,4 @@ docs/politicas/*
 !docs/BACKLOG_SYNCNOTES_LINEAR_V0_1.md
 
 .grapify/*
+opencode.json
