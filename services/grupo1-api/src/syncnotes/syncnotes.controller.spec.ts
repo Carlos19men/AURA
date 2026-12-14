@@ -54,6 +54,22 @@ describe('SyncnotesModule', () => {
       document.paths['/api/v1/syncnotes/materials/{materialId}/content']?.get;
     const statusOp =
       document.paths['/api/v1/syncnotes/operations/{operationId}']?.get;
+    const consultOp = document.paths['/api/v1/syncnotes/consultas']?.post;
+    const consultRequestSchema = document.components?.schemas
+      ?.ConsultationRequestDto as
+      | { required?: string[]; properties?: Record<string, unknown> }
+      | undefined;
+    const consultResponseSchema = document.components?.schemas
+      ?.ConsultationResponseDto as
+      | {
+          required?: string[];
+          properties?: Record<string, { enum?: string[] }>;
+        }
+      | undefined;
+    const consultCitationSchema = document.components?.schemas
+      ?.ConsultationCitationDto as
+      | { required?: string[]; properties?: Record<string, unknown> }
+      | undefined;
     const importSchema = document.components?.schemas?.ImportMaterialDto as
       | { required?: string[]; properties?: Record<string, unknown> }
       | undefined;
@@ -319,6 +335,71 @@ describe('SyncnotesModule', () => {
     );
     expect(resultRefSchema?.required).toEqual(
       expect.arrayContaining(['kind', 'resourceId', 'url']),
+    );
+
+    expect(consultOp).toBeDefined();
+    expect(consultOp?.responses).toHaveProperty('200');
+    expect(consultOp?.responses).toHaveProperty('401');
+    expect(consultOp?.responses).toHaveProperty('403');
+    expect(consultOp?.responses).toHaveProperty('404');
+    expect(consultOp?.responses).toHaveProperty('422');
+    expect(
+      (consultOp as Record<string, unknown> | undefined)?.['x-agent'],
+    ).toMatchObject({ exposed: true, alias: 'syncnotes_consultar_apuntes' });
+
+    const consult200 = consultOp?.responses?.['200'] as
+      | {
+          content?: {
+            'application/json'?: {
+              examples?: Record<string, unknown>;
+            };
+          };
+        }
+      | undefined;
+    expect(
+      Object.keys(consult200?.content?.['application/json']?.examples ?? {}),
+    ).toEqual(expect.arrayContaining(['answered', 'insufficient_evidence']));
+
+    expect(consultRequestSchema?.required).toEqual(
+      expect.arrayContaining(['question']),
+    );
+    expect(consultRequestSchema?.properties).toHaveProperty('question');
+    expect(consultRequestSchema?.properties).toHaveProperty('subjectId');
+    expect(consultRequestSchema?.properties).toHaveProperty('periodId');
+    expect(consultRequestSchema?.properties).toHaveProperty('materialId');
+
+    expect(consultResponseSchema?.properties?.answerStatus?.enum).toEqual([
+      'answered',
+      'insufficient_evidence',
+    ]);
+    expect(consultResponseSchema?.required).toEqual(
+      expect.arrayContaining([
+        'answerStatus',
+        'answer',
+        'citations',
+        'limitations',
+        'question',
+        'appliedFilters',
+      ]),
+    );
+    expect(consultCitationSchema?.required).toEqual(
+      expect.arrayContaining([
+        'materialId',
+        'fragmentId',
+        'blockId',
+        'versionId',
+        'versionNumber',
+        'sourceVersion',
+        'ownerId',
+        'ownerExternalId',
+        'authorId',
+        'title',
+        'locator',
+        'sourceLocator',
+        'url',
+        'contentUrl',
+        'excerpt',
+      ]),
     );
 
     await app.close();

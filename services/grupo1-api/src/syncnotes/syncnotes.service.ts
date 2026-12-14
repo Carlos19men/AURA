@@ -5,8 +5,21 @@ import {
   Injectable,
   Optional,
 } from '@nestjs/common';
-import { MaterialStatus, OperationStatus, Prisma } from '@prisma/client';
+import {
+  MaterialStatus,
+  MaterialVersionStatus,
+  OperationStatus,
+  Prisma,
+} from '@prisma/client';
 import { PrismaService } from './prisma.service.js';
+import {
+  ConsultationRequestDto,
+  ConsultationResponseDto,
+} from './dto/consultation.dto.js';
+import {
+  evaluateExtractiveConsultation,
+  validateConsultationInput,
+} from './consultation.utils.js';
 import {
   ImportMaterialAcceptedDto,
   ImportMaterialDto,
@@ -500,6 +513,118 @@ export class SyncnotesService {
       createdAt: blocksAccess.material.createdAt.toISOString(),
       updatedAt: blocksAccess.material.updatedAt.toISOString(),
     };
+  }
+
+  async consultNotes(
+    dto?: ConsultationRequestDto,
+    requester?: string | SyncnotesActorIdentityInput,
+  ): Promise<ConsultationResponseDto> {
+    const bodyRecord =
+      typeof dto === 'object' && dto !== null && !Array.isArray(dto)
+        ? (dto as unknown as Record<string, unknown>)
+        : undefined;
+    const rawBodyOwnerId = bodyRecord?.ownerId;
+
+    const actorInput: SyncnotesActorIdentityInput =
+      typeof requester === 'string'
+        ? { actorId: requester }
+        : requester !== undefined
+          ? requester
+          : typeof rawBodyOwnerId === 'string'
+            ? { ownerId: rawBodyOwnerId }
+            : {};
+
+    const actor = await this.access.resolveActor(actorInput, {
+      unauthorizedCode: 'MATERIAL_NOT_AUTHORIZED',
+    });
+
+    const validated = validateConsultationInput(dto);
+    const appliedFilters = {
+      subjectId: validated.subjectId ?? null,
+      periodId: validated.periodId ?? null,
+      materialId: validated.materialId ?? null,
+    };
+
+    if (validated.materialId !== undefined) {
+      const authorized = await this.access.authorizeMaterialRead(
+        validated.materialId,
+        actorInput,
+      );
+
+      if (
+        (validated.subjectId !== undefined &&
+          authorized.material.subjectId !== validated.subjectId) ||
+        (validated.periodId !== undefined &&
+          authorized.material.periodId !== validated.periodId)
+      ) {
+        return evaluateExtractiveConsultation({
+          question: validated.question,
+          appliedFilters,
+          materials: [],
+          maxCitations: validated.maxCitations,
+        });
+      }
+    }
+
+    const authorizedWhere = this.access.buildReadableMaterialsWhere(actor);
+    const filterClauses: Prisma.StudyMaterialWhereInput[] = [];
+    if (validated.subjectId !== undefined) {
+      filterClauses.push({ subjectId: validated.subjectId });
+    }
+    if (validated.periodId !== undefined) {
+      filterClauses.push({ periodId: validated.periodId });
+    }
+    if (validated.materialId !== undefined) {
+      filterClauses.push({ id: validated.materialId });
+    }
+
+    const where: Prisma.StudyMaterialWhereInput =
+      filterClauses.length > 0
+        ? { AND: [authorizedWhere, ...filterClauses] }
+        : authorizedWhere;
+
+    const materials = await this.prisma.studyMaterial.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      include: {
+        owner: {
+          select: {
+            id: true,
+            externalId: true,
+            displayName: true,
+          },
+        },
+        sources: {
+          orderBy: { createdAt: 'asc' },
+          take: 1,
+          select: {
+            id: true,
+            sourceType: true,
+            reference: true,
+            label: true,
+            metadata: true,
+            createdAt: true,
+          },
+        },
+        versions: {
+          where: { status: MaterialVersionStatus.READY },
+          orderBy: { versionNumber: 'desc' },
+          take: 1,
+          include: {
+            blocks: {
+              orderBy: { ordinal: 'asc' },
+            },
+          },
+        },
+      },
+    });
+
+    return evaluateExtractiveConsultation({
+      question: validated.question,
+      appliedFilters,
+      materials,
+      maxCitations: validated.maxCitations,
+    });
   }
 
   async getOperationStatus(

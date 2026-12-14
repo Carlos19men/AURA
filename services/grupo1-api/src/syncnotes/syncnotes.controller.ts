@@ -59,6 +59,12 @@ import {
   MaterialVersionSummaryDto,
 } from './dto/material-content.dto.js';
 import {
+  ConsultationAppliedFiltersDto,
+  ConsultationCitationDto,
+  ConsultationRequestDto,
+  ConsultationResponseDto,
+} from './dto/consultation.dto.js';
+import {
   OperationResultRefDto,
   OperationStatusDto,
 } from './dto/operation-status.dto.js';
@@ -76,6 +82,10 @@ import {
   MaterialVersionSummaryDto,
   MaterialSourceDetailDto,
   MaterialContentBlockDto,
+  ConsultationRequestDto,
+  ConsultationAppliedFiltersDto,
+  ConsultationCitationDto,
+  ConsultationResponseDto,
 )
 @Controller('api/v1/syncnotes')
 export class SyncnotesController {
@@ -273,6 +283,190 @@ export class SyncnotesController {
 
     return this.syncnotesService.listMaterials(query, {
       queryActorId: typeof rawOwnerId === 'string' ? rawOwnerId : undefined,
+      headerActorId: ownerIdHeader,
+      scopes: scopes.length > 0 ? scopes : undefined,
+    });
+  }
+
+  @Post('consultas')
+  @HttpCode(HttpStatus.OK)
+  @ApiExtension('x-agent', {
+    exposed: true,
+    alias: 'syncnotes_consultar_apuntes',
+  })
+  @ApiOperation({
+    summary:
+      'Responde consultas extractivas con citas verificables sobre bloques autorizados o declara insuficiencia de evidencia',
+    description:
+      'Evalúa una pregunta de 1 a 2000 caracteres de forma determinística y estrictamente extractiva sobre bloques ContentBlock persistidos en la última versión READY de materiales ACTIVE autorizados al solicitante mediante MaterialAccessService (propietario o permiso explícito USER + VIEWER). Devuelve answerStatus=answered con al menos una cita trazable cuando existe respaldo verificable, o answerStatus=insufficient_evidence con citations=[] y al menos una limitación cuando no hay evidencia suficiente. Nunca incluye fragmentos no autorizados ni inventa afirmaciones sin respaldo.',
+  })
+  @ApiHeader({
+    name: 'x-owner-id',
+    required: false,
+    description:
+      'UUID o identificador externo del solicitante (alternativa a ownerId en query o cuerpo). Un scope de cliente por sí solo no concede acceso.',
+  })
+  @ApiHeader({
+    name: 'x-syncnotes-scope',
+    required: false,
+    description:
+      'Opcional. Scopes declarados por el cliente; se evalúan únicamente como contexto y nunca sustituyen la autorización por propietario o permiso explícito VIEWER.',
+  })
+  @ApiQuery({
+    name: 'ownerId',
+    required: false,
+    description:
+      'Opcional. UUID o identificador externo del solicitante cuando no se envía en x-owner-id ni en el cuerpo.',
+  })
+  @ApiBody({
+    type: ConsultationRequestDto,
+    examples: {
+      supportedQuestion: {
+        summary: 'Consulta con evidencia respaldada',
+        value: {
+          question: '¿Qué relaciona el teorema fundamental del cálculo?',
+          subjectId: 'subject-calculo-1',
+        },
+      },
+      insufficientEvidenceQuestion: {
+        summary: 'Consulta sin respaldo en el material autorizado',
+        value: {
+          question: '¿Cuáles son las fases de la mitosis celular?',
+          subjectId: 'subject-calculo-1',
+        },
+      },
+    },
+  })
+  @ApiOkResponse({
+    description:
+      'Resultado determinístico de la consulta (answered con citas trazables, o insufficient_evidence con limitaciones explícitas y citas vacías).',
+    content: {
+      'application/json': {
+        schema: {
+          $ref: getSchemaPath(ConsultationResponseDto),
+        },
+        examples: {
+          answered: {
+            summary: 'Respuesta con evidencia autorizada y cita trazable',
+            value: {
+              answerStatus: 'answered',
+              answer:
+                'Según "Apuntes de Cálculo I" (page:1#block:1): El teorema fundamental del cálculo relaciona derivación e integración.',
+              citations: [
+                {
+                  materialId: '00000000-0000-4000-8000-000000000001',
+                  fragmentId: '00000000-0000-4000-8000-000000000401',
+                  blockId: '00000000-0000-4000-8000-000000000401',
+                  versionId: '00000000-0000-4000-8000-000000000302',
+                  versionNumber: 2,
+                  sourceVersion: 2,
+                  ownerId: '00000000-0000-4000-8000-000000000101',
+                  ownerExternalId: 'student-example-01',
+                  ownerDisplayName: 'Estudiante Ejemplo',
+                  authorId: 'student-example-01',
+                  title: 'Apuntes de Cálculo I',
+                  subjectId: 'subject-calculo-1',
+                  periodId: 'period-2026-1',
+                  ordinal: 0,
+                  blockType: 'TEXT',
+                  kind: 'paragraph',
+                  locator: 'page:1#block:1',
+                  sourceLocator: {
+                    normalized: true,
+                    schemaVersion: 1,
+                    format: 'pdf',
+                    page: 1,
+                    blockIndexOnPage: 1,
+                    localizer: 'page:1#block:1',
+                    locator: 'page 1, block 1',
+                    documentId: 'document-001',
+                  },
+                  url: '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=2',
+                  contentUrl:
+                    '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=2',
+                  sourceId: '00000000-0000-4000-8000-000000000201',
+                  documentId: 'document-001',
+                  excerpt:
+                    'El teorema fundamental del cálculo relaciona derivación e integración.',
+                },
+              ],
+              limitations: [],
+              question: '¿Qué relaciona el teorema fundamental del cálculo?',
+              appliedFilters: {
+                subjectId: 'subject-calculo-1',
+                periodId: null,
+                materialId: null,
+              },
+            },
+          },
+          insufficient_evidence: {
+            summary: 'Declaración explícita de insuficiencia de evidencia',
+            value: {
+              answerStatus: 'insufficient_evidence',
+              answer:
+                'Evidencia insuficiente en los materiales autorizados para responder la pregunta.',
+              citations: [],
+              limitations: [
+                'Los fragmentos autorizados consultados no contienen evidencia suficiente para responder la pregunta sin inventar información.',
+              ],
+              question: '¿Cuáles son las fases de la mitosis celular?',
+              appliedFilters: {
+                subjectId: 'subject-calculo-1',
+                periodId: null,
+                materialId: null,
+              },
+            },
+          },
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    type: SyncnotesErrorDto,
+    description:
+      'Identidad del solicitante ausente o inválida; enviar únicamente scopes de cliente no concede acceso',
+  })
+  @ApiForbiddenResponse({
+    type: SyncnotesErrorDto,
+    description:
+      'Solicitante no reconocido, identificadores conflictivos o materialId explícito no autorizado/archivado/revocado',
+  })
+  @ApiNotFoundResponse({
+    type: SyncnotesErrorDto,
+    description: 'Material específico (materialId) no encontrado',
+  })
+  @ApiUnprocessableEntityResponse({
+    type: SyncnotesErrorDto,
+    description:
+      'Pregunta ausente, vacía o fuera del rango de 1 a 2000 caracteres, o filtros opcionales inválidos',
+  })
+  async consultNotes(
+    @Body() dto: ConsultationRequestDto,
+    @Query('ownerId') ownerIdQuery?: string | string[],
+    @Headers('x-owner-id') ownerIdHeader?: string,
+    @Headers('x-syncnotes-scope') syncnotesScopeHeader?: string,
+    @Headers('x-scopes') scopesHeader?: string,
+  ): Promise<ConsultationResponseDto> {
+    if (Array.isArray(ownerIdQuery)) {
+      throw new ForbiddenException({
+        code: 'MATERIAL_NOT_AUTHORIZED',
+        message: 'Conflicting actor identifiers provided',
+      });
+    }
+
+    const rawBodyOwnerId =
+      typeof dto === 'object' && dto !== null && !Array.isArray(dto)
+        ? (dto as unknown as Record<string, unknown>).ownerId
+        : undefined;
+
+    const scopes = [syncnotesScopeHeader, scopesHeader].filter(
+      (value): value is string =>
+        typeof value === 'string' && value.trim().length > 0,
+    );
+
+    return this.syncnotesService.consultNotes(dto, {
+      ownerId: typeof rawBodyOwnerId === 'string' ? rawBodyOwnerId : undefined,
+      queryActorId: typeof ownerIdQuery === 'string' ? ownerIdQuery : undefined,
       headerActorId: ownerIdHeader,
       scopes: scopes.length > 0 ? scopes : undefined,
     });
