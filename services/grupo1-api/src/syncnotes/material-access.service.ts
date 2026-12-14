@@ -21,6 +21,7 @@ import type {
   AuthorizedContentBlocksAccess,
   AuthorizedMaterialAccess,
   AuthorizedMaterialPermissionGrant,
+  AuthorizedMaterialRetirementAccess,
   AuthorizedMaterialVersionAccess,
   AuthorizedOperationAccess,
   AuthorizedStudyMaterialSummary,
@@ -217,6 +218,90 @@ export class MaterialAccessService {
     });
 
     return this.authorizeMaterialReadForActor(materialIdRaw, actor);
+  }
+
+  /**
+   * Authorizes logical retirement (`REVOKED`) of a `StudyMaterial` for the
+   * requesting actor.
+   *
+   * Policy:
+   * - Requires a resolved actor identity (client scopes or confirmation headers
+   *   alone NEVER grant identity or administrative privileges).
+   * - Rejects unknown/invalid `materialId` with 404.
+   * - Allows ONLY the material owner (`material.ownerId === actor.ownerId`).
+   *   SyncNotes currently has no persisted administrative permission model
+   *   (`PermissionRole` only supports `VIEWER`), so viewers, cross-users, and
+   *   client-declared admin scopes are strictly rejected with 403.
+   * - Allows already-`REVOKED` materials for the owner so repeated authorized
+   *   retirement can be handled idempotently without ever restoring access,
+   *   while still denying non-owners with 403 without leaking revoked state.
+   */
+  async authorizeMaterialRetirement(
+    materialIdRaw: string,
+    actorInput: SyncnotesActorIdentityInput,
+  ): Promise<AuthorizedMaterialRetirementAccess> {
+    const actor = await this.resolveActor(actorInput, {
+      unauthorizedCode: 'MATERIAL_NOT_AUTHORIZED',
+    });
+
+    const materialId = materialIdRaw?.trim();
+    if (!materialId || !isUuid(materialId)) {
+      throw new NotFoundException({
+        code: 'MATERIAL_NOT_FOUND',
+        message: 'Study material was not found',
+      });
+    }
+
+    const material = (await this.prisma.studyMaterial.findUnique({
+      where: { id: materialId },
+      include: {
+        owner: {
+          select: {
+            id: true,
+            externalId: true,
+            displayName: true,
+          },
+        },
+      },
+    })) as EvaluatableMaterialRecord | null;
+
+    if (!material) {
+      throw new NotFoundException({
+        code: 'MATERIAL_NOT_FOUND',
+        message: 'Study material was not found',
+      });
+    }
+
+    if (material.ownerId !== actor.ownerId) {
+      throw new ForbiddenException({
+        code: 'MATERIAL_NOT_AUTHORIZED',
+        message: 'Only the material owner is authorized to retire this material',
+      });
+    }
+
+    const summary: AuthorizedStudyMaterialSummary = {
+      id: material.id,
+      ownerId: material.ownerId,
+      subjectId: material.subjectId,
+      periodId: material.periodId,
+      title: material.title,
+      visibility: material.visibility ?? MaterialVisibility.PRIVATE,
+      status: material.status,
+      retentionUntil: material.retentionUntil ?? null,
+      createdAt: material.createdAt,
+      updatedAt: material.updatedAt,
+      owner: {
+        id: material.owner.id,
+        externalId: material.owner.externalId,
+        displayName: material.owner.displayName ?? null,
+      },
+    };
+
+    return {
+      actor,
+      accessRole: 'OWNER',
+      material: summary,
+    };
   }
 
   private async authorizeMaterialReadForActor(

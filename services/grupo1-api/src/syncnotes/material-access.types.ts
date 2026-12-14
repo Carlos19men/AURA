@@ -107,6 +107,12 @@ export interface AuthorizedMaterialAccess {
   material: AuthorizedStudyMaterialSummary;
 }
 
+export interface AuthorizedMaterialRetirementAccess {
+  actor: SyncnotesResolvedActor;
+  accessRole: 'OWNER';
+  material: AuthorizedStudyMaterialSummary;
+}
+
 export interface AuthorizedMaterialVersionRecord {
   id: string;
   materialId: string;

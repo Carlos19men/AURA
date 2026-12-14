@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   Headers,
@@ -13,6 +14,7 @@ import {
 import {
   ApiAcceptedResponse,
   ApiBody,
+  ApiConflictResponse,
   ApiExtension,
   ApiExtraModels,
   ApiForbiddenResponse,
@@ -69,6 +71,12 @@ import {
   OperationResultRefDto,
   OperationStatusDto,
 } from './dto/operation-status.dto.js';
+import {
+  MaterialPurgePolicyDto,
+  MaterialRetirementAffectedResourcesDto,
+  RetireMaterialQueryDto,
+  RetireMaterialResponseDto,
+} from './dto/retire-material.dto.js';
 
 @ApiTags('SyncNotes')
 @ApiExtraModels(
@@ -87,6 +95,9 @@ import {
   ConsultationAppliedFiltersDto,
   ConsultationCitationDto,
   ConsultationResponseDto,
+  RetireMaterialResponseDto,
+  MaterialPurgePolicyDto,
+  MaterialRetirementAffectedResourcesDto,
 )
 @Controller('api/v1/syncnotes')
 export class SyncnotesController {
@@ -989,6 +1000,211 @@ export class SyncnotesController {
       queryActorId: typeof rawOwnerId === 'string' ? rawOwnerId : undefined,
       headerActorId: ownerIdHeader,
       scopes: scopes.length > 0 ? scopes : undefined,
+    });
+  }
+
+  @Delete('materials/:materialId')
+  @HttpCode(HttpStatus.OK)
+  @ApiExtension('x-agent', {
+    exposed: true,
+    alias: 'syncnotes_retirar_material',
+  })
+  @ApiExtension('x-confirmation-policy', 'explicit')
+  @ApiOperation({
+    summary:
+      'Retira lógicamente un material de estudio (estado REVOKED) y revoca inmediatamente todos sus accesos',
+    description:
+      'Aplica retirada lógica autorizada mediante MaterialAccessService: únicamente el propietario del material puede retirarlo (SyncNotes no tiene permiso administrativo externo integrado ni confía en scopes o cabeceras de confirmación por sí solas). Exige confirmación explícita (cabecera X-Confirmation-Id; si se envía confirm en query debe ser true) y verificación optimista de versión (expectedVersion >= 1). Marca el material como REVOKED para denegar inmediatamente listado, ficha, contenido, consultas y operaciones; las repeticiones autorizadas son idempotentes y nunca restauran el acceso. No elimina físicamente registros internos ni archivos originales externos; expone la política de purga como no ejecutada / pendiente de política de custodia.',
+  })
+  @ApiParam({
+    name: 'materialId',
+    format: 'uuid',
+    description: 'Identificador UUID del material de estudio a retirar.',
+  })
+  @ApiQuery({
+    name: 'expectedVersion',
+    required: true,
+    type: Number,
+    description:
+      'Versión esperada del material para control de concurrencia optimista (entero positivo >= 1).',
+  })
+  @ApiQuery({
+    name: 'confirm',
+    required: false,
+    type: Boolean,
+    description:
+      'Opcional. Bandera explícita de confirmación; si se proporciona debe ser true (false es rechazado con HTTP 422).',
+  })
+  @ApiQuery({
+    name: 'ownerId',
+    required: false,
+    description:
+      'UUID o identificador externo del propietario cuando no se envía en la cabecera x-owner-id.',
+  })
+  @ApiHeader({
+    name: 'x-owner-id',
+    required: false,
+    description:
+      'UUID o identificador externo del propietario solicitante (alternativa a ownerId en query). Un scope de cliente o X-Confirmation-Id por sí solos no conceden acceso.',
+  })
+  @ApiHeader({
+    name: 'x-confirmation-id',
+    required: true,
+    description:
+      'Referencia explícita de confirmación de retirada (1 a 128 caracteres imprimibles). Obligatoria; su sola presencia no sustituye la autorización del propietario.',
+  })
+  @ApiHeader({
+    name: 'idempotency-key',
+    required: false,
+    description:
+      'Opcional. Clave de idempotencia (1 a 128 caracteres). Reutilizar la misma clave para una petición distinta (otro material, actor o expectedVersion) u otra operación devuelve HTTP 409 IDEMPOTENCY_KEY_CONFLICT.',
+  })
+  @ApiHeader({
+    name: 'x-syncnotes-scope',
+    required: false,
+    description:
+      'Opcional. Scopes declarados por el cliente; retenidos solo como contexto y nunca suficientes para autorizar ni conceder permisos administrativos.',
+  })
+  @ApiOkResponse({
+    description:
+      'Material retirado lógicamente (estado REVOKED) o confirmación idempotente de una retirada previa, con recursos afectados y política de purga explícita.',
+    content: {
+      'application/json': {
+        schema: {
+          $ref: getSchemaPath(RetireMaterialResponseDto),
+        },
+        examples: {
+          retired: {
+            summary: 'Primera retirada lógica efectiva (ACTIVE -> REVOKED)',
+            value: {
+              materialId: '00000000-0000-4000-8000-000000000001',
+              ownerId: '00000000-0000-4000-8000-000000000101',
+              ownerExternalId: 'student-example-01',
+              status: 'REVOKED',
+              state: 'revoked',
+              previousStatus: 'ACTIVE',
+              version: 2,
+              alreadyRevoked: false,
+              idempotentReplay: false,
+              confirmationId: 'confirm-retire-001',
+              idempotencyKey: 'idem-retire-001',
+              retiredAt: '2026-12-14T14:30:00.000Z',
+              affectedResources: {
+                versionsBlocked: 2,
+                contentBlocksBlocked: 12,
+                viewerPermissionsBlocked: 1,
+                operationsBlocked: 2,
+                externalSourceDocumentIds: ['document-001'],
+                derivedProductsNote:
+                  'Derived study products (guides/transcriptions) are not enabled in this phase; any future derived product referencing this material must remain blocked while status is REVOKED.',
+              },
+              purgePolicy: {
+                mode: 'logical_retirement_only',
+                status: 'not_performed_pending_custody_policy',
+                physicalPurgePerformed: false,
+                externalOriginalsDeleted: false,
+                retentionUntil: null,
+                summary:
+                  'Logical retirement applied immediately (status REVOKED). Physical purge of internal records and external originals is not performed by this endpoint and remains pending platform custody and retention policy.',
+              },
+            },
+          },
+          idempotentReplay: {
+            summary:
+              'Reintento autorizado idempotente sobre material ya REVOKED (sin restaurar acceso)',
+            value: {
+              materialId: '00000000-0000-4000-8000-000000000001',
+              ownerId: '00000000-0000-4000-8000-000000000101',
+              ownerExternalId: 'student-example-01',
+              status: 'REVOKED',
+              state: 'revoked',
+              previousStatus: 'REVOKED',
+              version: 2,
+              alreadyRevoked: true,
+              idempotentReplay: true,
+              confirmationId: 'confirm-retire-001',
+              idempotencyKey: 'idem-retire-001',
+              retiredAt: '2026-12-14T14:30:00.000Z',
+              affectedResources: {
+                versionsBlocked: 2,
+                contentBlocksBlocked: 12,
+                viewerPermissionsBlocked: 1,
+                operationsBlocked: 2,
+                externalSourceDocumentIds: ['document-001'],
+                derivedProductsNote:
+                  'Derived study products (guides/transcriptions) are not enabled in this phase; any future derived product referencing this material must remain blocked while status is REVOKED.',
+              },
+              purgePolicy: {
+                mode: 'logical_retirement_only',
+                status: 'not_performed_pending_custody_policy',
+                physicalPurgePerformed: false,
+                externalOriginalsDeleted: false,
+                retentionUntil: null,
+                summary:
+                  'Logical retirement applied immediately (status REVOKED). Physical purge of internal records and external originals is not performed by this endpoint and remains pending platform custody and retention policy.',
+              },
+            },
+          },
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    type: SyncnotesErrorDto,
+    description:
+      'Identidad del solicitante ausente o inválida; X-Confirmation-Id o scopes por sí solos no autentican ni autorizan la retirada',
+  })
+  @ApiForbiddenResponse({
+    type: SyncnotesErrorDto,
+    description:
+      'Acceso denegado: solo el propietario del material puede retirarlo (usuarios cruzados, VIEWER o scopes administrativos no verificados son rechazados)',
+  })
+  @ApiNotFoundResponse({
+    type: SyncnotesErrorDto,
+    description: 'Material no encontrado',
+  })
+  @ApiConflictResponse({
+    type: SyncnotesErrorDto,
+    description:
+      'Conflicto de concurrencia (VERSION_CONFLICT por discrepancia con expectedVersion) o conflicto de reutilización de Idempotency-Key (IDEMPOTENCY_KEY_CONFLICT)',
+  })
+  @ApiUnprocessableEntityResponse({
+    type: SyncnotesErrorDto,
+    description:
+      'Confirmación explícita ausente o inválida (CONFIRMATION_REQUIRED / INVALID_CONFIRMATION_ID), expectedVersion ausente o inválido (EXPECTED_VERSION_REQUIRED / INVALID_EXPECTED_VERSION) o Idempotency-Key inválido',
+  })
+  async retireMaterial(
+    @Param('materialId') materialId: string,
+    @Query() query: RetireMaterialQueryDto,
+    @Headers('x-owner-id') ownerIdHeader?: string,
+    @Headers('x-confirmation-id') confirmationIdHeader?: string | string[],
+    @Headers('idempotency-key') idempotencyKeyHeader?: string | string[],
+    @Headers('x-syncnotes-scope') syncnotesScopeHeader?: string,
+    @Headers('x-scopes') scopesHeader?: string,
+  ): Promise<RetireMaterialResponseDto> {
+    const rawOwnerId = (
+      query as unknown as Record<string, unknown> | undefined
+    )?.ownerId;
+    if (Array.isArray(rawOwnerId)) {
+      throw new ForbiddenException({
+        code: 'MATERIAL_NOT_AUTHORIZED',
+        message: 'Conflicting actor identifiers provided',
+      });
+    }
+
+    const scopes = [syncnotesScopeHeader, scopesHeader].filter(
+      (value): value is string =>
+        typeof value === 'string' && value.trim().length > 0,
+    );
+
+    return this.syncnotesService.retireMaterial(materialId, query, {
+      requester: {
+        queryActorId: typeof rawOwnerId === 'string' ? rawOwnerId : undefined,
+        headerActorId: ownerIdHeader,
+        scopes: scopes.length > 0 ? scopes : undefined,
+      },
+      confirmationId: confirmationIdHeader,
+      idempotencyKey: idempotencyKeyHeader,
     });
   }
 

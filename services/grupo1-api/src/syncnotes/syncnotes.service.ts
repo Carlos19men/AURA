@@ -1,8 +1,10 @@
 import {
+  ConflictException,
   ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
+  NotFoundException,
   Optional,
 } from '@nestjs/common';
 import {
@@ -39,6 +41,10 @@ import {
   OperationStatusDto,
   SyncnotesOperationStatus,
 } from './dto/operation-status.dto.js';
+import {
+  RetireMaterialQueryDto,
+  RetireMaterialResponseDto,
+} from './dto/retire-material.dto.js';
 import { validateImportMaterialInput } from './import-validation.js';
 import {
   buildMaterialUrl,
@@ -69,6 +75,19 @@ import {
   verifyMaterialListCursorBinding,
 } from './material-list.utils.js';
 
+import {
+  buildMaterialPurgePolicy,
+  buildRetirementAffectedResources,
+  resolveMaterialConcurrencyVersion,
+  validateRetireMaterialInput,
+} from './material-retirement.utils.js';
+
+interface RetirementIdempotencyRecord {
+  actorId: string;
+  materialId: string;
+  expectedVersion: number;
+}
+
 const OPERATION_STATUS_MAP: Record<OperationStatus, SyncnotesOperationStatus> =
   {
     QUEUED: 'queued',
@@ -80,6 +99,10 @@ const OPERATION_STATUS_MAP: Record<OperationStatus, SyncnotesOperationStatus> =
 @Injectable()
 export class SyncnotesService {
   private readonly access: MaterialAccessService;
+  private readonly retirementIdempotencyRecords = new Map<
+    string,
+    RetirementIdempotencyRecord
+  >();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -712,6 +735,296 @@ export class SyncnotesService {
             }
           : null,
     };
+  }
+
+  async retireMaterial(
+    materialId: string,
+    query?: RetireMaterialQueryDto,
+    options?: {
+      requester?: string | SyncnotesActorIdentityInput;
+      confirmationId?: string | string[];
+      idempotencyKey?: string | string[];
+    },
+  ): Promise<RetireMaterialResponseDto> {
+    const rawOwnerId = (
+      query as unknown as Record<string, unknown> | undefined
+    )?.ownerId;
+    if (Array.isArray(rawOwnerId)) {
+      throw new ForbiddenException({
+        code: 'MATERIAL_NOT_AUTHORIZED',
+        message: 'Conflicting actor identifiers provided',
+      });
+    }
+
+    const requester = options?.requester;
+    const actorInput: SyncnotesActorIdentityInput =
+      typeof requester === 'string'
+        ? { actorId: requester }
+        : requester !== undefined
+          ? requester
+          : typeof rawOwnerId === 'string'
+            ? { queryActorId: rawOwnerId }
+            : {};
+
+    // 1. Always enforce identity & owner-only authorization BEFORE evaluating
+    // confirmation, idempotency, or expectedVersion (prevents leaking state or
+    // trusting confirmation/scopes without verified ownership).
+    const authorized = await this.access.authorizeMaterialRetirement(
+      materialId,
+      actorInput,
+    );
+
+    // 2. Validate explicit confirmation, expectedVersion, and optional Idempotency-Key.
+    const validated = validateRetireMaterialInput({
+      query,
+      confirmationIdHeader: options?.confirmationId,
+      idempotencyKeyHeader: options?.idempotencyKey,
+    });
+
+    // 3. Enforce Idempotency-Key uniqueness across retirement requests and
+    // existing ProcessingOperation idempotency keys when supplied.
+    if (validated.idempotencyKey !== null) {
+      const existingRecord = this.retirementIdempotencyRecords.get(
+        validated.idempotencyKey,
+      );
+      if (
+        existingRecord &&
+        (existingRecord.actorId !== authorized.actor.ownerId ||
+          existingRecord.materialId !== authorized.material.id ||
+          existingRecord.expectedVersion !== validated.expectedVersion)
+      ) {
+        throw new ConflictException({
+          code: 'IDEMPOTENCY_KEY_CONFLICT',
+          message:
+            'Idempotency-Key was already used for a different retirement request',
+        });
+      }
+
+      if (
+        typeof this.prisma.processingOperation?.findUnique === 'function'
+      ) {
+        const existingOperation =
+          await this.prisma.processingOperation.findUnique({
+            where: { idempotencyKey: validated.idempotencyKey },
+            select: { id: true },
+          });
+        if (existingOperation) {
+          throw new ConflictException({
+            code: 'IDEMPOTENCY_KEY_CONFLICT',
+            message:
+              'Idempotency-Key was already used by an existing processing operation',
+          });
+        }
+      }
+    }
+
+    // 4. Load versions, sources, and counts to verify expectedVersion and report
+    // affected internal/external references without performing physical deletion.
+    const [
+      versionRows,
+      sourceRows,
+      viewerPermissionsBlocked,
+      operationsBlocked,
+    ] = await Promise.all([
+      this.prisma.materialVersion.findMany({
+        where: { materialId: authorized.material.id },
+        orderBy: { versionNumber: 'desc' },
+        select: {
+          id: true,
+          versionNumber: true,
+          _count: {
+            select: { blocks: true },
+          },
+        },
+      }),
+      this.prisma.source.findMany({
+        where: { materialId: authorized.material.id },
+        orderBy: { createdAt: 'asc' },
+        select: { reference: true },
+      }),
+      this.prisma.materialPermission.count({
+        where: { materialId: authorized.material.id },
+      }),
+      this.prisma.processingOperation.count({
+        where: { materialId: authorized.material.id },
+      }),
+    ]);
+
+    const currentVersion = resolveMaterialConcurrencyVersion(versionRows);
+    if (validated.expectedVersion !== currentVersion) {
+      throw new ConflictException({
+        code: 'VERSION_CONFLICT',
+        message: `Material version mismatch: expected version ${validated.expectedVersion}, current version is ${currentVersion}`,
+      });
+    }
+
+    const contentBlocksBlocked = versionRows.reduce(
+      (total, version) =>
+        total +
+        (typeof version._count?.blocks === 'number' ? version._count.blocks : 0),
+      0,
+    );
+
+    const affectedResources = buildRetirementAffectedResources({
+      versionsBlocked: versionRows.length,
+      contentBlocksBlocked,
+      viewerPermissionsBlocked,
+      operationsBlocked,
+      sourceReferences: sourceRows.map((source) => source.reference),
+    });
+
+    // 5. Idempotent path: already REVOKED materials never mutate status and
+    // never restore access.
+    if (authorized.material.status === MaterialStatus.REVOKED) {
+      this.recordRetirementIdempotencyKey(
+        validated.idempotencyKey,
+        authorized.actor.ownerId,
+        authorized.material.id,
+        currentVersion,
+      );
+
+      return {
+        materialId: authorized.material.id,
+        ownerId: authorized.material.ownerId,
+        ownerExternalId: authorized.material.owner.externalId,
+        status: 'REVOKED',
+        state: 'revoked',
+        previousStatus: 'REVOKED',
+        version: currentVersion,
+        alreadyRevoked: true,
+        idempotentReplay: true,
+        confirmationId: validated.confirmationId,
+        idempotencyKey: validated.idempotencyKey,
+        retiredAt: authorized.material.updatedAt.toISOString(),
+        affectedResources,
+        purgePolicy: buildMaterialPurgePolicy(
+          authorized.material.retentionUntil,
+        ),
+      };
+    }
+
+    // 6. Atomic logical transition to REVOKED guarded against concurrent
+    // version increments or concurrent retirement.
+    const updateResult = await this.prisma.studyMaterial.updateMany({
+      where: {
+        id: authorized.material.id,
+        ownerId: authorized.actor.ownerId,
+        status: { not: MaterialStatus.REVOKED },
+        versions: {
+          none: {
+            versionNumber: { gt: validated.expectedVersion },
+          },
+        },
+      },
+      data: {
+        status: MaterialStatus.REVOKED,
+      },
+    });
+
+    const persisted = await this.prisma.studyMaterial.findUnique({
+      where: { id: authorized.material.id },
+      select: {
+        id: true,
+        status: true,
+        retentionUntil: true,
+        updatedAt: true,
+        versions: {
+          orderBy: { versionNumber: 'desc' },
+          take: 1,
+          select: { versionNumber: true },
+        },
+      },
+    });
+
+    if (!persisted) {
+      throw new NotFoundException({
+        code: 'MATERIAL_NOT_FOUND',
+        message: 'Study material was not found',
+      });
+    }
+
+    if (updateResult.count === 0) {
+      const persistedVersion = resolveMaterialConcurrencyVersion(
+        persisted.versions,
+      );
+      if (persistedVersion !== validated.expectedVersion) {
+        throw new ConflictException({
+          code: 'VERSION_CONFLICT',
+          message: `Material version mismatch: expected version ${validated.expectedVersion}, current version is ${persistedVersion}`,
+        });
+      }
+
+      if (persisted.status === MaterialStatus.REVOKED) {
+        this.recordRetirementIdempotencyKey(
+          validated.idempotencyKey,
+          authorized.actor.ownerId,
+          authorized.material.id,
+          persistedVersion,
+        );
+
+        return {
+          materialId: authorized.material.id,
+          ownerId: authorized.material.ownerId,
+          ownerExternalId: authorized.material.owner.externalId,
+          status: 'REVOKED',
+          state: 'revoked',
+          previousStatus: 'REVOKED',
+          version: persistedVersion,
+          alreadyRevoked: true,
+          idempotentReplay: true,
+          confirmationId: validated.confirmationId,
+          idempotencyKey: validated.idempotencyKey,
+          retiredAt: persisted.updatedAt.toISOString(),
+          affectedResources,
+          purgePolicy: buildMaterialPurgePolicy(persisted.retentionUntil),
+        };
+      }
+
+      throw new ConflictException({
+        code: 'VERSION_CONFLICT',
+        message: 'Material could not be retired due to a concurrent state change',
+      });
+    }
+
+    this.recordRetirementIdempotencyKey(
+      validated.idempotencyKey,
+      authorized.actor.ownerId,
+      authorized.material.id,
+      currentVersion,
+    );
+
+    return {
+      materialId: authorized.material.id,
+      ownerId: authorized.material.ownerId,
+      ownerExternalId: authorized.material.owner.externalId,
+      status: 'REVOKED',
+      state: 'revoked',
+      previousStatus: authorized.material.status,
+      version: currentVersion,
+      alreadyRevoked: false,
+      idempotentReplay: false,
+      confirmationId: validated.confirmationId,
+      idempotencyKey: validated.idempotencyKey,
+      retiredAt: persisted.updatedAt.toISOString(),
+      affectedResources,
+      purgePolicy: buildMaterialPurgePolicy(persisted.retentionUntil),
+    };
+  }
+
+  private recordRetirementIdempotencyKey(
+    idempotencyKey: string | null,
+    actorId: string,
+    materialId: string,
+    expectedVersion: number,
+  ): void {
+    if (idempotencyKey === null) {
+      return;
+    }
+    this.retirementIdempotencyRecords.set(idempotencyKey, {
+      actorId,
+      materialId,
+      expectedVersion,
+    });
   }
 }
 

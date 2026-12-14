@@ -50,6 +50,8 @@ describe('SyncnotesModule', () => {
     const listOp = document.paths['/api/v1/syncnotes/materials']?.get;
     const detailOp =
       document.paths['/api/v1/syncnotes/materials/{materialId}']?.get;
+    const retireOp =
+      document.paths['/api/v1/syncnotes/materials/{materialId}']?.delete;
     const contentOp =
       document.paths['/api/v1/syncnotes/materials/{materialId}/content']?.get;
     const statusOp =
@@ -109,6 +111,24 @@ describe('SyncnotesModule', () => {
       | undefined;
     const resultRefSchema = document.components?.schemas
       ?.OperationResultRefDto as
+      | { required?: string[]; properties?: Record<string, unknown> }
+      | undefined;
+    const retireResponseSchema = document.components?.schemas
+      ?.RetireMaterialResponseDto as
+      | {
+          required?: string[];
+          properties?: Record<string, { enum?: string[] }>;
+        }
+      | undefined;
+    const purgePolicySchema = document.components?.schemas
+      ?.MaterialPurgePolicyDto as
+      | {
+          required?: string[];
+          properties?: Record<string, { enum?: string[] }>;
+        }
+      | undefined;
+    const affectedResourcesSchema = document.components?.schemas
+      ?.MaterialRetirementAffectedResourcesDto as
       | { required?: string[]; properties?: Record<string, unknown> }
       | undefined;
 
@@ -406,6 +426,82 @@ describe('SyncnotesModule', () => {
         'url',
         'contentUrl',
         'excerpt',
+      ]),
+    );
+
+    expect(retireOp).toBeDefined();
+    expect(retireOp?.responses).toHaveProperty('200');
+    expect(retireOp?.responses).toHaveProperty('401');
+    expect(retireOp?.responses).toHaveProperty('403');
+    expect(retireOp?.responses).toHaveProperty('404');
+    expect(retireOp?.responses).toHaveProperty('409');
+    expect(retireOp?.responses).toHaveProperty('422');
+    expect(
+      (retireOp as Record<string, unknown> | undefined)?.['x-agent'],
+    ).toMatchObject({ exposed: true, alias: 'syncnotes_retirar_material' });
+    expect(
+      (retireOp as Record<string, unknown> | undefined)?.[
+        'x-confirmation-policy'
+      ],
+    ).toBe('explicit');
+
+    const retire200 = retireOp?.responses?.['200'] as
+      | {
+          content?: {
+            'application/json'?: {
+              examples?: Record<string, unknown>;
+            };
+          };
+        }
+      | undefined;
+    expect(
+      Object.keys(retire200?.content?.['application/json']?.examples ?? {}),
+    ).toEqual(expect.arrayContaining(['retired', 'idempotentReplay']));
+
+    expect(retireResponseSchema?.properties?.status?.enum).toEqual(['REVOKED']);
+    expect(retireResponseSchema?.properties?.state?.enum).toEqual(['revoked']);
+    expect(retireResponseSchema?.required).toEqual(
+      expect.arrayContaining([
+        'materialId',
+        'ownerId',
+        'ownerExternalId',
+        'status',
+        'state',
+        'previousStatus',
+        'version',
+        'alreadyRevoked',
+        'idempotentReplay',
+        'confirmationId',
+        'idempotencyKey',
+        'retiredAt',
+        'affectedResources',
+        'purgePolicy',
+      ]),
+    );
+    expect(purgePolicySchema?.properties?.mode?.enum).toEqual([
+      'logical_retirement_only',
+    ]);
+    expect(purgePolicySchema?.properties?.status?.enum).toEqual([
+      'not_performed_pending_custody_policy',
+    ]);
+    expect(purgePolicySchema?.required).toEqual(
+      expect.arrayContaining([
+        'mode',
+        'status',
+        'physicalPurgePerformed',
+        'externalOriginalsDeleted',
+        'retentionUntil',
+        'summary',
+      ]),
+    );
+    expect(affectedResourcesSchema?.required).toEqual(
+      expect.arrayContaining([
+        'versionsBlocked',
+        'contentBlocksBlocked',
+        'viewerPermissionsBlocked',
+        'operationsBlocked',
+        'externalSourceDocumentIds',
+        'derivedProductsNote',
       ]),
     );
 
