@@ -47,6 +47,7 @@ describe('SyncnotesModule', () => {
     const document = SwaggerModule.createDocument(app, swaggerConfig);
     const importOp =
       document.paths['/api/v1/syncnotes/materials/import']?.post;
+    const listOp = document.paths['/api/v1/syncnotes/materials']?.get;
     const statusOp =
       document.paths['/api/v1/syncnotes/operations/{operationId}']?.get;
     const importSchema = document.components?.schemas?.ImportMaterialDto as
@@ -54,6 +55,13 @@ describe('SyncnotesModule', () => {
       | undefined;
     const acceptedSchema = document.components?.schemas
       ?.ImportMaterialAcceptedDto as
+      | { required?: string[]; properties?: Record<string, unknown> }
+      | undefined;
+    const listResponseSchema = document.components?.schemas
+      ?.ListMaterialsResponseDto as
+      | { required?: string[]; properties?: Record<string, unknown> }
+      | undefined;
+    const listItemSchema = document.components?.schemas?.MaterialListItemDto as
       | { required?: string[]; properties?: Record<string, unknown> }
       | undefined;
     const operationStatusSchema = document.components?.schemas
@@ -67,6 +75,61 @@ describe('SyncnotesModule', () => {
       ?.OperationResultRefDto as
       | { required?: string[]; properties?: Record<string, unknown> }
       | undefined;
+
+    expect(listOp).toBeDefined();
+    expect(listOp?.responses).toHaveProperty('200');
+    expect(listOp?.responses).toHaveProperty('401');
+    expect(listOp?.responses).toHaveProperty('403');
+    expect(listOp?.responses).toHaveProperty('422');
+    const listQueryParamNames = (listOp?.parameters ?? [])
+      .filter(
+        (param): param is { name: string; in: string } =>
+          typeof param === 'object' &&
+          param !== null &&
+          'in' in param &&
+          param.in === 'query' &&
+          'name' in param,
+      )
+      .map((param) => param.name);
+    expect(listQueryParamNames).toEqual(
+      expect.arrayContaining([
+        'subjectId',
+        'periodId',
+        'format',
+        'sourceType',
+        'documentId',
+        'search',
+        'accessRole',
+        'versionStatus',
+        'sortBy',
+        'sortOrder',
+        'limit',
+        'cursor',
+        'ownerId',
+      ]),
+    );
+    expect(listResponseSchema?.required).toEqual(
+      expect.arrayContaining(['items', 'nextCursor', 'hasMore']),
+    );
+    expect(listItemSchema?.required).toEqual(
+      expect.arrayContaining([
+        'materialId',
+        'ownerId',
+        'ownerExternalId',
+        'subjectId',
+        'periodId',
+        'title',
+        'visibility',
+        'status',
+        'accessRole',
+        'version',
+        'versionStatus',
+        'url',
+        'source',
+        'createdAt',
+        'updatedAt',
+      ]),
+    );
 
     expect(importOp?.responses).toHaveProperty('202');
     expect(importOp?.responses).toHaveProperty('403');

@@ -12,6 +12,12 @@ import {
   ImportMaterialDto,
 } from './dto/import-material.dto.js';
 import {
+  ListMaterialsQueryDto,
+  ListMaterialsResponseDto,
+  MaterialListItemDto,
+  MaterialSourceSummaryDto,
+} from './dto/list-materials.dto.js';
+import {
   OperationStatusDto,
   SyncnotesOperationStatus,
 } from './dto/operation-status.dto.js';
@@ -24,6 +30,18 @@ import {
 } from './import-worker.service.js';
 import { MaterialAccessService } from './material-access.service.js';
 import type { SyncnotesActorIdentityInput } from './material-access.types.js';
+import {
+  PRISMA_VERSION_STATUS_TO_DTO,
+  buildMaterialCursorWhereClause,
+  buildMaterialFilterWhereClauses,
+  buildMaterialOrderBy,
+  computeMaterialListFilterHash,
+  decodeMaterialListCursor,
+  encodeMaterialListCursor,
+  extractSortCursorValue,
+  validateListMaterialsQuery,
+  verifyMaterialListCursorBinding,
+} from './material-list.utils.js';
 
 const OPERATION_STATUS_MAP: Record<OperationStatus, SyncnotesOperationStatus> =
   {
@@ -138,6 +156,149 @@ export class SyncnotesService {
     };
   }
 
+  async listMaterials(
+    query?: ListMaterialsQueryDto,
+    requester?: string | SyncnotesActorIdentityInput,
+  ): Promise<ListMaterialsResponseDto> {
+    const rawOwnerId = (query as Record<string, unknown> | undefined)?.ownerId;
+    if (Array.isArray(rawOwnerId)) {
+      throw new ForbiddenException({
+        code: 'MATERIAL_NOT_AUTHORIZED',
+        message: 'Conflicting actor identifiers provided',
+      });
+    }
+
+    const actorInput: SyncnotesActorIdentityInput =
+      typeof requester === 'string'
+        ? { actorId: requester }
+        : requester !== undefined
+          ? requester
+          : typeof rawOwnerId === 'string'
+            ? { queryActorId: rawOwnerId }
+            : {};
+
+    const actor = await this.access.resolveActor(actorInput, {
+      unauthorizedCode: 'MATERIAL_NOT_AUTHORIZED',
+    });
+
+    const validated = validateListMaterialsQuery(query);
+    const filterHash = computeMaterialListFilterHash(validated);
+
+    const decodedCursor =
+      validated.cursor !== undefined
+        ? decodeMaterialListCursor(validated.cursor)
+        : undefined;
+
+    if (decodedCursor) {
+      verifyMaterialListCursorBinding(decodedCursor, {
+        actorId: actor.ownerId,
+        filterHash,
+        sortBy: validated.sortBy,
+        sortOrder: validated.sortOrder,
+      });
+    }
+
+    const authorizedWhere = this.access.buildReadableMaterialsWhere(actor);
+    const filterClauses = buildMaterialFilterWhereClauses(
+      validated,
+      actor.ownerId,
+    );
+    const cursorClause = decodedCursor
+      ? buildMaterialCursorWhereClause(decodedCursor)
+      : undefined;
+
+    const where: Prisma.StudyMaterialWhereInput = {
+      AND: [
+        authorizedWhere,
+        ...filterClauses,
+        ...(cursorClause ? [cursorClause] : []),
+      ],
+    };
+
+    const rows = await this.prisma.studyMaterial.findMany({
+      where,
+      orderBy: buildMaterialOrderBy(validated.sortBy, validated.sortOrder),
+      take: validated.limit + 1,
+      include: {
+        owner: {
+          select: {
+            id: true,
+            externalId: true,
+            displayName: true,
+          },
+        },
+        sources: {
+          orderBy: { createdAt: 'asc' },
+          take: 1,
+          select: {
+            id: true,
+            sourceType: true,
+            reference: true,
+            label: true,
+            metadata: true,
+          },
+        },
+        versions: {
+          orderBy: { versionNumber: 'desc' },
+          take: 1,
+          select: {
+            versionNumber: true,
+            status: true,
+          },
+        },
+      },
+    });
+
+    const hasMore = rows.length > validated.limit;
+    const pageRows = hasMore ? rows.slice(0, validated.limit) : rows;
+    const items: MaterialListItemDto[] = pageRows.map((row) => {
+      const primarySource = row.sources[0] ?? null;
+      const latestVersion = row.versions[0] ?? null;
+      const sourceSummary = primarySource
+        ? buildMaterialSourceSummary(primarySource)
+        : null;
+
+      return {
+        materialId: row.id,
+        ownerId: row.ownerId,
+        ownerExternalId: row.owner.externalId,
+        subjectId: row.subjectId,
+        periodId: row.periodId,
+        title: row.title,
+        visibility: row.visibility,
+        status: 'ACTIVE',
+        accessRole: row.ownerId === actor.ownerId ? 'OWNER' : 'VIEWER',
+        version: latestVersion ? latestVersion.versionNumber : null,
+        versionStatus: latestVersion
+          ? PRISMA_VERSION_STATUS_TO_DTO[latestVersion.status]
+          : null,
+        url: buildMaterialUrl(row.id),
+        source: sourceSummary,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      };
+    });
+
+    const lastRow = hasMore ? pageRows[pageRows.length - 1] : undefined;
+    const nextCursor = lastRow
+      ? encodeMaterialListCursor({
+          v: 1,
+          actorId: actor.ownerId,
+          filterHash,
+          sortBy: validated.sortBy,
+          sortOrder: validated.sortOrder,
+          lastId: lastRow.id,
+          lastSortValue: extractSortCursorValue(lastRow, validated.sortBy),
+        })
+      : null;
+
+    return {
+      items,
+      nextCursor,
+      hasMore,
+    };
+  }
+
   async getOperationStatus(
     operationId: string,
     requester?: string | SyncnotesActorIdentityInput,
@@ -197,4 +358,42 @@ export class SyncnotesService {
           : null,
     };
   }
+}
+
+function buildMaterialSourceSummary(source: {
+  id: string;
+  sourceType: 'UPLOAD' | 'EXTERNAL_REFERENCE';
+  reference: string | null;
+  label: string | null;
+  metadata: Prisma.JsonValue | null;
+}): MaterialSourceSummaryDto {
+  const metadata =
+    typeof source.metadata === 'object' &&
+    source.metadata !== null &&
+    !Array.isArray(source.metadata)
+      ? (source.metadata as Record<string, unknown>)
+      : null;
+
+  const fileName =
+    metadata && typeof metadata.fileName === 'string'
+      ? metadata.fileName
+      : null;
+  const fileSize =
+    metadata &&
+    typeof metadata.fileSize === 'number' &&
+    Number.isFinite(metadata.fileSize)
+      ? metadata.fileSize
+      : null;
+  const purpose =
+    metadata && typeof metadata.purpose === 'string' ? metadata.purpose : null;
+
+  return {
+    sourceId: source.id,
+    sourceType: source.sourceType,
+    documentId: source.reference ?? null,
+    format: source.label ?? null,
+    fileName,
+    fileSize,
+    purpose,
+  };
 }

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Headers,
   HttpCode,
@@ -33,12 +34,34 @@ import {
   SyncnotesErrorDto,
 } from './dto/import-material.dto.js';
 import {
+  DEFAULT_LIST_MATERIALS_LIMIT,
+  ListMaterialsQueryDto,
+  ListMaterialsResponseDto,
+  MAX_LIST_MATERIALS_LIMIT,
+  MIN_LIST_MATERIALS_LIMIT,
+  MaterialListItemDto,
+  MaterialSourceSummaryDto,
+  SYNCNOTES_MATERIAL_ACCESS_ROLES,
+  SYNCNOTES_MATERIAL_FORMATS,
+  SYNCNOTES_MATERIAL_SORT_FIELDS,
+  SYNCNOTES_MATERIAL_SORT_ORDERS,
+  SYNCNOTES_MATERIAL_SOURCE_TYPES,
+  SYNCNOTES_MATERIAL_VERSION_STATUSES,
+} from './dto/list-materials.dto.js';
+import {
   OperationResultRefDto,
   OperationStatusDto,
 } from './dto/operation-status.dto.js';
 
 @ApiTags('SyncNotes')
-@ApiExtraModels(OperationStatusDto, OperationResultRefDto, SyncnotesErrorDto)
+@ApiExtraModels(
+  OperationStatusDto,
+  OperationResultRefDto,
+  SyncnotesErrorDto,
+  ListMaterialsResponseDto,
+  MaterialListItemDto,
+  MaterialSourceSummaryDto,
+)
 @Controller('api/v1/syncnotes')
 export class SyncnotesController {
   constructor(private readonly syncnotesService: SyncnotesService) {}
@@ -48,6 +71,196 @@ export class SyncnotesController {
   @ApiOkResponse({ description: 'Estado operativo del módulo SyncNotes' })
   getHealth() {
     return this.syncnotesService.getHealth();
+  }
+
+  @Get('materials')
+  @ApiOperation({
+    summary:
+      'Lista materiales académicos autorizados con filtros combinables AND y paginación por cursor opaco',
+    description:
+      'Aplica autorización del solicitante antes de evaluar filtros (solo materiales ACTIVE propiedad del usuario o con permiso explícito USER + VIEWER; excluye ARCHIVED y REVOKED). Combina los filtros enviados con AND, aplica ordenamiento estable con desempate determinístico por id, limita resultados entre 1 y 100 (defecto 20) y vincula el cursor opaco al actor, filtros y orden.',
+  })
+  @ApiHeader({
+    name: 'x-owner-id',
+    required: false,
+    description:
+      'UUID o identificador externo del solicitante (alternativa a ownerId en query). Un scope de cliente por sí solo no concede acceso.',
+  })
+  @ApiHeader({
+    name: 'x-syncnotes-scope',
+    required: false,
+    description:
+      'Opcional. Scopes declarados por el cliente; se evalúan únicamente como contexto y nunca sustituyen la autorización por propietario o permiso explícito VIEWER.',
+  })
+  @ApiQuery({
+    name: 'subjectId',
+    required: false,
+    description: 'Filtro exacto por materia (combinable con AND).',
+  })
+  @ApiQuery({
+    name: 'periodId',
+    required: false,
+    description: 'Filtro exacto por período académico (combinable con AND).',
+  })
+  @ApiQuery({
+    name: 'format',
+    required: false,
+    enum: SYNCNOTES_MATERIAL_FORMATS,
+    description: 'Filtro por formato de fuente (pdf o xlsx, combinable con AND).',
+  })
+  @ApiQuery({
+    name: 'sourceType',
+    required: false,
+    enum: SYNCNOTES_MATERIAL_SOURCE_TYPES,
+    description: 'Filtro por tipo de origen (UPLOAD o EXTERNAL_REFERENCE).',
+  })
+  @ApiQuery({
+    name: 'documentId',
+    required: false,
+    description: 'Filtro exacto por referencia documentId de la fuente.',
+  })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    description:
+      'Búsqueda insensible a mayúsculas sobre el título del material autorizado.',
+  })
+  @ApiQuery({
+    name: 'accessRole',
+    required: false,
+    enum: SYNCNOTES_MATERIAL_ACCESS_ROLES,
+    description: 'Filtra dentro del conjunto autorizado por rol (owner o viewer).',
+  })
+  @ApiQuery({
+    name: 'versionStatus',
+    required: false,
+    enum: SYNCNOTES_MATERIAL_VERSION_STATUSES,
+    description: 'Filtra por estado de versión (processing, ready o failed).',
+  })
+  @ApiQuery({
+    name: 'sortBy',
+    required: false,
+    enum: SYNCNOTES_MATERIAL_SORT_FIELDS,
+    description: 'Campo principal de ordenamiento estable (defecto createdAt).',
+  })
+  @ApiQuery({
+    name: 'sortOrder',
+    required: false,
+    enum: SYNCNOTES_MATERIAL_SORT_ORDERS,
+    description: 'Dirección de ordenamiento estable (asc o desc, defecto desc).',
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    description: `Cantidad máxima de elementos por página (${MIN_LIST_MATERIALS_LIMIT} a ${MAX_LIST_MATERIALS_LIMIT}, defecto ${DEFAULT_LIST_MATERIALS_LIMIT}).`,
+  })
+  @ApiQuery({
+    name: 'cursor',
+    required: false,
+    description:
+      'Cursor opaco devuelto en nextCursor por una página anterior; vinculado al actor, filtros y orden.',
+  })
+  @ApiQuery({
+    name: 'ownerId',
+    required: false,
+    description:
+      'UUID o identificador externo del solicitante cuando no se envía en la cabecera x-owner-id.',
+  })
+  @ApiOkResponse({
+    description:
+      'Página de fichas de materiales autorizados con items, nextCursor y hasMore.',
+    content: {
+      'application/json': {
+        schema: {
+          $ref: getSchemaPath(ListMaterialsResponseDto),
+        },
+        examples: {
+          firstPage: {
+            summary: 'Primera página con más resultados',
+            value: {
+              items: [
+                {
+                  materialId: '00000000-0000-4000-8000-000000000001',
+                  ownerId: '00000000-0000-4000-8000-000000000101',
+                  ownerExternalId: 'student-example-01',
+                  subjectId: 'subject-calculo-1',
+                  periodId: 'period-2026-1',
+                  title: 'Apuntes de Cálculo I',
+                  visibility: 'PRIVATE',
+                  status: 'ACTIVE',
+                  accessRole: 'OWNER',
+                  version: 1,
+                  versionStatus: 'ready',
+                  url: '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001',
+                  source: {
+                    sourceId: '00000000-0000-4000-8000-000000000201',
+                    sourceType: 'EXTERNAL_REFERENCE',
+                    documentId: 'document-001',
+                    format: 'pdf',
+                    fileName: 'apuntes-calculo-1.pdf',
+                    fileSize: 245760,
+                    purpose: 'study',
+                  },
+                  createdAt: '2026-12-12T10:00:00.000Z',
+                  updatedAt: '2026-12-12T10:05:00.000Z',
+                },
+              ],
+              nextCursor: 'opaque-cursor-token-example',
+              hasMore: true,
+            },
+          },
+          lastPage: {
+            summary: 'Última página sin más resultados',
+            value: {
+              items: [],
+              nextCursor: null,
+              hasMore: false,
+            },
+          },
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    type: SyncnotesErrorDto,
+    description:
+      'Identidad del solicitante ausente o inválida; enviar únicamente scopes de cliente no concede acceso',
+  })
+  @ApiForbiddenResponse({
+    type: SyncnotesErrorDto,
+    description:
+      'Solicitante no reconocido, identificadores conflictivos o intento de reutilizar un cursor vinculado a otro usuario',
+  })
+  @ApiUnprocessableEntityResponse({
+    type: SyncnotesErrorDto,
+    description:
+      'Límite fuera de rango (1..100), filtro/orden inválido, cursor manipulado o cambio de filtros/orden respecto al cursor',
+  })
+  async listMaterials(
+    @Query() query: ListMaterialsQueryDto,
+    @Headers('x-owner-id') ownerIdHeader?: string,
+    @Headers('x-syncnotes-scope') syncnotesScopeHeader?: string,
+    @Headers('x-scopes') scopesHeader?: string,
+  ): Promise<ListMaterialsResponseDto> {
+    const rawOwnerId = (query as Record<string, unknown> | undefined)?.ownerId;
+    if (Array.isArray(rawOwnerId)) {
+      throw new ForbiddenException({
+        code: 'MATERIAL_NOT_AUTHORIZED',
+        message: 'Conflicting actor identifiers provided',
+      });
+    }
+
+    const scopes = [syncnotesScopeHeader, scopesHeader].filter(
+      (value): value is string =>
+        typeof value === 'string' && value.trim().length > 0,
+    );
+
+    return this.syncnotesService.listMaterials(query, {
+      queryActorId: typeof rawOwnerId === 'string' ? rawOwnerId : undefined,
+      headerActorId: ownerIdHeader,
+      scopes: scopes.length > 0 ? scopes : undefined,
+    });
   }
 
   @Post('materials/import')
@@ -157,6 +370,81 @@ export class SyncnotesController {
     required: false,
     description:
       'Opcional. Scopes declarados por el cliente; se evalúan únicamente como contexto y nunca sustituyen la autorización por propietario o permiso explícito VIEWER.',
+  })
+  @ApiQuery({
+    name: 'subjectId',
+    required: false,
+    description: 'Filtro exacto por materia (combinable con AND).',
+  })
+  @ApiQuery({
+    name: 'periodId',
+    required: false,
+    description: 'Filtro exacto por período académico (combinable con AND).',
+  })
+  @ApiQuery({
+    name: 'format',
+    required: false,
+    enum: SYNCNOTES_MATERIAL_FORMATS,
+    description: 'Filtro por formato de fuente (pdf o xlsx, combinable con AND).',
+  })
+  @ApiQuery({
+    name: 'sourceType',
+    required: false,
+    enum: SYNCNOTES_MATERIAL_SOURCE_TYPES,
+    description: 'Filtro por tipo de origen (UPLOAD o EXTERNAL_REFERENCE).',
+  })
+  @ApiQuery({
+    name: 'documentId',
+    required: false,
+    description: 'Filtro exacto por referencia documentId de la fuente.',
+  })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    description:
+      'Búsqueda insensible a mayúsculas sobre el título del material autorizado.',
+  })
+  @ApiQuery({
+    name: 'accessRole',
+    required: false,
+    enum: SYNCNOTES_MATERIAL_ACCESS_ROLES,
+    description: 'Filtra dentro del conjunto autorizado por rol (owner o viewer).',
+  })
+  @ApiQuery({
+    name: 'versionStatus',
+    required: false,
+    enum: SYNCNOTES_MATERIAL_VERSION_STATUSES,
+    description: 'Filtra por estado de versión (processing, ready o failed).',
+  })
+  @ApiQuery({
+    name: 'sortBy',
+    required: false,
+    enum: SYNCNOTES_MATERIAL_SORT_FIELDS,
+    description: 'Campo principal de ordenamiento estable (defecto createdAt).',
+  })
+  @ApiQuery({
+    name: 'sortOrder',
+    required: false,
+    enum: SYNCNOTES_MATERIAL_SORT_ORDERS,
+    description: 'Dirección de ordenamiento estable (asc o desc, defecto desc).',
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    description: `Cantidad máxima de elementos por página (${MIN_LIST_MATERIALS_LIMIT} a ${MAX_LIST_MATERIALS_LIMIT}, defecto ${DEFAULT_LIST_MATERIALS_LIMIT}).`,
+  })
+  @ApiQuery({
+    name: 'cursor',
+    required: false,
+    description:
+      'Cursor opaco devuelto en nextCursor por una página anterior; vinculado al actor, filtros y orden.',
+  })
+  @ApiQuery({
+    name: 'ownerId',
+    required: false,
+    description:
+      'UUID o identificador externo del solicitante cuando no se envía en la cabecera x-owner-id.',
   })
   @ApiOkResponse({
     description:
