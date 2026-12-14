@@ -23,6 +23,7 @@ import {
   ApiParam,
   ApiQuery,
   ApiResponse,
+  ApiServiceUnavailableResponse,
   ApiTags,
   ApiUnauthorizedResponse,
   ApiUnprocessableEntityResponse,
@@ -298,7 +299,7 @@ export class SyncnotesController {
     summary:
       'Responde consultas extractivas con citas verificables sobre bloques autorizados o declara insuficiencia de evidencia',
     description:
-      'Evalúa una pregunta de 1 a 2000 caracteres de forma determinística y estrictamente extractiva sobre bloques ContentBlock persistidos en la última versión READY de materiales ACTIVE autorizados al solicitante mediante MaterialAccessService (propietario o permiso explícito USER + VIEWER). Devuelve answerStatus=answered con al menos una cita trazable cuando existe respaldo verificable, o answerStatus=insufficient_evidence con citations=[] y al menos una limitación cuando no hay evidencia suficiente. Nunca incluye fragmentos no autorizados ni inventa afirmaciones sin respaldo.',
+      'Evalúa una pregunta de 1 a 2000 caracteres de forma determinística y estrictamente extractiva sobre bloques ContentBlock persistidos en la última versión READY de materiales ACTIVE autorizados al solicitante mediante MaterialAccessService (propietario o permiso explícito USER + VIEWER). Devuelve HTTP 200 con answerStatus=answered y al menos una cita trazable cuando existe respaldo verificable (incluyendo limitations explícitas cuando la cobertura es parcial), o HTTP 200 con answerStatus=insufficient_evidence, citations=[] y al menos una limitación cuando no hay evidencia suficiente. Distingue insuficiencia de evidencia de fuentes o dependencias no disponibles (HTTP 503 SOURCE_UNAVAILABLE / DEPENDENCY_UNAVAILABLE) y nunca presenta una falla técnica o fuente caída como respuesta completa.',
   })
   @ApiHeader({
     name: 'x-owner-id',
@@ -399,6 +400,62 @@ export class SyncnotesController {
               },
             },
           },
+          partial_coverage: {
+            summary:
+              'Respuesta con cobertura parcial (citas autorizadas y limitaciones explícitas)',
+            value: {
+              answerStatus: 'answered',
+              answer:
+                'Según "Apuntes de Cálculo I" (page:1#block:1): El teorema fundamental del cálculo relaciona derivación e integración.',
+              citations: [
+                {
+                  materialId: '00000000-0000-4000-8000-000000000001',
+                  fragmentId: '00000000-0000-4000-8000-000000000401',
+                  blockId: '00000000-0000-4000-8000-000000000401',
+                  versionId: '00000000-0000-4000-8000-000000000302',
+                  versionNumber: 2,
+                  sourceVersion: 2,
+                  ownerId: '00000000-0000-4000-8000-000000000101',
+                  ownerExternalId: 'student-example-01',
+                  ownerDisplayName: 'Estudiante Ejemplo',
+                  authorId: 'student-example-01',
+                  title: 'Apuntes de Cálculo I',
+                  subjectId: 'subject-calculo-1',
+                  periodId: 'period-2026-1',
+                  ordinal: 0,
+                  blockType: 'TEXT',
+                  kind: 'paragraph',
+                  locator: 'page:1#block:1',
+                  sourceLocator: {
+                    normalized: true,
+                    schemaVersion: 1,
+                    format: 'pdf',
+                    page: 1,
+                    blockIndexOnPage: 1,
+                    localizer: 'page:1#block:1',
+                    locator: 'page 1, block 1',
+                    documentId: 'document-001',
+                  },
+                  url: '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=2',
+                  contentUrl:
+                    '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=2',
+                  sourceId: '00000000-0000-4000-8000-000000000201',
+                  documentId: 'document-001',
+                  excerpt:
+                    'El teorema fundamental del cálculo relaciona derivación e integración.',
+                },
+              ],
+              limitations: [
+                'Cobertura parcial: 1 material autorizado en el alcance no está disponible para consulta ("Guía Complementaria" [fuente en procesamiento]); la respuesta puede estar incompleta.',
+              ],
+              question: '¿Qué relaciona el teorema fundamental del cálculo?',
+              appliedFilters: {
+                subjectId: 'subject-calculo-1',
+                periodId: null,
+                materialId: null,
+              },
+            },
+          },
           insufficient_evidence: {
             summary: 'Declaración explícita de insuficiencia de evidencia',
             value: {
@@ -408,6 +465,7 @@ export class SyncnotesController {
               citations: [],
               limitations: [
                 'Los fragmentos autorizados consultados no contienen evidencia suficiente para responder la pregunta sin inventar información.',
+                'Información faltante en el material autorizado para los términos consultados: fases, mitosis, celular.',
               ],
               question: '¿Cuáles son las fases de la mitosis celular?',
               appliedFilters: {
@@ -439,6 +497,11 @@ export class SyncnotesController {
     type: SyncnotesErrorDto,
     description:
       'Pregunta ausente, vacía o fuera del rango de 1 a 2000 caracteres, o filtros opcionales inválidos',
+  })
+  @ApiServiceUnavailableResponse({
+    type: SyncnotesErrorDto,
+    description:
+      'Fuente de consulta no disponible (SOURCE_UNAVAILABLE) o dependencia de persistencia/identidad caída (DEPENDENCY_UNAVAILABLE)',
   })
   async consultNotes(
     @Body() dto: ConsultationRequestDto,

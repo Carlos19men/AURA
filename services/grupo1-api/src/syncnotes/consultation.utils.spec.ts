@@ -1,15 +1,23 @@
 import { randomUUID } from 'node:crypto';
-import { UnprocessableEntityException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import {
   ContentBlockType,
   MaterialStatus,
   MaterialVersionStatus,
+  OperationStatus,
+  Prisma,
   SourceType,
 } from '@prisma/client';
 import {
+  classifyUnavailableMaterialReason,
   evaluateExtractiveConsultation,
   extractMeaningfulTerms,
   normalizeConsultationText,
+  rethrowConsultationDependencyError,
   validateConsultationInput,
   type ConsultationCandidateMaterial,
 } from './consultation.utils.js';
@@ -84,6 +92,7 @@ function makeCandidateMaterial(
         })),
       },
     ],
+    operations: overrides.operations,
   };
 }
 
@@ -519,6 +528,305 @@ describe('consultation.utils', () => {
       ]);
       expect(res1.citations[0]?.locator).toBe('block:0');
       expect(res1.citations[1]?.locator).toBe('page:4#block:2');
+    });
+
+    it('declares explicit missing-term limitations, empty citations, and no fabricated answer when unsupported or weakly overlapping (SN-14)', () => {
+      const material = makeCandidateMaterial({
+        title: 'Apuntes de Cálculo I',
+        blocks: [
+          {
+            ordinal: 0,
+            blockType: ContentBlockType.TEXT,
+            text: 'En cálculo integral usamos una constante arbitraria al hallar primitivas.',
+            sourceLocator: { page: 1, blockIndexOnPage: 1 },
+          },
+        ],
+      });
+
+      const unsupported = evaluateExtractiveConsultation({
+        question: '¿Cuáles son las etapas de la fotosíntesis clorofílica?',
+        appliedFilters: {
+          subjectId: 'subject-calculo-1',
+          periodId: 'period-2026-1',
+          materialId: null,
+        },
+        materials: [material],
+        maxCitations: 5,
+      });
+      expect(unsupported.answerStatus).toBe('insufficient_evidence');
+      expect(unsupported.citations).toEqual([]);
+      expect(unsupported.answer).not.toContain('fotosíntesis');
+      expect(unsupported.limitations.length).toBeGreaterThanOrEqual(2);
+      expect(
+        unsupported.limitations.some(
+          (item) =>
+            item.includes('fotosintesis') && item.includes('clorofilica'),
+        ),
+      ).toBe(true);
+
+      // Weak incidental overlap on long unrelated question (2 of 9 terms < 0.25 coverage)
+      const weakOverlap = evaluateExtractiveConsultation({
+        question:
+          '¿Cuál es la constante de Planck en la ecuación de Schrödinger para un átomo de hidrógeno en el cálculo cuántico?',
+        appliedFilters: { subjectId: null, periodId: null, materialId: null },
+        materials: [material],
+        maxCitations: 5,
+      });
+      expect(weakOverlap.answerStatus).toBe('insufficient_evidence');
+      expect(weakOverlap.citations).toEqual([]);
+      expect(weakOverlap.limitations.length).toBeGreaterThanOrEqual(1);
+      expect(weakOverlap.answer).not.toContain('Planck');
+
+      // Empty authorized corpus includes applied scope filters in limitation
+      const emptyFiltered = evaluateExtractiveConsultation({
+        question: '¿Qué es una integral?',
+        appliedFilters: {
+          subjectId: 'subject-historia',
+          periodId: 'period-2026-2',
+          materialId: null,
+        },
+        materials: [],
+        maxCitations: 5,
+      });
+      expect(emptyFiltered.answerStatus).toBe('insufficient_evidence');
+      expect(emptyFiltered.citations).toEqual([]);
+      expect(emptyFiltered.limitations).toHaveLength(1);
+      expect(emptyFiltered.limitations[0]).toContain('subject-historia');
+      expect(emptyFiltered.limitations[0]).toContain('period-2026-2');
+
+      // READY material with only blank/whitespace blocks returns insufficient_evidence with empty citations
+      const blankReadyMaterial = makeCandidateMaterial({
+        title: 'Documento Sin Texto Extraíble',
+        blocks: [
+          {
+            ordinal: 0,
+            blockType: ContentBlockType.TEXT,
+            text: '   \n\t  ',
+            sourceLocator: { page: 1 },
+          },
+        ],
+      });
+      const blankResult = evaluateExtractiveConsultation({
+        question: '¿Qué dice el documento?',
+        appliedFilters: { subjectId: null, periodId: null, materialId: null },
+        materials: [blankReadyMaterial],
+        maxCitations: 5,
+      });
+      expect(blankResult.answerStatus).toBe('insufficient_evidence');
+      expect(blankResult.citations).toEqual([]);
+      expect(blankResult.limitations.length).toBeGreaterThanOrEqual(1);
+      expect(blankResult.limitations[0]).toContain('bloques de texto');
+    });
+
+    it('throws 503 SOURCE_UNAVAILABLE when all authorized sources in scope or targeted materialId are unavailable (SN-14)', () => {
+      const failedMaterial = makeCandidateMaterial({
+        id: '00000000-0000-4000-8000-0000000000f1',
+        title: 'Guía con Extracción Fallida',
+        versionStatus: MaterialVersionStatus.FAILED,
+        blocks: [],
+      });
+      const processingMaterial = makeCandidateMaterial({
+        id: '00000000-0000-4000-8000-0000000000f2',
+        title: 'Guía en Procesamiento',
+        versions: [],
+        operations: [
+          {
+            id: randomUUID(),
+            status: OperationStatus.QUEUED,
+            errorCode: null,
+            errorMessage: null,
+          },
+        ],
+      });
+      const bareMaterial = makeCandidateMaterial({
+        id: '00000000-0000-4000-8000-0000000000f3',
+        title: 'Material Sin Versión',
+        versions: [],
+      });
+
+      expect(classifyUnavailableMaterialReason(failedMaterial)).toBe('FAILED');
+      expect(classifyUnavailableMaterialReason(processingMaterial)).toBe(
+        'PROCESSING',
+      );
+      expect(classifyUnavailableMaterialReason(bareMaterial)).toBe(
+        'NO_READY_VERSION',
+      );
+
+      for (const candidate of [
+        failedMaterial,
+        processingMaterial,
+        bareMaterial,
+      ]) {
+        let thrown: unknown;
+        try {
+          evaluateExtractiveConsultation({
+            question: '¿Qué explica la guía?',
+            appliedFilters: {
+              subjectId: 'subject-calculo-1',
+              periodId: null,
+              materialId: candidate.id,
+            },
+            materials: [candidate],
+            maxCitations: 5,
+          });
+        } catch (err) {
+          thrown = err;
+        }
+
+        expect(thrown).toBeInstanceOf(ServiceUnavailableException);
+        expect(
+          (thrown as ServiceUnavailableException).getResponse(),
+        ).toMatchObject({
+          code: 'SOURCE_UNAVAILABLE',
+        });
+      }
+    });
+
+    it('supports partial coverage with citations and explicit limitations when some authorized sources are unavailable or only part of the question is covered (SN-14)', () => {
+      const readyMat = makeCandidateMaterial({
+        id: '00000000-0000-4000-8000-0000000000a1',
+        title: 'Apuntes de Cálculo I',
+        blocks: [
+          {
+            ordinal: 0,
+            blockType: ContentBlockType.TEXT,
+            text: 'El teorema fundamental del cálculo relaciona derivación e integración definida.',
+            sourceLocator: { page: 1, blockIndexOnPage: 1 },
+          },
+        ],
+      });
+      const failedMat = makeCandidateMaterial({
+        id: '00000000-0000-4000-8000-0000000000b2',
+        title: 'Laboratorio Fallido',
+        versionStatus: MaterialVersionStatus.FAILED,
+        blocks: [],
+      });
+      const processingMat = makeCandidateMaterial({
+        id: '00000000-0000-4000-8000-0000000000b3',
+        title: 'Ejercicios en Cola',
+        versionStatus: MaterialVersionStatus.PROCESSING,
+        blocks: [],
+      });
+
+      // 1. Mixed availability with supported READY citation -> answered + partial coverage limitation
+      const mixedAnswered1 = evaluateExtractiveConsultation({
+        question: '¿Qué relaciona el teorema fundamental del cálculo?',
+        appliedFilters: {
+          subjectId: 'subject-calculo-1',
+          periodId: null,
+          materialId: null,
+        },
+        materials: [processingMat, readyMat, failedMat],
+        maxCitations: 5,
+      });
+      const mixedAnswered2 = evaluateExtractiveConsultation({
+        question: '¿Qué relaciona el teorema fundamental del cálculo?',
+        appliedFilters: {
+          subjectId: 'subject-calculo-1',
+          periodId: null,
+          materialId: null,
+        },
+        materials: [failedMat, processingMat, readyMat],
+        maxCitations: 5,
+      });
+
+      expect(mixedAnswered1).toEqual(mixedAnswered2);
+      expect(mixedAnswered1.answerStatus).toBe('answered');
+      expect(mixedAnswered1.citations).toHaveLength(1);
+      expect(mixedAnswered1.citations[0]?.materialId).toBe(readyMat.id);
+      expect(mixedAnswered1.limitations.length).toBeGreaterThanOrEqual(1);
+      expect(mixedAnswered1.limitations[0]).toContain('Cobertura parcial');
+      expect(mixedAnswered1.limitations[0]).toContain('Laboratorio Fallido');
+      expect(mixedAnswered1.limitations[0]).toContain('Ejercicios en Cola');
+
+      // 2. Mixed availability with NO match in READY material -> insufficient_evidence + empty citations + both limitations
+      const mixedInsufficient = evaluateExtractiveConsultation({
+        question: '¿Qué describe la ecuación de Navier-Stokes?',
+        appliedFilters: { subjectId: null, periodId: null, materialId: null },
+        materials: [readyMat, failedMat],
+        maxCitations: 5,
+      });
+      expect(mixedInsufficient.answerStatus).toBe('insufficient_evidence');
+      expect(mixedInsufficient.citations).toEqual([]);
+      expect(mixedInsufficient.limitations.length).toBeGreaterThanOrEqual(3);
+      expect(
+        mixedInsufficient.limitations.some((item) =>
+          item.includes('Laboratorio Fallido'),
+        ),
+      ).toBe(true);
+      expect(
+        mixedInsufficient.limitations.some(
+          (item) => item.includes('navier') && item.includes('stokes'),
+        ),
+      ).toBe(true);
+
+      // 3. Compound multi-part question partially supported by READY material -> answered + citation + partial coverage limitation
+      const partialQuestion = evaluateExtractiveConsultation({
+        question:
+          '¿Qué relaciona el teorema fundamental del cálculo y cómo funciona la transformada de Laplace?',
+        appliedFilters: { subjectId: null, periodId: null, materialId: null },
+        materials: [readyMat],
+        maxCitations: 5,
+      });
+      expect(partialQuestion.answerStatus).toBe('answered');
+      expect(partialQuestion.citations).toHaveLength(1);
+      expect(partialQuestion.citations[0]?.materialId).toBe(readyMat.id);
+      expect(partialQuestion.answer).not.toContain('Laplace');
+      expect(partialQuestion.limitations).toHaveLength(1);
+      expect(partialQuestion.limitations[0]).toContain('Cobertura parcial');
+      expect(partialQuestion.limitations[0]).toContain('transformada');
+      expect(partialQuestion.limitations[0]).toContain('laplace');
+    });
+  });
+
+  describe('rethrowConsultationDependencyError (SN-14)', () => {
+    it('preserves HttpException, maps Prisma unavailability errors to 503 DEPENDENCY_UNAVAILABLE, and propagates unexpected Errors', () => {
+      const forbidden = new ForbiddenException({
+        code: 'MATERIAL_NOT_AUTHORIZED',
+        message: 'Forbidden',
+      });
+      expect(() => rethrowConsultationDependencyError(forbidden)).toThrow(
+        forbidden,
+      );
+
+      const prismaInitErr = new Prisma.PrismaClientInitializationError(
+        'Can not reach database server',
+        '6.19.1',
+      );
+      let mappedInit: unknown;
+      try {
+        rethrowConsultationDependencyError(prismaInitErr);
+      } catch (err) {
+        mappedInit = err;
+      }
+      expect(mappedInit).toBeInstanceOf(ServiceUnavailableException);
+      expect(
+        (mappedInit as ServiceUnavailableException).getResponse(),
+      ).toMatchObject({
+        code: 'DEPENDENCY_UNAVAILABLE',
+      });
+
+      const prismaTimeoutErr = new Prisma.PrismaClientKnownRequestError(
+        'Timed out fetching a new connection from the connection pool',
+        { code: 'P2024', clientVersion: '6.19.1' },
+      );
+      let mappedTimeout: unknown;
+      try {
+        rethrowConsultationDependencyError(prismaTimeoutErr);
+      } catch (err) {
+        mappedTimeout = err;
+      }
+      expect(mappedTimeout).toBeInstanceOf(ServiceUnavailableException);
+      expect(
+        (mappedTimeout as ServiceUnavailableException).getResponse(),
+      ).toMatchObject({
+        code: 'DEPENDENCY_UNAVAILABLE',
+      });
+
+      const genericError = new Error('Simulated database outage');
+      expect(() => rethrowConsultationDependencyError(genericError)).toThrow(
+        genericError,
+      );
     });
   });
 });

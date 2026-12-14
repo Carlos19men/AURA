@@ -7,7 +7,6 @@ import {
 } from '@nestjs/common';
 import {
   MaterialStatus,
-  MaterialVersionStatus,
   OperationStatus,
   Prisma,
 } from '@prisma/client';
@@ -18,6 +17,7 @@ import {
 } from './dto/consultation.dto.js';
 import {
   evaluateExtractiveConsultation,
+  rethrowConsultationDependencyError,
   validateConsultationInput,
 } from './consultation.utils.js';
 import {
@@ -534,9 +534,14 @@ export class SyncnotesService {
             ? { ownerId: rawBodyOwnerId }
             : {};
 
-    const actor = await this.access.resolveActor(actorInput, {
-      unauthorizedCode: 'MATERIAL_NOT_AUTHORIZED',
-    });
+    let actor: Awaited<ReturnType<MaterialAccessService['resolveActor']>>;
+    try {
+      actor = await this.access.resolveActor(actorInput, {
+        unauthorizedCode: 'MATERIAL_NOT_AUTHORIZED',
+      });
+    } catch (error) {
+      rethrowConsultationDependencyError(error);
+    }
 
     const validated = validateConsultationInput(dto);
     const appliedFilters = {
@@ -546,10 +551,17 @@ export class SyncnotesService {
     };
 
     if (validated.materialId !== undefined) {
-      const authorized = await this.access.authorizeMaterialRead(
-        validated.materialId,
-        actorInput,
-      );
+      let authorized: Awaited<
+        ReturnType<MaterialAccessService['authorizeMaterialRead']>
+      >;
+      try {
+        authorized = await this.access.authorizeMaterialRead(
+          validated.materialId,
+          actorInput,
+        );
+      } catch (error) {
+        rethrowConsultationDependencyError(error);
+      }
 
       if (
         (validated.subjectId !== undefined &&
@@ -583,41 +595,56 @@ export class SyncnotesService {
         ? { AND: [authorizedWhere, ...filterClauses] }
         : authorizedWhere;
 
-    const materials = await this.prisma.studyMaterial.findMany({
-      where,
-      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-      include: {
-        owner: {
-          select: {
-            id: true,
-            externalId: true,
-            displayName: true,
+    let materials: Parameters<
+      typeof evaluateExtractiveConsultation
+    >[0]['materials'];
+    try {
+      materials = await this.prisma.studyMaterial.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        include: {
+          owner: {
+            select: {
+              id: true,
+              externalId: true,
+              displayName: true,
+            },
           },
-        },
-        sources: {
-          orderBy: { createdAt: 'asc' },
-          take: 1,
-          select: {
-            id: true,
-            sourceType: true,
-            reference: true,
-            label: true,
-            metadata: true,
-            createdAt: true,
+          sources: {
+            orderBy: { createdAt: 'asc' },
+            take: 1,
+            select: {
+              id: true,
+              sourceType: true,
+              reference: true,
+              label: true,
+              metadata: true,
+              createdAt: true,
+            },
           },
-        },
-        versions: {
-          where: { status: MaterialVersionStatus.READY },
-          orderBy: { versionNumber: 'desc' },
-          take: 1,
-          include: {
-            blocks: {
-              orderBy: { ordinal: 'asc' },
+          versions: {
+            orderBy: { versionNumber: 'desc' },
+            include: {
+              blocks: {
+                orderBy: { ordinal: 'asc' },
+              },
+            },
+          },
+          operations: {
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: {
+              id: true,
+              status: true,
+              errorCode: true,
+              errorMessage: true,
             },
           },
         },
-      },
-    });
+      });
+    } catch (error) {
+      rethrowConsultationDependencyError(error);
+    }
 
     return evaluateExtractiveConsultation({
       question: validated.question,

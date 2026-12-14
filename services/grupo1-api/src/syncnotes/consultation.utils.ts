@@ -1,8 +1,13 @@
-import { UnprocessableEntityException } from '@nestjs/common';
+import {
+  HttpException,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import {
   ContentBlockType,
   MaterialStatus,
   MaterialVersionStatus,
+  OperationStatus,
   Prisma,
   SourceType,
 } from '@prisma/client';
@@ -26,6 +31,18 @@ import {
 
 const MAX_FILTER_ID_LENGTH = 128;
 const MAX_EXCERPT_LENGTH = 480;
+const MAX_REPORTED_MISSING_TERMS = 8;
+const MAX_REPORTED_TERM_LENGTH = 40;
+const MAX_REPORTED_UNAVAILABLE_MATERIALS = 5;
+
+const PRISMA_UNAVAILABLE_ERROR_CODES: ReadonlySet<string> = new Set([
+  'P1000',
+  'P1001',
+  'P1002',
+  'P1008',
+  'P1017',
+  'P2024',
+]);
 
 const STOPWORDS: ReadonlySet<string> = new Set([
   // Spanish function words and generic question auxiliaries
@@ -230,6 +247,24 @@ export interface ConsultationCandidateVersion {
   blocks: ContentBlockRecordLike[];
 }
 
+export interface ConsultationCandidateOperation {
+  id: string;
+  status: OperationStatus;
+  errorCode: string | null;
+  errorMessage: string | null;
+}
+
+export type UnavailableMaterialReason =
+  | 'FAILED'
+  | 'PROCESSING'
+  | 'NO_READY_VERSION';
+
+export interface UnavailableConsultationMaterial {
+  materialId: string;
+  title: string;
+  reason: UnavailableMaterialReason;
+}
+
 export interface ConsultationCandidateMaterial {
   id: string;
   ownerId: string;
@@ -244,6 +279,7 @@ export interface ConsultationCandidateMaterial {
   };
   sources: MaterialSourceRecordLike[];
   versions: ConsultationCandidateVersion[];
+  operations?: ConsultationCandidateOperation[];
 }
 
 interface ScoredCandidate {
@@ -253,6 +289,7 @@ interface ScoredCandidate {
   score: number;
   blockMatches: number;
   coverage: number;
+  matchedTerms: ReadonlySet<string>;
 }
 
 export function validateConsultationInput(
@@ -397,6 +434,8 @@ export function evaluateExtractiveConsultation(params: {
     version: ConsultationCandidateVersion;
     block: ContentBlockRecordLike;
   }> = [];
+  const unavailableMaterials: UnavailableConsultationMaterial[] = [];
+  let readyMaterialCount = 0;
 
   for (const material of materials) {
     if (material.status !== MaterialStatus.ACTIVE) {
@@ -407,8 +446,15 @@ export function evaluateExtractiveConsultation(params: {
       .sort((a, b) => b.versionNumber - a.versionNumber);
     const latestReady = readyVersions[0];
     if (!latestReady) {
+      unavailableMaterials.push({
+        materialId: material.id,
+        title: material.title,
+        reason: classifyUnavailableMaterialReason(material),
+      });
       continue;
     }
+
+    readyMaterialCount += 1;
 
     const sortedBlocks = [...latestReady.blocks].sort(
       (a, b) => a.ordinal - b.ordinal || a.id.localeCompare(b.id),
@@ -425,17 +471,53 @@ export function evaluateExtractiveConsultation(params: {
     }
   }
 
-  if (eligibleEntries.length === 0) {
+  unavailableMaterials.sort((a, b) => a.materialId.localeCompare(b.materialId));
+
+  if (readyMaterialCount === 0 && unavailableMaterials.length > 0) {
+    throw createSourceUnavailableException(
+      unavailableMaterials,
+      appliedFilters,
+    );
+  }
+
+  if (readyMaterialCount === 0) {
     return buildInsufficientEvidenceResponse(question, appliedFilters, [
-      'No se encontraron materiales autorizados con contenido en estado READY para el alcance consultado.',
+      buildNoMaterialsLimitation(appliedFilters),
     ]);
+  }
+
+  const unavailableSourcesLimitation =
+    unavailableMaterials.length > 0
+      ? buildPartialUnavailableSourcesLimitation(unavailableMaterials)
+      : null;
+
+  if (eligibleEntries.length === 0) {
+    const limitations = [
+      'Los materiales autorizados en estado READY no contienen bloques de texto consultables para respaldar la pregunta.',
+    ];
+    if (unavailableSourcesLimitation) {
+      limitations.push(unavailableSourcesLimitation);
+    }
+    return buildInsufficientEvidenceResponse(
+      question,
+      appliedFilters,
+      limitations,
+    );
   }
 
   const queryTerms = extractMeaningfulTerms(question);
   if (queryTerms.length === 0) {
-    return buildInsufficientEvidenceResponse(question, appliedFilters, [
-      'La pregunta no contiene términos informativos suficientes para identificar evidencia verificable en los materiales autorizados.',
-    ]);
+    const limitations = [
+      'La pregunta no contiene términos informativos suficientes para identificar evidencia verificable en los materiales autorizados. Especifique conceptos, fórmulas o temas concretos.',
+    ];
+    if (unavailableSourcesLimitation) {
+      limitations.push(unavailableSourcesLimitation);
+    }
+    return buildInsufficientEvidenceResponse(
+      question,
+      appliedFilters,
+      limitations,
+    );
   }
 
   const queryPhrases = buildContiguousPhrases(queryTerms);
@@ -458,9 +540,18 @@ export function evaluateExtractiveConsultation(params: {
   }
 
   if (scored.length === 0) {
-    return buildInsufficientEvidenceResponse(question, appliedFilters, [
+    const limitations = [
       'Los fragmentos autorizados consultados no contienen evidencia suficiente para responder la pregunta sin inventar información.',
-    ]);
+      buildMissingTermsLimitation(queryTerms),
+    ];
+    if (unavailableSourcesLimitation) {
+      limitations.push(unavailableSourcesLimitation);
+    }
+    return buildInsufficientEvidenceResponse(
+      question,
+      appliedFilters,
+      limitations,
+    );
   }
 
   scored.sort(compareScoredCandidates);
@@ -470,12 +561,36 @@ export function evaluateExtractiveConsultation(params: {
     buildConsultationCitation(candidate),
   );
   const answer = buildExtractiveAnswer(citations);
+  const limitations: string[] = [];
+
+  if (unavailableSourcesLimitation) {
+    limitations.push(unavailableSourcesLimitation);
+  }
+
+  const coveredTerms = new Set<string>();
+  for (const candidate of selected) {
+    for (const term of candidate.matchedTerms) {
+      coveredTerms.add(term);
+    }
+  }
+  const uncoveredTerms = queryTerms.filter((term) => !coveredTerms.has(term));
+  const aggregateCoverage =
+    (queryTerms.length - uncoveredTerms.length) / queryTerms.length;
+
+  if (
+    (uncoveredTerms.length >= 2 && aggregateCoverage < 0.75) ||
+    (queryTerms.length >= 2 &&
+      uncoveredTerms.length >= 1 &&
+      aggregateCoverage <= 0.5)
+  ) {
+    limitations.push(buildPartialTermCoverageLimitation(uncoveredTerms));
+  }
 
   return {
     answerStatus: 'answered',
     answer,
     citations,
-    limitations: [],
+    limitations,
     question,
     appliedFilters,
   };
@@ -504,6 +619,7 @@ function scoreCandidateBlock(
   let effectiveWeightSum = 0;
   let blockMatches = 0;
   let contextMatches = 0;
+  const matchedTerms = new Set<string>();
 
   for (const term of queryTerms) {
     const blockMatch = bestTokenMatchScore(term, blockTokens);
@@ -512,10 +628,12 @@ function scoreCandidateBlock(
     if (blockMatch > 0) {
       blockMatches += 1;
       blockWeightSum += blockMatch;
+      matchedTerms.add(term);
     }
     if (contextMatch > 0) {
       contextMatches += 1;
       contextWeightSum += contextMatch;
+      matchedTerms.add(term);
     }
 
     const effective =
@@ -540,6 +658,11 @@ function scoreCandidateBlock(
       normalizedContextText.includes(expr)
     ) {
       literalMatchCount += 1;
+      for (const exprToken of tokenizeNormalizedText(expr)) {
+        if (queryTerms.includes(exprToken)) {
+          matchedTerms.add(exprToken);
+        }
+      }
     }
   }
 
@@ -575,6 +698,7 @@ function scoreCandidateBlock(
     score: Math.round(rawScore * 1_000_000) / 1_000_000,
     blockMatches,
     coverage: Math.round(coverage * 1_000_000) / 1_000_000,
+    matchedTerms,
   };
 }
 
@@ -606,7 +730,7 @@ function isEvidenceSufficient(params: {
     return blockType !== ContentBlockType.TEXT && contextMatches >= 1;
   }
 
-  if (blockMatches >= 2) {
+  if (blockMatches >= 2 && coverage >= 0.3) {
     return true;
   }
 
@@ -850,15 +974,218 @@ function buildInsufficientEvidenceResponse(
   appliedFilters: ConsultationAppliedFiltersDto,
   limitations: string[],
 ): ConsultationResponseDto {
+  const normalizedLimitations = limitations
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  const safeLimitations =
+    normalizedLimitations.length > 0
+      ? normalizedLimitations
+      : [
+          'Los fragmentos autorizados consultados no contienen evidencia suficiente para responder la pregunta sin inventar información.',
+        ];
+
   return {
     answerStatus: 'insufficient_evidence',
     answer:
       'Evidencia insuficiente en los materiales autorizados para responder la pregunta.',
     citations: [],
-    limitations,
+    limitations: safeLimitations,
     question,
     appliedFilters,
   };
+}
+
+export function classifyUnavailableMaterialReason(
+  material: Pick<ConsultationCandidateMaterial, 'versions' | 'operations'>,
+): UnavailableMaterialReason {
+  const sortedVersions = [...material.versions].sort(
+    (a, b) => b.versionNumber - a.versionNumber,
+  );
+  const latestVersion = sortedVersions[0];
+  const latestOperation = material.operations?.[0];
+
+  if (
+    latestVersion?.status === MaterialVersionStatus.FAILED ||
+    (!latestVersion && latestOperation?.status === OperationStatus.FAILED)
+  ) {
+    return 'FAILED';
+  }
+
+  if (
+    latestVersion?.status === MaterialVersionStatus.PROCESSING ||
+    latestOperation?.status === OperationStatus.QUEUED ||
+    latestOperation?.status === OperationStatus.PROCESSING
+  ) {
+    return 'PROCESSING';
+  }
+
+  if (
+    sortedVersions.some(
+      (version) => version.status === MaterialVersionStatus.FAILED,
+    )
+  ) {
+    return 'FAILED';
+  }
+
+  if (
+    sortedVersions.some(
+      (version) => version.status === MaterialVersionStatus.PROCESSING,
+    )
+  ) {
+    return 'PROCESSING';
+  }
+
+  return 'NO_READY_VERSION';
+}
+
+export function rethrowConsultationDependencyError(error: unknown): never {
+  if (error instanceof HttpException) {
+    throw error;
+  }
+
+  if (isDatabaseUnavailableError(error)) {
+    throw new ServiceUnavailableException({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      message: 'SyncNotes database source is temporarily unavailable',
+    });
+  }
+
+  throw error;
+}
+
+function isDatabaseUnavailableError(error: unknown): boolean {
+  if (error instanceof Prisma.PrismaClientInitializationError) {
+    return true;
+  }
+
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    return PRISMA_UNAVAILABLE_ERROR_CODES.has(error.code);
+  }
+
+  if (typeof error === 'object' && error !== null) {
+    const record = error as { name?: unknown; code?: unknown };
+    if (record.name === 'PrismaClientInitializationError') {
+      return true;
+    }
+    if (
+      typeof record.code === 'string' &&
+      PRISMA_UNAVAILABLE_ERROR_CODES.has(record.code)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function createSourceUnavailableException(
+  unavailableMaterials: readonly UnavailableConsultationMaterial[],
+  appliedFilters: ConsultationAppliedFiltersDto,
+): ServiceUnavailableException {
+  const summary = formatUnavailableMaterialsSummary(unavailableMaterials);
+  const scope = formatAppliedFiltersScope(appliedFilters);
+  const scopeSuffix = scope ? ` (${scope})` : '';
+
+  const message =
+    appliedFilters.materialId !== null
+      ? `La fuente del material solicitado no está disponible para consulta${scopeSuffix}: ${summary}.`
+      : `Ninguna fuente autorizada en el alcance consultado está disponible en estado READY${scopeSuffix}: ${summary}.`;
+
+  return new ServiceUnavailableException({
+    code: 'SOURCE_UNAVAILABLE',
+    message,
+  });
+}
+
+function buildNoMaterialsLimitation(
+  appliedFilters: ConsultationAppliedFiltersDto,
+): string {
+  const scope = formatAppliedFiltersScope(appliedFilters);
+  if (!scope) {
+    return 'No se encontraron materiales autorizados con contenido en estado READY para el alcance consultado.';
+  }
+  return `No se encontraron materiales autorizados con contenido en estado READY para el alcance consultado (${scope}).`;
+}
+
+function buildMissingTermsLimitation(terms: readonly string[]): string {
+  const formatted = formatReportedTerms(terms);
+  return `Información faltante en el material autorizado para los términos consultados: ${formatted}.`;
+}
+
+function buildPartialTermCoverageLimitation(
+  uncoveredTerms: readonly string[],
+): string {
+  const formatted = formatReportedTerms(uncoveredTerms);
+  return `Cobertura parcial: los materiales autorizados respaldan solo parte de la pregunta; falta evidencia verificable para: ${formatted}.`;
+}
+
+function buildPartialUnavailableSourcesLimitation(
+  unavailableMaterials: readonly UnavailableConsultationMaterial[],
+): string {
+  const count = unavailableMaterials.length;
+  const noun =
+    count === 1
+      ? '1 material autorizado en el alcance no está disponible'
+      : `${count} materiales autorizados en el alcance no están disponibles`;
+  const summary = formatUnavailableMaterialsSummary(unavailableMaterials);
+  return `Cobertura parcial: ${noun} para consulta (${summary}); la respuesta puede estar incompleta.`;
+}
+
+function formatUnavailableMaterialsSummary(
+  unavailableMaterials: readonly UnavailableConsultationMaterial[],
+): string {
+  const shown = unavailableMaterials
+    .slice(0, MAX_REPORTED_UNAVAILABLE_MATERIALS)
+    .map(
+      (item) =>
+        `"${item.title}" [${describeUnavailableReason(item.reason)}]`,
+    );
+  const remaining =
+    unavailableMaterials.length - MAX_REPORTED_UNAVAILABLE_MATERIALS;
+  if (remaining > 0) {
+    shown.push(`y ${remaining} más`);
+  }
+  return shown.join(', ');
+}
+
+function describeUnavailableReason(reason: UnavailableMaterialReason): string {
+  switch (reason) {
+    case 'FAILED':
+      return 'fallo en procesamiento de fuente';
+    case 'PROCESSING':
+      return 'fuente en procesamiento';
+    case 'NO_READY_VERSION':
+      return 'sin versión READY disponible';
+  }
+}
+
+function formatAppliedFiltersScope(
+  appliedFilters: ConsultationAppliedFiltersDto,
+): string {
+  const parts: string[] = [];
+  if (appliedFilters.subjectId) {
+    parts.push(`subjectId=${appliedFilters.subjectId}`);
+  }
+  if (appliedFilters.periodId) {
+    parts.push(`periodId=${appliedFilters.periodId}`);
+  }
+  if (appliedFilters.materialId) {
+    parts.push(`materialId=${appliedFilters.materialId}`);
+  }
+  return parts.join(', ');
+}
+
+function formatReportedTerms(terms: readonly string[]): string {
+  const shown = terms.slice(0, MAX_REPORTED_MISSING_TERMS).map((term) =>
+    term.length > MAX_REPORTED_TERM_LENGTH
+      ? `${term.slice(0, MAX_REPORTED_TERM_LENGTH)}...`
+      : term,
+  );
+  const remaining = terms.length - MAX_REPORTED_MISSING_TERMS;
+  if (remaining > 0) {
+    shown.push(`y ${remaining} término(s) adicional(es)`);
+  }
+  return shown.join(', ');
 }
 
 function parseOptionalIdentifier(

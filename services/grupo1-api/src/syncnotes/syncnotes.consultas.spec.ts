@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { ServiceUnavailableException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import {
   AudienceType,
@@ -6,11 +7,14 @@ import {
   MaterialStatus,
   MaterialVersionStatus,
   MaterialVisibility,
+  OperationStatus,
+  OperationType,
   PermissionRole,
   Prisma,
   SourceType,
 } from '@prisma/client';
 import request from 'supertest';
+import { vi } from 'vitest';
 import { MAX_CONSULTATION_QUESTION_LENGTH } from './dto/consultation.dto.js';
 import { SyncnotesImportWorker } from './import-worker.service.js';
 import { SYNCNOTES_ACTOR_IDENTITY_RESOLVER } from './material-access.types.js';
@@ -62,6 +66,17 @@ interface StoredPermission {
   createdAt: Date;
 }
 
+interface StoredOperation {
+  id: string;
+  materialId: string;
+  versionId: string | null;
+  operationType: OperationType;
+  status: OperationStatus;
+  errorCode: string | null;
+  errorMessage: string | null;
+  createdAt: Date;
+}
+
 interface StoredMaterial {
   id: string;
   ownerId: string;
@@ -82,6 +97,8 @@ function createInMemoryConsultationStore() {
   const versions = new Map<string, StoredVersion>();
   const blocks = new Map<string, StoredBlock>();
   const permissions = new Map<string, StoredPermission>();
+  const operations = new Map<string, StoredOperation>();
+  let forceOwnerFindUniqueError: Error | null = null;
   let forceFindManyError: Error | null = null;
 
   const seedOwner = (
@@ -195,6 +212,29 @@ function createInMemoryConsultationStore() {
     return permission;
   };
 
+  const seedOperation = (params: {
+    materialId: string;
+    versionId?: string | null;
+    operationType?: OperationType;
+    status: OperationStatus;
+    errorCode?: string | null;
+    errorMessage?: string | null;
+    createdAt?: Date;
+  }): StoredOperation => {
+    const operation: StoredOperation = {
+      id: randomUUID(),
+      materialId: params.materialId,
+      versionId: params.versionId ?? null,
+      operationType: params.operationType ?? OperationType.INGEST,
+      status: params.status,
+      errorCode: params.errorCode ?? null,
+      errorMessage: params.errorMessage ?? null,
+      createdAt: params.createdAt ?? new Date(),
+    };
+    operations.set(operation.id, operation);
+    return operation;
+  };
+
   const matchesWhere = (
     material: StoredMaterial,
     where?: Prisma.StudyMaterialWhereInput,
@@ -259,6 +299,9 @@ function createInMemoryConsultationStore() {
       }: {
         where: { id?: string; externalId?: string };
       }) => {
+        if (forceOwnerFindUniqueError) {
+          throw forceOwnerFindUniqueError;
+        }
         if (where.id) {
           return owners.get(where.id) ?? null;
         }
@@ -336,24 +379,24 @@ function createInMemoryConsultationStore() {
               .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
               .slice(0, 1);
             const matVersions = [...versions.values()]
-              .filter(
-                (v) =>
-                  v.materialId === material.id &&
-                  v.status === MaterialVersionStatus.READY,
-              )
+              .filter((v) => v.materialId === material.id)
               .sort((a, b) => b.versionNumber - a.versionNumber)
-              .slice(0, 1)
               .map((version) => ({
                 ...version,
                 blocks: [...blocks.values()]
                   .filter((b) => b.versionId === version.id)
                   .sort((a, b) => a.ordinal - b.ordinal),
               }));
+            const matOperations = [...operations.values()]
+              .filter((op) => op.materialId === material.id)
+              .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+              .slice(0, 1);
             return {
               ...material,
               owner,
               sources: matSources,
               versions: matVersions,
+              operations: matOperations,
             };
           });
       },
@@ -415,6 +458,10 @@ function createInMemoryConsultationStore() {
     seedVersion,
     seedBlock,
     grantViewer,
+    seedOperation,
+    setForceOwnerFindUniqueError: (err: Error | null) => {
+      forceOwnerFindUniqueError = err;
+    },
     setForceFindManyError: (err: Error | null) => {
       forceFindManyError = err;
     },
@@ -747,6 +794,386 @@ describe('SyncNotes POST /api/v1/syncnotes/consultas (SN-13)', () => {
       expect(res.body.citations).toHaveLength(1);
       expect(res.body.citations[0]?.ownerExternalId).toBe('resolved-student-01');
       expect(res.body.citations[0]?.locator).toBe('page:2#block:1');
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('SyncNotes POST /api/v1/syncnotes/consultas insufficient evidence, partial coverage & source failures (SN-14)', () => {
+  it('handles no support, unavailable sources, partial coverage, unauthorized isolation, and technical failures over HTTP', async () => {
+    const store = createInMemoryConsultationStore();
+    const ownerA = store.seedOwner('sn14-owner-a', 'Ana SN14');
+    const viewerB = store.seedOwner('sn14-viewer-b', 'Beto SN14');
+    const otherUserC = store.seedOwner('sn14-other-c', 'Carlos SN14');
+
+    // Subject 1: mixed availability for ownerA (1 READY + 1 FAILED + 1 PROCESSING)
+    const readyCalc = store.seedMaterial({
+      ownerId: ownerA.id,
+      subjectId: 'subject-mixed',
+      periodId: 'period-2026-2',
+      title: 'Apuntes Listos de Cálculo',
+    });
+    store.seedSource({
+      materialId: readyCalc.id,
+      reference: 'doc-ready-calc',
+      label: 'pdf',
+    });
+    const readyVer = store.seedVersion({
+      materialId: readyCalc.id,
+      versionNumber: 1,
+      status: MaterialVersionStatus.READY,
+    });
+    const readyBlock = store.seedBlock({
+      versionId: readyVer.id,
+      ordinal: 0,
+      blockType: ContentBlockType.TEXT,
+      text: 'El teorema fundamental del cálculo vincula la derivada con la integral definida.',
+      sourceLocator: {
+        format: 'pdf',
+        page: 1,
+        blockIndexOnPage: 1,
+        localizer: 'page:1#block:1',
+        kind: 'paragraph',
+        documentId: 'doc-ready-calc',
+      },
+    });
+    store.grantViewer(readyCalc.id, viewerB.id);
+
+    const failedCalc = store.seedMaterial({
+      ownerId: ownerA.id,
+      subjectId: 'subject-mixed',
+      periodId: 'period-2026-2',
+      title: 'Anexo Corrupto de Cálculo',
+    });
+    store.seedVersion({
+      materialId: failedCalc.id,
+      versionNumber: 1,
+      status: MaterialVersionStatus.FAILED,
+    });
+    store.seedOperation({
+      materialId: failedCalc.id,
+      status: OperationStatus.FAILED,
+      errorCode: 'PDF_DOCUMENT_UNAVAILABLE',
+      errorMessage: 'Source unavailable',
+    });
+
+    const processingCalc = store.seedMaterial({
+      ownerId: ownerA.id,
+      subjectId: 'subject-mixed',
+      periodId: 'period-2026-2',
+      title: 'Guía En Procesamiento',
+    });
+    store.seedOperation({
+      materialId: processingCalc.id,
+      status: OperationStatus.QUEUED,
+    });
+
+    // Subject 2: ALL authorized sources unavailable for ownerA
+    const onlyFailedMat = store.seedMaterial({
+      ownerId: ownerA.id,
+      subjectId: 'subject-down',
+      periodId: 'period-2026-2',
+      title: 'Fuente Caída de Física',
+    });
+    store.seedVersion({
+      materialId: onlyFailedMat.id,
+      versionNumber: 1,
+      status: MaterialVersionStatus.FAILED,
+    });
+
+    // Subject 3: clean READY-only material for complete & multi-part partial coverage checks
+    const cleanMat = store.seedMaterial({
+      ownerId: ownerA.id,
+      subjectId: 'subject-clean',
+      periodId: 'period-2026-2',
+      title: 'Apuntes Limpios de Redes',
+    });
+    const cleanVer = store.seedVersion({
+      materialId: cleanMat.id,
+      versionNumber: 1,
+      status: MaterialVersionStatus.READY,
+    });
+    store.seedBlock({
+      versionId: cleanVer.id,
+      ordinal: 0,
+      blockType: ContentBlockType.TEXT,
+      text: 'El protocolo TCP garantiza entrega ordenada y confiable mediante confirmaciones.',
+      sourceLocator: { page: 2, blockIndexOnPage: 1, localizer: 'page:2#block:1' },
+    });
+
+    // Unauthorized FAILED material owned by otherUserC in ownerA's subject-clean:
+    // MUST NOT cause 503 or leak into ownerA's limitations!
+    const otherFailedMat = store.seedMaterial({
+      ownerId: otherUserC.id,
+      subjectId: 'subject-clean',
+      periodId: 'period-2026-2',
+      title: 'Secreto Fallido de Carlos',
+      visibility: MaterialVisibility.SHARED,
+    });
+    store.seedVersion({
+      materialId: otherFailedMat.id,
+      versionNumber: 1,
+      status: MaterialVersionStatus.FAILED,
+    });
+
+    const moduleFixture = await Test.createTestingModule({
+      imports: [SyncnotesModule],
+    })
+      .overrideProvider(PrismaService)
+      .useValue(store.prisma)
+      .overrideProvider(SyncnotesImportWorker)
+      .useValue({ enqueue: () => undefined, waitForIdle: async () => undefined })
+      .compile();
+
+    const app = moduleFixture.createNestApplication();
+    await app.init();
+
+    try {
+      // 1. Preserved complete answered path (and unauthorized FAILED material does NOT affect ownerA)
+      const completeRes = await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/consultas')
+        .set('x-owner-id', ownerA.id)
+        .send({
+          question: '¿Qué garantiza el protocolo TCP?',
+          subjectId: 'subject-clean',
+        })
+        .expect(200);
+      expect(completeRes.body.answerStatus).toBe('answered');
+      expect(completeRes.body.citations).toHaveLength(1);
+      expect(completeRes.body.limitations).toEqual([]);
+
+      // 2. Unsupported question -> HTTP 200 insufficient_evidence, empty citations, explicit limitations, no fabrication
+      const noSupportRes = await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/consultas')
+        .set('x-owner-id', ownerA.id)
+        .send({
+          question: '¿Cómo funciona la replicación del ADN mitocondrial?',
+          subjectId: 'subject-clean',
+        })
+        .expect(200);
+      expect(noSupportRes.body.answerStatus).toBe('insufficient_evidence');
+      expect(noSupportRes.body.citations).toEqual([]);
+      expect(noSupportRes.body.limitations.length).toBeGreaterThanOrEqual(2);
+      expect(noSupportRes.body.answer).not.toContain('mitocondrial');
+      expect(
+        noSupportRes.body.limitations.some(
+          (item: string) =>
+            item.includes('replicacion') && item.includes('mitocondrial'),
+        ),
+      ).toBe(true);
+
+      // 3. Partial coverage (mixed source availability) -> HTTP 200 answered + citation + explicit limitation
+      const partialSourceRes = await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/consultas')
+        .set('x-owner-id', ownerA.id)
+        .send({
+          question: '¿Qué vincula el teorema fundamental del cálculo?',
+          subjectId: 'subject-mixed',
+        })
+        .expect(200);
+      expect(partialSourceRes.body.answerStatus).toBe('answered');
+      expect(partialSourceRes.body.citations).toHaveLength(1);
+      expect(partialSourceRes.body.citations[0]?.blockId).toBe(readyBlock.id);
+      expect(partialSourceRes.body.limitations.length).toBeGreaterThanOrEqual(
+        1,
+      );
+      expect(partialSourceRes.body.limitations[0]).toContain(
+        'Cobertura parcial',
+      );
+      expect(partialSourceRes.body.limitations[0]).toContain(
+        'Anexo Corrupto de Cálculo',
+      );
+      expect(partialSourceRes.body.limitations[0]).toContain(
+        'Guía En Procesamiento',
+      );
+
+      // ViewerB only has VIEWER access to readyCalc -> gets complete answer with limitations=[] (does NOT see ownerA's unauthorized failed/processing materials)
+      const viewerPartialIsolation = await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/consultas')
+        .set('x-owner-id', viewerB.id)
+        .send({
+          question: '¿Qué vincula el teorema fundamental del cálculo?',
+          subjectId: 'subject-mixed',
+        })
+        .expect(200);
+      expect(viewerPartialIsolation.body.answerStatus).toBe('answered');
+      expect(viewerPartialIsolation.body.citations).toHaveLength(1);
+      expect(viewerPartialIsolation.body.limitations).toEqual([]);
+
+      // 4. Partial coverage (mixed availability + unsupported question) -> HTTP 200 insufficient_evidence, empty citations, both limitations
+      const mixedNoSupportRes = await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/consultas')
+        .set('x-owner-id', ownerA.id)
+        .send({
+          question: '¿Cuál es el ciclo de Krebs celular?',
+          subjectId: 'subject-mixed',
+        })
+        .expect(200);
+      expect(mixedNoSupportRes.body.answerStatus).toBe('insufficient_evidence');
+      expect(mixedNoSupportRes.body.citations).toEqual([]);
+      expect(
+        mixedNoSupportRes.body.limitations.some((item: string) =>
+          item.includes('Anexo Corrupto de Cálculo'),
+        ),
+      ).toBe(true);
+      expect(
+        mixedNoSupportRes.body.limitations.some((item: string) =>
+          item.includes('krebs'),
+        ),
+      ).toBe(true);
+
+      // 5. Partial coverage (multi-part question on clean READY material)
+      const partialQuestionRes = await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/consultas')
+        .set('x-owner-id', ownerA.id)
+        .send({
+          question:
+            '¿Qué garantiza el protocolo TCP y cómo opera el enrutamiento BGP cuántico?',
+          subjectId: 'subject-clean',
+        })
+        .expect(200);
+      expect(partialQuestionRes.body.answerStatus).toBe('answered');
+      expect(partialQuestionRes.body.citations).toHaveLength(1);
+      expect(partialQuestionRes.body.answer).not.toContain('BGP');
+      expect(partialQuestionRes.body.limitations).toHaveLength(1);
+      expect(partialQuestionRes.body.limitations[0]).toContain(
+        'Cobertura parcial',
+      );
+      expect(partialQuestionRes.body.limitations[0]).toContain('enrutamiento');
+      expect(partialQuestionRes.body.limitations[0]).toContain('bgp');
+
+      // 6. Unavailable source: all authorized sources in scope unavailable -> HTTP 503 SOURCE_UNAVAILABLE
+      await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/consultas')
+        .set('x-owner-id', ownerA.id)
+        .send({
+          question: '¿Qué explica la física cuántica?',
+          subjectId: 'subject-down',
+        })
+        .expect(503)
+        .expect((res) => {
+          expect(res.body.code).toBe('SOURCE_UNAVAILABLE');
+        });
+
+      // Targeted unavailable materialId (authorized) -> HTTP 503 SOURCE_UNAVAILABLE
+      await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/consultas')
+        .set('x-owner-id', ownerA.id)
+        .send({
+          question: '¿Qué contiene el anexo?',
+          materialId: failedCalc.id,
+        })
+        .expect(503)
+        .expect((res) => {
+          expect(res.body.code).toBe('SOURCE_UNAVAILABLE');
+        });
+
+      await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/consultas')
+        .set('x-owner-id', ownerA.id)
+        .send({
+          question: '¿Qué contiene la guía en cola?',
+          materialId: processingCalc.id,
+        })
+        .expect(503)
+        .expect((res) => {
+          expect(res.body.code).toBe('SOURCE_UNAVAILABLE');
+        });
+
+      // Targeted unavailable materialId for UNAUTHORIZED actor -> HTTP 403 (authorization runs before source check!)
+      await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/consultas')
+        .set('x-owner-id', ownerA.id)
+        .send({
+          question: '¿Qué contiene el secreto fallido?',
+          materialId: otherFailedMat.id,
+        })
+        .expect(403)
+        .expect((res) => {
+          expect(res.body.code).toBe('MATERIAL_NOT_AUTHORIZED');
+        });
+
+      // 7. Database / dependency technical failure propagation
+      store.setForceFindManyError(
+        new Prisma.PrismaClientInitializationError(
+          'Can not reach database server',
+          '6.19.1',
+        ),
+      );
+      await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/consultas')
+        .set('x-owner-id', ownerA.id)
+        .send({ question: '¿Qué garantiza el protocolo TCP?' })
+        .expect(503)
+        .expect((res) => {
+          expect(res.body.code).toBe('DEPENDENCY_UNAVAILABLE');
+        });
+      store.setForceFindManyError(null);
+
+      store.setForceOwnerFindUniqueError(
+        new Prisma.PrismaClientKnownRequestError('Pool timeout', {
+          code: 'P2024',
+          clientVersion: '6.19.1',
+        }),
+      );
+      await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/consultas')
+        .set('x-owner-id', ownerA.id)
+        .send({ question: '¿Qué garantiza el protocolo TCP?' })
+        .expect(503)
+        .expect((res) => {
+          expect(res.body.code).toBe('DEPENDENCY_UNAVAILABLE');
+        });
+      store.setForceOwnerFindUniqueError(null);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('propagates unavailable identity resolver dependency errors as 503 and unexpected resolver errors as 500 (SN-14)', async () => {
+    const store = createInMemoryConsultationStore();
+    let resolverError: Error = new ServiceUnavailableException({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      message: 'Identity authority is unavailable',
+    });
+
+    const failingResolver: SyncnotesActorIdentityResolver = {
+      resolveActor: () => {
+        throw resolverError;
+      },
+    };
+
+    const moduleFixture = await Test.createTestingModule({
+      imports: [SyncnotesModule],
+    })
+      .overrideProvider(PrismaService)
+      .useValue(store.prisma)
+      .overrideProvider(SyncnotesImportWorker)
+      .useValue({ enqueue: () => undefined, waitForIdle: async () => undefined })
+      .overrideProvider(SYNCNOTES_ACTOR_IDENTITY_RESOLVER)
+      .useValue(failingResolver)
+      .compile();
+
+    const app = moduleFixture.createNestApplication();
+    await app.init();
+
+    try {
+      await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/consultas')
+        .set('x-owner-id', 'student-any')
+        .send({ question: '¿Qué es una integral?' })
+        .expect(503)
+        .expect((res) => {
+          expect(res.body.code).toBe('DEPENDENCY_UNAVAILABLE');
+        });
+
+      resolverError = new Error('Unexpected resolver crash');
+      await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/consultas')
+        .set('x-owner-id', 'student-any')
+        .send({ question: '¿Qué es una integral?' })
+        .expect(500);
     } finally {
       await app.close();
     }
@@ -1295,6 +1722,429 @@ databaseSuite(
             .set('x-owner-id', ownerA.id)
             .send({ question: 'q'.repeat(MAX_CONSULTATION_QUESTION_LENGTH) })
             .expect(200);
+        } finally {
+          await worker.waitForIdle();
+          for (const id of createdMaterialIds) {
+            await prisma.studyMaterial
+              .delete({ where: { id } })
+              .catch(() => undefined);
+          }
+          for (const id of createdOwnerIds) {
+            await prisma.owner
+              .delete({ where: { id } })
+              .catch(() => undefined);
+          }
+          await app.close();
+        }
+      },
+      15_000,
+    );
+  },
+);
+
+databaseSuite(
+  'SyncNotes POST /api/v1/syncnotes/consultas PostgreSQL integration (SN-14)',
+  () => {
+    it(
+      'verifies insufficient evidence, unavailable sources, partial coverage, unauthorized isolation, and technical failures against PostgreSQL',
+      async () => {
+        const moduleFixture = await Test.createTestingModule({
+          imports: [SyncnotesModule],
+        }).compile();
+
+        const app = moduleFixture.createNestApplication();
+        await app.init();
+
+        const prisma = moduleFixture.get(PrismaService);
+        const worker = moduleFixture.get(SyncnotesImportWorker);
+
+        const createdMaterialIds: string[] = [];
+        const createdOwnerIds: string[] = [];
+        const runTag = `sn14-${randomUUID().slice(0, 8)}`;
+
+        try {
+          const ownerA = await prisma.owner.create({
+            data: {
+              externalId: `${runTag}-owner-a`,
+              displayName: 'Propietario SN14 A',
+            },
+          });
+          const viewerB = await prisma.owner.create({
+            data: {
+              externalId: `${runTag}-viewer-b`,
+              displayName: 'Lector SN14 B',
+            },
+          });
+          const otherC = await prisma.owner.create({
+            data: {
+              externalId: `${runTag}-other-c`,
+              displayName: 'Externo SN14 C',
+            },
+          });
+          createdOwnerIds.push(ownerA.id, viewerB.id, otherC.id);
+
+          const mixedSubject = `${runTag}-subject-mixed`;
+          const downSubject = `${runTag}-subject-down`;
+          const cleanSubject = `${runTag}-subject-clean`;
+          const period = `${runTag}-period-2026-2`;
+
+          // 1. READY material in mixedSubject owned by A, shared with viewerB
+          const readyMat = await prisma.studyMaterial.create({
+            data: {
+              ownerId: ownerA.id,
+              subjectId: mixedSubject,
+              periodId: period,
+              title: 'Apuntes Activos de Sistemas',
+              visibility: MaterialVisibility.PRIVATE,
+              status: MaterialStatus.ACTIVE,
+              sources: {
+                create: {
+                  sourceType: SourceType.EXTERNAL_REFERENCE,
+                  reference: `${runTag}-doc-ready`,
+                  label: 'pdf',
+                },
+              },
+              versions: {
+                create: {
+                  versionNumber: 1,
+                  status: MaterialVersionStatus.READY,
+                  checksum: `${runTag}-chk-ready`,
+                  blocks: {
+                    create: [
+                      {
+                        ordinal: 0,
+                        blockType: ContentBlockType.TEXT,
+                        text: 'La paginación bajo demanda carga páginas de memoria virtual únicamente cuando ocurre un fallo de página.',
+                        sourceLocator: {
+                          normalized: true,
+                          schemaVersion: 1,
+                          format: 'pdf',
+                          page: 3,
+                          blockIndexOnPage: 1,
+                          localizer: 'page:3#block:1',
+                          kind: 'paragraph',
+                          documentId: `${runTag}-doc-ready`,
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+            include: { versions: { include: { blocks: true } } },
+          });
+          createdMaterialIds.push(readyMat.id);
+          const readyBlock = readyMat.versions[0]!.blocks[0]!;
+
+          await prisma.materialPermission.create({
+            data: {
+              materialId: readyMat.id,
+              granteeId: viewerB.id,
+              audience: AudienceType.USER,
+              role: PermissionRole.VIEWER,
+            },
+          });
+
+          // 2. FAILED material in mixedSubject owned by A (NOT shared with viewerB)
+          const failedMat = await prisma.studyMaterial.create({
+            data: {
+              ownerId: ownerA.id,
+              subjectId: mixedSubject,
+              periodId: period,
+              title: 'Laboratorio Fallido de Sistemas',
+              visibility: MaterialVisibility.PRIVATE,
+              status: MaterialStatus.ACTIVE,
+              versions: {
+                create: {
+                  versionNumber: 1,
+                  status: MaterialVersionStatus.FAILED,
+                  checksum: `${runTag}-chk-failed`,
+                },
+              },
+              operations: {
+                create: {
+                  operationType: OperationType.EXTRACT,
+                  status: OperationStatus.FAILED,
+                  errorCode: 'PDF_DOCUMENT_UNAVAILABLE',
+                  errorMessage: 'Upstream PDF binary unavailable',
+                },
+              },
+            },
+          });
+          createdMaterialIds.push(failedMat.id);
+
+          // 3. PROCESSING material in mixedSubject owned by A (no versions yet, QUEUED operation)
+          const processingMat = await prisma.studyMaterial.create({
+            data: {
+              ownerId: ownerA.id,
+              subjectId: mixedSubject,
+              periodId: period,
+              title: 'Resumen En Cola de Sistemas',
+              visibility: MaterialVisibility.PRIVATE,
+              status: MaterialStatus.ACTIVE,
+              operations: {
+                create: {
+                  operationType: OperationType.INGEST,
+                  status: OperationStatus.QUEUED,
+                },
+              },
+            },
+          });
+          createdMaterialIds.push(processingMat.id);
+
+          // 4. Subject where ALL authorized materials for ownerA are unavailable
+          const downOnlyMat = await prisma.studyMaterial.create({
+            data: {
+              ownerId: ownerA.id,
+              subjectId: downSubject,
+              periodId: period,
+              title: 'Guía Fallida de Compiladores',
+              visibility: MaterialVisibility.PRIVATE,
+              status: MaterialStatus.ACTIVE,
+              versions: {
+                create: {
+                  versionNumber: 1,
+                  status: MaterialVersionStatus.FAILED,
+                },
+              },
+            },
+          });
+          createdMaterialIds.push(downOnlyMat.id);
+
+          // 5. Clean READY-only subject for ownerA + an UNAUTHORIZED FAILED material owned by otherC in same subject
+          const cleanMat = await prisma.studyMaterial.create({
+            data: {
+              ownerId: ownerA.id,
+              subjectId: cleanSubject,
+              periodId: period,
+              title: 'Apuntes Limpios de Bases de Datos',
+              visibility: MaterialVisibility.PRIVATE,
+              status: MaterialStatus.ACTIVE,
+              versions: {
+                create: {
+                  versionNumber: 1,
+                  status: MaterialVersionStatus.READY,
+                  blocks: {
+                    create: [
+                      {
+                        ordinal: 0,
+                        blockType: ContentBlockType.TEXT,
+                        text: 'La propiedad de atomicidad exige que una transacción se complete por entero o se revierta sin efectos parciales.',
+                        sourceLocator: {
+                          format: 'pdf',
+                          page: 1,
+                          blockIndexOnPage: 2,
+                          localizer: 'page:1#block:2',
+                          kind: 'paragraph',
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          });
+          const otherUnauthorizedFailed = await prisma.studyMaterial.create({
+            data: {
+              ownerId: otherC.id,
+              subjectId: cleanSubject,
+              periodId: period,
+              title: 'Material Ajeno Fallido',
+              visibility: MaterialVisibility.SHARED,
+              status: MaterialStatus.ACTIVE,
+              versions: {
+                create: {
+                  versionNumber: 1,
+                  status: MaterialVersionStatus.FAILED,
+                },
+              },
+            },
+          });
+          createdMaterialIds.push(cleanMat.id, otherUnauthorizedFailed.id);
+
+          // A. Complete answered path preserved (unauthorized FAILED peer does not affect ownerA)
+          const completeRes = await request(app.getHttpServer())
+            .post('/api/v1/syncnotes/consultas')
+            .set('x-owner-id', ownerA.id)
+            .send({
+              question: '¿Qué exige la propiedad de atomicidad en una transacción?',
+              subjectId: cleanSubject,
+            })
+            .expect(200);
+          expect(completeRes.body.answerStatus).toBe('answered');
+          expect(completeRes.body.citations).toHaveLength(1);
+          expect(completeRes.body.limitations).toEqual([]);
+
+          // B. No support -> HTTP 200 insufficient_evidence, empty citations, explicit missing-info limitations
+          const noSupportRes = await request(app.getHttpServer())
+            .post('/api/v1/syncnotes/consultas')
+            .set('x-owner-id', ownerA.id)
+            .send({
+              question: '¿Cuál es el mecanismo de la fotosíntesis oxigénica?',
+              subjectId: cleanSubject,
+            })
+            .expect(200);
+          expect(noSupportRes.body.answerStatus).toBe('insufficient_evidence');
+          expect(noSupportRes.body.citations).toEqual([]);
+          expect(noSupportRes.body.limitations.length).toBeGreaterThanOrEqual(2);
+          expect(noSupportRes.body.answer).not.toContain('fotosíntesis');
+          expect(
+            noSupportRes.body.limitations.some(
+              (item: string) =>
+                item.includes('fotosintesis') && item.includes('oxigenica'),
+            ),
+          ).toBe(true);
+
+          // C. Partial coverage (mixed source availability) -> HTTP 200 answered + traceable citation + partial limitation
+          const partialMixedRes = await request(app.getHttpServer())
+            .post('/api/v1/syncnotes/consultas')
+            .set('x-owner-id', ownerA.id)
+            .send({
+              question: '¿Cuándo carga páginas la paginación bajo demanda?',
+              subjectId: mixedSubject,
+            })
+            .expect(200);
+          expect(partialMixedRes.body.answerStatus).toBe('answered');
+          expect(partialMixedRes.body.citations).toHaveLength(1);
+          expect(partialMixedRes.body.citations[0]?.blockId).toBe(
+            readyBlock.id,
+          );
+          expect(partialMixedRes.body.limitations.length).toBeGreaterThanOrEqual(
+            1,
+          );
+          expect(partialMixedRes.body.limitations[0]).toContain(
+            'Cobertura parcial',
+          );
+          expect(partialMixedRes.body.limitations[0]).toContain(
+            'Laboratorio Fallido de Sistemas',
+          );
+          expect(partialMixedRes.body.limitations[0]).toContain(
+            'Resumen En Cola de Sistemas',
+          );
+
+          // Trace citation link back to protected content endpoint
+          await request(app.getHttpServer())
+            .get(partialMixedRes.body.citations[0].url)
+            .set('x-owner-id', ownerA.id)
+            .expect(200);
+
+          // ViewerB has VIEWER only on readyMat -> complete answer without seeing ownerA's private failed/processing materials
+          const viewerMixedRes = await request(app.getHttpServer())
+            .post('/api/v1/syncnotes/consultas')
+            .set('x-owner-id', viewerB.id)
+            .send({
+              question: '¿Cuándo carga páginas la paginación bajo demanda?',
+              subjectId: mixedSubject,
+            })
+            .expect(200);
+          expect(viewerMixedRes.body.answerStatus).toBe('answered');
+          expect(viewerMixedRes.body.citations).toHaveLength(1);
+          expect(viewerMixedRes.body.limitations).toEqual([]);
+
+          // D. Partial coverage (multi-part question on clean READY material)
+          const partialMultiRes = await request(app.getHttpServer())
+            .post('/api/v1/syncnotes/consultas')
+            .set('x-owner-id', ownerA.id)
+            .send({
+              question:
+                '¿Qué exige la propiedad de atomicidad y cómo se calcula el gradiente estocástico?',
+              subjectId: cleanSubject,
+            })
+            .expect(200);
+          expect(partialMultiRes.body.answerStatus).toBe('answered');
+          expect(partialMultiRes.body.citations).toHaveLength(1);
+          expect(partialMultiRes.body.answer).not.toContain('estocástico');
+          expect(partialMultiRes.body.limitations).toHaveLength(1);
+          expect(partialMultiRes.body.limitations[0]).toContain(
+            'Cobertura parcial',
+          );
+          expect(partialMultiRes.body.limitations[0]).toContain('gradiente');
+          expect(partialMultiRes.body.limitations[0]).toContain('estocastico');
+
+          // E. Unavailable sources -> HTTP 503 SOURCE_UNAVAILABLE (not 200 answered / not complete)
+          await request(app.getHttpServer())
+            .post('/api/v1/syncnotes/consultas')
+            .set('x-owner-id', ownerA.id)
+            .send({
+              question: '¿Qué es un analizador léxico?',
+              subjectId: downSubject,
+            })
+            .expect(503)
+            .expect((res) => {
+              expect(res.body.code).toBe('SOURCE_UNAVAILABLE');
+            });
+
+          await request(app.getHttpServer())
+            .post('/api/v1/syncnotes/consultas')
+            .set('x-owner-id', ownerA.id)
+            .send({
+              question: '¿Qué contiene el laboratorio?',
+              materialId: failedMat.id,
+            })
+            .expect(503)
+            .expect((res) => {
+              expect(res.body.code).toBe('SOURCE_UNAVAILABLE');
+            });
+
+          await request(app.getHttpServer())
+            .post('/api/v1/syncnotes/consultas')
+            .set('x-owner-id', ownerA.id)
+            .send({
+              question: '¿Qué contiene el resumen en cola?',
+              materialId: processingMat.id,
+            })
+            .expect(503)
+            .expect((res) => {
+              expect(res.body.code).toBe('SOURCE_UNAVAILABLE');
+            });
+
+          // F. Unauthorized actor targeting an unavailable material gets 403 (never 503)
+          await request(app.getHttpServer())
+            .post('/api/v1/syncnotes/consultas')
+            .set('x-owner-id', ownerA.id)
+            .send({
+              question: '¿Qué contiene el material ajeno?',
+              materialId: otherUnauthorizedFailed.id,
+            })
+            .expect(403)
+            .expect((res) => {
+              expect(res.body.code).toBe('MATERIAL_NOT_AUTHORIZED');
+            });
+
+          // G. Technical DB failure propagation (503 DEPENDENCY_UNAVAILABLE and 500)
+          const dbInitSpy = vi
+            .spyOn(prisma.studyMaterial, 'findMany')
+            .mockRejectedValueOnce(
+              new Prisma.PrismaClientInitializationError(
+                'Database unreachable',
+                '6.19.1',
+              ),
+            );
+          await request(app.getHttpServer())
+            .post('/api/v1/syncnotes/consultas')
+            .set('x-owner-id', ownerA.id)
+            .send({
+              question: '¿Qué exige la atomicidad?',
+              subjectId: cleanSubject,
+            })
+            .expect(503)
+            .expect((res) => {
+              expect(res.body.code).toBe('DEPENDENCY_UNAVAILABLE');
+            });
+          dbInitSpy.mockRestore();
+
+          const dbUnexpectedSpy = vi
+            .spyOn(prisma.studyMaterial, 'findMany')
+            .mockRejectedValueOnce(new Error('Unexpected database panic'));
+          await request(app.getHttpServer())
+            .post('/api/v1/syncnotes/consultas')
+            .set('x-owner-id', ownerA.id)
+            .send({
+              question: '¿Qué exige la atomicidad?',
+              subjectId: cleanSubject,
+            })
+            .expect(500);
+          dbUnexpectedSpy.mockRestore();
         } finally {
           await worker.waitForIdle();
           for (const id of createdMaterialIds) {

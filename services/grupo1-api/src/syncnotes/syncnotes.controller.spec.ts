@@ -343,6 +343,7 @@ describe('SyncnotesModule', () => {
     expect(consultOp?.responses).toHaveProperty('403');
     expect(consultOp?.responses).toHaveProperty('404');
     expect(consultOp?.responses).toHaveProperty('422');
+    expect(consultOp?.responses).toHaveProperty('503');
     expect(
       (consultOp as Record<string, unknown> | undefined)?.['x-agent'],
     ).toMatchObject({ exposed: true, alias: 'syncnotes_consultar_apuntes' });
@@ -358,7 +359,13 @@ describe('SyncnotesModule', () => {
       | undefined;
     expect(
       Object.keys(consult200?.content?.['application/json']?.examples ?? {}),
-    ).toEqual(expect.arrayContaining(['answered', 'insufficient_evidence']));
+    ).toEqual(
+      expect.arrayContaining([
+        'answered',
+        'partial_coverage',
+        'insufficient_evidence',
+      ]),
+    );
 
     expect(consultRequestSchema?.required).toEqual(
       expect.arrayContaining(['question']),
