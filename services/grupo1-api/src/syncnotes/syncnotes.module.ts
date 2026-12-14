@@ -11,6 +11,7 @@ import { PdfExtractionService } from './pdf-extraction.service.js';
 import { SYNCNOTES_PDF_DOCUMENT_READER } from './pdf-extraction.types.js';
 import { XlsxExtractionService } from './xlsx-extraction.service.js';
 import { SYNCNOTES_XLSX_DOCUMENT_READER } from './xlsx-extraction.types.js';
+import { ContentNormalizationService } from './content-normalization.service.js';
 
 @Module({
   controllers: [SyncnotesController],
@@ -32,6 +33,7 @@ import { SYNCNOTES_XLSX_DOCUMENT_READER } from './xlsx-extraction.types.js';
       useValue: undefined,
     },
     XlsxExtractionService,
+    ContentNormalizationService,
   ],
   exports: [
     SyncnotesService,
@@ -39,6 +41,7 @@ import { SYNCNOTES_XLSX_DOCUMENT_READER } from './xlsx-extraction.types.js';
     SyncnotesImportWorker,
     PdfExtractionService,
     XlsxExtractionService,
+    ContentNormalizationService,
   ],
 })
 export class SyncnotesModule {}
