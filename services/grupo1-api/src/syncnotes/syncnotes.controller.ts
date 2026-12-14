@@ -10,6 +10,7 @@ import {
   Param,
   Post,
   Query,
+  UseFilters,
 } from '@nestjs/common';
 import {
   ApiAcceptedResponse,
@@ -77,12 +78,17 @@ import {
   RetireMaterialQueryDto,
   RetireMaterialResponseDto,
 } from './dto/retire-material.dto.js';
+import {
+  SyncnotesProblemDetailsDto,
+  SyncnotesProblemDetailsFilter,
+} from './syncnotes-problem-details.js';
 
 @ApiTags('SyncNotes')
 @ApiExtraModels(
   OperationStatusDto,
   OperationResultRefDto,
   SyncnotesErrorDto,
+  SyncnotesProblemDetailsDto,
   ListMaterialsResponseDto,
   MaterialListItemDto,
   MaterialSourceSummaryDto,
@@ -99,6 +105,7 @@ import {
   MaterialPurgePolicyDto,
   MaterialRetirementAffectedResourcesDto,
 )
+@UseFilters(SyncnotesProblemDetailsFilter)
 @Controller('api/v1/syncnotes')
 export class SyncnotesController {
   constructor(private readonly syncnotesService: SyncnotesService) {}
@@ -552,7 +559,13 @@ export class SyncnotesController {
     summary:
       'Valida, registra y encola una referencia autorizada para incorporación privada asíncrona',
     description:
-      'Valida metadatos obligatorios, formato PDF o XLSX, consistencia entre MIME, extensión y nombre de archivo, y límites de tamaño configurables antes de registrar la operación en estado queued y ejecutarla fuera de la petición HTTP. Devuelve HTTP 202 con operationId, statusUrl y expiresAt. No procesa contenido binario, OCR, macros ni fórmulas.',
+      'Valida metadatos obligatorios, formato PDF o XLSX, consistencia entre MIME, extensión y nombre de archivo, y límites de tamaño configurables antes de registrar la operación en estado queued y ejecutarla fuera de la petición HTTP. Soporta deduplicación idempotente mediante cabecera Idempotency-Key (ventana configurable por entorno, 24 h propuestas) usando ProcessingOperation.idempotencyKey sin duplicar material ni operación; reutilizar la misma clave con otra petición devuelve HTTP 409 IDEMPOTENCY_KEY_CONFLICT en formato Problem Details. Devuelve HTTP 202 con operationId, statusUrl y expiresAt.',
+  })
+  @ApiHeader({
+    name: 'idempotency-key',
+    required: false,
+    description:
+      'Clave de idempotencia (1 a 128 caracteres imprimibles por defecto, ventana configurable de 24 h propuestas). Repetir la misma clave con la misma petición canónica devuelve el mismo resultado lógico sin duplicar material ni operación; reutilizarla con contenido u operador distinto devuelve HTTP 409 IDEMPOTENCY_KEY_CONFLICT.',
   })
   @ApiBody({
     type: ImportMaterialDto,
@@ -598,30 +611,43 @@ export class SyncnotesController {
       'Referencia validada, operación persistida en estado queued y encolada para procesamiento asíncrono local. Consultar statusUrl para recuperar el estado.',
   })
   @ApiForbiddenResponse({
-    type: SyncnotesErrorDto,
+    type: SyncnotesProblemDetailsDto,
     description:
       'Propietario no autorizado o documento ya asociado a otro propietario (el material siempre se registra en visibilidad PRIVATE)',
   })
+  @ApiConflictResponse({
+    type: SyncnotesProblemDetailsDto,
+    description:
+      'Conflicto de idempotencia: Idempotency-Key reutilizada con otra petición o usuario dentro de la ventana activa (IDEMPOTENCY_KEY_CONFLICT)',
+  })
   @ApiResponse({
     status: HttpStatus.PAYLOAD_TOO_LARGE,
-    type: SyncnotesErrorDto,
+    type: SyncnotesProblemDetailsDto,
     description: 'Tamaño de archivo superior al límite máximo configurado',
   })
   @ApiResponse({
     status: HttpStatus.UNSUPPORTED_MEDIA_TYPE,
-    type: SyncnotesErrorDto,
+    type: SyncnotesProblemDetailsDto,
     description:
       'Formato MIME o extensión no permitidos (solo PDF y XLSX sin macros)',
   })
   @ApiUnprocessableEntityResponse({
-    type: SyncnotesErrorDto,
+    type: SyncnotesProblemDetailsDto,
     description:
-      'Metadatos obligatorios faltantes, referencia inválida, inconsistencia MIME/extensión o archivo inválido',
+      'Metadatos obligatorios faltantes, referencia inválida, inconsistencia MIME/extensión, Idempotency-Key inválida o archivo inválido',
+  })
+  @ApiServiceUnavailableResponse({
+    type: SyncnotesProblemDetailsDto,
+    description:
+      'Dependencia de persistencia temporalmente no disponible (DEPENDENCY_UNAVAILABLE)',
   })
   async importMaterial(
     @Body() dto: ImportMaterialDto,
+    @Headers('idempotency-key') idempotencyKeyHeader?: string | string[],
   ): Promise<ImportMaterialAcceptedDto> {
-    return this.syncnotesService.importMaterial(dto);
+    return this.syncnotesService.importMaterial(dto, {
+      idempotencyKey: idempotencyKeyHeader,
+    });
   }
 
   @Get('materials/:materialId/content')
@@ -1169,9 +1195,14 @@ export class SyncnotesController {
       'Conflicto de concurrencia (VERSION_CONFLICT por discrepancia con expectedVersion) o conflicto de reutilización de Idempotency-Key (IDEMPOTENCY_KEY_CONFLICT)',
   })
   @ApiUnprocessableEntityResponse({
-    type: SyncnotesErrorDto,
+    type: SyncnotesProblemDetailsDto,
     description:
       'Confirmación explícita ausente o inválida (CONFIRMATION_REQUIRED / INVALID_CONFIRMATION_ID), expectedVersion ausente o inválido (EXPECTED_VERSION_REQUIRED / INVALID_EXPECTED_VERSION) o Idempotency-Key inválido',
+  })
+  @ApiServiceUnavailableResponse({
+    type: SyncnotesProblemDetailsDto,
+    description:
+      'Dependencia de persistencia temporalmente no disponible (DEPENDENCY_UNAVAILABLE)',
   })
   async retireMaterial(
     @Param('materialId') materialId: string,

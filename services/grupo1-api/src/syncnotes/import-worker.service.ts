@@ -8,13 +8,22 @@ import {
 import { MaterialStatus, Prisma } from '@prisma/client';
 import { PrismaService } from './prisma.service.js';
 import { SYNCNOTES_IMPORT_PURPOSES } from './dto/import-material.dto.js';
+import {
+  DEFAULT_OPERATION_RETENTION_DAYS,
+  SYNCNOTES_CLOCK,
+  SYSTEM_SYNCNOTES_CLOCK,
+  calculateFailedOperationRetentionUntil,
+  calculateOperationRetentionUntilFromConfig,
+  getMaxConcurrentOperations,
+  getProcessingTimeoutMs,
+  type SyncnotesClock,
+} from './syncnotes.config.js';
 
 export const SYNCNOTES_IMPORT_JOB_EXECUTOR = Symbol(
   'SYNCNOTES_IMPORT_JOB_EXECUTOR',
 );
 
-export const DEFAULT_OPERATION_RETENTION_DAYS = 7;
-const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
+export { DEFAULT_OPERATION_RETENTION_DAYS };
 const MAX_ERROR_MESSAGE_LENGTH = 500;
 
 export function buildOperationStatusUrl(operationId: string): string {
@@ -26,11 +35,7 @@ export function buildMaterialUrl(materialId: string): string {
 }
 
 export function calculateOperationRetentionUntil(now = new Date()): Date {
-  const days = parsePositiveIntEnv(
-    'SYNCNOTES_OPERATION_RETENTION_DAYS',
-    DEFAULT_OPERATION_RETENTION_DAYS,
-  );
-  return new Date(now.getTime() + days * MILLISECONDS_PER_DAY);
+  return calculateOperationRetentionUntilFromConfig(now);
 }
 
 export class SyncnotesProcessingError extends Error {
@@ -128,7 +133,9 @@ export async function defaultExecuteImportJob(
 export class SyncnotesImportWorker implements OnModuleDestroy {
   private readonly logger = new Logger(SyncnotesImportWorker.name);
   private readonly executor: SyncnotesImportJobExecutor;
+  private readonly clock: SyncnotesClock;
   private readonly pendingTimers = new Map<string, NodeJS.Timeout>();
+  private readonly pendingQueue: string[] = [];
   private readonly pendingResolvers = new Map<string, () => void>();
   private readonly scheduledPromises = new Map<string, Promise<void>>();
   private readonly inFlight = new Map<string, Promise<void>>();
@@ -139,8 +146,12 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
     @Optional()
     @Inject(SYNCNOTES_IMPORT_JOB_EXECUTOR)
     executor?: SyncnotesImportJobExecutor,
+    @Optional()
+    @Inject(SYNCNOTES_CLOCK)
+    clock?: SyncnotesClock,
   ) {
     this.executor = executor ?? { execute: defaultExecuteImportJob };
+    this.clock = clock ?? SYSTEM_SYNCNOTES_CLOCK;
   }
 
   enqueue(operationId: string): void {
@@ -165,15 +176,42 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
         return;
       }
 
-      const execution = this.processOperation(operationId).finally(() => {
-        this.inFlight.delete(operationId);
-        this.finishScheduled(operationId);
-      });
-      this.inFlight.set(operationId, execution);
+      this.pendingQueue.push(operationId);
+      this.drainQueue();
     }, 0);
 
     timer.unref?.();
     this.pendingTimers.set(operationId, timer);
+  }
+
+  private drainQueue(): void {
+    if (this.destroyed) {
+      while (this.pendingQueue.length > 0) {
+        const droppedId = this.pendingQueue.shift();
+        if (droppedId) {
+          this.finishScheduled(droppedId);
+        }
+      }
+      return;
+    }
+
+    const maxConcurrent = getMaxConcurrentOperations();
+    while (
+      this.inFlight.size < maxConcurrent &&
+      this.pendingQueue.length > 0
+    ) {
+      const nextOperationId = this.pendingQueue.shift();
+      if (!nextOperationId) {
+        continue;
+      }
+
+      const execution = this.processOperation(nextOperationId).finally(() => {
+        this.inFlight.delete(nextOperationId);
+        this.finishScheduled(nextOperationId);
+        this.drainQueue();
+      });
+      this.inFlight.set(nextOperationId, execution);
+    }
   }
 
   async processOperation(operationId: string): Promise<void> {
@@ -186,7 +224,7 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
         },
         data: {
           status: 'PROCESSING',
-          startedAt: new Date(),
+          startedAt: this.clock.now(),
         },
       });
       claimedCount = claimed.count;
@@ -233,20 +271,25 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
         );
       }
 
-      await this.executor.execute({
-        operationId: operation.id,
-        materialId: operation.material.id,
-        ownerId: operation.material.ownerId,
-        subjectId: operation.material.subjectId,
-        periodId: operation.material.periodId,
-        materialStatus: operation.material.status,
-        source: {
-          id: source.id,
-          reference: source.reference,
-          label: source.label,
-          metadata: source.metadata,
-        },
-      });
+      const timeoutMs = getProcessingTimeoutMs();
+      await runWithProcessingDeadline(
+        () =>
+          this.executor.execute({
+            operationId: operation.id,
+            materialId: operation.material.id,
+            ownerId: operation.material.ownerId,
+            subjectId: operation.material.subjectId,
+            periodId: operation.material.periodId,
+            materialStatus: operation.material.status,
+            source: {
+              id: source.id,
+              reference: source.reference,
+              label: source.label,
+              metadata: source.metadata,
+            },
+          }),
+        timeoutMs,
+      );
 
       await this.prisma.processingOperation.updateMany({
         where: {
@@ -255,7 +298,7 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
         },
         data: {
           status: 'SUCCEEDED',
-          completedAt: new Date(),
+          completedAt: this.clock.now(),
           errorCode: null,
           errorMessage: null,
         },
@@ -275,7 +318,11 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
   }
 
   async waitForIdle(): Promise<void> {
-    while (this.scheduledPromises.size > 0 || this.inFlight.size > 0) {
+    while (
+      this.scheduledPromises.size > 0 ||
+      this.inFlight.size > 0 ||
+      this.pendingQueue.length > 0
+    ) {
       await Promise.allSettled([
         ...this.scheduledPromises.values(),
         ...this.inFlight.values(),
@@ -290,6 +337,13 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
       clearTimeout(timer);
       this.pendingTimers.delete(operationId);
       this.finishScheduled(operationId);
+    }
+
+    while (this.pendingQueue.length > 0) {
+      const queuedId = this.pendingQueue.shift();
+      if (queuedId) {
+        this.finishScheduled(queuedId);
+      }
     }
 
     if (this.inFlight.size > 0) {
@@ -310,6 +364,7 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
     errorMessage: string,
   ): Promise<void> {
     try {
+      const now = this.clock.now();
       await this.prisma.processingOperation.updateMany({
         where: {
           id: operationId,
@@ -317,7 +372,8 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
         },
         data: {
           status: 'FAILED',
-          completedAt: new Date(),
+          completedAt: now,
+          retentionUntil: calculateFailedOperationRetentionUntil(now),
           errorCode,
           errorMessage,
         },
@@ -328,6 +384,32 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
           persistError instanceof Error ? persistError.message : 'unknown error'
         }`,
       );
+    }
+  }
+}
+
+async function runWithProcessingDeadline(
+  task: () => Promise<void>,
+  timeoutMs: number,
+): Promise<void> {
+  let timeoutHandle: NodeJS.Timeout | undefined;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timeoutHandle = setTimeout(() => {
+      reject(
+        new SyncnotesProcessingError(
+          'PROCESSING_DEADLINE_EXCEEDED',
+          `Import processing exceeded the configured timeout of ${timeoutMs} ms`,
+        ),
+      );
+    }, timeoutMs);
+    timeoutHandle.unref?.();
+  });
+
+  try {
+    await Promise.race([task(), timeoutPromise]);
+  } finally {
+    if (timeoutHandle !== undefined) {
+      clearTimeout(timeoutHandle);
     }
   }
 }
@@ -366,20 +448,4 @@ function sanitizeErrorMessage(message: string): string {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function parsePositiveIntEnv(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (raw === undefined || raw.trim() === '') {
-    return fallback;
-  }
-  const trimmed = raw.trim();
-  if (!/^\d+$/.test(trimmed)) {
-    return fallback;
-  }
-  const parsed = Number(trimmed);
-  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-    return fallback;
-  }
-  return parsed;
 }

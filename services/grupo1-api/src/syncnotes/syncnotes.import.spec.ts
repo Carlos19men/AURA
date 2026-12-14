@@ -290,9 +290,18 @@ databaseSuite('SyncNotes document reference import', () => {
       .send(validPayload(requestingOwner.id, documentId))
       .expect(403)
       .expect((response) => {
-        expect(response.body).toEqual({
+        expect(response.headers['content-type']).toContain(
+          'application/problem+json',
+        );
+        expect(response.body).toMatchObject({
+          type: 'urn:aura:syncnotes:problem:authorization',
+          title: 'Access Denied',
+          status: 403,
           code: 'DOCUMENT_NOT_AUTHORIZED',
+          detail: 'The document does not belong to the requesting user',
           message: 'The document does not belong to the requesting user',
+          category: 'authorization',
+          retryable: false,
         });
       });
   });

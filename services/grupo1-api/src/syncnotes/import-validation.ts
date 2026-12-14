@@ -10,16 +10,26 @@ import {
   SYNCNOTES_IMPORT_PURPOSES,
 } from './dto/import-material.dto.js';
 
+import {
+  DEFAULT_MAX_FILE_SIZE_BYTES,
+  DEFAULT_MAX_PDF_PAGES,
+  DEFAULT_MAX_XLSX_SHEETS,
+  DEFAULT_MIN_FILE_SIZE_BYTES,
+  parsePositiveIntEnv,
+} from './syncnotes.config.js';
+
 export type SyncnotesDocumentFormat = 'pdf' | 'xlsx';
 
 export const PDF_MEDIA_TYPE = 'application/pdf';
 export const XLSX_MEDIA_TYPE =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-export const DEFAULT_MIN_FILE_SIZE_BYTES = 1024;
-export const DEFAULT_MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
-export const DEFAULT_MAX_PDF_PAGES = 100;
-export const DEFAULT_MAX_XLSX_SHEETS = 50;
+export {
+  DEFAULT_MIN_FILE_SIZE_BYTES,
+  DEFAULT_MAX_FILE_SIZE_BYTES,
+  DEFAULT_MAX_PDF_PAGES,
+  DEFAULT_MAX_XLSX_SHEETS,
+};
 
 const MAX_IDENTIFIER_LENGTH = 128;
 const MAX_FILE_NAME_LENGTH = 255;
@@ -158,22 +168,6 @@ export function validateImportMaterialInput(
     title: declaredTitle || fileName,
     metadata,
   };
-}
-
-function parsePositiveIntEnv(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (raw === undefined || raw.trim() === '') {
-    return fallback;
-  }
-  const trimmed = raw.trim();
-  if (!/^\d+$/.test(trimmed)) {
-    return fallback;
-  }
-  const parsed = Number(trimmed);
-  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-    return fallback;
-  }
-  return parsed;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

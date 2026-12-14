@@ -6,6 +6,7 @@ import {
   SYNCNOTES_RETIREMENT_PURGE_POLICY_MODE,
   SYNCNOTES_RETIREMENT_PURGE_POLICY_STATUS,
 } from './dto/retire-material.dto.js';
+import { parseWriteIdempotencyKey } from './syncnotes-idempotency.utils.js';
 
 export const MAX_RETIREMENT_CONFIRMATION_ID_LENGTH = 128;
 export const MAX_RETIREMENT_IDEMPOTENCY_KEY_LENGTH = 128;
@@ -32,9 +33,7 @@ export function validateRetireMaterialInput(params: {
     params.query,
   );
   const expectedVersion = parseExpectedVersion(params.query);
-  const idempotencyKey = parseOptionalIdempotencyKey(
-    params.idempotencyKeyHeader,
-  );
+  const idempotencyKey = parseWriteIdempotencyKey(params.idempotencyKeyHeader);
 
   return {
     expectedVersion,
@@ -214,35 +213,6 @@ function parseExpectedVersion(query?: RetireMaterialQueryDto): number {
   }
 
   return parsed;
-}
-
-function parseOptionalIdempotencyKey(
-  rawHeader: string | string[] | undefined,
-): string | null {
-  if (rawHeader === undefined) {
-    return null;
-  }
-
-  if (typeof rawHeader !== 'string') {
-    throw new UnprocessableEntityException({
-      code: 'INVALID_IDEMPOTENCY_KEY',
-      message: 'Idempotency-Key must be a single non-empty string up to 128 characters',
-    });
-  }
-
-  const trimmed = rawHeader.trim();
-  if (
-    trimmed.length === 0 ||
-    trimmed.length > MAX_RETIREMENT_IDEMPOTENCY_KEY_LENGTH ||
-    hasControlCharacters(trimmed)
-  ) {
-    throw new UnprocessableEntityException({
-      code: 'INVALID_IDEMPOTENCY_KEY',
-      message: `Idempotency-Key must be a non-empty string up to ${MAX_RETIREMENT_IDEMPOTENCY_KEY_LENGTH} printable characters`,
-    });
-  }
-
-  return trimmed;
 }
 
 function hasControlCharacters(value: string): boolean {

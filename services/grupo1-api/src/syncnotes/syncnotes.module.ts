@@ -14,12 +14,21 @@ import { SYNCNOTES_XLSX_DOCUMENT_READER } from './xlsx-extraction.types.js';
 import { ContentNormalizationService } from './content-normalization.service.js';
 import { MaterialAccessService } from './material-access.service.js';
 import { SYNCNOTES_ACTOR_IDENTITY_RESOLVER } from './material-access.types.js';
+import { SYNCNOTES_CLOCK, SYSTEM_SYNCNOTES_CLOCK } from './syncnotes.config.js';
+import { SyncnotesProblemDetailsFilter } from './syncnotes-problem-details.js';
+import { SyncnotesRetentionCleanupService } from './syncnotes-retention-cleanup.service.js';
 
 @Module({
   controllers: [SyncnotesController],
   providers: [
     SyncnotesService,
     PrismaService,
+    {
+      provide: SYNCNOTES_CLOCK,
+      useValue: SYSTEM_SYNCNOTES_CLOCK,
+    },
+    SyncnotesProblemDetailsFilter,
+    SyncnotesRetentionCleanupService,
     {
       provide: SYNCNOTES_ACTOR_IDENTITY_RESOLVER,
       useValue: undefined,
@@ -45,6 +54,9 @@ import { SYNCNOTES_ACTOR_IDENTITY_RESOLVER } from './material-access.types.js';
   exports: [
     SyncnotesService,
     PrismaService,
+    SYNCNOTES_CLOCK,
+    SyncnotesProblemDetailsFilter,
+    SyncnotesRetentionCleanupService,
     MaterialAccessService,
     SyncnotesImportWorker,
     PdfExtractionService,
