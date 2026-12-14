@@ -2,6 +2,7 @@ import {
   ForbiddenException,
   NotFoundException,
   PayloadTooLargeException,
+  UnauthorizedException,
   UnprocessableEntityException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
@@ -11,6 +12,7 @@ import { PrismaService } from './prisma.service.js';
 import { SyncnotesService } from './syncnotes.service.js';
 import { DEFAULT_MAX_FILE_SIZE_BYTES } from './import-validation.js';
 import { SyncnotesImportWorker } from './import-worker.service.js';
+import { MaterialAccessService } from './material-access.service.js';
 
 const OWNER_UUID = '00000000-0000-4000-8000-000000000001';
 const MATERIAL_UUID = '00000000-0000-4000-8000-000000000010';
@@ -35,6 +37,7 @@ describe('SyncnotesService', () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       providers: [
         SyncnotesService,
+        MaterialAccessService,
         { provide: PrismaService, useValue: prismaMock },
         { provide: SyncnotesImportWorker, useValue: workerMock },
       ],
@@ -153,16 +156,21 @@ describe('SyncnotesService', () => {
     expect(workerMock.enqueue).toHaveBeenCalledWith(OPERATION_UUID);
   });
 
-  describe('getOperationStatus (SN-06)', () => {
+  describe('getOperationStatus (SN-06 / SN-10)', () => {
     const createdAt = new Date('2026-12-12T10:00:00.000Z');
     const startedAt = new Date('2026-12-12T10:00:01.000Z');
     const completedAt = new Date('2026-12-12T10:00:02.000Z');
     const retentionUntil = new Date('2026-12-19T10:00:00.000Z');
+    const VIEWER_UUID = '00000000-0000-4000-8000-000000000002';
+    const OTHER_UUID = '00000000-0000-4000-8000-000000000999';
 
     const baseOperation = {
       id: OPERATION_UUID,
       materialId: MATERIAL_UUID,
+      versionId: null as string | null,
+      operationType: 'INGEST' as const,
       status: 'QUEUED' as const,
+      idempotencyKey: null as string | null,
       errorCode: null as string | null,
       errorMessage: null as string | null,
       retentionUntil,
@@ -172,16 +180,69 @@ describe('SyncnotesService', () => {
       material: {
         id: MATERIAL_UUID,
         ownerId: OWNER_UUID,
-        owner: { id: OWNER_UUID, externalId: 'owner-ext-01' },
+        subjectId: 'subject-calculo-1',
+        periodId: 'period-2026-1',
+        title: 'Apuntes privados',
+        visibility: 'PRIVATE' as const,
+        status: 'ACTIVE' as const,
+        retentionUntil: null as Date | null,
+        createdAt,
+        updatedAt: createdAt,
+        owner: {
+          id: OWNER_UUID,
+          externalId: 'owner-ext-01',
+          displayName: null as string | null,
+        },
+        permissions: [] as Array<{
+          id: string;
+          granteeId: string;
+          audience: 'USER';
+          role: 'VIEWER';
+        }>,
       },
     };
 
-    it('returns queued status without resultRefs or error', async () => {
+    beforeEach(() => {
+      prismaMock.owner.findUnique.mockImplementation(
+        async ({ where }: { where: { id?: string; externalId?: string } }) => {
+          if (where.id === OWNER_UUID || where.externalId === 'owner-ext-01') {
+            return {
+              id: OWNER_UUID,
+              externalId: 'owner-ext-01',
+              displayName: null,
+            };
+          }
+          if (
+            where.id === VIEWER_UUID ||
+            where.externalId === 'viewer-ext-01'
+          ) {
+            return {
+              id: VIEWER_UUID,
+              externalId: 'viewer-ext-01',
+              displayName: null,
+            };
+          }
+          if (where.id === OTHER_UUID || where.externalId === 'other-ext-01') {
+            return {
+              id: OTHER_UUID,
+              externalId: 'other-ext-01',
+              displayName: null,
+            };
+          }
+          return null;
+        },
+      );
+    });
+
+    it('returns queued status without resultRefs or error for the owner', async () => {
       prismaMock.processingOperation.findUnique.mockResolvedValue(
         baseOperation,
       );
 
-      const status = await service.getOperationStatus(OPERATION_UUID);
+      const status = await service.getOperationStatus(
+        OPERATION_UUID,
+        OWNER_UUID,
+      );
 
       expect(status).toEqual({
         operationId: OPERATION_UUID,
@@ -205,7 +266,10 @@ describe('SyncnotesService', () => {
         startedAt,
       });
 
-      const status = await service.getOperationStatus(OPERATION_UUID);
+      const status = await service.getOperationStatus(
+        OPERATION_UUID,
+        OWNER_UUID,
+      );
 
       expect(status).toMatchObject({
         status: 'processing',
@@ -261,7 +325,10 @@ describe('SyncnotesService', () => {
         errorMessage: 'Persisted material source is missing',
       });
 
-      const status = await service.getOperationStatus(OPERATION_UUID);
+      const status = await service.getOperationStatus(
+        OPERATION_UUID,
+        OWNER_UUID,
+      );
 
       expect(status).toMatchObject({
         status: 'failed',
@@ -283,7 +350,10 @@ describe('SyncnotesService', () => {
         errorMessage: 'Processing failed unexpectedly',
       });
 
-      const status = await service.getOperationStatus(OPERATION_UUID);
+      const status = await service.getOperationStatus(
+        OPERATION_UUID,
+        OWNER_UUID,
+      );
 
       expect(status.status).toBe('failed');
       expect(status.resultRefs).toEqual([]);
@@ -293,28 +363,92 @@ describe('SyncnotesService', () => {
       });
     });
 
-    it('throws 404 when operationId is not a valid UUID or does not exist', async () => {
+    it('allows an explicit VIEWER permission grantee to read operation status on ACTIVE material', async () => {
+      prismaMock.processingOperation.findUnique.mockResolvedValue({
+        ...baseOperation,
+        status: 'SUCCEEDED',
+        startedAt,
+        completedAt,
+        material: {
+          ...baseOperation.material,
+          permissions: [
+            {
+              id: '00000000-0000-4000-8000-000000000301',
+              granteeId: VIEWER_UUID,
+              audience: 'USER',
+              role: 'VIEWER',
+            },
+          ],
+        },
+      });
+
+      const status = await service.getOperationStatus(
+        OPERATION_UUID,
+        'viewer-ext-01',
+      );
+      expect(status.status).toBe('succeeded');
+    });
+
+    it('throws 401 when requester identity is missing or only a client scope is provided', async () => {
       await expect(
-        service.getOperationStatus('not-a-uuid'),
+        service.getOperationStatus(OPERATION_UUID),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      await expect(
+        service.getOperationStatus(OPERATION_UUID, {
+          scopes: ['syncnotes:read'],
+        }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      expect(prismaMock.processingOperation.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('throws 404 when operationId is not a valid UUID or does not exist for an authenticated actor', async () => {
+      await expect(
+        service.getOperationStatus('not-a-uuid', OWNER_UUID),
       ).rejects.toBeInstanceOf(NotFoundException);
       expect(prismaMock.processingOperation.findUnique).not.toHaveBeenCalled();
 
       prismaMock.processingOperation.findUnique.mockResolvedValue(null);
       await expect(
-        service.getOperationStatus(OPERATION_UUID),
+        service.getOperationStatus(OPERATION_UUID, OWNER_UUID),
       ).rejects.toBeInstanceOf(NotFoundException);
     });
 
-    it('throws 403 when requesterOwnerId does not match the material owner', async () => {
+    it('throws 403 when requester does not match owner or VIEWER permission, even with client scopes', async () => {
       prismaMock.processingOperation.findUnique.mockResolvedValue(
         baseOperation,
       );
 
       await expect(
-        service.getOperationStatus(
-          OPERATION_UUID,
-          '00000000-0000-4000-8000-000000000999',
-        ),
+        service.getOperationStatus(OPERATION_UUID, {
+          actorId: OTHER_UUID,
+          scopes: ['syncnotes:read'],
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('throws 403 when the operation material is ARCHIVED or REVOKED', async () => {
+      prismaMock.processingOperation.findUnique.mockResolvedValue({
+        ...baseOperation,
+        material: {
+          ...baseOperation.material,
+          status: 'ARCHIVED',
+        },
+      });
+      await expect(
+        service.getOperationStatus(OPERATION_UUID, OWNER_UUID),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+
+      prismaMock.processingOperation.findUnique.mockResolvedValue({
+        ...baseOperation,
+        material: {
+          ...baseOperation.material,
+          status: 'REVOKED',
+        },
+      });
+      await expect(
+        service.getOperationStatus(OPERATION_UUID, OWNER_UUID),
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
   });

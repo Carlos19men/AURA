@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
   Get,
   Headers,
   HttpCode,
@@ -23,6 +22,7 @@ import {
   ApiQuery,
   ApiResponse,
   ApiTags,
+  ApiUnauthorizedResponse,
   ApiUnprocessableEntityResponse,
   getSchemaPath,
 } from '@nestjs/swagger';
@@ -103,7 +103,8 @@ export class SyncnotesController {
   })
   @ApiForbiddenResponse({
     type: SyncnotesErrorDto,
-    description: 'Documento no autorizado para el propietario solicitante',
+    description:
+      'Propietario no autorizado o documento ya asociado a otro propietario (el material siempre se registra en visibilidad PRIVATE)',
   })
   @ApiResponse({
     status: HttpStatus.PAYLOAD_TOO_LARGE,
@@ -132,7 +133,7 @@ export class SyncnotesController {
     summary:
       'Consulta el estado persistido de una operación asíncrona de SyncNotes',
     description:
-      'Permite recuperar el estado actual (queued, processing, succeeded o failed), resultRefs y expiresAt después de una desconexión o en una nueva petición. Un fallo nunca se reporta como succeeded.',
+      'Permite recuperar el estado actual (queued, processing, succeeded o failed), resultRefs y expiresAt después de una desconexión o en una nueva petición. Requiere identidad local del solicitante (propietario o permiso explícito VIEWER sobre material ACTIVE); los scopes enviados por el cliente nunca conceden acceso por sí solos y un fallo nunca se reporta como succeeded.',
   })
   @ApiParam({
     name: 'operationId',
@@ -143,13 +144,19 @@ export class SyncnotesController {
     name: 'ownerId',
     required: false,
     description:
-      'Opcional. UUID o identificador externo del propietario para validar autorización sobre la operación.',
+      'UUID o identificador externo del solicitante cuando no se envía en la cabecera x-owner-id (o cuando no existe un resolvedor de identidad inyectado).',
   })
   @ApiHeader({
     name: 'x-owner-id',
     required: false,
     description:
-      'Opcional. Identificador del propietario solicitante cuando no se envía como parámetro de consulta.',
+      'UUID o identificador externo del solicitante (alternativa a ownerId en query). Un scope de cliente por sí solo no concede acceso.',
+  })
+  @ApiHeader({
+    name: 'x-syncnotes-scope',
+    required: false,
+    description:
+      'Opcional. Scopes declarados por el cliente; se evalúan únicamente como contexto y nunca sustituyen la autorización por propietario o permiso explícito VIEWER.',
   })
   @ApiOkResponse({
     description:
@@ -241,9 +248,15 @@ export class SyncnotesController {
       },
     },
   })
+  @ApiUnauthorizedResponse({
+    type: SyncnotesErrorDto,
+    description:
+      'Identidad del solicitante ausente o inválida; conocer operationId o enviar scopes de cliente por sí solos no concede acceso',
+  })
   @ApiForbiddenResponse({
     type: SyncnotesErrorDto,
-    description: 'Operación no autorizada para el propietario solicitante',
+    description:
+      'Operación no autorizada para el solicitante (acceso cruzado entre usuarios, sin permiso explícito VIEWER o material en estado ARCHIVED/REVOKED)',
   })
   @ApiNotFoundResponse({
     type: SyncnotesErrorDto,
@@ -253,41 +266,18 @@ export class SyncnotesController {
     @Param('operationId') operationId: string,
     @Query('ownerId') ownerIdQuery?: string,
     @Headers('x-owner-id') ownerIdHeader?: string,
+    @Headers('x-syncnotes-scope') syncnotesScopeHeader?: string,
+    @Headers('x-scopes') scopesHeader?: string,
   ): Promise<OperationStatusDto> {
-    const requesterOwnerId = this.resolveRequesterOwnerId(
-      ownerIdQuery,
-      ownerIdHeader,
+    const scopes = [syncnotesScopeHeader, scopesHeader].filter(
+      (value): value is string =>
+        typeof value === 'string' && value.trim().length > 0,
     );
-    return this.syncnotesService.getOperationStatus(
-      operationId,
-      requesterOwnerId,
-    );
-  }
 
-  private resolveRequesterOwnerId(
-    ownerIdQuery?: string,
-    ownerIdHeader?: string,
-  ): string | undefined {
-    const queryValue = ownerIdQuery?.trim();
-    const headerValue = ownerIdHeader?.trim();
-
-    if (
-      ownerIdQuery !== undefined &&
-      ownerIdHeader !== undefined &&
-      queryValue !== headerValue
-    ) {
-      throw new ForbiddenException({
-        code: 'OPERATION_NOT_AUTHORIZED',
-        message: 'The operation does not belong to the requesting user',
-      });
-    }
-
-    if (ownerIdQuery !== undefined) {
-      return queryValue ?? '';
-    }
-    if (ownerIdHeader !== undefined) {
-      return headerValue ?? '';
-    }
-    return undefined;
+    return this.syncnotesService.getOperationStatus(operationId, {
+      queryActorId: ownerIdQuery,
+      headerActorId: ownerIdHeader,
+      scopes: scopes.length > 0 ? scopes : undefined,
+    });
   }
 }

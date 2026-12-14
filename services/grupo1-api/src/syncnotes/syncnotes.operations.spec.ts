@@ -42,6 +42,17 @@ interface StoredMaterial {
   title: string;
   visibility: 'PRIVATE' | 'SHARED';
   status: MaterialStatus;
+  retentionUntil: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface StoredPermission {
+  id: string;
+  materialId: string;
+  granteeId: string;
+  audience: 'USER';
+  role: 'VIEWER';
 }
 
 interface StoredOperation {
@@ -62,6 +73,7 @@ function createInMemoryPrismaDouble() {
   const materials = new Map<string, StoredMaterial>();
   const sources = new Map<string, StoredSource>();
   const operations = new Map<string, StoredOperation>();
+  const permissions = new Map<string, StoredPermission>();
 
   const seedOwner = (externalId = `owner-${randomUUID()}`): StoredOwner => {
     const owner: StoredOwner = { id: randomUUID(), externalId };
@@ -130,6 +142,7 @@ function createInMemoryPrismaDouble() {
         };
       }) => {
         const materialId = randomUUID();
+        const now = new Date();
         const material: StoredMaterial = {
           id: materialId,
           ownerId: data.ownerId,
@@ -138,6 +151,9 @@ function createInMemoryPrismaDouble() {
           title: data.title,
           visibility: data.visibility,
           status: 'ACTIVE',
+          retentionUntil: null,
+          createdAt: now,
+          updatedAt: now,
         };
         materials.set(materialId, material);
 
@@ -215,12 +231,19 @@ function createInMemoryPrismaDouble() {
           .filter((source) => source.materialId === material.id)
           .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 
+        const materialPermissions = [...permissions.values()].filter(
+          (permission) => permission.materialId === material.id,
+        );
+
         return {
           ...op,
           material: {
             ...material,
-            owner: { ...owner },
+            owner: { ...owner, displayName: null },
             sources: materialSources.map((source) => ({ ...source })),
+            permissions: materialPermissions.map((permission) => ({
+              ...permission,
+            })),
           },
         };
       },
@@ -302,6 +325,7 @@ describe('SyncNotes async import HTTP workflow (SN-06)', () => {
 
       const processingResponse = await request(app.getHttpServer())
         .get(accepted.body.statusUrl)
+        .set('x-owner-id', owner.id)
         .expect(200);
 
       expect(processingResponse.body).toMatchObject({
@@ -321,6 +345,7 @@ describe('SyncNotes async import HTTP workflow (SN-06)', () => {
 
       const succeededResponse = await request(app.getHttpServer())
         .get(accepted.body.statusUrl)
+        .set('x-owner-id', owner.id)
         .expect(200);
 
       expect(succeededResponse.body).toMatchObject({
@@ -433,7 +458,23 @@ describe('SyncNotes async import HTTP workflow (SN-06)', () => {
         });
 
       await request(app.getHttpServer())
+        .get(`/api/v1/syncnotes/operations/${operationId}`)
+        .expect(401)
+        .expect((res) => {
+          expect(res.body.code).toBe('AUTHENTICATION_REQUIRED');
+        });
+
+      await request(app.getHttpServer())
+        .get(`/api/v1/syncnotes/operations/${operationId}`)
+        .set('x-syncnotes-scope', 'syncnotes:read')
+        .expect(401)
+        .expect((res) => {
+          expect(res.body.code).toBe('AUTHENTICATION_REQUIRED');
+        });
+
+      await request(app.getHttpServer())
         .get('/api/v1/syncnotes/operations/nonexistent-id')
+        .set('x-owner-id', owner.id)
         .expect(404)
         .expect((res) => {
           expect(res.body.code).toBe('OPERATION_NOT_FOUND');
@@ -441,6 +482,7 @@ describe('SyncNotes async import HTTP workflow (SN-06)', () => {
 
       await request(app.getHttpServer())
         .get(`/api/v1/syncnotes/operations/${randomUUID()}`)
+        .set('x-owner-id', owner.id)
         .expect(404)
         .expect((res) => {
           expect(res.body.code).toBe('OPERATION_NOT_FOUND');
@@ -486,6 +528,7 @@ describe('SyncNotes async import HTTP workflow (SN-06)', () => {
 
       const failedResponse = await request(app.getHttpServer())
         .get(accepted.body.statusUrl)
+        .set('x-owner-id', owner.id)
         .expect(200);
 
       expect(failedResponse.body).toMatchObject({
@@ -594,6 +637,7 @@ describe('SyncNotes async import HTTP workflow (SN-06)', () => {
       // Reconnect with a completely new HTTP request and recover final state
       const recovered = await request(app.getHttpServer())
         .get(accepted.body.statusUrl)
+        .set('x-owner-id', owner.id)
         .expect(200);
 
       expect(recovered.body).toMatchObject({
@@ -732,6 +776,7 @@ databaseSuite('SyncNotes async operations PostgreSQL integration (SN-06)', () =>
 
       const statusResponse = await request(app.getHttpServer())
         .get(accepted.body.statusUrl)
+        .set('x-owner-id', owner.id)
         .expect(200);
 
       expect(statusResponse.body).toMatchObject({

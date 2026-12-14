@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { SyncnotesController } from './syncnotes.controller.js';
 import { SyncnotesModule } from './syncnotes.module.js';
 import { SyncnotesService } from './syncnotes.service.js';
+import { MaterialAccessService } from './material-access.service.js';
 
 describe('SyncnotesModule', () => {
   let moduleFixture: TestingModule;
@@ -24,6 +25,9 @@ describe('SyncnotesModule', () => {
     expect(controller).toBeInstanceOf(SyncnotesController);
     expect(moduleFixture.get(SyncnotesService)).toBeInstanceOf(
       SyncnotesService,
+    );
+    expect(moduleFixture.get(MaterialAccessService)).toBeInstanceOf(
+      MaterialAccessService,
     );
   });
 
@@ -98,6 +102,7 @@ describe('SyncnotesModule', () => {
     expect(acceptedSchema?.properties).toHaveProperty('expiresAt');
 
     expect(statusOp?.responses).toHaveProperty('200');
+    expect(statusOp?.responses).toHaveProperty('401');
     expect(statusOp?.responses).toHaveProperty('403');
     expect(statusOp?.responses).toHaveProperty('404');
 

@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
@@ -13,6 +14,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from './prisma.service.js';
+import { MaterialAccessService } from './material-access.service.js';
 import { calculateOperationRetentionUntil } from './import-worker.service.js';
 import {
   countMeaningfulChars,
@@ -99,8 +101,15 @@ interface LoadedMaterialRecord {
 @Injectable()
 export class ContentNormalizationService {
   private readonly logger = new Logger(ContentNormalizationService.name);
+  private readonly access: MaterialAccessService;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional()
+    materialAccess?: MaterialAccessService,
+  ) {
+    this.access = materialAccess ?? new MaterialAccessService(this.prisma);
+  }
 
   /**
    * Pure, decoupled normalization without database side effects.
@@ -333,11 +342,45 @@ export class ContentNormalizationService {
   async getNormalizedFragments(
     input: GetNormalizedFragmentsInput,
   ): Promise<NormalizedFragmentsView> {
-    const material = await this.loadValidatedMaterial(
+    const authorized = await this.access.authorizeMaterialRead(
       input.materialId,
-      input.ownerId,
-      false,
+      {
+        actorId: input.actorId,
+        ownerId: input.ownerId,
+        scopes: input.scopes,
+      },
     );
+
+    const material = (await this.prisma.studyMaterial.findUnique({
+      where: { id: authorized.material.id },
+      include: {
+        owner: {
+          select: {
+            id: true,
+            externalId: true,
+          },
+        },
+        sources: {
+          orderBy: { createdAt: 'asc' },
+          take: 1,
+        },
+        versions: {
+          orderBy: { versionNumber: 'desc' },
+          include: {
+            operations: {
+              orderBy: { createdAt: 'desc' },
+            },
+          },
+        },
+      },
+    })) as LoadedMaterialRecord | null;
+
+    if (!material) {
+      throw new NotFoundException({
+        code: 'MATERIAL_NOT_FOUND',
+        message: 'Study material was not found',
+      });
+    }
 
     let targetVersion: LoadedVersionSummary | undefined;
 

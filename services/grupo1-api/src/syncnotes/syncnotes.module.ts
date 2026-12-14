@@ -12,12 +12,19 @@ import { SYNCNOTES_PDF_DOCUMENT_READER } from './pdf-extraction.types.js';
 import { XlsxExtractionService } from './xlsx-extraction.service.js';
 import { SYNCNOTES_XLSX_DOCUMENT_READER } from './xlsx-extraction.types.js';
 import { ContentNormalizationService } from './content-normalization.service.js';
+import { MaterialAccessService } from './material-access.service.js';
+import { SYNCNOTES_ACTOR_IDENTITY_RESOLVER } from './material-access.types.js';
 
 @Module({
   controllers: [SyncnotesController],
   providers: [
     SyncnotesService,
     PrismaService,
+    {
+      provide: SYNCNOTES_ACTOR_IDENTITY_RESOLVER,
+      useValue: undefined,
+    },
+    MaterialAccessService,
     {
       provide: SYNCNOTES_IMPORT_JOB_EXECUTOR,
       useValue: { execute: defaultExecuteImportJob },
@@ -38,6 +45,7 @@ import { ContentNormalizationService } from './content-normalization.service.js'
   exports: [
     SyncnotesService,
     PrismaService,
+    MaterialAccessService,
     SyncnotesImportWorker,
     PdfExtractionService,
     XlsxExtractionService,

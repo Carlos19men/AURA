@@ -43,7 +43,11 @@ interface StoredMaterial {
   subjectId: string;
   periodId: string;
   title: string;
+  visibility: 'PRIVATE' | 'SHARED';
   status: MaterialStatus;
+  retentionUntil: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 interface StoredVersion {
@@ -103,6 +107,7 @@ function createInMemoryNormalizationStore() {
     };
     owners.set(owner.id, owner);
 
+    const now = new Date();
     const material: StoredMaterial = {
       id: randomUUID(),
       ownerId: owner.id,
@@ -112,7 +117,11 @@ function createInMemoryNormalizationStore() {
         format === 'pdf'
           ? 'Apuntes de Cálculo I'
           : 'Planilla de Costos Cloud',
+      visibility: 'PRIVATE',
       status: overrides?.status ?? 'ACTIVE',
+      retentionUntil: null,
+      createdAt: now,
+      updatedAt: now,
     };
     materials.set(material.id, material);
 
@@ -206,6 +215,24 @@ function createInMemoryNormalizationStore() {
   };
 
   const prisma = {
+    owner: {
+      findUnique: async (args: {
+        where: { id?: string; externalId?: string };
+      }) => {
+        if (args.where.id) {
+          const byId = owners.get(args.where.id);
+          return byId ? { ...byId, displayName: null } : null;
+        }
+        if (args.where.externalId) {
+          for (const owner of owners.values()) {
+            if (owner.externalId === args.where.externalId) {
+              return { ...owner, displayName: null };
+            }
+          }
+        }
+        return null;
+      },
+    },
     studyMaterial: {
       findUnique: async (args: { where: { id: string } }) => {
         const material = materials.get(args.where.id);
@@ -228,7 +255,8 @@ function createInMemoryNormalizationStore() {
 
         return {
           ...material,
-          owner,
+          owner: { ...owner, displayName: null },
+          permissions: [],
           sources: matSources,
           versions: matVersions,
         };
@@ -819,10 +847,12 @@ describe('ContentNormalizationService (SN-09)', () => {
 
     const viewV2 = await service.getNormalizedFragments({
       materialId: material.id,
+      ownerId: owner.id,
       versionNumber: 2,
     });
     const viewV4 = await service.getNormalizedFragments({
       materialId: material.id,
+      ownerId: owner.id,
       versionNumber: 4,
     });
     expect(viewV2.fragments[0]?.text).toContain('TCP/IP');

@@ -227,7 +227,9 @@ export interface NormalizeExtractionResultInput {
 
 export interface GetNormalizedFragmentsInput {
   materialId: string;
+  actorId?: string;
   ownerId?: string;
+  scopes?: readonly string[] | string;
   versionId?: string;
   versionNumber?: number;
 }

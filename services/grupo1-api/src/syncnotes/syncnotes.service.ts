@@ -3,9 +3,9 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
-  NotFoundException,
+  Optional,
 } from '@nestjs/common';
-import { OperationStatus, Prisma } from '@prisma/client';
+import { MaterialStatus, OperationStatus, Prisma } from '@prisma/client';
 import { PrismaService } from './prisma.service.js';
 import {
   ImportMaterialAcceptedDto,
@@ -22,6 +22,8 @@ import {
   calculateOperationRetentionUntil,
   SyncnotesImportWorker,
 } from './import-worker.service.js';
+import { MaterialAccessService } from './material-access.service.js';
+import type { SyncnotesActorIdentityInput } from './material-access.types.js';
 
 const OPERATION_STATUS_MAP: Record<OperationStatus, SyncnotesOperationStatus> =
   {
@@ -33,10 +35,16 @@ const OPERATION_STATUS_MAP: Record<OperationStatus, SyncnotesOperationStatus> =
 
 @Injectable()
 export class SyncnotesService {
+  private readonly access: MaterialAccessService;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly importWorker: SyncnotesImportWorker,
-  ) {}
+    @Optional()
+    materialAccess?: MaterialAccessService,
+  ) {
+    this.access = materialAccess ?? new MaterialAccessService(this.prisma);
+  }
 
   getHealth() {
     return {
@@ -51,11 +59,7 @@ export class SyncnotesService {
   ): Promise<ImportMaterialAcceptedDto> {
     const validated = validateImportMaterialInput(dto);
 
-    const owner = this.isUuid(validated.ownerId)
-      ? await this.prisma.owner.findUnique({ where: { id: validated.ownerId } })
-      : await this.prisma.owner.findUnique({
-          where: { externalId: validated.ownerId },
-        });
+    const owner = await this.access.findOwnerByIdentifier(validated.ownerId);
     if (!owner) {
       throw new ForbiddenException({
         code: 'DOCUMENT_NOT_AUTHORIZED',
@@ -94,7 +98,8 @@ export class SyncnotesService {
         subjectId: validated.subjectId,
         periodId: validated.periodId,
         title: validated.title,
-        visibility: 'PRIVATE',
+        visibility: this.access.getDefaultVisibility(),
+        status: MaterialStatus.ACTIVE,
         sources: {
           create: {
             sourceType: 'EXTERNAL_REFERENCE',
@@ -135,55 +140,17 @@ export class SyncnotesService {
 
   async getOperationStatus(
     operationId: string,
-    requesterOwnerId?: string,
+    requester?: string | SyncnotesActorIdentityInput,
   ): Promise<OperationStatusDto> {
-    const normalizedId = operationId.trim();
-    if (!this.isUuid(normalizedId)) {
-      throw new NotFoundException({
-        code: 'OPERATION_NOT_FOUND',
-        message: 'Processing operation was not found',
-      });
-    }
+    const actorInput: SyncnotesActorIdentityInput =
+      typeof requester === 'string'
+        ? { actorId: requester }
+        : (requester ?? {});
 
-    const operation = await this.prisma.processingOperation.findUnique({
-      where: { id: normalizedId },
-      include: {
-        material: {
-          select: {
-            id: true,
-            ownerId: true,
-            owner: {
-              select: {
-                id: true,
-                externalId: true,
-              },
-            },
-          },
-        },
-      },
-    });
-
-    if (!operation) {
-      throw new NotFoundException({
-        code: 'OPERATION_NOT_FOUND',
-        message: 'Processing operation was not found',
-      });
-    }
-
-    if (requesterOwnerId !== undefined) {
-      const normalizedOwner = requesterOwnerId.trim();
-      const matchesOwner =
-        normalizedOwner.length > 0 &&
-        (operation.material.owner.id === normalizedOwner ||
-          operation.material.owner.externalId === normalizedOwner);
-
-      if (!matchesOwner) {
-        throw new ForbiddenException({
-          code: 'OPERATION_NOT_AUTHORIZED',
-          message: 'The operation does not belong to the requesting user',
-        });
-      }
-    }
+    const { operation } = await this.access.authorizeOperationRead(
+      operationId,
+      actorInput,
+    );
 
     const hasErrorMetadata =
       Boolean(operation.errorCode) || Boolean(operation.errorMessage);
@@ -229,11 +196,5 @@ export class SyncnotesService {
             }
           : null,
     };
-  }
-
-  private isUuid(value: string): boolean {
-    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-      value,
-    );
   }
 }
