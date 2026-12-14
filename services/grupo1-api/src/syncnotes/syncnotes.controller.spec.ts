@@ -48,6 +48,10 @@ describe('SyncnotesModule', () => {
     const importOp =
       document.paths['/api/v1/syncnotes/materials/import']?.post;
     const listOp = document.paths['/api/v1/syncnotes/materials']?.get;
+    const detailOp =
+      document.paths['/api/v1/syncnotes/materials/{materialId}']?.get;
+    const contentOp =
+      document.paths['/api/v1/syncnotes/materials/{materialId}/content']?.get;
     const statusOp =
       document.paths['/api/v1/syncnotes/operations/{operationId}']?.get;
     const importSchema = document.components?.schemas?.ImportMaterialDto as
@@ -64,6 +68,22 @@ describe('SyncnotesModule', () => {
     const listItemSchema = document.components?.schemas?.MaterialListItemDto as
       | { required?: string[]; properties?: Record<string, unknown> }
       | undefined;
+    const detailResponseSchema = document.components?.schemas
+      ?.MaterialDetailResponseDto as
+      | { required?: string[]; properties?: Record<string, unknown> }
+      | undefined;
+    const contentResponseSchema = document.components?.schemas
+      ?.MaterialContentResponseDto as
+      | { required?: string[]; properties?: Record<string, unknown> }
+      | undefined;
+    const versionSummarySchema = document.components?.schemas
+      ?.MaterialVersionSummaryDto as
+      | { required?: string[]; properties?: Record<string, unknown> }
+      | undefined;
+    const contentBlockSchema = document.components?.schemas
+      ?.MaterialContentBlockDto as
+      | { required?: string[]; properties?: Record<string, unknown> }
+      | undefined;
     const operationStatusSchema = document.components?.schemas
       ?.OperationStatusDto as
       | {
@@ -75,6 +95,100 @@ describe('SyncnotesModule', () => {
       ?.OperationResultRefDto as
       | { required?: string[]; properties?: Record<string, unknown> }
       | undefined;
+
+    expect(detailOp).toBeDefined();
+    expect(detailOp?.responses).toHaveProperty('200');
+    expect(detailOp?.responses).toHaveProperty('401');
+    expect(detailOp?.responses).toHaveProperty('403');
+    expect(detailOp?.responses).toHaveProperty('404');
+    expect(detailResponseSchema?.required).toEqual(
+      expect.arrayContaining([
+        'materialId',
+        'ownerId',
+        'ownerExternalId',
+        'subjectId',
+        'periodId',
+        'title',
+        'visibility',
+        'status',
+        'accessRole',
+        'currentVersion',
+        'availableVersions',
+        'source',
+        'sources',
+        'url',
+        'contentUrl',
+        'createdAt',
+        'updatedAt',
+      ]),
+    );
+
+    expect(contentOp).toBeDefined();
+    expect(contentOp?.responses).toHaveProperty('200');
+    expect(contentOp?.responses).toHaveProperty('401');
+    expect(contentOp?.responses).toHaveProperty('403');
+    expect(contentOp?.responses).toHaveProperty('404');
+    expect(contentOp?.responses).toHaveProperty('422');
+    expect(
+      (contentOp as Record<string, unknown> | undefined)?.['x-agent'],
+    ).toMatchObject({ exposed: false });
+    expect(document.paths['/api/v1/syncnotes/queries']).toBeUndefined();
+    expect(document.paths['/api/v1/syncnotes/chat']).toBeUndefined();
+    expect(contentResponseSchema?.required).toEqual(
+      expect.arrayContaining([
+        'materialId',
+        'ownerId',
+        'ownerExternalId',
+        'subjectId',
+        'periodId',
+        'title',
+        'visibility',
+        'status',
+        'accessRole',
+        'url',
+        'contentUrl',
+        'version',
+        'currentVersion',
+        'availableVersions',
+        'source',
+        'sources',
+        'blockCount',
+        'blocks',
+        'createdAt',
+        'updatedAt',
+      ]),
+    );
+    expect(versionSummarySchema?.required).toEqual(
+      expect.arrayContaining([
+        'versionId',
+        'materialId',
+        'versionNumber',
+        'status',
+        'checksum',
+        'blockCount',
+        'contentUrl',
+        'createdAt',
+      ]),
+    );
+    expect(contentBlockSchema?.required).toEqual(
+      expect.arrayContaining([
+        'blockId',
+        'materialId',
+        'versionId',
+        'versionNumber',
+        'ordinal',
+        'blockType',
+        'kind',
+        'text',
+        'language',
+        'level',
+        'locator',
+        'sourceLocator',
+        'sourceId',
+        'documentId',
+        'createdAt',
+      ]),
+    );
 
     expect(listOp).toBeDefined();
     expect(listOp?.responses).toHaveProperty('200');

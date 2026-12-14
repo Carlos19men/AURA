@@ -18,6 +18,11 @@ import {
   MaterialSourceSummaryDto,
 } from './dto/list-materials.dto.js';
 import {
+  MaterialContentQueryDto,
+  MaterialContentResponseDto,
+  MaterialDetailResponseDto,
+} from './dto/material-content.dto.js';
+import {
   OperationStatusDto,
   SyncnotesOperationStatus,
 } from './dto/operation-status.dto.js';
@@ -30,6 +35,14 @@ import {
 } from './import-worker.service.js';
 import { MaterialAccessService } from './material-access.service.js';
 import type { SyncnotesActorIdentityInput } from './material-access.types.js';
+import {
+  buildMaterialContentBlock,
+  buildMaterialContentUrl,
+  buildMaterialSourceDetail,
+  buildMaterialVersionSummary,
+  parseMaterialContentVersionQuery,
+  selectCurrentVersion,
+} from './material-content.utils.js';
 import {
   PRISMA_VERSION_STATUS_TO_DTO,
   buildMaterialCursorWhereClause,
@@ -296,6 +309,196 @@ export class SyncnotesService {
       items,
       nextCursor,
       hasMore,
+    };
+  }
+
+  async getMaterialDetail(
+    materialId: string,
+    requester?: string | SyncnotesActorIdentityInput,
+  ): Promise<MaterialDetailResponseDto> {
+    const actorInput: SyncnotesActorIdentityInput =
+      typeof requester === 'string'
+        ? { actorId: requester }
+        : (requester ?? {});
+
+    const authorized = await this.access.authorizeMaterialRead(
+      materialId,
+      actorInput,
+    );
+
+    const [sourceRows, versionRows] = await Promise.all([
+      this.prisma.source.findMany({
+        where: { materialId: authorized.material.id },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.prisma.materialVersion.findMany({
+        where: { materialId: authorized.material.id },
+        orderBy: { versionNumber: 'desc' },
+        include: {
+          _count: {
+            select: { blocks: true },
+          },
+        },
+      }),
+    ]);
+
+    const sources = sourceRows.map((source) =>
+      buildMaterialSourceDetail(source),
+    );
+    const primarySource = sources[0] ?? null;
+    const availableVersions = versionRows.map((version) =>
+      buildMaterialVersionSummary(version),
+    );
+    const currentVersion = selectCurrentVersion(availableVersions);
+
+    return {
+      materialId: authorized.material.id,
+      ownerId: authorized.material.ownerId,
+      ownerExternalId: authorized.material.owner.externalId,
+      ownerDisplayName: authorized.material.owner.displayName,
+      subjectId: authorized.material.subjectId,
+      periodId: authorized.material.periodId,
+      title: authorized.material.title,
+      visibility: authorized.material.visibility,
+      status: 'ACTIVE',
+      accessRole: authorized.accessRole,
+      retentionUntil: authorized.material.retentionUntil
+        ? authorized.material.retentionUntil.toISOString()
+        : null,
+      version: currentVersion ? currentVersion.versionNumber : null,
+      versionStatus: currentVersion ? currentVersion.status : null,
+      currentVersion,
+      availableVersions,
+      source: primarySource,
+      sources,
+      url: buildMaterialUrl(authorized.material.id),
+      contentUrl: buildMaterialContentUrl(authorized.material.id),
+      createdAt: authorized.material.createdAt.toISOString(),
+      updatedAt: authorized.material.updatedAt.toISOString(),
+    };
+  }
+
+  async getMaterialContent(
+    materialId: string,
+    query?: MaterialContentQueryDto,
+    requester?: string | SyncnotesActorIdentityInput,
+  ): Promise<MaterialContentResponseDto> {
+    const rawOwnerId = (query as Record<string, unknown> | undefined)?.ownerId;
+    if (Array.isArray(rawOwnerId)) {
+      throw new ForbiddenException({
+        code: 'MATERIAL_NOT_AUTHORIZED',
+        message: 'Conflicting actor identifiers provided',
+      });
+    }
+
+    const actorInput: SyncnotesActorIdentityInput =
+      typeof requester === 'string'
+        ? { actorId: requester }
+        : requester !== undefined
+          ? requester
+          : typeof rawOwnerId === 'string'
+            ? { queryActorId: rawOwnerId }
+            : {};
+
+    const authorized = await this.access.authorizeMaterialRead(
+      materialId,
+      actorInput,
+    );
+
+    const versionQuery = parseMaterialContentVersionQuery(query);
+
+    const blocksAccess = await this.access.authorizeContentBlocksRead(
+      {
+        materialId: authorized.material.id,
+        versionId: versionQuery.versionId,
+        versionNumber: versionQuery.versionNumber,
+      },
+      actorInput,
+    );
+
+    const [sourceRows, versionRows] = await Promise.all([
+      this.prisma.source.findMany({
+        where: { materialId: blocksAccess.material.id },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.prisma.materialVersion.findMany({
+        where: { materialId: blocksAccess.material.id },
+        orderBy: { versionNumber: 'desc' },
+        include: {
+          _count: {
+            select: { blocks: true },
+          },
+        },
+      }),
+    ]);
+
+    const sources = sourceRows.map((source) =>
+      buildMaterialSourceDetail(source),
+    );
+    const primarySource = sources[0] ?? null;
+
+    const availableVersions = versionRows.map((version) =>
+      buildMaterialVersionSummary(
+        version,
+        version.id === blocksAccess.version.id
+          ? blocksAccess.blocks.length
+          : undefined,
+      ),
+    );
+
+    const selectedVersion =
+      availableVersions.find(
+        (version) => version.versionId === blocksAccess.version.id,
+      ) ??
+      buildMaterialVersionSummary(
+        blocksAccess.version,
+        blocksAccess.blocks.length,
+      );
+
+    const normalizedAvailableVersions = availableVersions.some(
+      (version) => version.versionId === selectedVersion.versionId,
+    )
+      ? availableVersions
+      : [selectedVersion, ...availableVersions].sort(
+          (a, b) => b.versionNumber - a.versionNumber,
+        );
+
+    const currentVersion = selectCurrentVersion(normalizedAvailableVersions);
+
+    const blocks = blocksAccess.blocks.map((block) =>
+      buildMaterialContentBlock(block, {
+        materialId: blocksAccess.material.id,
+        versionId: blocksAccess.version.id,
+        versionNumber: blocksAccess.version.versionNumber,
+        primarySource,
+      }),
+    );
+
+    return {
+      materialId: blocksAccess.material.id,
+      ownerId: blocksAccess.material.ownerId,
+      ownerExternalId: blocksAccess.material.owner.externalId,
+      ownerDisplayName: blocksAccess.material.owner.displayName,
+      subjectId: blocksAccess.material.subjectId,
+      periodId: blocksAccess.material.periodId,
+      title: blocksAccess.material.title,
+      visibility: blocksAccess.material.visibility,
+      status: 'ACTIVE',
+      accessRole: blocksAccess.accessRole,
+      retentionUntil: blocksAccess.material.retentionUntil
+        ? blocksAccess.material.retentionUntil.toISOString()
+        : null,
+      url: buildMaterialUrl(blocksAccess.material.id),
+      contentUrl: buildMaterialContentUrl(blocksAccess.material.id),
+      version: selectedVersion,
+      currentVersion,
+      availableVersions: normalizedAvailableVersions,
+      source: primarySource,
+      sources,
+      blockCount: blocks.length,
+      blocks,
+      createdAt: blocksAccess.material.createdAt.toISOString(),
+      updatedAt: blocksAccess.material.updatedAt.toISOString(),
     };
   }
 

@@ -13,6 +13,7 @@ import {
 import {
   ApiAcceptedResponse,
   ApiBody,
+  ApiExtension,
   ApiExtraModels,
   ApiForbiddenResponse,
   ApiHeader,
@@ -49,6 +50,15 @@ import {
   SYNCNOTES_MATERIAL_VERSION_STATUSES,
 } from './dto/list-materials.dto.js';
 import {
+  MaterialContentBlockDto,
+  MaterialContentQueryDto,
+  MaterialContentResponseDto,
+  MaterialDetailQueryDto,
+  MaterialDetailResponseDto,
+  MaterialSourceDetailDto,
+  MaterialVersionSummaryDto,
+} from './dto/material-content.dto.js';
+import {
   OperationResultRefDto,
   OperationStatusDto,
 } from './dto/operation-status.dto.js';
@@ -61,6 +71,11 @@ import {
   ListMaterialsResponseDto,
   MaterialListItemDto,
   MaterialSourceSummaryDto,
+  MaterialDetailResponseDto,
+  MaterialContentResponseDto,
+  MaterialVersionSummaryDto,
+  MaterialSourceDetailDto,
+  MaterialContentBlockDto,
 )
 @Controller('api/v1/syncnotes')
 export class SyncnotesController {
@@ -339,6 +354,385 @@ export class SyncnotesController {
     @Body() dto: ImportMaterialDto,
   ): Promise<ImportMaterialAcceptedDto> {
     return this.syncnotesService.importMaterial(dto);
+  }
+
+  @Get('materials/:materialId/content')
+  @ApiExtension('x-agent', {
+    exposed: false,
+    alias: 'syncnotes_consultar_contenido',
+  })
+  @ApiOperation({
+    summary:
+      'Consulta los bloques y localizadores autorizados de una versión de material de estudio',
+    description:
+      'Ruta protegida de contenido (destino de citas y lecturas autorizadas; no expuesta como herramienta general del chat). Aplica exactamente la misma autorización que la ficha del material mediante MaterialAccessService: únicamente el propietario o un usuario con permiso explícito USER + VIEWER sobre un material ACTIVE (rechaza ARCHIVED, REVOKED, accesos cruzados o peticiones con solo scopes de cliente). Devuelve metadatos, versión servida, versión vigente, versiones disponibles, fuentes y bloques ordenados con sus sourceLocator preservados.',
+  })
+  @ApiParam({
+    name: 'materialId',
+    format: 'uuid',
+    description: 'Identificador UUID del material de estudio.',
+  })
+  @ApiHeader({
+    name: 'x-owner-id',
+    required: false,
+    description:
+      'UUID o identificador externo del solicitante (alternativa a ownerId en query). Un scope de cliente por sí solo no concede acceso.',
+  })
+  @ApiHeader({
+    name: 'x-syncnotes-scope',
+    required: false,
+    description:
+      'Opcional. Scopes declarados por el cliente; se evalúan únicamente como contexto y nunca sustituyen la autorización por propietario o permiso explícito VIEWER.',
+  })
+  @ApiQuery({
+    name: 'versionId',
+    required: false,
+    description:
+      'Opcional. UUID de una versión específica perteneciente al material autorizado (no combinable con versionNumber).',
+  })
+  @ApiQuery({
+    name: 'versionNumber',
+    required: false,
+    type: Number,
+    description:
+      'Opcional. Número entero positivo de versión del material autorizado. Si se omite junto con versionId, se sirve la última versión READY.',
+  })
+  @ApiQuery({
+    name: 'ownerId',
+    required: false,
+    description:
+      'UUID o identificador externo del solicitante cuando no se envía en la cabecera x-owner-id.',
+  })
+  @ApiOkResponse({
+    description:
+      'Contenido estructurado del material autorizado con versión servida, versiones disponibles, fuentes, bloques y sourceLocator trazables.',
+    content: {
+      'application/json': {
+        schema: {
+          $ref: getSchemaPath(MaterialContentResponseDto),
+        },
+        examples: {
+          pdfNormalized: {
+            summary: 'Contenido PDF con localizador de página y trazabilidad',
+            value: {
+              materialId: '00000000-0000-4000-8000-000000000001',
+              ownerId: '00000000-0000-4000-8000-000000000101',
+              ownerExternalId: 'student-example-01',
+              ownerDisplayName: 'Estudiante Ejemplo',
+              subjectId: 'subject-calculo-1',
+              periodId: 'period-2026-1',
+              title: 'Apuntes de Cálculo I',
+              visibility: 'PRIVATE',
+              status: 'ACTIVE',
+              accessRole: 'OWNER',
+              retentionUntil: null,
+              url: '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001',
+              contentUrl:
+                '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content',
+              version: {
+                versionId: '00000000-0000-4000-8000-000000000302',
+                materialId: '00000000-0000-4000-8000-000000000001',
+                versionNumber: 2,
+                status: 'ready',
+                checksum: 'sha256-example-v2',
+                blockCount: 1,
+                contentUrl:
+                  '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=2',
+                createdAt: '2026-12-12T10:02:00.000Z',
+              },
+              currentVersion: {
+                versionId: '00000000-0000-4000-8000-000000000302',
+                materialId: '00000000-0000-4000-8000-000000000001',
+                versionNumber: 2,
+                status: 'ready',
+                checksum: 'sha256-example-v2',
+                blockCount: 1,
+                contentUrl:
+                  '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=2',
+                createdAt: '2026-12-12T10:02:00.000Z',
+              },
+              availableVersions: [
+                {
+                  versionId: '00000000-0000-4000-8000-000000000302',
+                  materialId: '00000000-0000-4000-8000-000000000001',
+                  versionNumber: 2,
+                  status: 'ready',
+                  checksum: 'sha256-example-v2',
+                  blockCount: 1,
+                  contentUrl:
+                    '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=2',
+                  createdAt: '2026-12-12T10:02:00.000Z',
+                },
+              ],
+              source: {
+                sourceId: '00000000-0000-4000-8000-000000000201',
+                sourceType: 'EXTERNAL_REFERENCE',
+                documentId: 'document-001',
+                format: 'pdf',
+                fileName: 'apuntes-calculo-1.pdf',
+                fileSize: 245760,
+                purpose: 'study',
+                mediaType: 'application/pdf',
+                extension: '.pdf',
+                declaredMetadata: { title: 'Apuntes de Cálculo I', pageCount: 12 },
+                createdAt: '2026-12-12T10:00:00.000Z',
+              },
+              sources: [
+                {
+                  sourceId: '00000000-0000-4000-8000-000000000201',
+                  sourceType: 'EXTERNAL_REFERENCE',
+                  documentId: 'document-001',
+                  format: 'pdf',
+                  fileName: 'apuntes-calculo-1.pdf',
+                  fileSize: 245760,
+                  purpose: 'study',
+                  mediaType: 'application/pdf',
+                  extension: '.pdf',
+                  declaredMetadata: { title: 'Apuntes de Cálculo I', pageCount: 12 },
+                  createdAt: '2026-12-12T10:00:00.000Z',
+                },
+              ],
+              blockCount: 1,
+              blocks: [
+                {
+                  blockId: '00000000-0000-4000-8000-000000000401',
+                  materialId: '00000000-0000-4000-8000-000000000001',
+                  versionId: '00000000-0000-4000-8000-000000000302',
+                  versionNumber: 2,
+                  ordinal: 0,
+                  blockType: 'TEXT',
+                  kind: 'paragraph',
+                  text: 'El teorema fundamental del cálculo relaciona derivación e integración.',
+                  language: 'es',
+                  level: null,
+                  locator: 'page:1#block:1',
+                  sourceLocator: {
+                    normalized: true,
+                    schemaVersion: 1,
+                    format: 'pdf',
+                    page: 1,
+                    pageCount: 12,
+                    blockIndexOnPage: 1,
+                    localizer: 'page:1#block:1',
+                    locator: 'page 1, block 1',
+                    documentId: 'document-001',
+                  },
+                  sourceId: '00000000-0000-4000-8000-000000000201',
+                  documentId: 'document-001',
+                  createdAt: '2026-12-12T10:02:00.000Z',
+                },
+              ],
+              createdAt: '2026-12-12T10:00:00.000Z',
+              updatedAt: '2026-12-12T10:05:00.000Z',
+            },
+          },
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    type: SyncnotesErrorDto,
+    description:
+      'Identidad del solicitante ausente o inválida; enviar únicamente scopes de cliente no concede acceso',
+  })
+  @ApiForbiddenResponse({
+    type: SyncnotesErrorDto,
+    description:
+      'Acceso denegado (usuario sin propiedad ni permiso explícito VIEWER, identificadores conflictivos o material ARCHIVED/REVOKED)',
+  })
+  @ApiNotFoundResponse({
+    type: SyncnotesErrorDto,
+    description: 'Material no encontrado o versión solicitada/READY inexistente',
+  })
+  @ApiUnprocessableEntityResponse({
+    type: SyncnotesErrorDto,
+    description:
+      'Selector de versión inválido (versionNumber no positivo o combinación simultánea de versionId y versionNumber)',
+  })
+  async getMaterialContent(
+    @Param('materialId') materialId: string,
+    @Query() query: MaterialContentQueryDto,
+    @Headers('x-owner-id') ownerIdHeader?: string,
+    @Headers('x-syncnotes-scope') syncnotesScopeHeader?: string,
+    @Headers('x-scopes') scopesHeader?: string,
+  ): Promise<MaterialContentResponseDto> {
+    const rawOwnerId = (query as Record<string, unknown> | undefined)?.ownerId;
+    if (Array.isArray(rawOwnerId)) {
+      throw new ForbiddenException({
+        code: 'MATERIAL_NOT_AUTHORIZED',
+        message: 'Conflicting actor identifiers provided',
+      });
+    }
+
+    const scopes = [syncnotesScopeHeader, scopesHeader].filter(
+      (value): value is string =>
+        typeof value === 'string' && value.trim().length > 0,
+    );
+
+    return this.syncnotesService.getMaterialContent(materialId, query, {
+      queryActorId: typeof rawOwnerId === 'string' ? rawOwnerId : undefined,
+      headerActorId: ownerIdHeader,
+      scopes: scopes.length > 0 ? scopes : undefined,
+    });
+  }
+
+  @Get('materials/:materialId')
+  @ApiOperation({
+    summary:
+      'Consulta la ficha autorizada de un material con sus versiones y fuentes trazables',
+    description:
+      'Aplica autorización mediante MaterialAccessService: únicamente el propietario o un usuario con permiso explícito USER + VIEWER sobre un material ACTIVE (rechaza ARCHIVED, REVOKED, accesos cruzados o peticiones con solo scopes de cliente). Devuelve metadatos del material, versión vigente, versiones disponibles y fuentes registradas.',
+  })
+  @ApiParam({
+    name: 'materialId',
+    format: 'uuid',
+    description: 'Identificador UUID del material de estudio.',
+  })
+  @ApiHeader({
+    name: 'x-owner-id',
+    required: false,
+    description:
+      'UUID o identificador externo del solicitante (alternativa a ownerId en query). Un scope de cliente por sí solo no concede acceso.',
+  })
+  @ApiHeader({
+    name: 'x-syncnotes-scope',
+    required: false,
+    description:
+      'Opcional. Scopes declarados por el cliente; se evalúan únicamente como contexto y nunca sustituyen la autorización por propietario o permiso explícito VIEWER.',
+  })
+  @ApiQuery({
+    name: 'ownerId',
+    required: false,
+    description:
+      'UUID o identificador externo del solicitante cuando no se envía en la cabecera x-owner-id.',
+  })
+  @ApiOkResponse({
+    description:
+      'Ficha completa del material autorizado con versión vigente, versiones disponibles y fuentes trazables.',
+    content: {
+      'application/json': {
+        schema: {
+          $ref: getSchemaPath(MaterialDetailResponseDto),
+        },
+        examples: {
+          materialDetail: {
+            summary: 'Ficha de material autorizado con versiones y fuente',
+            value: {
+              materialId: '00000000-0000-4000-8000-000000000001',
+              ownerId: '00000000-0000-4000-8000-000000000101',
+              ownerExternalId: 'student-example-01',
+              ownerDisplayName: 'Estudiante Ejemplo',
+              subjectId: 'subject-calculo-1',
+              periodId: 'period-2026-1',
+              title: 'Apuntes de Cálculo I',
+              visibility: 'PRIVATE',
+              status: 'ACTIVE',
+              accessRole: 'OWNER',
+              retentionUntil: null,
+              version: 2,
+              versionStatus: 'ready',
+              currentVersion: {
+                versionId: '00000000-0000-4000-8000-000000000302',
+                materialId: '00000000-0000-4000-8000-000000000001',
+                versionNumber: 2,
+                status: 'ready',
+                checksum: 'sha256-example-v2',
+                blockCount: 4,
+                contentUrl:
+                  '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=2',
+                createdAt: '2026-12-12T10:02:00.000Z',
+              },
+              availableVersions: [
+                {
+                  versionId: '00000000-0000-4000-8000-000000000302',
+                  materialId: '00000000-0000-4000-8000-000000000001',
+                  versionNumber: 2,
+                  status: 'ready',
+                  checksum: 'sha256-example-v2',
+                  blockCount: 4,
+                  contentUrl:
+                    '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=2',
+                  createdAt: '2026-12-12T10:02:00.000Z',
+                },
+              ],
+              source: {
+                sourceId: '00000000-0000-4000-8000-000000000201',
+                sourceType: 'EXTERNAL_REFERENCE',
+                documentId: 'document-001',
+                format: 'pdf',
+                fileName: 'apuntes-calculo-1.pdf',
+                fileSize: 245760,
+                purpose: 'study',
+                mediaType: 'application/pdf',
+                extension: '.pdf',
+                declaredMetadata: { title: 'Apuntes de Cálculo I', pageCount: 12 },
+                createdAt: '2026-12-12T10:00:00.000Z',
+              },
+              sources: [
+                {
+                  sourceId: '00000000-0000-4000-8000-000000000201',
+                  sourceType: 'EXTERNAL_REFERENCE',
+                  documentId: 'document-001',
+                  format: 'pdf',
+                  fileName: 'apuntes-calculo-1.pdf',
+                  fileSize: 245760,
+                  purpose: 'study',
+                  mediaType: 'application/pdf',
+                  extension: '.pdf',
+                  declaredMetadata: { title: 'Apuntes de Cálculo I', pageCount: 12 },
+                  createdAt: '2026-12-12T10:00:00.000Z',
+                },
+              ],
+              url: '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001',
+              contentUrl:
+                '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content',
+              createdAt: '2026-12-12T10:00:00.000Z',
+              updatedAt: '2026-12-12T10:05:00.000Z',
+            },
+          },
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    type: SyncnotesErrorDto,
+    description:
+      'Identidad del solicitante ausente o inválida; enviar únicamente scopes de cliente no concede acceso',
+  })
+  @ApiForbiddenResponse({
+    type: SyncnotesErrorDto,
+    description:
+      'Acceso denegado (usuario sin propiedad ni permiso explícito VIEWER, identificadores conflictivos o material ARCHIVED/REVOKED)',
+  })
+  @ApiNotFoundResponse({
+    type: SyncnotesErrorDto,
+    description: 'Material no encontrado',
+  })
+  async getMaterialDetail(
+    @Param('materialId') materialId: string,
+    @Query() query: MaterialDetailQueryDto,
+    @Headers('x-owner-id') ownerIdHeader?: string,
+    @Headers('x-syncnotes-scope') syncnotesScopeHeader?: string,
+    @Headers('x-scopes') scopesHeader?: string,
+  ): Promise<MaterialDetailResponseDto> {
+    const rawOwnerId = (query as Record<string, unknown> | undefined)?.ownerId;
+    if (Array.isArray(rawOwnerId)) {
+      throw new ForbiddenException({
+        code: 'MATERIAL_NOT_AUTHORIZED',
+        message: 'Conflicting actor identifiers provided',
+      });
+    }
+
+    const scopes = [syncnotesScopeHeader, scopesHeader].filter(
+      (value): value is string =>
+        typeof value === 'string' && value.trim().length > 0,
+    );
+
+    return this.syncnotesService.getMaterialDetail(materialId, {
+      queryActorId: typeof rawOwnerId === 'string' ? rawOwnerId : undefined,
+      headerActorId: ownerIdHeader,
+      scopes: scopes.length > 0 ? scopes : undefined,
+    });
   }
 
   @Get('operations/:operationId')
