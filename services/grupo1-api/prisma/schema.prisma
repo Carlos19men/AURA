@@ -232,28 +232,30 @@ model Source {
 }
 
 model AcademicOwner {
-  id          String          @id @default(uuid()) @db.Uuid
-  externalId  String          @unique @map("external_id")
-  displayName String?         @map("display_name")
-  createdAt   DateTime        @default(now()) @map("created_at")
-  updatedAt   DateTime        @updatedAt @map("updated_at")
-  courses     Course[]
-  events      AcademicEvent[]
+  id               String            @id @default(uuid()) @db.Uuid
+  externalId       String            @unique @map("external_id")
+  displayName      String?           @map("display_name")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+  courses          Course[]
+  events           AcademicEvent[]
+  importOperations ImportOperation[]
 
   @@map("academic_owners")
 }
 
 model AcademicPeriod {
-  id         String               @id @default(uuid()) @db.Uuid
-  externalId String               @unique @map("external_id")
-  name       String
-  startsAt   DateTime             @map("starts_at")
-  endsAt     DateTime             @map("ends_at")
-  status     AcademicPeriodStatus
-  createdAt  DateTime             @default(now()) @map("created_at")
-  updatedAt  DateTime             @updatedAt @map("updated_at")
-  courses    Course[]
-  events     AcademicEvent[]
+  id               String               @id @default(uuid()) @db.Uuid
+  externalId       String               @unique @map("external_id")
+  name             String
+  startsAt         DateTime             @map("starts_at")
+  endsAt           DateTime             @map("ends_at")
+  status           AcademicPeriodStatus
+  createdAt        DateTime             @default(now()) @map("created_at")
+  updatedAt        DateTime             @updatedAt @map("updated_at")
+  courses          Course[]
+  events           AcademicEvent[]
+  importOperations ImportOperation[]
 
   @@index([status])
   @@index([startsAt, endsAt])
@@ -364,18 +366,29 @@ model AcademicSource {
 }
 
 model ImportOperation {
-  id            String                        @id @default(uuid()) @db.Uuid
-  sourceId      String                        @map("source_id") @db.Uuid
-  operationType AcademicImportOperationType   @map("operation_type")
-  status        AcademicImportOperationStatus @default(QUEUED)
-  errorCode     String?                       @map("error_code")
-  errorMessage  String?                       @map("error_message")
-  createdAt     DateTime                      @default(now()) @map("created_at")
-  startedAt     DateTime?                     @map("started_at")
-  completedAt   DateTime?                     @map("completed_at")
-  source        AcademicSource                @relation(fields: [sourceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  id             String                        @id @default(uuid()) @db.Uuid
+  sourceId       String                        @map("source_id") @db.Uuid
+  ownerId        String?                       @map("owner_id") @db.Uuid
+  periodId       String?                       @map("period_id") @db.Uuid
+  operationType  AcademicImportOperationType   @map("operation_type")
+  status         AcademicImportOperationStatus @default(QUEUED)
+  purpose        String?
+  declaredFormat String?                       @map("declared_format")
+  idempotencyKey String?                       @unique @map("idempotency_key")
+  requestId      String?                       @map("request_id")
+  metadata       Json?
+  errorCode      String?                       @map("error_code")
+  errorMessage   String?                       @map("error_message")
+  createdAt      DateTime                      @default(now()) @map("created_at")
+  startedAt      DateTime?                     @map("started_at")
+  completedAt    DateTime?                     @map("completed_at")
+  source         AcademicSource                @relation(fields: [sourceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  owner          AcademicOwner?                @relation(fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  period         AcademicPeriod?               @relation(fields: [periodId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([sourceId])
+  @@index([ownerId, periodId])
+  @@index([periodId])
   @@index([status])
   @@map("import_operations")
 }
