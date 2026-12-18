@@ -1,4 +1,6 @@
-import { PrismaService } from '../syncnotes/prisma.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { LocalDocumentStorageAdapter } from './adapters/local-document-storage.adapter.js';
+import { SyncacademiaService } from './syncacademia.service.js';
 
 const databaseSuite = process.env.DATABASE_URL ? describe : describe.skip;
 
@@ -179,5 +181,103 @@ databaseSuite('SyncAcademia persistence', () => {
 
     expect(ownerResult?.id).toBe(event.id);
     expect(otherOwnerResult).toBeNull();
+  });
+
+  it('persists a schedule import reception via SyncacademiaService using the local storage double', async () => {
+    const period = await prisma.academicPeriod.create({
+      data: {
+        externalId: 'period-sa04-2026-1',
+        name: '2026-1',
+        startsAt: new Date('2026-01-12T00:00:00.000Z'),
+        endsAt: new Date('2026-07-31T23:59:59.000Z'),
+        status: 'ACTIVE',
+      },
+    });
+
+    const storageDouble = new LocalDocumentStorageAdapter();
+    const service = new SyncacademiaService(prisma, storageDouble);
+
+    const accepted = await service.receiveScheduleImport(
+      {
+        documentId: 'doc-horario-2026-01',
+        periodId: period.name,
+        purpose: 'academic_schedule_import',
+        declaredFormat: 'application/pdf',
+        metadata: { originalFileName: 'horario-sa04.pdf' },
+      },
+      {
+        actorId: 'fixture-student-001',
+        displayName: 'Student SA04',
+        scopes: ['syncacademia:write', 'syncacademia:read'],
+        serviceId: 'platform-local-double',
+        authMode: 'local_double',
+        correlationId: 'corr-sa04-persistence',
+      },
+      {
+        requestId: 'req-sa04-persistence-001',
+        idempotencyKey: 'idem-sa04-persistence-001',
+      },
+    );
+
+    expect(accepted.data.status).toBe('queued');
+    expect(accepted.data.statusUrl).toBe(
+      `/api/v1/syncacademia/operaciones/${accepted.data.operationId}`,
+    );
+    expect(accepted.meta.warnings).toEqual([
+      expect.stringContaining('local_double'),
+    ]);
+
+    const replayed = await service.receiveScheduleImport(
+      {
+        documentId: 'doc-horario-2026-01',
+        periodId: period.name,
+        purpose: 'academic_schedule_import',
+        declaredFormat: 'application/pdf',
+      },
+      {
+        actorId: 'fixture-student-001',
+        displayName: 'Student SA04',
+        scopes: ['syncacademia:write', 'syncacademia:read'],
+        serviceId: 'platform-local-double',
+        authMode: 'local_double',
+        correlationId: 'corr-sa04-persistence',
+      },
+      {
+        requestId: 'req-sa04-persistence-002',
+        idempotencyKey: 'idem-sa04-persistence-001',
+      },
+    );
+
+    expect(replayed.data.operationId).toBe(accepted.data.operationId);
+
+    await prisma.$disconnect();
+    prisma = new PrismaService();
+    await prisma.$connect();
+
+    const persistedOperation = await prisma.importOperation.findUnique({
+      where: { id: accepted.data.operationId },
+      include: {
+        source: true,
+        owner: true,
+        period: true,
+      },
+    });
+
+    expect(persistedOperation).not.toBeNull();
+    expect(persistedOperation?.status).toBe('QUEUED');
+    expect(persistedOperation?.operationType).toBe('SCHEDULE_IMPORT');
+    expect(persistedOperation?.purpose).toBe('academic_schedule_import');
+    expect(persistedOperation?.declaredFormat).toBe('application/pdf');
+    expect(persistedOperation?.idempotencyKey).toBe('idem-sa04-persistence-001');
+    expect(persistedOperation?.requestId).toBe('req-sa04-persistence-001');
+    expect(persistedOperation?.owner?.externalId).toBe('fixture-student-001');
+    expect(persistedOperation?.period?.id).toBe(period.id);
+    expect(persistedOperation?.source.documentId).toBe('doc-horario-2026-01');
+    expect(persistedOperation?.source.metadata).toMatchObject({
+      storageMode: 'local_double',
+      declaredFormat: 'application/pdf',
+      actualMimeType: 'application/pdf',
+      declaredMetadata: { originalFileName: 'horario-sa04.pdf' },
+    });
   });
 });
