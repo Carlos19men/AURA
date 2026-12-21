@@ -27,7 +27,11 @@ Thumbs.db
 
 # Keep planning drafts local; explicitly share the current team guides.
 docs/*
+!docs/ARQUITECTURA_GRUPO_3.md
+!docs/BOCETOS_GRUPO_3.html
 !docs/CONTRIBUTING.md
+!docs/FLUJOS_GRUPO_3.md
+!docs/REQUERIMIENTOS_GRUPO_3.md
 !docs/desarrollo-local.md
 !docs/politicas/
 docs/politicas/*

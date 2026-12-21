@@ -1,0 +1,888 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>AURA · Conversaciones del Grupo 3</title>
+<style>:root{
+  color-scheme:light;--ink:#1d2c31;--soft:#54646c;--line:#dce3e5;--quiet:#f4f7f7;--pale:#eef6f3;
+  --teal:#086754;--dark:#075543;--accent:#14826d;--muted:#dcedea;
+  font:16px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
+  color:var(--ink);background:white;-webkit-font-smoothing:antialiased
+}
+*,*::before,*::after{box-sizing:border-box}
+body,h1,h2,h3,ol,p{margin:0}
+body{display:grid;grid-template-columns:clamp(242px,20vw,282px) minmax(0,1fr);height:100vh;height:100dvh}
+input,select,button,a{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button,a,select,summary,input[type=checkbox]{cursor:pointer}
+button{border:0;background:none;padding:0}
+button:disabled{cursor:default;opacity:.36}
+a{color:var(--teal);text-decoration:none}
+[hidden]{display:none!important}
+b,strong{font-weight:620}h1,h2,h3{font-weight:630;line-height:1.26}
+h1{font-size:16px;letter-spacing:-.018em}
+h2{font-size:21px;letter-spacing:-.032em}
+h3{font-size:16px}
+:focus-visible{outline:3px solid #1968b1;outline-offset:2px}
+.sr,.skip:not(:focus){position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;padding:0}
+.skip:focus{position:fixed;top:8px;left:8px;background:white;padding:12px;z-index:15}
+.icon{flex-shrink:0;display:block}
+.iconBtn,.logo,.avatar,.sheet,.btn,.heading,.brand,.navGroup h2,.navGroup button,.pages,.between,.meta,.keys,.keys span,.actions,.speaker,.titleRow,.titleRow h2,.dialogHead,.flows h3,.option,.file,.claim,.finding summary,.finding summary>span{display:flex;align-items:center}
+.iconBtn,.logo,.avatar,.sheet,.btn{justify-content:center}
+.iconBtn{width:44px;height:44px;flex-shrink:0;border-radius:10px;color:var(--soft)}
+.iconBtn:hover:not(:disabled),.plain:hover,.navGroup button:hover,.option:hover,.flowRow:hover{background:#e9efee;color:var(--dark)}
+.btn{min-height:44px;font-size:14px;line-height:1.3;font-weight:590;gap:8px;padding:10px 15px;border-radius:10px}
+.primary{color:#fff;background:var(--teal);border:1px solid var(--teal)}
+.primary:hover{background:var(--dark)}
+.secondary{color:#29433e;background:white;border:1px solid #849995}
+.secondary:hover{border-color:var(--teal);background:var(--pale)}
+.plain{padding-inline:10px;color:var(--teal)}
+
+aside{background:#f6f8f8;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:0 18px 20px;overflow:auto}
+.brand{gap:11px;padding:0 10px;min-height:84px;font-weight:720;letter-spacing:.09em;font-size:21px;color:#103830}
+.brand>span:last-child{font-size:12px;letter-spacing:0;font-weight:500;color:var(--soft);border-left:1px solid #c3d0d0;padding-left:12px;margin-left:2px}
+.logo{background:var(--teal);color:white;width:35px;height:35px;border-radius:11px}
+nav{padding-top:22px}
+.navGroup+.navGroup{margin-top:33px}
+.navGroup h2{gap:10px;font-size:15px;letter-spacing:-.01em;padding-left:12px;color:#2a3f43;margin-bottom:10px}
+.navGroup h2 svg{color:#3e5e5b}
+.navGroup button{gap:14px;width:100%;text-align:left;font-size:14px;padding:12px 14px;min-height:46px;color:#42555d;border-radius:9px;margin:3px 0;line-height:1.4}
+.navGroup button span{font:500 12px/1.25 ui-monospace,Menlo,monospace;color:#596b72}
+.navGroup button[aria-current]{background:#dfeee9;color:var(--dark);font-weight:640}
+.navGroup button[aria-current] span{color:var(--teal);font-weight:640}
+.navGroup button[aria-current]::after{content:"";margin-left:auto;background:var(--teal);border-radius:50%;height:6px;width:6px}
+aside nav{margin-bottom:40px}
+.tools{margin-top:auto;padding-top:12px;border-top:1px solid #dae1e2}
+.tools .btn{justify-content:flex-start;font-weight:500;width:100%;gap:12px;color:#3e535b;text-align:left}
+main{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0;min-width:0}
+#topbar{min-height:70px;padding:10px clamp(20px,3vw,45px);display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #e4eaea;gap:10px}
+.heading{gap:11px;min-width:0}.heading>.icon{color:var(--soft)}.heading button{display:none}
+.pages{gap:2px;color:var(--soft);flex-shrink:0}
+.count{font-size:13px;font-weight:530;margin-right:12px;font-variant-numeric:tabular-nums}.count i{font-style:normal;color:#54646c;margin:0 3px}
+.pages button{position:relative;color:var(--ink)}
+.pages button:before{position:absolute;content:"";inset:4px;border-radius:9px;border:1px solid #d4dddc}
+.pages button:hover:not(:disabled){background:none}.pages button:hover:before{border-color:var(--teal)}
+.scroll{overflow-y:auto;overscroll-behavior:contain;min-width:0;scroll-padding:14px}
+#conversation,.write{width:min(760px,100% - 72px);margin-inline:auto}
+#conversation{padding-top:clamp(26px,5.2vh,66px);padding-bottom:32px;outline:0;overflow-wrap:anywhere}
+.user{margin-left:auto;max-width:85%;width:fit-content;background:#f0f3f4;padding:13px 19px;border-radius:18px 18px 4px 18px;font-size:16px;line-height:1.5;color:#24343a}
+.assistant{margin-top:32px;display:grid;grid-template-columns:36px minmax(0,1fr);column-gap:14px;align-items:start}
+.avatar{grid-area:1 / 1;width:36px;height:36px;color:white;background:var(--teal);border-radius:11px}
+.speaker,.reply,.card,.footnote{grid-column:2}
+.speaker{min-height:36px;gap:11px;font-size:15px;letter-spacing:.015em}
+.speaker b{font-weight:680}.speaker span{font-size:13px;font-weight:550;color:var(--teal);letter-spacing:0}
+.speaker span:before{content:"";display:inline-block;vertical-align:middle;height:13px;border-left:1px solid #cdd8d9;margin:0 11px 1px 0}
+.reply{line-height:1.55;margin:4px 0 18px;max-width:66ch}
+.card{border:1px solid #cfdad9;border-radius:17px;box-shadow:0 2px 4px #173e3610;min-width:0}
+.titleRow,.between,.actions,.dialogHead,.option,.finding summary{justify-content:space-between;gap:12px}
+.titleRow,.block,.exam,.privacy,.reportBody,.card>.actions{padding-inline:24px}
+.titleRow{min-height:70px;padding-block:13px 8px}
+.titleRow h2{gap:10px}.titleRow h2 .icon,.privacy>.icon,.flows h3 .icon{color:var(--teal)}
+.titleRow .plain{margin-right:-8px}
+.titleRow label{display:flex;gap:7px;align-items:center;font-size:13px;min-width:0}
+.titleRow select{width:auto;max-width:100%;font-size:14px}
+.block,.exam,.reportBody{padding-top:14px;padding-bottom:22px}
+.between{flex-wrap:wrap;row-gap:5px;font-size:16px}
+.between>span,.meta,.hint,.inside b,.footnote,.file small,.option small,.changegrid small{font-size:14px;color:var(--soft);line-height:1.5}
+.between .accent{color:var(--teal);font-weight:620}
+.strip{margin:16px 0 8px;display:flex;height:30px;gap:3px;overflow:hidden;border-radius:6px}
+.free{background:#268676}.busy{background:repeating-linear-gradient(125deg,#dbe1e3 0 4px,#b1bec1 4px 6px)}
+.strip span{border-radius:3px}
+.ticks,.keys{display:flex;font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}
+.ticks{justify-content:space-between}.keys{gap:10px 28px;margin-top:17px;flex-wrap:wrap}
+.keys span{gap:8px}.keys i{width:13px;height:13px;border-radius:3px}
+.exam{padding-block:19px;margin-inline:24px;padding-inline:0;border-top:1px solid var(--line)}
+.meta{flex-wrap:wrap;gap:3px 9px;margin-top:6px}
+.meta i{height:3px;width:3px;background:#788989;border-radius:50%}
+.actions{padding-block:15px;flex-wrap:wrap;row-gap:10px}
+.card>.actions{border-top:1px solid var(--line);background:#fafcfc;border-radius:0 0 17px 17px}
+.footnote,.caption{font-size:13px;color:var(--soft);margin-top:13px}
+footer{background:white;padding:12px 0 18px;box-shadow:0 -8px 15px #fff9}
+#compose{border-radius:18px;border:1px solid #becdcb;padding:8px 10px;display:flex;align-items:center;gap:5px;box-shadow:0 3px 10px #19312709}
+#compose:focus-within{border-color:var(--teal);box-shadow:0 0 0 1px var(--teal)}
+#compose input{flex:1;min-width:0;border:0;background:none;padding:7px 0;outline:0;font-size:16px}
+#compose input::placeholder{color:#627176;opacity:1}
+#send{background:var(--teal);color:white;border-radius:50%;width:44px;height:44px;margin-right:1px}
+#send:hover:not(:disabled){color:white;background:var(--dark)}
+#send:disabled{opacity:1;background:#e8eeed;color:#536963}
+.caption{text-align:center;margin-top:11px;font-size:12px}
+.agenda,.steps{list-style:none;padding:0}
+.agenda{margin-top:16px}
+.agenda li{display:grid;grid-template-columns:150px 1fr auto;gap:12px;align-items:center;padding:14px 14px 14px 18px;background:var(--pale);border-radius:8px;border-left:4px solid var(--accent);font-size:15px;line-height:1.5}
+.agenda li+li{margin-top:8px}
+.agenda time{font-weight:600;font-variant-numeric:tabular-nums}.agenda small{font-size:14px}
+.agenda .rest{background:white;color:var(--soft);padding-block:7px;border-color:#c7d0d0}
+.rest time{font-weight:450}
+.empty{padding:16px 0 0;color:var(--soft)}
+.chip{display:inline-flex;align-items:center;white-space:nowrap;border-radius:7px;padding:5px 10px;color:#125d4f;background:#e6f3ee;font-size:13px;font-weight:550}
+.amber{color:#775000;background:#faf0d8}.neutral{background:#eff2f4;color:#4c5d65}
+label{font-size:14px;font-weight:560;display:block;min-width:0}
+select,label input:not([type=checkbox]){
+  display:block;margin-top:6px;padding:9px 11px;width:100%;max-width:100%;min-width:0;
+  font-weight:450;border:1px solid #839794;border-radius:8px;background:white;font-size:16px;min-height:44px
+}
+.titleRow select{margin-top:0}
+.two,.three{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.changegrid{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:18px;margin:20px 0 13px}
+.changegrid>div{background:var(--quiet);border-radius:11px;padding:16px;display:grid;gap:3px}
+.changegrid>div:last-child{background:var(--pale);color:var(--dark)}
+.changegrid strong{font-size:17px}.changegrid span{font-size:15px;font-variant-numeric:tabular-nums}
+.block>label{margin-top:14px}
+.file{gap:14px;border:1px solid var(--line);border-radius:10px;padding:14px 16px;min-height:78px;background:#fafcfc}
+.file .iconBtn{margin-left:auto}
+.sheet{width:43px;height:46px;border-radius:8px;background:var(--muted);color:var(--teal);flex-shrink:0}
+.file>div:nth-child(2){min-width:0}
+.file small,.option small{display:block;margin-top:3px}
+.hint{margin-top:12px}
+.privacy{display:flex;align-items:flex-start;gap:11px;margin:0 24px;padding:18px 0 21px;border-top:1px solid var(--line);font-size:15px}
+.privacy p{margin-top:4px;color:var(--soft)}
+.privacy svg{margin-top:2px}
+.choose{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;background:#fafcfc;border:1px dashed #809692;border-radius:10px;padding:24px}
+.steps{margin:28px 0;display:grid;isolation:isolate;grid-template-columns:repeat(3,1fr)}
+.steps li{position:relative;color:#51636c;font-size:14px;text-align:center}
+.steps li:not(:first-child):before{content:"";inset:14px 50% auto -50%;height:2px;background:#c3cecf;position:absolute;z-index:-1}
+.steps li.complete:before,.steps li.current:before{background:#1b8372}
+.steps li span{width:30px;height:30px;margin:0 auto 8px;display:grid;place-items:center;background:white;border:1px solid #768e8d;border-radius:50%;box-shadow:0 0 0 5px white}
+.steps .complete span{background:var(--teal);color:white;border-color:var(--teal)}
+.steps .current,.steps .complete{color:var(--teal);font-weight:600}
+.steps .current span{border:2px solid var(--teal);background:var(--pale)}
+.steps .failed,.error{color:#9c3426}
+.steps .failed span{border-color:#9c3426}
+.note{display:flex;gap:9px;align-items:flex-start;background:#f2f6f6;color:#31494d;font-size:14px;border-radius:8px;padding:12px 14px;margin-top:14px}
+.note .icon{margin-top:1px}.note.warning{color:#714806;background:#fcf3df}
+.card>.note{margin:0 24px 18px}
+.reportBody{padding-top:0;padding-bottom:17px}.reportBody .fileName{margin:0}
+.claim{display:block;padding:11px 16px 13px;border-left:3px solid var(--accent);background:var(--pale);border-radius:0 8px 8px 0;margin:16px 0 11px}
+.claim b{font-size:13px;color:var(--dark)}.claim p{margin-top:3px}
+.finding{border-bottom:1px solid var(--line);font-size:15px}
+.finding summary{list-style:none;min-height:52px;padding:8px 0;font-weight:540}
+.finding summary::-webkit-details-marker{display:none}
+.finding summary>span:first-child{gap:8px}
+.finding summary .icon{color:var(--soft)}
+.finding summary:hover{color:var(--teal)}
+.finding[open] summary .icon{transform:rotate(90deg)}
+.inside{padding:0 8px 15px 25px;line-height:1.56}
+.inside p{margin-top:7px}
+dialog{color:var(--ink);border:none;padding:0;width:min(540px,94vw);max-height:92dvh;border-radius:18px;box-shadow:0 16px 65px #122a2a30}
+dialog::backdrop{background:rgba(13,32,36,.38)}
+dialog.large{width:min(865px,94vw)}
+.dialogHead{display:flex;align-items:center;padding:12px 14px 12px 24px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:2}
+.dialogBody{padding:20px 24px 24px}
+.dialogBody>p{color:var(--soft);margin-bottom:14px;font-size:15px}
+.dialogBody h3{margin-top:22px;margin-bottom:10px;color:var(--dark)}
+.dialogBody .hint{margin-top:0;margin-bottom:16px}
+.dialogBody .tools{margin-top:24px}
+.dialogBody nav{padding:0}
+.dialogBody .two,.dialogBody .three{margin:13px 0}
+.dialogBody .actions{border-top:1px solid var(--line);margin-top:20px;padding-bottom:0}
+.option{display:flex;width:100%;text-align:left;min-height:52px;padding:12px 10px;gap:15px;border-radius:9px;font-size:15px}
+.checkbox{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.checkbox input{width:19px;height:19px;margin:0;accent-color:var(--teal)}
+[aria-invalid=true]{outline:2px solid #993524}
+.error:not(:empty){margin-top:6px;font-size:14px;font-weight:500}
+.flows{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.flows h3{gap:10px;margin:12px 0 10px 9px}
+.flowRow{display:flex;width:100%;text-align:left;gap:11px;padding:13px 10px;position:relative;border-radius:10px;color:var(--ink)}
+.flowRow:not(:last-child)::after{content:"";position:absolute;top:43px;bottom:-12px;left:25px;width:1px;background:#c6d7d3}
+.flowRow span{flex-shrink:0;line-height:30px;width:30px;height:30px;border-radius:50%;background:var(--muted);color:var(--teal);text-align:center;font-size:12px;font-weight:620}
+.flowRow p{font-size:14px;color:var(--soft);margin-top:4px}
+#notice{position:fixed;bottom:119px;left:50%;transform:translateX(-50%);background:#182f30;color:white;box-shadow:0 3px 12px #132c2d24;font-size:14px;border-radius:9px;pointer-events:none;max-width:90%;width:max-content;z-index:3}
+#notice:not(:empty){padding:10px 16px}
+@media(max-height:820px){
+  #topbar{min-height:58px;padding-block:6px}#conversation{padding-top:22px;padding-bottom:18px}
+  .assistant{margin-top:20px}.reply{margin:1px 0 13px}.titleRow{min-height:60px;padding-block:8px}
+  .exam,.block{padding-block:12px 15px}.actions{padding-block:12px}.keys{margin-top:13px}.strip{margin-top:12px}
+  footer{padding:7px 0 10px}.caption{margin-top:7px}.footnote{margin-top:9px}
+  .navGroup+.navGroup{margin-top:19px}nav{padding-top:12px}aside nav{margin-bottom:26px}.brand{min-height:69px}
+}
+@media(max-width:1000px){
+  body{grid-template-columns:222px minmax(0,1fr)}
+  #conversation,.write{width:calc(100% - 44px)}
+  aside{padding-inline:12px}.brand{padding-inline:8px;gap:8px}
+  .titleRow,.block,.reportBody,.card>.actions{padding-inline:18px}
+  .exam,.privacy{margin-inline:18px}
+  .agenda li{grid-template-columns:120px 1fr auto;gap:8px;padding-inline:11px}
+}
+@media(max-width:860px){
+  body{grid-template-columns:100%}aside{display:none}
+  #topbar{padding:7px 14px 7px 9px;min-height:59px}
+  .heading{gap:6px}.heading>.icon{display:none}.heading button{display:flex}
+  .menu .navGroup+.navGroup{margin-top:15px}.menu .dialogBody{padding:16px}
+  .tools .btn{min-height:46px}
+  .write,#conversation{width:min(720px,100% - 40px)}
+}
+@media(max-width:650px){
+  .flows{grid-template-columns:1fr;gap:12px}
+  .assistant{grid-template-columns:32px minmax(0,1fr);gap:0 10px;margin-top:22px}
+  .avatar{width:32px;height:32px;border-radius:10px}
+  .speaker{min-height:32px}.reply,.card,.footnote{grid-column:1/-1}
+  .reply{margin:9px 0 14px}.user{max-width:91%;padding:11px 15px}
+  .brand{font-size:19px}.count>span{display:none}
+  .write,#conversation{width:calc(100% - 32px)}#conversation{padding:20px 0}
+  .btn{padding:10px 12px}.plain{padding-inline:8px}
+  #topbar{gap:4px;padding-inline:6px}.heading{gap:1px}.heading h1{font-size:15px}.count{margin-right:4px;font-size:12px}
+  .titleRow{min-height:60px;padding-block:10px 4px;gap:6px;flex-wrap:wrap}
+  .titleRow h2{font-size:19px;gap:7px}.titleRow .icon{width:19px}
+  .titleRow,.block,.reportBody,.card>.actions{padding-inline:15px}
+  .block{padding-block:12px 16px}.privacy,.exam{margin-inline:15px;padding-block:15px}
+  .keys{gap:8px 17px;margin-top:12px}.strip{height:24px;margin-top:12px}
+  .ticks{font-size:12px}.between{font-size:15px}.between>span,.meta,.hint{font-size:13px}
+  .actions{padding-block:13px;gap:9px}.card>.actions .primary{margin-left:auto}
+  .agenda li{grid-template-columns:1fr auto;padding-block:9px;gap:3px}
+  .agenda li span{grid-area:2 / 1 / 3 / -1}.agenda li small{grid-area:1 / 2}
+  .steps{margin-block:23px}.steps li{font-size:13px}
+  .file{padding:11px 9px;gap:9px;font-size:15px}.file small{font-size:13px}
+  .sheet{width:32px;height:36px}.file .iconBtn{margin-right:-7px}
+  .changegrid{gap:7px}.changegrid>div{padding:11px}.changegrid strong{font-size:15px}
+  .changegrid small,.changegrid span{font-size:13px}
+  .dialogHead{padding:8px 9px 8px 16px}.dialogHead h2{font-size:19px}
+  .dialogBody{padding:16px}dialog{max-width:96vw}.inside{padding:0 3px 14px 10px}
+  .finding summary{font-size:14px;gap:8px}.chip{font-size:12px;padding:4px 7px}.claim{padding:10px 12px}
+  footer{padding:7px 0 max(9px,env(safe-area-inset-bottom))}#compose{padding:5px 7px;gap:0;border-radius:17px}
+  #compose input{padding-inline:3px}.caption{font-size:11px;margin-top:7px}.footnote{font-size:13px}
+  #notice{bottom:102px}.card>.note{margin-inline:15px}
+}
+@media(max-width:490px){
+  .two{grid-template-columns:1fr;gap:11px}
+  .three{gap:8px}.three select,.three input:not([type=checkbox]){padding-inline:6px}
+  .titleRow:has(select){align-items:flex-start;padding-top:15px}
+  .titleRow label{width:100%}
+  .keys{display:grid;gap:6px}
+}
+@media(max-width:365px){
+  .actions .btn{flex:1;min-width:max-content}.card>.actions .btn{width:100%;flex-basis:100%;min-width:0}
+  .changegrid{grid-template-columns:1fr;gap:4px}.changegrid>.icon{margin:auto;transform:rotate(90deg);width:17px;height:17px}
+  .changegrid>div{grid-template-columns:1fr auto;align-items:center;gap:3px 7px}
+  .changegrid small{grid-column:1/-1}
+  .three{grid-template-columns:repeat(2,minmax(0,1fr))}.three>label:last-child{grid-column:1/-1}
+  .brand{padding-left:0}.navGroup h2{font-size:15px}
+  .caption{margin-inline:8px}.finding summary{flex-wrap:wrap;padding-block:11px}
+  .dialogBody .actions{flex-direction:column}.dialogBody .actions .btn{width:100%}
+}
+@media(min-width:366px) and (max-width:490px){
+  .block>.two{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:8px}
+  .block>.two select{padding-inline:6px;font-size:15px}
+  .changegrid{margin-block:14px 9px}
+  .changegrid>div{padding:10px}
+  .actions .btn{font-size:13px;padding-inline:10px;gap:6px}
+  .card>.actions{gap:5px}
+  .actions .plain{padding-inline:6px}
+  .titleRow{min-height:54px;padding-top:7px}
+}
+@media(max-width:355px){.count{display:none}.ticks span:nth-child(even){display:none}.ticks span:last-child{display:inline}}
+@media(min-width:366px) and (max-width:465px){
+}
+@media(forced-colors:active){.free,.busy,.navGroup button[aria-current],.btn,.chip,.steps li span,.iconBtn,.strip{border:1px solid ButtonText}.busy{border-style:dashed}.navGroup button[aria-current]{text-decoration:underline}}
+</style>
+</head>
+<body>
+<a class="skip" href="#conversation">Ir a la conversación</a>
+<aside aria-label="Navegación del prototipo" id="side"></aside>
+<main>
+  <header id="topbar"></header>
+  <div class="scroll" id="pane">
+    <article id="conversation" tabindex="-1" aria-labelledby="title"></article>
+  </div>
+  <footer>
+    <div class="write">
+      <form id="compose">
+        <button type="button" id="prompts" class="iconBtn" data-action="prompts" aria-label="Ver mensajes de ejemplo" title="Mensajes de ejemplo"></button>
+        <label class="sr" for="message">Mensaje de prueba a AURA</label>
+        <input id="message" placeholder="Escriba a AURA…" maxlength="240" autocomplete="off">
+        <button id="send" type="submit" class="iconBtn" aria-label="Enviar mensaje de prueba" disabled></button>
+      </form>
+      <p class="caption">AURA · Grupo 3 · Simulación con datos ficticios</p>
+    </div>
+  </footer>
+</main>
+<dialog id="modal" aria-labelledby="modalTitle"></dialog>
+<div id="notice" role="status" aria-live="polite" aria-atomic="true"></div>
+<noscript>Active JavaScript para recorrer los seis ejemplos del chat.</noscript>
+<script>
+'use strict'
+const paths={
+  aura:'<path d="M4 20 11 4q1-1.8 2 0l7 16M2 15.7c4 2 13-1.5 19-6.4" stroke-width="2.1"/>',
+  chat:'<path d="M5 18a8.6 8.6 0 0 1-2-5.7C3 7.2 7 4 12 4s9 3.2 9 8-4 8-9 8a10 10 0 0 1-4-.8L3 21Z"/>',
+  calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18M7.5 14h1m3 0h1m3 0h1m-9 3.5h1m3 0h1"/>',
+  doc:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Zm0 0v6h6M8 12h8m-8 4h6"/>',
+  book:'<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1Zm0 0v14"/>',
+  edit:'<path d="m16 4 4 4M4 16 17 3a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L8 20l-5 1Z"/>',
+  arrow:'<path d="M4 12h16m-6-6 6 6-6 6"/>',
+  send:'<path d="M12 20V4M5 11l7-7 7 7" stroke-width="2.1"/>',
+  prev:'<path d="m14.5 6-6 6 6 6"/>',
+  next:'<path d="m9 6 6 6-6 6"/>',
+  plus:'<path d="M5 12h14M12 5v14"/>',
+  close:'<path d="m6 6 12 12M6 18 18 6"/>',
+  lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>',
+  download:'<path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/>',
+  reset:'<path d="M3 11a9 9 0 1 1 2.2 7.2M3 5v6h6"/>',
+  map:'<rect x="8" y="3" width="8" height="5" rx="1"/><rect x="2" y="16" width="7" height="5" rx="1"/><rect x="15" y="16" width="7" height="5" rx="1"/><path d="M12 8v4M5.5 16v-4h13v4"/>',
+  settings:'<path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/>',
+  menu:'<path d="M3 5h18M3 12h18M3 19h13"/>',
+  check:'<path d="m5 12 4.6 4.6L20 6.5" stroke-width="2"/>',
+  warning:'<path d="M10.5 4q1.5-2.6 3 0L22 19q1 2-1 2H3q-2 0-1-2ZM12 9v5m0 3v.4"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  upload:'<path d="M12 16V3M7 8l5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/>',
+  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.4"/>',
+  layers:'<path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5"/>',
+  study:'<path d="m12 4 10 5-10 5L2 9Zm-6 7v5q6 5 12 0v-5m4-2v7"/>'
+}
+function icon(name,size=20){
+  return '<svg class="icon" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[name]+'</svg>'
+}
+
+// Embedded from services/grupo3/src/chronostudy/allocation.ts for offline use.
+const minute = 60_000;
+const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' });
+const pause = 10 * minute;
+const maxSession = 50;
+function estimateMinutes({ weightPercent, difficulty, mastery }, minimum) {
+    // Provisional heuristic, rounded to the nearest five minutes.
+    const raw = 20 + (weightPercent * (difficulty + 5 - mastery)) / 2;
+    return Math.max(minimum, 5 * Math.round(raw / 5));
+}
+function reserve(spans, session, minimum) {
+    const rest = [];
+    for (const slot of spans) {
+        const left = { start: slot.start, end: Math.min(slot.end, session.start - pause) };
+        const right = { start: Math.max(slot.start, session.end + pause), end: slot.end };
+        if (left.end - left.start >= minimum * minute)
+            rest.push(left);
+        if (right.end - right.start >= minimum * minute)
+            rest.push(right);
+    }
+    return rest;
+}
+function duration(pending, minimum, capacity, moreSlots) {
+    const count = Math.ceil(pending / maxSession);
+    const canBalance = pending >= count * minimum && (moreSlots || capacity >= pending + (count - 1) * 10);
+    return Math.min(capacity, canBalance ? Math.ceil(pending / count) : Math.min(maxSession, pending));
+}
+function allocate(remaining, deadline, estimatedMinutes, minimum) {
+    const sessions = [];
+    let pending = estimatedMinutes;
+    const visits = new Map();
+    while (pending >= minimum) {
+        // Prefer a full session, then an unused Caracas date, then the latest end.
+        const target = duration(pending, minimum, maxSession, true);
+        const candidates = remaining
+            .map((slot) => {
+            const end = Math.min(slot.end, deadline);
+            const date = day.format(end - 1);
+            const capacity = Math.floor((end - slot.start) / minute);
+            const shortage = Math.max(0, target - capacity);
+            return { end, date, used: visits.get(date) ?? 0, capacity, shortage };
+        })
+            .filter((c) => c.capacity >= minimum)
+            .sort((a, b) => a.shortage - b.shortage || a.used - b.used || b.end - a.end);
+        const choice = candidates[0];
+        if (!choice)
+            break;
+        // An even split can strand minutes when the other windows are shorter.
+        const elsewhere = candidates.slice(1).reduce((sum, slot) => sum + slot.capacity, 0);
+        const length = elsewhere
+            ? Math.min(maxSession, choice.capacity, Math.max(target, pending - elsewhere))
+            : duration(pending, minimum, choice.capacity, false);
+        const slot = { start: choice.end - length * minute, end: choice.end };
+        sessions.push(slot);
+        visits.set(choice.date, choice.used + 1);
+        remaining = reserve(remaining, slot, minimum);
+        pending -= length;
+    }
+    return { sessions, remaining, pending };
+}
+
+const defaults = Object.freeze({
+  day:18, start:480, end:600, busy:true, busyStart:480, busyEnd:510, minimum:25,
+  topic:'Grafos', due:22, weight:20, difficulty:3, mastery:2
+})
+const pad=n=>String(n).padStart(2,'0')
+const time=n=>pad(Math.floor(n/60))+':'+pad(n%60)
+const weekday=n=>['Lunes','Martes','Miércoles','Jueves','Viernes'][n-18]
+const dayName=n=>weekday(n)+' '+n+' de enero'
+const shortDate=n=>weekday(n).slice(0,3)+'. '+n+' ene'
+const safe=text=>String(text).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+function validateSchedule(s){
+  if(!s.topic.trim()) return ['topic','Escriba el tema que va a repasar.']
+  if(!Number.isInteger(s.weight)||s.weight<1||s.weight>100) return ['weight','Indique un peso entero entre 1 y 100 %.']
+  if(!(s.day<s.due)) return ['day','Elija un día anterior al parcial de las 08:00.']
+  if(!(s.end>s.start)) return ['end','La hora de fin debe ser posterior al inicio.']
+  if(s.busy&&!(s.busyEnd>s.busyStart)) return ['busyEnd','Revise a qué hora termina el compromiso.']
+  if(s.mastery<0||s.mastery>5||!Number.isInteger(s.mastery)) return ['mastery','Elija un nivel entre 0 y 5.']
+  if(s.difficulty<1||s.difficulty>5||!Number.isInteger(s.difficulty)) return ['difficulty','Elija una dificultad entre 1 y 5.']
+  if(s.minimum<15||s.minimum>50||!Number.isInteger(s.minimum)) return ['minimum','Elija una duración mínima entre 15 y 50 minutos.']
+}
+function slotPlan(s){
+  const {start,end,busy,busyStart,busyEnd,minimum,effort}=s
+  const free=busy&&busyStart<end&&busyEnd>start
+    ? [[start,Math.max(start,busyStart)],[Math.min(end,busyEnd),end]].filter(([a,b])=>b>a)
+    : [[start,end]]
+  const estimated=effort??estimateMinutes({weightPercent:s.weight,difficulty:s.difficulty,mastery:s.mastery},minimum)
+  const base=Date.UTC(2027,0,s.day,4)
+  const windows=free.map(([a,b])=>({start:base+a*minute,end:base+b*minute}))
+  const result=allocate(windows,Date.UTC(2027,0,s.due,12),estimated,minimum)
+  const sessions=result.sessions.map(slot=>[(slot.start-base)/minute,(slot.end-base)/minute]).sort((a,b)=>a[0]-b[0])
+  return {...s,free,sessions,effort:estimated,pending:result.pending,available:free.reduce((sum,[a,b])=>sum+b-a,0)}
+}
+function validateFile(file){
+  if(!file) return 'Seleccione un borrador para autorizar su revisión.'
+  if(!/\.(pdf|docx|txt)$/i.test(file.name)) return 'Ese formato no se admite. Elija un PDF con texto, un DOCX o un TXT.'
+  if(file.size>10485760) return 'El archivo supera los 10 MiB. Elija una versión más pequeña.'
+  if(!file.size) return 'El archivo está vacío. Elija un borrador con texto.'
+}
+function exportCalendar(plan,version){
+  const stamp=minutes=>new Date(Date.UTC(2027,0,plan.day,4,minutes)).toISOString().replace(/[-:]/g,'').replace('.000','')
+  const title=plan.topic.replace(/\\/g,'\\\\').replace(/([,;])/g,'\\$1').replace(/[\n\r]+/g,'\\n')
+  const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//AURA//ChronoStudy Demo//ES']
+  plan.sessions.forEach(([a,b],i)=>lines.push('BEGIN:VEVENT','UID:demo-'+version+'-'+stamp(a)+'-'+i+'@example.org',
+    'DTSTAMP:20270117T140000Z','DTSTART:'+stamp(a),'DTEND:'+stamp(b),'SUMMARY:Repaso de '+title,'END:VEVENT'))
+  lines.push('END:VCALENDAR','')
+  const fold=line=>{
+    let result='',bytes=0
+    for(const symbol of line){
+      const size=new TextEncoder().encode(symbol).length
+      if(bytes+size>75){result+='\r\n ';bytes=1}
+      result+=symbol;bytes+=size
+    }
+    return result
+  }
+  return lines.map(fold).join('\r\n')
+}
+
+const $=selector=>document.querySelector(selector)
+const screens=[
+  ['disponibilidad','Disponibilidad','Revise el horario, los compromisos y el parcial. Puede editar o confirmar la creación del plan.'],
+  ['plan','Plan de estudio','Compruebe los repasos y el tiempo pendiente. Descargue el calendario o solicite un ajuste.'],
+  ['replanificacion','Replanificación','Cambie la fecha o el horario. Descarte el ajuste o confirme y compare ambas versiones.'],
+  ['borrador','Carga del borrador','Seleccione un borrador y revise los límites antes de autorizar su uso.'],
+  ['progreso','Progreso','Siga la misma revisión, incluso si sale del chat. Un fallo requiere un nuevo intento autorizado.'],
+  ['informe','Informe','Revise los avisos, las fuentes y las limitaciones. Descargue el informe o la bibliografía.']
+]
+const group=i=>i<3?'ChronoStudy':'VeritasAcademia'
+const sampleFile={name:'Ensayo sobre la memoria.pdf',size:428*1024,demo:true}
+const modal=$('#modal'),thread=$('#conversation'),pane=$('#pane')
+let index=0,draft,plans,version,revision,file,fileError='',job,scenario,question='',ticket=0,toastTimer
+function reset(){
+  ticket=0
+  draft={...defaults}; plans=[slotPlan(draft)]; version=0; revision=null
+  file={...sampleFile}; fileError=''; job=null; scenario='standard'; question=''
+  $('#message').value=''; $('#send').disabled=true
+}
+const plan=()=>plans[version]
+const action=(key,label,symbol='',kind='secondary')=>`<button type="button" class="btn ${kind}" data-action="${key}">${symbol?icon(symbol,18):''}${label}</button>`
+const square=(key,label,symbol,disabled=false)=>`<button type="button" class="iconBtn" title="${label}" aria-label="${label}" data-action="${key}" ${disabled?'disabled':''}>${icon(symbol)}</button>`
+const note=(text,warn=false)=>`<p class="note ${warn?'warning':''}">${icon(warn?'warning':'info',18)}<span>${text}</span></p>`
+const chip=(text,kind='')=>`<span class="chip ${kind}">${text}</span>`
+const titleRow=(title,right='',symbol='')=>`<div class="titleRow"><h2>${symbol?icon(symbol,22):''}${title}</h2>${right}</div>`
+const buttons=(first,second='')=>`<div class="actions">${first}${second}</div>`
+const cta=(key,label,sym='')=>action(key,label,sym,'primary')
+const simple=(key,label,sym='')=>action(key,label,sym,'plain')
+const range=n=>Array.from({length:n},(_,i)=>i)
+function select(name,label,options,value){
+  return `<label>${label}<select name="${name}">${options.map(([key,title])=>`<option value="${key}" ${String(key)===String(value)?'selected':''}>${title}</option>`).join('')}</select></label>`
+}
+function sideMenu(){
+  return [0,3].map(a=>`<div class="navGroup"><h2>${icon(a?'book':'calendar',18)}${group(a)}</h2>
+    ${screens.slice(a,a+3).map(([,title],n)=>`<button type="button" aria-controls="conversation" data-jump="${a+n}" ${a+n===index?'aria-current="step"':''}><span>${pad(a+n+1)}</span>${title}</button>`).join('')}</div>`).join('')
+}
+function tools(){
+  return `<div class="tools">${simple('flow','Flujos de interacción','map')}${simple('cases','Probar escenarios','settings')}${simple('reset','Reiniciar ejemplo','reset')}</div>`
+}
+function shell(){
+  $('#side').innerHTML=`<div class="brand"><span class="logo">${icon('aura',26)}</span>AURA<span>Prototipo</span></div><nav aria-label="Seis bocetos">${sideMenu()}</nav>${tools()}`
+  $('#topbar').innerHTML=`<div class="heading">${square('menu','Abrir menú de bocetos','menu')}${icon('chat',20)}<h1 id="title">${index<3?'Plan de estudio':'Revisión de fuentes'}</h1></div>
+    <div class="pages"><span class="count"><span>Boceto </span>${pad(index+1)} <i>/</i> 06</span>${square('prev','Boceto anterior','prev',index===0)}${square('next','Boceto siguiente','next',index===5)}</div>`
+  document.title=screens[index][1]+' · '+group(index)+' · AURA'
+  $('#prompts').innerHTML=icon('plus',22)
+  $('#send').innerHTML=icon('send')
+}
+function announce(message){
+  const notice=$('#notice')
+  clearTimeout(toastTimer); notice.textContent=message
+  toastTimer=setTimeout(()=>notice.textContent='',3800)
+}
+function openModal(title,body,kind=''){
+  modal.className=kind
+  modal.innerHTML=`<div class="dialogHead"><h2 id="modalTitle">${title}</h2>${square('close','Cerrar','close')}</div><div class="dialogBody">${body}</div>`
+  if(!modal.open)modal.showModal()
+  modal.scrollTop=0
+}
+function flows(){
+  const cols=[0,3].map(a=>`<section><h3>${icon(a?'book':'calendar')}${group(a)}</h3>${screens.slice(a,a+3).map(([,title,desc],i)=>`<button type="button" class="flowRow" aria-controls="conversation" data-jump="${a+i}"><span>${pad(a+i+1)}</span><div><b>${title}</b><p>${desc}</p></div></button>`).join('')}</section>`).join('')
+  openModal('Flujos de interacción',`<p>Elija un momento para verlo en el chat. Explorar un boceto no confirma ninguna acción.</p><div class="flows">${cols}</div>`,'large')
+}
+function showCases(){
+  const cases=[
+    ['short','Tiempo insuficiente','60 minutos libres para 80 de estudio.'],
+    ['full','Horario ocupado','Ninguna franja útil antes del parcial.'],
+    ['none','Borrador sin citas','La revisión termina sin referencias.'],
+    ['partial','Consulta incompleta','Una fuente no respondió.'],
+    ['withdrawn','Estudio retirado','Aviso de retiro y otra referencia sin localizar.'],
+    ['failed','Fuentes no disponibles','Se requiere autorización para volver a intentarlo.']
+  ]
+  openModal('Probar escenarios','<p>Estos ejemplos usan datos ficticios. Sustituirán el ejemplo del servicio elegido.</p>'+
+    cases.map(([key,title,desc],i)=>`${i===0||i===2?'<h3>'+group(i===0?0:3)+'</h3>':''}<button type="button" class="option" data-action="case-${key}"><span><b>${title}</b><small>${desc}</small></span>${icon('next',18)}</button>`).join(''))
+}
+function jump(n,spoken=''){
+  if(n<0||n>=screens.length)return
+  if(modal.open)modal.close()
+  index=n; question=spoken
+  const hash='#'+screens[n][0]
+  if(location.hash!==hash)history.pushState(null,'',hash)
+  render(true)
+}
+function conversation(user,reply,body,tail=''){
+  return `<div class="user"><span class="sr">Estudiante. </span>${safe(question||user)}</div>
+    <div class="assistant"><div class="avatar">${icon('aura',21)}</div><div class="speaker"><b>AURA</b><span>${group(index)}</span></div>
+    <p class="reply">${reply}</p><section class="card" aria-label="${screens[index][1]}">${body}</section>${tail}</div>`
+}
+function availability(){
+  const p=slotPlan(draft)
+  const spans=[],width=p.end-p.start
+  let pos=p.start
+  function segment(a,b,kind){
+    if(b>a)spans.push(`<span class="${kind}" style="flex:${b-a}"></span>`)
+  }
+  for(const [a,b] of p.free){segment(pos,a,'busy');segment(a,b,'free');pos=b}
+  segment(pos,p.end,'busy')
+  const split=p.free.map(([a,b])=>time(a)+' – '+time(b)).join(' y ')
+  const hours=`<div class="block">
+    <div class="between"><strong>${dayName(p.day)}</strong><span class="accent">${p.available} min libres</span></div>
+    <div class="strip" aria-hidden="true">${spans.join('')}</div>
+    <div class="ticks" aria-hidden="true">${range(width>=90?5:3).map(i=>'<span>'+time(Math.round(p.start+i*width/(width>=90?4:2)))+'</span>').join('')}</div>
+    <div class="keys">${width>p.available?`<span><i class="busy"></i>Ocupado · ${time(Math.max(p.start,p.busyStart))} – ${time(Math.min(p.end,p.busyEnd))}</span>`:''}
+      ${p.available?`<span><i class="free"></i>Libre · ${split}</span>`:''}</div>
+    </div>`
+  return conversation('Tengo un parcial de '+p.topic.toLocaleLowerCase('es')+' el '+weekday(p.due).toLocaleLowerCase('es')+'. ¿Cuándo puedo repasar?',
+    'Revise el horario y los datos del parcial antes de crear su plan privado.',
+    titleRow('Disponibilidad',simple('edit','Editar','edit'),'calendar')+hours+
+    `<div class="exam"><div class="between"><strong>Parcial de ${safe(p.topic)}</strong><span>${shortDate(p.due)} · 08:00</span></div>
+    <div class="meta">Peso ${p.weight} % <i></i> Dificultad ${p.difficulty}/5 <i></i> Dominio ${p.mastery}/5</div><p class="hint">Estimación provisional · ${p.effort} min de estudio</p></div>`+
+    (!p.sessions.length?note('No hay una franja de al menos '+p.minimum+' minutos. Puede editar el horario o ver el tiempo pendiente.',true):'')+
+    buttons(simple('leave','Volver al chat'),cta('create','Confirmar y crear plan','check')))
+}
+function editSchedule(isRevision){
+  const p=isRevision?revision:draft
+  const times=range(73).map(i=>[300+i*15,time(300+i*15)])
+  const levels=range(6).map(i=>[i,i+' de 5'])
+  const field=(key,label)=>select(key,label,times,p[key])
+  const days=range(5).map(i=>[18+i,dayName(i+18)])
+  openModal(isRevision?'Editar el ajuste':'Editar disponibilidad',`<form id="schedule" data-revision="${isRevision}" novalidate>
+    <p class="hint">Enero de 2027 · Hora de Caracas</p>
+    <div class="two"><label>Tema<input name="topic" required maxlength="64" value="${safe(p.topic)}"></label>${select('due','Parcial a las 08:00',days.slice(1),p.due)}</div>
+    <div class="three"><label>Peso (%)<input name="weight" type="number" required min="1" max="100" value="${p.weight}"></label>${select('difficulty','Dificultad',levels.slice(1),p.difficulty)}${select('mastery','Dominio',levels,p.mastery)}</div>
+    <h3>Franja de estudio</h3>${select('day','Día de repaso',days.slice(0,4),p.day)}
+    <div class="three">${field('start','Inicio')}${field('end','Fin')}${select('minimum','Mínimo',range(8).map(i=>[15+5*i,15+5*i+' min']),p.minimum)}</div>
+    <label class="checkbox"><input type="checkbox" name="busy" ${p.busy?'checked':''}>Tengo un compromiso ese día</label>
+    <div class="two" id="busyTimes" ${p.busy?'':'hidden'}>${field('busyStart','Ocupado desde')}${field('busyEnd','Hasta')}</div>
+    <p class="error" id="formError" role="alert"></p>
+    <div class="actions">${simple('close','Cancelar')}<button class="btn primary" type="submit">Revisar datos</button></div>
+  </form>`)
+  const form=$('#schedule')
+  form.elements.busy.onchange=()=>$('#busyTimes').hidden=!form.elements.busy.checked
+  form.onsubmit=e=>{
+    e.preventDefault()
+    const edited={...p}
+    for(const [key,v] of new FormData(form))edited[key]=key==='topic'?v.trim():Number(v)
+    edited.busy=form.elements.busy.checked
+    const issue=validateSchedule(edited)
+    for(const input of form.elements){input.removeAttribute('aria-invalid');input.removeAttribute('aria-describedby')}
+    if(issue){
+      const input=form.elements[issue[0]]
+      const feedback=$('#formError')
+      feedback.textContent=issue[1]
+      const row=input.closest('.two,.three')||input.closest('label')
+      row.after(feedback)
+      input.setAttribute('aria-invalid','true')
+      input.setAttribute('aria-describedby','formError');input.focus();return
+    }
+    if(isRevision)revision=edited
+    else draft=edited
+    modal.close();render(true);announce('Datos actualizados. Falta confirmar.')
+  }
+}
+function studyPlan(){
+  const p=plan(),used=p.effort-p.pending
+  const items=p.sessions.map(([a,b],n)=>{
+    const last=n?p.sessions[n-1][1]:0
+    const rest=n&&last+10<=a&&(p.free.some(([f,t])=>last>=f&&last+10<=t))
+      ?`<li class="rest"><time>${time(last)} – ${time(last+10)}</time><span>Descanso</span><small>10 min</small></li>`:''
+    return rest+`<li><time>${time(a)} – ${time(b)}</time><span>Repaso ${n+1} · ${safe(p.topic)}</span><small>${b-a} min</small></li>`
+  }).join('')
+  const versions=plans.length>1?select('version','Versión',plans.map((v,i)=>[i,(i+1)+' · '+shortDate(v.day)]),version):chip('Versión 1')
+  const title=titleRow('Plan de estudio',versions,'calendar')
+  const body=`<div class="block">
+    <div class="between"><strong>${dayName(p.day)}</strong><span class="accent">${used} de ${p.effort} min</span></div>
+    ${p.pending?note('Quedan '+p.pending+' min por asignar. Amplíe la franja o elija otro día.',true):''}
+    ${items?'<ol class="agenda">'+items+'</ol>':'<p class="empty">Sin sesiones disponibles.</p>'}</div>`
+  const summary=!used?'No encontré tiempo libre suficiente. Puede cambiar el horario.':
+    p.pending?'El plan cubre una parte del repaso. Aquí puede ver lo que falta.':
+    plans.length>1?'Puede comparar las versiones y descargar la que prefiera.':
+    'He reservado '+used+' minutos en '+(p.sessions.length>1?p.sessions.length+' repasos con tiempo para descansar.':'un repaso.')
+  return conversation(plans.length>1?'Quiero consultar mis planes.':'Confirmo los datos. Prepare el plan.',summary,
+    title+body+buttons(action('revise','Ajustar plan','settings'),items?cta('ics','Descargar .ics','download'):''),
+    '<p class="footnote">Al importar el calendario, podrá consultarlo sin conexión. La copia no se actualiza sola.</p>')
+}
+function newRevision(){
+  const p=plan(),day=p.day+1<p.due?p.day+1:p.day
+  revision={...p,day,start:510,end:600,busy:false,reason:'move',effort:undefined}
+}
+function adjustPlan(){
+  if(!revision)newRevision()
+  const p=plan(),r=revision
+  const options=[['move','Nuevo horario'],['due','Nueva fecha']]
+  if(p.sessions.length)options.push(['miss','Repaso perdido'])
+  const comparison=`<div class="changegrid">
+     <div><small>Franja actual · V${version+1}</small><strong>${shortDate(p.day)}</strong><span>${time(p.start)} – ${time(p.end)}</span></div>
+     ${icon('arrow',22)}<div><small>Franja propuesta</small><strong>${shortDate(r.day)}</strong><span>${time(r.start)} – ${time(r.end)}</span></div>
+    </div>`
+  const extra=r.reason==='miss'?select('missed','Repaso pendiente',p.sessions.map(([a,b],i)=>[i,'Repaso '+(i+1)+' · '+time(a)+' – '+time(b)]),r.missed||0):''
+  return conversation('Quiero reorganizar mis repasos.',
+    'Si confirma el ajuste, podrá volver a la versión anterior.',
+    titleRow('Replanificación',simple('edit-revision','Editar','edit'),'reset')+
+    `<div class="block"><div class="two">${select('reason','Motivo',options,r.reason)}${select('mastery','Dominio',range(6).map(i=>[i,i+' de 5']),r.mastery)}</div>
+    ${extra}${comparison}<p class="meta">${safe(r.topic)} · Parcial ${shortDate(r.due).toLowerCase()} a las 08:00 · Peso ${r.weight} % · Dificultad ${r.difficulty}/5</p>
+    ${r.busy?'<p class="hint">Compromiso de '+time(r.busyStart)+' a '+time(r.busyEnd)+'.</p>':''}</div>`+
+    buttons(simple('discard','Descartar'),cta('save-revision','Confirmar ajuste','check')))
+}
+function fileTag(f,removable=false){
+  const size=f.size<1024?f.size+' B':Math.round(f.size/1024)+' KiB'
+  return `<div class="file"><div class="sheet">${icon('doc',23)}</div><div><b>${safe(f.name)}</b><small>${safe(f.name.split('.').pop().toUpperCase())} · ${size}${f.demo?' · Ejemplo':''}</small></div>
+    ${removable?square('remove','Quitar borrador','close'):''}</div>`
+}
+function upload(){
+  return conversation('¿Puede revisar las fuentes de mi ensayo sobre la memoria?',
+    'Compruebe el archivo antes de autorizar la revisión.',
+    titleRow('Carga del borrador',file?simple('file','Cambiar','upload'):'','doc')+
+    `<div class="block"><input id="file" hidden type="file" accept=".pdf,.docx,.txt">
+    ${file?fileTag(file,true):`<div class="choose">${action('file','Elegir archivo','upload')}${simple('sample','Usar el ejemplo')}</div>`}
+    ${fileError?note(fileError,true):''}
+    <p class="hint">PDF con texto, DOCX o TXT · Hasta 10 MiB y 100 citas.</p></div>
+    <div class="privacy">${icon('lock',19)}<div><b>Uso del borrador</b>
+    <p>Solo se enviarán datos bibliográficos a OpenAlex y Crossref. El borrador quedará en AURA.</p></div></div>`+
+    buttons(simple('leave','Volver al chat'),file?cta('authorize','Autorizar revisión','check'):''),
+    '<p class="footnote">El prototipo solo comprueba la extensión y el tamaño. No lee ni envía el documento.</p>')
+}
+function startJob(status='queued',mode='standard',preview=false){
+  job={id:preview?null:++ticket,file:{...(preview?sampleFile:file||sampleFile)},status,mode,started:Date.now()-(status==='processing'?5000:0)}
+}
+function progress(){
+  const j=job,state=j.status,done=state==='succeeded',fail=state==='failed',queued=state==='queued'
+  const status=fail?'Revisión fallida':done?'Revisión terminada':queued?'En cola':'En proceso'
+  const line=fail?'Las fuentes no respondieron. Puede autorizar otro intento.':done?'Terminó la revisión. Ya puede consultar el informe.':'Puede seguir conversando. Al volver encontrará el estado de esta misma revisión.'
+  const current=fail||done?2:queued?0:1
+  const steps=['En cola','En proceso',fail?'Fallida':'Terminada']
+  const bar=`<ol class="steps">${steps.map((s,i)=>{
+    const finished=i<current||done
+    return `<li class="${finished?'complete':i===current?(fail?'failed':'current'):''}" ${i===current?'aria-current="step"':''}><span>${finished?icon('check',16):i===current?icon(fail?'close':'clock',16):i+1}</span>${s}</li>`
+  }).join('')}</ol>`
+  return conversation('Autorizo la revisión del borrador.',line,
+    titleRow(status,chip(j.id===null?'Ejemplo':'Revisión '+pad(j.id)),'clock')+
+    `<div class="block">${fileTag(j.file)}${bar}
+    ${fail?note('No hay resultados disponibles. Se necesita otra autorización para iniciar una revisión nueva.',true):
+      done?'<p class="hint">El informe estará disponible durante siete días.</p>':
+      '<p class="hint">Actualización cada 5 segundos. Puede salir sin interrumpir la revisión.</p>'}</div>`+
+    buttons(simple('leave','Volver al chat'),fail?cta('retry','Revisar y reintentar'):done?cta('report','Ver informe','arrow'):action('status','Consultar estado','reset')))
+}
+const claim='«El repaso espaciado mejora el recuerdo un 40 %.»'
+const exampleCitation='Pérez, A. (2025). Memoria y repaso. Revista de Ejemplo, 8(2), 12–21.'
+const ieeeCitation='[1] A. Pérez, “Memoria y repaso,” Revista de Ejemplo, vol. 8, n.º 2, pp. 12–21, 2025.'
+const alternative='Repaso en primer año (2026). Permite comparar los resultados en otra población estudiantil.'
+function findings(mode){
+  if(mode==='none')return []
+  const rows=[
+    ['Memoria y repaso','Corrección','Pérez, A. (2025) · Crossref','Coincidencia encontrada. Hay una corrección publicada. Revise su alcance antes de citar el artículo.','Revista · Indicador orientativo 75/100. El tipo de publicación no demuestra la veracidad del contenido.'],
+    ['Práctica distribuida','Ambigua','López, M. (2024) · OpenAlex','Se encontraron dos obras posibles. Revise los autores y el año en el borrador.','Se omite en la bibliografía.']
+  ]
+  if(mode==='withdrawn'){
+    rows[0][1]='Retiro'
+    rows[0][3]='El registro indica que la revista retiró esta obra. Consulte el aviso antes de utilizarla.'
+    rows[1][1]='Sin coincidencia'
+    rows[1][3]='La búsqueda no devolvió resultados. Esto no demuestra que la referencia sea inventada.'
+  }
+  if(mode==='partial')rows.push(['Memoria de trabajo','Sin respuesta','Ruiz, L. (2023) · Crossref','No se pudo completar esta consulta. El estado de la publicación se desconoce.','Se omite en la bibliografía.'])
+  return rows
+}
+function report(){
+  const rows=findings(scenario)
+  const preview=job&&job.status!=='succeeded'
+  const customFile=job?.status==='succeeded'&&!job.file.demo
+  const notice=preview?'Esta es una muestra independiente. Consulte el estado de su revisión en Progreso.':
+    customFile?'Este ejemplo es ficticio. No se analizó el archivo seleccionado.':''
+  const warning=rows.length===0?'No se detectaron citas. Revise el texto del borrador. La bibliografía está vacía.':
+    scenario==='withdrawn'?'Atención. La primera publicación fue retirada y la segunda no se pudo localizar.':scenario==='partial'?'Se omiten dos referencias sin resolver en la bibliografía.':'Una referencia ambigua se omite en la bibliografía.'
+  const list=rows.map(([title,status,source,detail,meaning],i)=>`<details class="finding"><summary>
+    <span>${icon('next',17)}${title}</span>${chip(status,i===0?'amber':'neutral')}</summary>
+    <div class="inside"><b>${source} · 18 ene 2027</b><p>${detail}</p><p>${meaning}</p>
+    ${i===0?'<p><b>Para contrastar</b> · '+alternative+'</p>':''}</div></details>`).join('')
+  const text=rows.length?'La búsqueda identifica obras. Para comprobar el 40 % hace falta revisar el pasaje original.':'La revisión terminó sin citas identificables. Puede probar con otro borrador.'
+  return conversation('Muéstreme el informe de la revisión.',text,
+    titleRow('Informe de fuentes',chip(rows.length+' '+(rows.length===1?'referencia':'referencias')),'book')+
+    `<div class="reportBody"><p class="hint fileName">${safe(job?.status==='succeeded'?job.file.name:sampleFile.name)} · 18 ene 2027</p>
+    ${scenario==='partial'?note('Una fuente no respondió. Los resultados son parciales.',true):''}
+    ${notice?note(notice):''}
+    <div class="claim"><b>Afirmación del borrador</b><p>${claim}</p></div>
+    <div class="refs">${list}</div>
+    <p class="hint">${warning}</p></div>`+
+    buttons(simple('retry','Otro borrador'),cta('export','Descargar en texto','download')),
+    '<p class="footnote">Ejemplo ficticio. Abra cada referencia para ver la fuente, la fecha y las advertencias.</p>')
+}
+function showExport(){
+  const empty=scenario==='none'
+  openModal('Descargar en texto',`<p>Elija un archivo de esta revisión. Los ejemplos usan datos ficticios.</p>
+    ${note(empty?'No se encontraron citas. La bibliografía está vacía.':scenario==='partial'?'Se omiten dos referencias sin resolver.':scenario==='withdrawn'?'Se incluye la publicación retirada. La referencia sin localizar se omite.':'La referencia ambigua no se incluye en la bibliografía.')}
+    ${[['report','Informe completo'],['apa7','Bibliografía · APA 7'],['ieee','Bibliografía · IEEE']].map(([key,title])=>`<button type="button" class="option" data-action="txt-${key}"><span>${title} <small>Archivo .txt</small></span>${icon('download')}</button>`).join('')}`)
+}
+function reportText(style){
+  const rows=findings(scenario)
+  if(style!=='report')return !rows.length?'':(style==='apa7'?exampleCitation:ieeeCitation)+'\n'
+  return ['AURA · VeritasAcademia · Ejemplo ficticio','18 de enero de 2027','',claim,
+    'Respaldo sin determinar. Se necesita el pasaje original para comprobar la cifra.','',
+    ...rows.map(row=>row.join('\n')+'\n'),rows.length?'Para contrastar · '+alternative:'No se detectaron citas.',
+    rows.length?'Referencias omitidas en la bibliografía · '+(rows.length-1):'Bibliografía vacía.'].join('\n')
+}
+function download(name,content,type){
+  const a=document.createElement('a'),url=URL.createObjectURL(new Blob([content],{type:type+';charset=utf-8'}))
+  a.href=url;a.download=name;document.body.append(a);a.click();a.remove()
+  setTimeout(()=>URL.revokeObjectURL(url),3000)
+  announce('Descarga preparada · '+name)
+}
+function render(focus=false){
+  if(index===4&&!job)startJob('processing','standard',true)
+  shell()
+  const previous=pane.scrollTop
+  thread.innerHTML=[availability,studyPlan,adjustPlan,upload,progress,report][index]()
+  if(focus){pane.scrollTop=0;thread.focus({preventScroll:true})}
+  else pane.scrollTop=previous
+}
+function checkJob(manual=false){
+  if(!job||!['queued','processing'].includes(job.status)){
+    if(manual)announce('El estado ya está actualizado.')
+    return
+  }
+  const elapsed=Date.now()-job.started
+  const status=elapsed>=10000?'succeeded':elapsed>=5000?'processing':'queued'
+  if(job.status===status){if(manual)announce('Sin cambios en esta revisión.');return}
+  job.status=status
+  if(status==='succeeded')scenario=job.mode
+  if(index===4){
+    const active=thread.contains(document.activeElement)?document.activeElement.dataset.action:null
+    render()
+    if(active)thread.querySelector('[data-action="'+(status==='succeeded'&&active==='status'?'report':active)+'"]')?.focus({preventScroll:true})
+    announce(status==='succeeded'?'Revisión terminada. Puede abrir el informe.':'Revisión en proceso.')
+  }
+}
+function prompts(message='Elija una solicitud de ejemplo. También puede escribir «plan» o «revisar borrador».'){
+  openModal('Conversar con AURA',`<p>${message}</p>${[
+    [0,'Organizar un repaso'],[1,'Consultar el plan'],[2,'Ajustar el plan'],[3,'Revisar un borrador'],
+    ...(job?[[4,'Volver a la revisión '+(job.id===null?'de ejemplo':pad(job.id))]]:[])
+  ].map(([n,text])=>`<button class="option" data-jump="${n}">${text}${icon('next')}</button>`).join('')}`)
+}
+function runCase(key){
+  if(key==='short'||key==='full'){
+    draft={...defaults,busyEnd:key==='short'?540:600}
+    plans=[slotPlan(draft)];version=0;revision=null;jump(1)
+  }else{
+    file={...sampleFile};fileError='';scenario=key
+    startJob(key==='failed'?'failed':'succeeded',key,true)
+    jump(key==='failed'?4:5)
+  }
+}
+const actions={
+  menu:()=>openModal('Bocetos de AURA','<nav aria-label="Bocetos">'+sideMenu()+'</nav>'+tools(),'menu'),
+  close:()=>modal.close(),flow:flows,cases:showCases,prompts:()=>prompts(),
+  reset:()=>{reset();jump(0);announce('Ejemplo reiniciado.')},
+  prev:()=>jump(index-1),next:()=>jump(index+1),
+  edit:()=>editSchedule(false),
+  create:()=>{
+    plans=[slotPlan(draft)];version=0;revision=null;jump(1);announce('Plan creado en el ejemplo.')
+  },
+  revise:()=>{newRevision();jump(2)},
+  'edit-revision':()=>editSchedule(true),
+  discard:()=>{revision=null;jump(1);announce('Se conserva la versión '+(version+1)+'.')},
+  'save-revision':()=>{
+    const r=revision
+    if(r.reason==='miss'){
+      const session=plan().sessions[r.missed||0]
+      if(session)r.effort=plan().pending+session[1]-session[0]
+    }
+    plans.push(slotPlan(r));version=plans.length-1;revision=null;jump(1)
+    announce('Versión '+(version+1)+' creada. La anterior sigue disponible.')
+  },
+  ics:()=>download('repaso-v'+(version+1)+'.ics',exportCalendar(plan(),version+1),'text/calendar'),
+  file:()=>$('#file').click(),
+  remove:()=>{file=null;fileError='';render(true);announce('Borrador retirado.')},
+  sample:()=>{file={...sampleFile};fileError='';render(true)},
+  authorize:()=>{
+    if(validateFile(file)){fileError=validateFile(file);render(true);return}
+    startJob();scenario='standard';jump(4)
+  },
+  status:()=>checkJob(true),
+  leave:()=>prompts(index===4?'Puede volver a la misma revisión desde esta conversación.':index===0?'No se creó ningún plan. Puede elegir otra tarea.':'No se inició ninguna revisión. Puede elegir otra tarea.'),
+  retry:()=>{file=null;fileError='';jump(3)},
+  report:()=>{if(job?.status==='succeeded')jump(5)},
+  export:showExport
+}
+document.addEventListener('click',e=>{
+  const button=e.target.closest('[data-action],[data-jump]')
+  if(!button||button.disabled)return
+  if(button.dataset.jump!==undefined){e.preventDefault();jump(Number(button.dataset.jump));return}
+  const key=button.dataset.action
+  if(key.startsWith('case-'))runCase(key.slice(5))
+  else if(key.startsWith('txt-')){
+    const style=key.slice(4);modal.close()
+    download('veritas-'+(style==='report'?'informe':style)+'.txt',reportText(style),'text/plain')
+  }else actions[key]?.()
+})
+thread.addEventListener('change',e=>{
+  const field=e.target
+  if(field.id==='file'){
+    const f=field.files[0];if(!f)return
+    fileError=validateFile(f)||''
+    file=fileError?null:{name:f.name,size:f.size}
+    render(true);announce(fileError||'Borrador seleccionado. Falta autorizar.')
+    return
+  }
+  if(field.name==='version'){version=Number(field.value);revision=null}
+  else if(field.name==='reason'){
+    revision.reason=field.value
+    revision.due=field.value==='due'?(plan().due===22?21:22):plan().due
+    if(revision.day>=revision.due)revision.day=revision.due-1
+  }else if(field.name==='mastery'||field.name==='missed'){revision[field.name]=Number(field.value);return}
+  else return
+  render();thread.querySelector('[name="'+field.name+'"]')?.focus({preventScroll:true})
+})
+$('#message').oninput=()=>$('#send').disabled=!$('#message').value.trim()
+$('#compose').onsubmit=e=>{
+  e.preventDefault()
+  const value=$('#message').value.trim()
+  if(!value)return
+  const normalized=value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+  let n
+  if(/progreso|estado|avance/.test(normalized)&&job)n=4
+  else if(/informe|resultado/.test(normalized)&&job?.status==='succeeded')n=5
+  else if(/borrador|documento|ensayo|cita|fuente|veritas/.test(normalized))n=3
+  else if(/cambi|ajust|perdi|mover|reprogram|replan/.test(normalized))n=2
+  else if(/ver (mi |el )?plan|consultar|mostrar|calendario/.test(normalized))n=1
+  else if(/plan|estudi|parcial|graf|horario|repas/.test(normalized))n=0
+  $('#message').value='';$('#send').disabled=true
+  if(n===undefined)prompts('El chat es una demostración local. Elija una de las solicitudes disponibles para continuar.')
+  else jump(n,value)
+}
+function fromLocation(){
+  if(location.hash==='#conversation'){thread.focus();return}
+  index=Math.max(0,screens.findIndex(([hash])=>location.hash==='#'+hash))
+  question=''; if(modal.open)modal.close(); render()
+  pane.scrollTop=0
+}
+window.addEventListener('hashchange',fromLocation)
+$('.skip').addEventListener('click',e=>{e.preventDefault();thread.focus();pane.scrollTop=0})
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkJob()})
+setInterval(()=>checkJob(),500)
+reset();fromLocation()
+
+</script>
+</body>
+</html>

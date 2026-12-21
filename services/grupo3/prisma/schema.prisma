@@ -1,0 +1,57 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../node_modules/@aura/grupo3-db"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model StudyPlan {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String
+  parentId  String?  @db.Uuid
+  schedule  Json
+  plan      Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+
+  @@index([ownerId, id])
+  @@index([expiresAt])
+}
+
+enum ReviewState {
+  queued
+  processing
+  succeeded
+  failed
+}
+
+model Review {
+  id         String      @id @default(uuid()) @db.Uuid
+  ownerId    String
+  documentId String?
+  format     String
+  state      ReviewState @default(queued)
+  result     Json?
+  createdAt  DateTime    @default(now()) @db.Timestamptz(3)
+  expiresAt  DateTime    @db.Timestamptz(3)
+
+  @@index([state, createdAt])
+  @@index([ownerId, id])
+  @@index([expiresAt])
+}
+
+model Receipt {
+  ownerId    String
+  operation  String
+  key        String
+  digest     String
+  resourceId String   @db.Uuid
+  requestId  String   @db.Uuid
+  expiresAt  DateTime @db.Timestamptz(3)
+
+  @@id([ownerId, operation, key])
+  @@index([expiresAt])
+}
