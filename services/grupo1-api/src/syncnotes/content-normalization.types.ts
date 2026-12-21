@@ -211,6 +211,7 @@ export interface NormalizeMaterialVersionInput {
   sourceVersionNumber?: number;
   idempotencyKey?: string;
   forceNewVersion?: boolean;
+  correlationId?: string;
   options?: NormalizationOptions;
 }
 
@@ -222,6 +223,7 @@ export interface NormalizeExtractionResultInput {
   sourceVersionNumber?: number;
   idempotencyKey?: string;
   forceNewVersion?: boolean;
+  correlationId?: string;
   options?: NormalizationOptions;
 }
 

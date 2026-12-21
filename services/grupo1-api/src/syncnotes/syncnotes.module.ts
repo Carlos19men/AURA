@@ -17,6 +17,11 @@ import { SYNCNOTES_ACTOR_IDENTITY_RESOLVER } from './material-access.types.js';
 import { SYNCNOTES_CLOCK, SYSTEM_SYNCNOTES_CLOCK } from './syncnotes.config.js';
 import { SyncnotesProblemDetailsFilter } from './syncnotes-problem-details.js';
 import { SyncnotesRetentionCleanupService } from './syncnotes-retention-cleanup.service.js';
+import { SyncnotesDomainEventPublisherService } from './domain-event-publisher.service.js';
+import {
+  SYNCNOTES_DOMAIN_EVENT_PUBLISHER,
+  SYNCNOTES_DOMAIN_EVENT_TRANSPORT,
+} from './domain-events.types.js';
 
 @Module({
   controllers: [SyncnotesController],
@@ -26,6 +31,15 @@ import { SyncnotesRetentionCleanupService } from './syncnotes-retention-cleanup.
     {
       provide: SYNCNOTES_CLOCK,
       useValue: SYSTEM_SYNCNOTES_CLOCK,
+    },
+    {
+      provide: SYNCNOTES_DOMAIN_EVENT_TRANSPORT,
+      useValue: undefined,
+    },
+    SyncnotesDomainEventPublisherService,
+    {
+      provide: SYNCNOTES_DOMAIN_EVENT_PUBLISHER,
+      useExisting: SyncnotesDomainEventPublisherService,
     },
     SyncnotesProblemDetailsFilter,
     SyncnotesRetentionCleanupService,
@@ -55,6 +69,8 @@ import { SyncnotesRetentionCleanupService } from './syncnotes-retention-cleanup.
     SyncnotesService,
     PrismaService,
     SYNCNOTES_CLOCK,
+    SyncnotesDomainEventPublisherService,
+    SYNCNOTES_DOMAIN_EVENT_PUBLISHER,
     SyncnotesProblemDetailsFilter,
     SyncnotesRetentionCleanupService,
     MaterialAccessService,

@@ -132,6 +132,7 @@ export interface ExtractMaterialPdfInput {
   requiresOcr?: boolean;
   minExtractableChars?: number;
   maxPages?: number;
+  correlationId?: string;
 }
 
 export interface PersistedPdfBlock {

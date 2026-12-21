@@ -209,6 +209,7 @@ export interface ExtractMaterialXlsxInput {
   content?: Buffer | Uint8Array;
   maxSheets?: number;
   maxUncompressedBytes?: number;
+  correlationId?: string;
 }
 
 export interface PersistedXlsxBlock {

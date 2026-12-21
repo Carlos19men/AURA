@@ -1,6 +1,7 @@
 import {
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -45,6 +46,20 @@ import type {
   SupportedExtractionResult,
 } from './content-normalization.types.js';
 import type { XlsxFormulaPolicy } from './xlsx-extraction.types.js';
+import {
+  SyncnotesDomainEventPublisherService,
+  safePublishSyncnotesEvent,
+} from './domain-event-publisher.service.js';
+import {
+  SYNCNOTES_DOMAIN_EVENT_PUBLISHER,
+  type SyncnotesDomainEventPublisher,
+} from './domain-events.types.js';
+import { resolveSyncnotesCorrelationId } from './domain-events.utils.js';
+import {
+  SYNCNOTES_CLOCK,
+  SYSTEM_SYNCNOTES_CLOCK,
+  type SyncnotesClock,
+} from './syncnotes.config.js';
 
 const MAX_ERROR_MESSAGE_LENGTH = 500;
 
@@ -102,13 +117,25 @@ interface LoadedMaterialRecord {
 export class ContentNormalizationService {
   private readonly logger = new Logger(ContentNormalizationService.name);
   private readonly access: MaterialAccessService;
+  private readonly clock: SyncnotesClock;
+  private readonly eventPublisher: SyncnotesDomainEventPublisher;
 
   constructor(
     private readonly prisma: PrismaService,
     @Optional()
     materialAccess?: MaterialAccessService,
+    @Optional()
+    @Inject(SYNCNOTES_DOMAIN_EVENT_PUBLISHER)
+    eventPublisher?: SyncnotesDomainEventPublisher,
+    @Optional()
+    @Inject(SYNCNOTES_CLOCK)
+    clock?: SyncnotesClock,
   ) {
     this.access = materialAccess ?? new MaterialAccessService(this.prisma);
+    this.clock = clock ?? SYSTEM_SYNCNOTES_CLOCK;
+    this.eventPublisher =
+      eventPublisher ??
+      new SyncnotesDomainEventPublisherService(undefined, this.clock);
   }
 
   /**
@@ -242,6 +269,7 @@ export class ContentNormalizationService {
       documentId,
       explicitIdempotencyKey,
       forceNewVersion: Boolean(input.forceNewVersion),
+      correlationId: input.correlationId,
     });
   }
 
@@ -331,6 +359,7 @@ export class ContentNormalizationService {
       documentId,
       explicitIdempotencyKey,
       forceNewVersion: Boolean(input.forceNewVersion),
+      correlationId: input.correlationId,
     });
   }
 
@@ -461,6 +490,7 @@ export class ContentNormalizationService {
     documentId: string | null;
     explicitIdempotencyKey: string | null;
     forceNewVersion: boolean;
+    correlationId?: string;
   }): Promise<MaterialNormalizationResult> {
     const {
       material,
@@ -470,6 +500,7 @@ export class ContentNormalizationService {
       documentId,
       explicitIdempotencyKey,
       forceNewVersion,
+      correlationId,
     } = params;
 
     const autoIdempotencyKey = buildAutoNormalizationKey(
@@ -752,15 +783,33 @@ export class ContentNormalizationService {
         },
       });
 
+      const completedAt = this.clock.now();
       await this.prisma.processingOperation.update({
         where: { id: operation.id },
         data: {
           status: 'SUCCEEDED',
-          completedAt: new Date(),
+          completedAt,
           errorCode: null,
           errorMessage: null,
         },
       });
+
+      await safePublishSyncnotesEvent(
+        () =>
+          this.eventPublisher.publishMaterialIndexed({
+            materialId: material.id,
+            resourceVersion: updatedVersion.versionNumber,
+            ownerId: material.ownerId,
+            operationId: operation.id,
+            correlationId: resolveSyncnotesCorrelationId(
+              correlationId,
+              `corr-${operation.id}`,
+            ),
+            occurredAt: completedAt,
+          }),
+        this.logger,
+        `content normalization completion for material ${material.id} v${updatedVersion.versionNumber}`,
+      );
 
       const persistedFragments: PersistedNormalizedFragment[] =
         updatedVersion.blocks.map((persisted, index) => {

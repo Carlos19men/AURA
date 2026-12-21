@@ -14,6 +14,20 @@ import { PDF_MEDIA_TYPE } from './import-validation.js';
 import { calculateOperationRetentionUntil } from './import-worker.service.js';
 import { extractPdfContent } from './pdf-parser.js';
 import { SYNCNOTES_PDF_DOCUMENT_READER } from './pdf-extraction.types.js';
+import {
+  SyncnotesDomainEventPublisherService,
+  safePublishSyncnotesEvent,
+} from './domain-event-publisher.service.js';
+import {
+  SYNCNOTES_DOMAIN_EVENT_PUBLISHER,
+  type SyncnotesDomainEventPublisher,
+} from './domain-events.types.js';
+import { resolveSyncnotesCorrelationId } from './domain-events.utils.js';
+import {
+  SYNCNOTES_CLOCK,
+  SYSTEM_SYNCNOTES_CLOCK,
+  type SyncnotesClock,
+} from './syncnotes.config.js';
 import type {
   ExtractedPdfPage,
   ExtractMaterialPdfInput,
@@ -31,13 +45,26 @@ const MAX_ERROR_MESSAGE_LENGTH = 500;
 @Injectable()
 export class PdfExtractionService {
   private readonly logger = new Logger(PdfExtractionService.name);
+  private readonly clock: SyncnotesClock;
+  private readonly eventPublisher: SyncnotesDomainEventPublisher;
 
   constructor(
     private readonly prisma: PrismaService,
     @Optional()
     @Inject(SYNCNOTES_PDF_DOCUMENT_READER)
     private readonly documentReader?: PdfDocumentReader,
-  ) {}
+    @Optional()
+    @Inject(SYNCNOTES_DOMAIN_EVENT_PUBLISHER)
+    eventPublisher?: SyncnotesDomainEventPublisher,
+    @Optional()
+    @Inject(SYNCNOTES_CLOCK)
+    clock?: SyncnotesClock,
+  ) {
+    this.clock = clock ?? SYSTEM_SYNCNOTES_CLOCK;
+    this.eventPublisher =
+      eventPublisher ??
+      new SyncnotesDomainEventPublisherService(undefined, this.clock);
+  }
 
   /**
    * Pure, decoupled PDF extraction without persistence side effects.
@@ -287,15 +314,33 @@ export class PdfExtractionService {
         },
       });
 
+      const completedAt = this.clock.now();
       await this.prisma.processingOperation.update({
         where: { id: operation.id },
         data: {
           status: 'SUCCEEDED',
-          completedAt: new Date(),
+          completedAt,
           errorCode: null,
           errorMessage: null,
         },
       });
+
+      await safePublishSyncnotesEvent(
+        () =>
+          this.eventPublisher.publishMaterialIndexed({
+            materialId: material.id,
+            resourceVersion: updatedVersion.versionNumber,
+            ownerId: material.ownerId,
+            operationId: operation.id,
+            correlationId: resolveSyncnotesCorrelationId(
+              input.correlationId,
+              `corr-${operation.id}`,
+            ),
+            occurredAt: completedAt,
+          }),
+        this.logger,
+        `PDF extraction completion for material ${material.id} v${updatedVersion.versionNumber}`,
+      );
 
       const persistedBlocks: PersistedPdfBlock[] = updatedVersion.blocks.map(
         (persisted, index) => ({

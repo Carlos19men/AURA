@@ -18,6 +18,16 @@ import {
   getProcessingTimeoutMs,
   type SyncnotesClock,
 } from './syncnotes.config.js';
+import { resolveMaterialConcurrencyVersion } from './material-retirement.utils.js';
+import {
+  SyncnotesDomainEventPublisherService,
+  safePublishSyncnotesEvent,
+} from './domain-event-publisher.service.js';
+import {
+  SYNCNOTES_DOMAIN_EVENT_PUBLISHER,
+  type SyncnotesDomainEventPublisher,
+} from './domain-events.types.js';
+import { resolveSyncnotesCorrelationId } from './domain-events.utils.js';
 
 export const SYNCNOTES_IMPORT_JOB_EXECUTOR = Symbol(
   'SYNCNOTES_IMPORT_JOB_EXECUTOR',
@@ -134,11 +144,13 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
   private readonly logger = new Logger(SyncnotesImportWorker.name);
   private readonly executor: SyncnotesImportJobExecutor;
   private readonly clock: SyncnotesClock;
+  private readonly eventPublisher: SyncnotesDomainEventPublisher;
   private readonly pendingTimers = new Map<string, NodeJS.Timeout>();
   private readonly pendingQueue: string[] = [];
   private readonly pendingResolvers = new Map<string, () => void>();
   private readonly scheduledPromises = new Map<string, Promise<void>>();
   private readonly inFlight = new Map<string, Promise<void>>();
+  private readonly operationCorrelationIds = new Map<string, string>();
   private destroyed = false;
 
   constructor(
@@ -149,14 +161,35 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
     @Optional()
     @Inject(SYNCNOTES_CLOCK)
     clock?: SyncnotesClock,
+    @Optional()
+    @Inject(SYNCNOTES_DOMAIN_EVENT_PUBLISHER)
+    eventPublisher?: SyncnotesDomainEventPublisher,
   ) {
     this.executor = executor ?? { execute: defaultExecuteImportJob };
     this.clock = clock ?? SYSTEM_SYNCNOTES_CLOCK;
+    this.eventPublisher =
+      eventPublisher ??
+      new SyncnotesDomainEventPublisherService(undefined, this.clock);
   }
 
-  enqueue(operationId: string): void {
+  enqueue(
+    operationId: string,
+    options?: {
+      correlationId?: string;
+    },
+  ): void {
     if (this.destroyed || this.scheduledPromises.has(operationId)) {
       return;
+    }
+
+    if (options?.correlationId !== undefined) {
+      this.operationCorrelationIds.set(
+        operationId,
+        resolveSyncnotesCorrelationId(
+          options.correlationId,
+          `corr-${operationId}`,
+        ),
+      );
     }
 
     let resolveScheduled: (() => void) | undefined;
@@ -214,7 +247,18 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
     }
   }
 
-  async processOperation(operationId: string): Promise<void> {
+  async processOperation(
+    operationId: string,
+    options?: {
+      correlationId?: string;
+    },
+  ): Promise<void> {
+    const correlationId = resolveSyncnotesCorrelationId(
+      options?.correlationId ?? this.operationCorrelationIds.get(operationId),
+      `corr-${operationId}`,
+    );
+    this.operationCorrelationIds.delete(operationId);
+
     let claimedCount = 0;
     try {
       const claimed = await this.prisma.processingOperation.updateMany({
@@ -241,6 +285,14 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
       return;
     }
 
+    let indexedEventInput: {
+      materialId: string;
+      ownerId: string;
+      operationId: string;
+      resourceVersion: number;
+      occurredAt: Date;
+    } | null = null;
+
     try {
       const operation = await this.prisma.processingOperation.findUnique({
         where: { id: operationId },
@@ -250,6 +302,11 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
               sources: {
                 orderBy: { createdAt: 'asc' },
                 take: 1,
+              },
+              versions: {
+                orderBy: { versionNumber: 'desc' },
+                take: 1,
+                select: { versionNumber: true },
               },
             },
           },
@@ -291,21 +348,55 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
         timeoutMs,
       );
 
-      await this.prisma.processingOperation.updateMany({
+      const completedAt = this.clock.now();
+      const succeeded = await this.prisma.processingOperation.updateMany({
         where: {
           id: operationId,
           status: 'PROCESSING',
         },
         data: {
           status: 'SUCCEEDED',
-          completedAt: this.clock.now(),
+          completedAt,
           errorCode: null,
           errorMessage: null,
         },
       });
+
+      if (succeeded.count > 0) {
+        const materialWithOptionalVersions = operation.material as typeof operation.material & {
+          versions?: Array<{ versionNumber: number }>;
+        };
+        const resourceVersion = resolveMaterialConcurrencyVersion(
+          materialWithOptionalVersions.versions ?? [],
+        );
+        indexedEventInput = {
+          materialId: operation.material.id,
+          ownerId: operation.material.ownerId,
+          operationId: operation.id,
+          resourceVersion,
+          occurredAt: completedAt,
+        };
+      }
     } catch (error) {
       const { code, message } = extractProcessingError(error);
       await this.markFailed(operationId, code, message);
+      return;
+    }
+
+    if (indexedEventInput !== null) {
+      await safePublishSyncnotesEvent(
+        () =>
+          this.eventPublisher.publishMaterialIndexed({
+            materialId: indexedEventInput.materialId,
+            resourceVersion: indexedEventInput.resourceVersion,
+            ownerId: indexedEventInput.ownerId,
+            operationId: indexedEventInput.operationId,
+            correlationId,
+            occurredAt: indexedEventInput.occurredAt,
+          }),
+        this.logger,
+        `import completion for operation ${operationId}`,
+      );
     }
   }
 
@@ -355,6 +446,7 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
     const resolve = this.pendingResolvers.get(operationId);
     this.pendingResolvers.delete(operationId);
     this.scheduledPromises.delete(operationId);
+    this.operationCorrelationIds.delete(operationId);
     resolve?.();
   }
 

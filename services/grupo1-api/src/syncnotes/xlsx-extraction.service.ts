@@ -17,6 +17,20 @@ import {
   SYNCNOTES_XLSX_DOCUMENT_READER,
   XLSX_FORMULA_POLICY,
 } from './xlsx-extraction.types.js';
+import {
+  SyncnotesDomainEventPublisherService,
+  safePublishSyncnotesEvent,
+} from './domain-event-publisher.service.js';
+import {
+  SYNCNOTES_DOMAIN_EVENT_PUBLISHER,
+  type SyncnotesDomainEventPublisher,
+} from './domain-events.types.js';
+import { resolveSyncnotesCorrelationId } from './domain-events.utils.js';
+import {
+  SYNCNOTES_CLOCK,
+  SYSTEM_SYNCNOTES_CLOCK,
+  type SyncnotesClock,
+} from './syncnotes.config.js';
 import type {
   ExtractedXlsxSheet,
   ExtractMaterialXlsxInput,
@@ -39,13 +53,26 @@ const LEGACY_XLS_MEDIA_TYPES = new Set([
 @Injectable()
 export class XlsxExtractionService {
   private readonly logger = new Logger(XlsxExtractionService.name);
+  private readonly clock: SyncnotesClock;
+  private readonly eventPublisher: SyncnotesDomainEventPublisher;
 
   constructor(
     private readonly prisma: PrismaService,
     @Optional()
     @Inject(SYNCNOTES_XLSX_DOCUMENT_READER)
     private readonly documentReader?: XlsxDocumentReader,
-  ) {}
+    @Optional()
+    @Inject(SYNCNOTES_DOMAIN_EVENT_PUBLISHER)
+    eventPublisher?: SyncnotesDomainEventPublisher,
+    @Optional()
+    @Inject(SYNCNOTES_CLOCK)
+    clock?: SyncnotesClock,
+  ) {
+    this.clock = clock ?? SYSTEM_SYNCNOTES_CLOCK;
+    this.eventPublisher =
+      eventPublisher ??
+      new SyncnotesDomainEventPublisherService(undefined, this.clock);
+  }
 
   /**
    * Pure, decoupled XLSX extraction without persistence side effects.
@@ -319,15 +346,33 @@ export class XlsxExtractionService {
         },
       });
 
+      const completedAt = this.clock.now();
       await this.prisma.processingOperation.update({
         where: { id: operation.id },
         data: {
           status: 'SUCCEEDED',
-          completedAt: new Date(),
+          completedAt,
           errorCode: null,
           errorMessage: null,
         },
       });
+
+      await safePublishSyncnotesEvent(
+        () =>
+          this.eventPublisher.publishMaterialIndexed({
+            materialId: material.id,
+            resourceVersion: updatedVersion.versionNumber,
+            ownerId: material.ownerId,
+            operationId: operation.id,
+            correlationId: resolveSyncnotesCorrelationId(
+              input.correlationId,
+              `corr-${operation.id}`,
+            ),
+            occurredAt: completedAt,
+          }),
+        this.logger,
+        `XLSX extraction completion for material ${material.id} v${updatedVersion.versionNumber}`,
+      );
 
       const persistedBlocks: PersistedXlsxBlock[] = updatedVersion.blocks.map(
         (persisted, index) => ({

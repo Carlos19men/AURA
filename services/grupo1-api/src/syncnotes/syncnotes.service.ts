@@ -5,6 +5,7 @@ import {
   HttpStatus,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -102,6 +103,15 @@ import {
   type SyncnotesCleanupOptions,
   type SyncnotesCleanupReport,
 } from './syncnotes-retention-cleanup.service.js';
+import {
+  SyncnotesDomainEventPublisherService,
+  safePublishSyncnotesEvent,
+} from './domain-event-publisher.service.js';
+import {
+  SYNCNOTES_DOMAIN_EVENT_PUBLISHER,
+  type SyncnotesDomainEventPublisher,
+} from './domain-events.types.js';
+import { resolveSyncnotesCorrelationId } from './domain-events.utils.js';
 
 interface RetirementIdempotencyRecord {
   actorId: string;
@@ -121,9 +131,11 @@ const OPERATION_STATUS_MAP: Record<OperationStatus, SyncnotesOperationStatus> =
 
 @Injectable()
 export class SyncnotesService {
+  private readonly logger = new Logger(SyncnotesService.name);
   private readonly access: MaterialAccessService;
   private readonly clock: SyncnotesClock;
   private readonly retentionCleanup: SyncnotesRetentionCleanupService;
+  private readonly eventPublisher: SyncnotesDomainEventPublisher;
   private readonly retirementIdempotencyRecords = new Map<
     string,
     RetirementIdempotencyRecord
@@ -139,12 +151,18 @@ export class SyncnotesService {
     clock?: SyncnotesClock,
     @Optional()
     retentionCleanup?: SyncnotesRetentionCleanupService,
+    @Optional()
+    @Inject(SYNCNOTES_DOMAIN_EVENT_PUBLISHER)
+    eventPublisher?: SyncnotesDomainEventPublisher,
   ) {
     this.access = materialAccess ?? new MaterialAccessService(this.prisma);
     this.clock = clock ?? SYSTEM_SYNCNOTES_CLOCK;
     this.retentionCleanup =
       retentionCleanup ??
       new SyncnotesRetentionCleanupService(this.prisma, this.clock);
+    this.eventPublisher =
+      eventPublisher ??
+      new SyncnotesDomainEventPublisherService(undefined, this.clock);
     this.retentionCleanup.registerInMemoryPruner((now, dryRun) =>
       this.pruneExpiredRetirementIdempotencyRecords(now, dryRun),
     );
@@ -168,6 +186,7 @@ export class SyncnotesService {
     dto: ImportMaterialDto,
     options?: {
       idempotencyKey?: string | string[];
+      correlationId?: string | string[];
     },
   ): Promise<ImportMaterialAcceptedDto> {
     const idempotencyKey = parseWriteIdempotencyKey(options?.idempotencyKey);
@@ -303,7 +322,16 @@ export class SyncnotesService {
         );
       }
 
-      this.importWorker.enqueue(operation.id);
+      if (options?.correlationId !== undefined) {
+        this.importWorker.enqueue(operation.id, {
+          correlationId: resolveSyncnotesCorrelationId(
+            options.correlationId,
+            `corr-${operation.id}`,
+          ),
+        });
+      } else {
+        this.importWorker.enqueue(operation.id);
+      }
 
       return {
         operationId: operation.id,
@@ -876,6 +904,7 @@ export class SyncnotesService {
       requester?: string | SyncnotesActorIdentityInput;
       confirmationId?: string | string[];
       idempotencyKey?: string | string[];
+      correlationId?: string | string[];
     },
   ): Promise<RetireMaterialResponseDto> {
     const rawOwnerId = (
@@ -1153,6 +1182,23 @@ export class SyncnotesService {
         authorized.material.id,
         currentVersion,
         now,
+      );
+
+      await safePublishSyncnotesEvent(
+        () =>
+          this.eventPublisher.publishMaterialRetired({
+            materialId: authorized.material.id,
+            resourceVersion: currentVersion,
+            ownerId: authorized.material.ownerId,
+            operationId: null,
+            correlationId: resolveSyncnotesCorrelationId(
+              options?.correlationId,
+              `corr-retire-${authorized.material.id}-v${currentVersion}`,
+            ),
+            occurredAt: persisted.updatedAt,
+          }),
+        this.logger,
+        `logical retirement for material ${authorized.material.id}`,
       );
 
       return {

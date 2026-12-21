@@ -82,6 +82,11 @@ import {
   SyncnotesProblemDetailsDto,
   SyncnotesProblemDetailsFilter,
 } from './syncnotes-problem-details.js';
+import {
+  SyncnotesDomainEventEnvelopeDto,
+  SyncnotesMaterialEventDataDto,
+} from './dto/domain-event.dto.js';
+import { extractCorrelationIdFromHeaders } from './domain-events.utils.js';
 
 @ApiTags('SyncNotes')
 @ApiExtraModels(
@@ -104,6 +109,8 @@ import {
   RetireMaterialResponseDto,
   MaterialPurgePolicyDto,
   MaterialRetirementAffectedResourcesDto,
+  SyncnotesDomainEventEnvelopeDto,
+  SyncnotesMaterialEventDataDto,
 )
 @UseFilters(SyncnotesProblemDetailsFilter)
 @Controller('api/v1/syncnotes')
@@ -559,13 +566,19 @@ export class SyncnotesController {
     summary:
       'Valida, registra y encola una referencia autorizada para incorporación privada asíncrona',
     description:
-      'Valida metadatos obligatorios, formato PDF o XLSX, consistencia entre MIME, extensión y nombre de archivo, y límites de tamaño configurables antes de registrar la operación en estado queued y ejecutarla fuera de la petición HTTP. Soporta deduplicación idempotente mediante cabecera Idempotency-Key (ventana configurable por entorno, 24 h propuestas) usando ProcessingOperation.idempotencyKey sin duplicar material ni operación; reutilizar la misma clave con otra petición devuelve HTTP 409 IDEMPOTENCY_KEY_CONFLICT en formato Problem Details. Devuelve HTTP 202 con operationId, statusUrl y expiresAt.',
+      'Valida metadatos obligatorios, formato PDF o XLSX, consistencia entre MIME, extensión y nombre de archivo, y límites de tamaño configurables antes de registrar la operación en estado queued y ejecutarla fuera de la petición HTTP. Soporta deduplicación idempotente mediante cabecera Idempotency-Key (ventana configurable por entorno, 24 h propuestas) usando ProcessingOperation.idempotencyKey sin duplicar material ni operación; reutilizar la misma clave con otra petición devuelve HTTP 409 IDEMPOTENCY_KEY_CONFLICT en formato Problem Details. Al completarse satisfactoriamente la operación asíncrona publica el evento lógico AsyncAPI 3.0.0 syncnotes.material.indexado.v1 (sin bytes ni contenido privado, independiente de transporte/broker). Devuelve HTTP 202 con operationId, statusUrl y expiresAt.',
   })
   @ApiHeader({
     name: 'idempotency-key',
     required: false,
     description:
       'Clave de idempotencia (1 a 128 caracteres imprimibles por defecto, ventana configurable de 24 h propuestas). Repetir la misma clave con la misma petición canónica devuelve el mismo resultado lógico sin duplicar material ni operación; reutilizarla con contenido u operador distinto devuelve HTTP 409 IDEMPOTENCY_KEY_CONFLICT.',
+  })
+  @ApiHeader({
+    name: 'x-correlation-id',
+    required: false,
+    description:
+      'Opcional. Identificador de correlación (alternativa: x-request-id) propagado al evento lógico de dominio syncnotes.material.indexado.v1 cuando finaliza el procesamiento.',
   })
   @ApiBody({
     type: ImportMaterialDto,
@@ -644,9 +657,16 @@ export class SyncnotesController {
   async importMaterial(
     @Body() dto: ImportMaterialDto,
     @Headers('idempotency-key') idempotencyKeyHeader?: string | string[],
+    @Headers('x-correlation-id') correlationIdHeader?: string | string[],
+    @Headers('x-request-id') requestIdHeader?: string | string[],
   ): Promise<ImportMaterialAcceptedDto> {
+    const correlationId = extractCorrelationIdFromHeaders({
+      correlationId: correlationIdHeader,
+      requestId: requestIdHeader,
+    });
     return this.syncnotesService.importMaterial(dto, {
       idempotencyKey: idempotencyKeyHeader,
+      ...(correlationId !== undefined ? { correlationId } : {}),
     });
   }
 
@@ -1040,7 +1060,7 @@ export class SyncnotesController {
     summary:
       'Retira lógicamente un material de estudio (estado REVOKED) y revoca inmediatamente todos sus accesos',
     description:
-      'Aplica retirada lógica autorizada mediante MaterialAccessService: únicamente el propietario del material puede retirarlo (SyncNotes no tiene permiso administrativo externo integrado ni confía en scopes o cabeceras de confirmación por sí solas). Exige confirmación explícita (cabecera X-Confirmation-Id; si se envía confirm en query debe ser true) y verificación optimista de versión (expectedVersion >= 1). Marca el material como REVOKED para denegar inmediatamente listado, ficha, contenido, consultas y operaciones; las repeticiones autorizadas son idempotentes y nunca restauran el acceso. No elimina físicamente registros internos ni archivos originales externos; expone la política de purga como no ejecutada / pendiente de política de custodia.',
+      'Aplica retirada lógica autorizada mediante MaterialAccessService: únicamente el propietario del material puede retirarlo (SyncNotes no tiene permiso administrativo externo integrado ni confía en scopes o cabeceras de confirmación por sí solas). Exige confirmación explícita (cabecera X-Confirmation-Id; si se envía confirm en query debe ser true) y verificación optimista de versión (expectedVersion >= 1). Marca el material como REVOKED para denegar inmediatamente listado, ficha, contenido, consultas y operaciones; las repeticiones autorizadas son idempotentes y nunca restauran el acceso. Tras persistir la transición efectiva a REVOKED publica el evento lógico AsyncAPI 3.0.0 syncnotes.material.retirado.v1 (sin contenido privado ni bloqueo si no hay transporte configurado). No elimina físicamente registros internos ni archivos originales externos; expone la política de purga como no ejecutada / pendiente de política de custodia.',
   })
   @ApiParam({
     name: 'materialId',
@@ -1090,6 +1110,12 @@ export class SyncnotesController {
     required: false,
     description:
       'Opcional. Scopes declarados por el cliente; retenidos solo como contexto y nunca suficientes para autorizar ni conceder permisos administrativos.',
+  })
+  @ApiHeader({
+    name: 'x-correlation-id',
+    required: false,
+    description:
+      'Opcional. Identificador de correlación (alternativa: x-request-id) propagado al evento lógico de dominio syncnotes.material.retirado.v1 tras persistir la retirada.',
   })
   @ApiOkResponse({
     description:
@@ -1212,6 +1238,8 @@ export class SyncnotesController {
     @Headers('idempotency-key') idempotencyKeyHeader?: string | string[],
     @Headers('x-syncnotes-scope') syncnotesScopeHeader?: string,
     @Headers('x-scopes') scopesHeader?: string,
+    @Headers('x-correlation-id') correlationIdHeader?: string | string[],
+    @Headers('x-request-id') requestIdHeader?: string | string[],
   ): Promise<RetireMaterialResponseDto> {
     const rawOwnerId = (
       query as unknown as Record<string, unknown> | undefined
@@ -1228,6 +1256,11 @@ export class SyncnotesController {
         typeof value === 'string' && value.trim().length > 0,
     );
 
+    const correlationId = extractCorrelationIdFromHeaders({
+      correlationId: correlationIdHeader,
+      requestId: requestIdHeader,
+    });
+
     return this.syncnotesService.retireMaterial(materialId, query, {
       requester: {
         queryActorId: typeof rawOwnerId === 'string' ? rawOwnerId : undefined,
@@ -1236,6 +1269,7 @@ export class SyncnotesController {
       },
       confirmationId: confirmationIdHeader,
       idempotencyKey: idempotencyKeyHeader,
+      ...(correlationId !== undefined ? { correlationId } : {}),
     });
   }
 
