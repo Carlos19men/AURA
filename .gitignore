@@ -43,7 +43,7 @@ docs/politicas/*
 !docs/BACKLOG_CHAT_Y_GRUPO_1_V0_1.md
 !docs/BACKLOG_SYNCACADEMIA_LINEAR_V0_1.md
 !docs/BACKLOG_SYNCNOTES_LINEAR_V0_1.md
-
+!docs/PLAN_BACKLOG_CHAT_G1_MVP_COMPLETO.md
 .grapify/*
 
 # Flujo personal de implementación con OpenCode
