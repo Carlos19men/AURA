@@ -16,5 +16,22 @@ services:
       timeout: 3s
       retries: 10
 
+  grupo1-api:
+    build:
+      context: ../..
+      dockerfile: services/grupo1-api/Dockerfile
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-aura_platform}:${POSTGRES_PASSWORD:-change-me-locally}@postgres:5432/${POSTGRES_DB:-aura_platform}?schema=public
+    ports:
+      - "127.0.0.1:${GRUPO1_API_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: >-
+      sh -c "npm run prisma:migrate:deploy --workspace grupo1-api
+      && npm run start:prod --workspace grupo1-api"
+
 volumes:
   postgres-data:

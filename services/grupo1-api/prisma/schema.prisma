@@ -1,0 +1,381 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MaterialVisibility {
+  PRIVATE
+  SHARED
+}
+
+enum MaterialStatus {
+  ACTIVE
+  ARCHIVED
+  REVOKED
+}
+
+enum MaterialVersionStatus {
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum ContentBlockType {
+  TEXT
+  CODE
+  FORMULA
+  TABLE
+}
+
+enum OperationType {
+  INGEST
+  EXTRACT
+  NORMALIZE
+}
+
+enum OperationStatus {
+  QUEUED
+  PROCESSING
+  SUCCEEDED
+  FAILED
+}
+
+enum SourceType {
+  UPLOAD
+  EXTERNAL_REFERENCE
+}
+
+enum PermissionRole {
+  VIEWER
+}
+
+enum AudienceType {
+  USER
+}
+
+enum AcademicPeriodStatus {
+  PLANNED
+  ACTIVE
+  CLOSED
+  ARCHIVED
+}
+
+enum AcademicEventType {
+  CLASS
+  EXAM
+  DEADLINE
+  STUDY
+  OTHER
+}
+
+enum AcademicEventStatus {
+  ACTIVE
+  CANCELLED
+  DRAFT
+}
+
+enum InstitutionalResourceType {
+  LIBRARY
+  LABORATORY
+}
+
+enum InstitutionalResourceStatus {
+  ACTIVE
+  INACTIVE
+  REQUIRES_CONFIRMATION
+}
+
+enum ResourceAvailabilityStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum AcademicSourceType {
+  PDF
+  MANUAL
+  SEED
+  EXTERNAL
+}
+
+enum AcademicImportOperationType {
+  SCHEDULE_IMPORT
+  ACADEMIC_DATA_IMPORT
+  RESOURCE_IMPORT
+}
+
+enum AcademicImportOperationStatus {
+  QUEUED
+  PROCESSING
+  SUCCEEDED
+  FAILED
+}
+
+model Owner {
+  id          String               @id @default(uuid()) @db.Uuid
+  externalId  String               @unique @map("external_id")
+  displayName String?              @map("display_name")
+  createdAt   DateTime             @default(now()) @map("created_at")
+  updatedAt   DateTime             @updatedAt @map("updated_at")
+  materials   StudyMaterial[]
+  permissions MaterialPermission[] @relation("PermissionGrantee")
+
+  @@map("owners")
+}
+
+model StudyMaterial {
+  id             String                @id @default(uuid()) @db.Uuid
+  ownerId        String                @map("owner_id") @db.Uuid
+  subjectId      String                @map("subject_id")
+  periodId       String                @map("period_id")
+  title          String
+  visibility     MaterialVisibility    @default(PRIVATE)
+  status         MaterialStatus        @default(ACTIVE)
+  retentionUntil DateTime?             @map("retention_until")
+  createdAt      DateTime              @default(now()) @map("created_at")
+  updatedAt      DateTime              @updatedAt @map("updated_at")
+  owner          Owner                 @relation(fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  versions       MaterialVersion[]
+  operations     ProcessingOperation[]
+  permissions    MaterialPermission[]
+  sources        Source[]
+
+  @@index([ownerId, status])
+  @@index([ownerId, visibility])
+  @@index([subjectId])
+  @@index([periodId])
+  @@map("study_materials")
+}
+
+model MaterialVersion {
+  id            String                @id @default(uuid()) @db.Uuid
+  materialId    String                @map("material_id") @db.Uuid
+  versionNumber Int                   @map("version_number")
+  status        MaterialVersionStatus @default(PROCESSING)
+  checksum      String?
+  createdAt     DateTime              @default(now()) @map("created_at")
+  material      StudyMaterial         @relation(fields: [materialId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  blocks        ContentBlock[]
+  operations    ProcessingOperation[]
+
+  @@unique([materialId, versionNumber])
+  @@index([materialId, status])
+  @@map("material_versions")
+}
+
+model ContentBlock {
+  id            String           @id @default(uuid()) @db.Uuid
+  versionId     String           @map("version_id") @db.Uuid
+  ordinal       Int
+  blockType     ContentBlockType @map("block_type")
+  text          String
+  sourceLocator Json             @map("source_locator") @db.JsonB
+  createdAt     DateTime         @default(now()) @map("created_at")
+  version       MaterialVersion  @relation(fields: [versionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([versionId, ordinal])
+  @@index([versionId, ordinal])
+  @@map("content_blocks")
+}
+
+model ProcessingOperation {
+  id             String           @id @default(uuid()) @db.Uuid
+  materialId     String           @map("material_id") @db.Uuid
+  versionId      String?          @map("version_id") @db.Uuid
+  operationType  OperationType    @map("operation_type")
+  status         OperationStatus  @default(QUEUED)
+  idempotencyKey String?          @unique @map("idempotency_key")
+  errorCode      String?          @map("error_code")
+  errorMessage   String?          @map("error_message")
+  retentionUntil DateTime?        @map("retention_until")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  startedAt      DateTime?        @map("started_at")
+  completedAt    DateTime?        @map("completed_at")
+  material       StudyMaterial    @relation(fields: [materialId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  version        MaterialVersion? @relation(fields: [versionId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([materialId, status])
+  @@index([versionId])
+  @@map("processing_operations")
+}
+
+model MaterialPermission {
+  id         String         @id @default(uuid()) @db.Uuid
+  materialId String         @map("material_id") @db.Uuid
+  granteeId  String         @map("grantee_id") @db.Uuid
+  audience   AudienceType   @default(USER)
+  role       PermissionRole @default(VIEWER)
+  createdAt  DateTime       @default(now()) @map("created_at")
+  material   StudyMaterial  @relation(fields: [materialId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  grantee    Owner          @relation("PermissionGrantee", fields: [granteeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([materialId, granteeId])
+  @@index([granteeId, materialId])
+  @@map("material_permissions")
+}
+
+model Source {
+  id         String        @id @default(uuid()) @db.Uuid
+  materialId String        @map("material_id") @db.Uuid
+  sourceType SourceType    @map("source_type")
+  reference  String?
+  label      String?
+  metadata   Json?
+  createdAt  DateTime      @default(now()) @map("created_at")
+  material   StudyMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([materialId, sourceType])
+  @@map("sources")
+}
+
+model AcademicOwner {
+  id          String          @id @default(uuid()) @db.Uuid
+  externalId  String          @unique @map("external_id")
+  displayName String?         @map("display_name")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+  courses     Course[]
+  events      AcademicEvent[]
+
+  @@map("academic_owners")
+}
+
+model AcademicPeriod {
+  id         String               @id @default(uuid()) @db.Uuid
+  externalId String               @unique @map("external_id")
+  name       String
+  startsAt   DateTime             @map("starts_at")
+  endsAt     DateTime             @map("ends_at")
+  status     AcademicPeriodStatus
+  createdAt  DateTime             @default(now()) @map("created_at")
+  updatedAt  DateTime             @updatedAt @map("updated_at")
+  courses    Course[]
+  events     AcademicEvent[]
+
+  @@index([status])
+  @@index([startsAt, endsAt])
+  @@map("academic_periods")
+}
+
+model Course {
+  id               String          @id @default(uuid()) @db.Uuid
+  subjectId        String          @map("subject_id")
+  courseOfferingId String?         @map("course_offering_id")
+  name             String
+  section          String?
+  periodId         String          @map("period_id") @db.Uuid
+  ownerId          String          @map("owner_id") @db.Uuid
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+  period           AcademicPeriod  @relation(fields: [periodId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  owner            AcademicOwner   @relation(fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  events           AcademicEvent[]
+
+  @@index([ownerId, periodId])
+  @@index([periodId])
+  @@index([subjectId])
+  @@map("courses")
+}
+
+model AcademicEvent {
+  id          String              @id @default(uuid()) @db.Uuid
+  ownerId     String              @map("owner_id") @db.Uuid
+  periodId    String              @map("period_id") @db.Uuid
+  courseId    String?             @map("course_id") @db.Uuid
+  eventType   AcademicEventType   @map("event_type")
+  title       String
+  description String?
+  startsAt    DateTime            @map("starts_at")
+  endsAt      DateTime            @map("ends_at")
+  location    String?
+  sourceId    String?             @map("source_id") @db.Uuid
+  status      AcademicEventStatus @default(ACTIVE)
+  dedupeKey   String              @map("dedupe_key")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+  owner       AcademicOwner       @relation(fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  period      AcademicPeriod      @relation(fields: [periodId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  course      Course?             @relation(fields: [courseId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  source      AcademicSource?     @relation(fields: [sourceId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@unique([ownerId, periodId, dedupeKey])
+  @@index([ownerId, periodId])
+  @@index([courseId, startsAt])
+  @@index([sourceId])
+  @@index([status])
+  @@map("academic_events")
+}
+
+model InstitutionalResource {
+  id           String                      @id @default(uuid()) @db.Uuid
+  resourceType InstitutionalResourceType   @map("resource_type")
+  name         String
+  location     String?
+  status       InstitutionalResourceStatus @default(ACTIVE)
+  createdAt    DateTime                    @default(now()) @map("created_at")
+  updatedAt    DateTime                    @updatedAt @map("updated_at")
+  availability ResourceAvailability[]
+
+  @@index([resourceType, status])
+  @@index([status])
+  @@map("institutional_resources")
+}
+
+model ResourceAvailability {
+  id                   String                     @id @default(uuid()) @db.Uuid
+  resourceId           String                     @map("resource_id") @db.Uuid
+  dayOfWeek            Int                        @map("day_of_week") @db.SmallInt
+  opensAt              DateTime                   @map("opens_at") @db.Time(0)
+  closesAt             DateTime                   @map("closes_at") @db.Time(0)
+  validFrom            DateTime                   @map("valid_from") @db.Date
+  validUntil           DateTime?                  @map("valid_until") @db.Date
+  extraordinaryWarning Boolean                    @default(false) @map("extraordinary_warning")
+  status               ResourceAvailabilityStatus @default(ACTIVE)
+  sourceId             String?                    @map("source_id") @db.Uuid
+  resource             InstitutionalResource      @relation(fields: [resourceId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  source               AcademicSource?            @relation(fields: [sourceId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@unique([resourceId, dayOfWeek, opensAt, closesAt, validFrom])
+  @@index([resourceId, dayOfWeek])
+  @@index([sourceId])
+  @@index([status])
+  @@map("resource_availability")
+}
+
+model AcademicSource {
+  id             String                 @id @default(uuid()) @db.Uuid
+  sourceType     AcademicSourceType     @map("source_type")
+  documentId     String?                @map("document_id")
+  uploadedBy     String?                @map("uploaded_by")
+  checksum       String?
+  metadata       Json?
+  createdAt      DateTime               @default(now()) @map("created_at")
+  updatedAt      DateTime               @updatedAt @map("updated_at")
+  events         AcademicEvent[]
+  availabilities ResourceAvailability[]
+  operations     ImportOperation[]
+
+  @@index([sourceType])
+  @@index([documentId])
+  @@map("academic_sources")
+}
+
+model ImportOperation {
+  id            String                        @id @default(uuid()) @db.Uuid
+  sourceId      String                        @map("source_id") @db.Uuid
+  operationType AcademicImportOperationType   @map("operation_type")
+  status        AcademicImportOperationStatus @default(QUEUED)
+  errorCode     String?                       @map("error_code")
+  errorMessage  String?                       @map("error_message")
+  createdAt     DateTime                      @default(now()) @map("created_at")
+  startedAt     DateTime?                     @map("started_at")
+  completedAt   DateTime?                     @map("completed_at")
+  source        AcademicSource                @relation(fields: [sourceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([sourceId])
+  @@index([status])
+  @@map("import_operations")
+}

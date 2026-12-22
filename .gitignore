@@ -45,3 +45,11 @@ docs/politicas/*
 !docs/BACKLOG_SYNCNOTES_LINEAR_V0_1.md
 
 .grapify/*
+
+# Flujo personal de implementación con OpenCode
+AGENTS.md
+opencode.json
+docs/execution/ 
+docs/opencode/
+opencode.json
+AGENTS.md
