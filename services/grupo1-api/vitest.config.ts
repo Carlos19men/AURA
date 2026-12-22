@@ -8,6 +8,10 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.spec.ts'],
+    // Las suites de persistencia comparten la base PostgreSQL local y limpian
+    // sus datos; ejecutarlas en paralelo provoca carreras entre suites.
     fileParallelism: false,
+    // Las integraciones PostgreSQL encadenan varias operaciones por prueba.
+    testTimeout: 30000,
   },
 });
