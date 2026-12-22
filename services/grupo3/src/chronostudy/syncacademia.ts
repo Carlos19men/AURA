@@ -11,6 +11,7 @@ import type { Assessment, Schedule } from './planner.js';
 export type Reader = {
   agenda(query: { periodId: string; from: string; to: string }): Promise<unknown>;
   evaluation(id: string): Promise<unknown>;
+  cancel?(): void;
 };
 export type Selection = Omit<Schedule, 'assessments'> & {
   assessments: Pick<Assessment, 'evaluationId' | 'topic' | 'difficulty' | 'mastery'>[];
@@ -118,11 +119,13 @@ export async function readSnapshot(
   if (classes.some((c) => !(Date.parse(c.start) < Date.parse(c.end))))
     throw new Fault(503, 'INVALID_PROVIDER_RESPONSE');
 
-  const exams: ReturnType<typeof fields>[] = [];
-  for (const { evaluationId } of assessments) {
+  const selected = assessments.map(({ evaluationId }) => {
     const matches = data.evaluations.filter((e) => e.evaluationId === evaluationId);
     if (matches.length > 1) throw new Fault(409, 'AMBIGUOUS_ASSESSMENT');
-    const listed = matches[0];
+    return { evaluationId, listed: matches[0] };
+  });
+
+  async function resolveExam({ evaluationId, listed }: (typeof selected)[number]) {
     let exam = listed;
     // Previews can use the agenda. Confirmed submissions recheck each selected ID.
     if (!listed || mode === 'confirm') {
@@ -145,7 +148,19 @@ export async function readSnapshot(
       !(Date.parse(exam.dueAt) > Date.parse(input.asOf))
     )
       throw new Fault(409, 'RECONFIRM_ASSESSMENT');
-    exams.push(fields(exam));
+    return fields(exam);
+  }
+
+  // Keep the request order for the confirmation stamp. Never start another group after a failure.
+  const exams: ReturnType<typeof fields>[] = [];
+  const concurrency = 3;
+  try {
+    for (let i = 0; i < selected.length; i += concurrency) {
+      exams.push(...(await Promise.all(selected.slice(i, i + concurrency).map(resolveExam))));
+    }
+  } catch (error) {
+    reader.cancel?.();
+    throw error;
   }
   requireFresh(oldest, now ?? Date.now());
   // Bind confirmation to scheduling inputs and their versions, never to a transient request ID.

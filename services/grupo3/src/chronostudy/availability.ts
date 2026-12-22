@@ -29,6 +29,26 @@ function union(intervals: readonly Interval[]): Span[] {
   return merged;
 }
 
+// Intersect normalized ranges before applying the minimum study duration. Even a short
+// commitment can split a longer opportunity into two unusable pieces.
+export function intersect(first: readonly Interval[], second: readonly Interval[]): Interval[] {
+  const left = union(first),
+    right = union(second);
+  const result: Interval[] = [];
+  let i = 0,
+    j = 0;
+  while (i < left.length && j < right.length) {
+    const a = left[i]!,
+      b = right[j]!;
+    const start = Math.max(a.start, b.start),
+      end = Math.min(a.end, b.end);
+    if (start < end) result.push(iso({ start, end }));
+    if (a.end <= b.end) i++;
+    if (b.end <= a.end) j++;
+  }
+  return result;
+}
+
 // Treat windows and commitments as half-open intervals on the same UTC timeline.
 export function freeWindows(
   windows: readonly Interval[],

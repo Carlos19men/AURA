@@ -1,8 +1,13 @@
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
-import { refCheckLinks } from '../src/veritas/refcheck.js';
+import { refCheckLinks, refCheckReader, reviewWithRefCheck } from '../src/veritas/refcheck.js';
 import { VeritasReview } from '../src/veritas/review.js';
 import { renderFindings } from '../src/veritas/report.js';
+import { inspectPassage } from '../src/veritas/passage.js';
 import type { Send } from '../src/veritas/providers.js';
 
 const api = JSON.parse(
@@ -199,5 +204,140 @@ it('rejects malformed or incomplete pages and never links a claim containing two
   await expect(run()).rejects.toMatchObject({ status: 409 });
   page.meta.completeness = 'complete';
   citations[0] = doi + ' and 10.5555/other';
+  await expect(run()).rejects.toMatchObject({ status: 409 });
+});
+
+async function linkedDraft() {
+  const context = fixture();
+  const { citations, item, reader, ownerId } = context;
+  const doi = '10.5555/example-spacing';
+  item.matchedRecord.record.doi = doi;
+  item.parsed.doi = doi;
+  citations[0] = 'Private text. https://doi.org/' + doi;
+  const statement = 'El repaso espaciado mejoró el recuerdo un 40 %';
+  const draft = await new VeritasReview().extract(
+    'txt',
+    Buffer.from(statement + ' [7].\nReferencias\n[2] ' + citations[1] + '\n[7] ' + citations[0]),
+  );
+  const message = { DOI: doi, title: ['Study'], type: 'journal-article', 'updated-by': [] };
+  const send = vi.fn<Send>(async () => Response.json({ message }));
+  const analyze = () => reviewWithRefCheck(ownerId, 'selected-draft', draft, reader, send, now);
+  return { ...context, doi, statement, message, send, analyze, draft };
+}
+
+it('reuses only an authorized RefCheck link and checks a passage independently of metadata', async () => {
+  const { draft, statement, doi, send, analyze, consent, item } = await linkedDraft();
+  const report = await analyze();
+  expect(report.citationCount).toBe(2);
+  expect(report.findings).toHaveLength(1);
+  expect(report.partial).toBe(true);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0]![0].pathname).toBe('/works/' + doi);
+  expect(JSON.stringify(send.mock.calls)).not.toMatch(/selected-draft|Private|recuerdo|other/);
+  expect(JSON.stringify(report)).not.toContain(consent.auditId);
+  expect(JSON.stringify(report)).not.toContain(item.referenceId);
+  const source = vi.fn(async () => ({ doi, locator: 'p. 4', text: statement + '.' }));
+  expect(await inspectPassage(draft, report, 0, source)).toEqual({
+    state: 'passage_found',
+    citation: 7,
+    doi,
+    locator: 'p. 4',
+  });
+  expect(renderFindings(report)).toContain('Respaldo sin determinar');
+});
+
+it('makes no metadata request on denial and discards a result if the audit version changes during lookup', async () => {
+  const { reader, header, send, analyze, message } = await linkedDraft();
+  reader.authorize.mockResolvedValueOnce(null);
+  await expect(analyze()).rejects.toMatchObject({ status: 403 });
+  expect(send).not.toHaveBeenCalled();
+  send.mockImplementationOnce(async () => {
+    header.data.version++;
+    return Response.json({ message });
+  });
+  await expect(analyze()).rejects.toMatchObject({ status: 409, code: 'CONFIRM_INDEPENDENT_REVIEW' });
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('interrupts metadata work on revocation without retrying on a second provider', async () => {
+  const { task, send, analyze } = await linkedDraft();
+  send.mockImplementationOnce(async (_url, init) => {
+    task.abort();
+    init.signal!.throwIfAborted();
+    return new Response(null, { status: 404 });
+  });
+  await expect(analyze()).rejects.toMatchObject({ status: 403, code: 'CONFIRM_INDEPENDENT_REVIEW' });
+  expect(send.mock.calls[0]![1].signal?.aborted).toBe(true);
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('uses only the authorized audit and pagination fields over loopback HTTP', async () => {
+  const { ownerId, reader, header, consent, page, citations, doi } = fixture();
+  const key = 'Bearer ' + randomUUID();
+  const calls: string[] = [];
+  const id = (consent.auditId = 'audit/2?x=1');
+  header.data.auditId = id;
+  header.data.summary.total = 2;
+  header.data.summary.byStatus.verified = 2;
+  const second = structuredClone(page);
+  page.data.page.nextCursor = 'next&filter=2/3';
+  const other = second.data.items[0];
+  other.referenceId = 'different';
+  other.position = 2;
+  other.parsed.doi = other.matchedRecord.record.doi = '10.5555/unrelated';
+  const root = '/api/v1/refcheck/auditorias/audit%2F2%3Fx%3D1';
+  const first = root + '/referencias?limit=50';
+  const last = first + '&cursor=next%26filter%3D2%2F3';
+  const provider = createServer((req, res) => {
+    calls.push(req.url!);
+    if (req.method !== 'GET' || req.headers.authorization !== key) return res.writeHead(403).end();
+    const value = req.url === root ? header : req.url === first ? page : req.url === last ? second : null;
+    res.writeHead(value ? 200 : 404, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+  });
+  provider.listen(0, '127.0.0.1');
+  await once(provider, 'listening');
+  try {
+    const origin = 'http://127.0.0.1:' + (provider.address() as AddressInfo).port;
+    const http = refCheckReader(reader.authorize, (path, init) =>
+      fetch(new URL(path, origin), { ...init, headers: { authorization: key } }),
+    );
+    const links = await refCheckLinks(ownerId, 'selected-draft', citations, http, now);
+    expect(links.links.map((link) => link?.doi)).toEqual([doi, undefined]);
+    expect(calls).toEqual([root, first, last, root]);
+    reader.authorize.mockResolvedValueOnce(null);
+    await expect(refCheckLinks(ownerId, 'selected-draft', citations, http, now)).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(calls).toHaveLength(4);
+  } finally {
+    provider.closeAllConnections();
+    await new Promise<void>((resolve) => provider.close(() => resolve()));
+  }
+});
+
+it('stops a slow RefCheck body at three seconds and never follows redirects or reads invalid identifiers', async () => {
+  vi.useFakeTimers({ now });
+  try {
+    const { reader, ownerId, citations, consent } = fixture();
+    const get = vi.fn(async (_path: string, _init: RequestInit) => new Response(new ReadableStream()));
+    const run = () => refCheckLinks(ownerId, 'draft', citations, refCheckReader(reader.authorize, get), now);
+    const pending = expect(run()).rejects.toMatchObject({ status: 503, code: 'CONFIRM_INDEPENDENT_REVIEW' });
+    await vi.advanceTimersByTimeAsync(3000);
+    await pending;
+    const init = get.mock.calls[0]![1];
+    expect(init).toMatchObject({ method: 'GET', redirect: 'error', cache: 'no-store' });
+    expect(init.signal?.aborted).toBe(true);
+    expect(init.body).toBeUndefined();
+    consent.auditId = '..';
+    await expect(run()).rejects.toMatchObject({ status: 409 });
+    expect(get).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('treats a DOI as repeated when it also appears in a multi-work citation', async () => {
+  const { run, citations, doi } = fixture();
+  citations[1] = 'Also see 10.5555/other and https://doi.org/' + doi.toUpperCase();
   await expect(run()).rejects.toMatchObject({ status: 409 });
 });

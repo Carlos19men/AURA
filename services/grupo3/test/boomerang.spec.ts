@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { previewTutoring, type Tutoring } from '../src/chronostudy/boomerang.js';
+import { previewTutoring, type Tutoring, type ReadTutoring } from '../src/chronostudy/boomerang.js';
 import { StudyPlanner, type Schedule } from '../src/chronostudy/planner.js';
 
 const now = Date.parse('2027-01-11T06:00:00-04:00');
@@ -27,7 +27,12 @@ it.each(['scheduled', 'confirmed'] as const)(
     const copy = structuredClone(schedule);
     const read = vi.fn(async () => tutor(state));
     const result = await previewTutoring('student', schedule, read, now);
-    expect(read).toHaveBeenCalledExactlyOnceWith('student', 'boomerang:read', { from: at(2), to: at(6) });
+    expect(read).toHaveBeenCalledExactlyOnceWith(
+      'student',
+      'boomerang:read',
+      { from: at(2), to: at(6) },
+      expect.any(AbortSignal),
+    );
     expect(result.study).toEqual([slot(2, 3), slot(4, 6)]);
     expect(result.suggestions).toEqual([slot(2, 3), slot(4, 5.5)]);
     expect(schedule).toEqual(copy);
@@ -84,5 +89,79 @@ it('checks the start against the current date in Caracas and allows exactly 14 d
   await expect(previewTutoring('student', selected, read, now)).resolves.toHaveProperty('study');
   const yesterday = { ...schedule, windows: [slot(-7, 1)] };
   await expect(previewTutoring('student', yesterday, read, now)).rejects.toMatchObject({ status: 422 });
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+it('projects only occupied time inside the chosen windows for student confirmation', async () => {
+  const input = { ...schedule, windows: [slot(2, 4), slot(5, 6)] };
+  const read = async (): Promise<Tutoring> => ({
+    windows: [],
+    sessions: [slot(3.25, 5.5), slot(3.5, 5.5), slot(7, 9)].map((interval) => ({
+      state: 'scheduled',
+      interval,
+    })),
+  });
+  const { busy, study } = await previewTutoring('student', input, read, now);
+  expect(busy).toEqual([slot(3, 4), slot(5, 5.5)]);
+  const plan = new StudyPlanner().create({ ...input, busy }, now);
+  expect(plan.free).toEqual(study);
+  expect(plan.free).toEqual([slot(2, 3), slot(5.5, 6)]);
+  expect(input.busy).toEqual([slot(3, 3.5)]);
+});
+
+it('keeps a fully occupied day as an explicit partial plan', async () => {
+  const preview = await previewTutoring(
+    'student',
+    schedule,
+    async () => ({
+      windows: [],
+      sessions: [{ state: 'confirmed', interval: slot(1, 10) }],
+    }),
+    now,
+  );
+  const plan = new StudyPlanner().create({ ...schedule, busy: preview.busy }, now);
+  expect(plan.sessions).toEqual([]);
+  expect(plan.effort[0]?.unscheduledMinutes).toBe(80);
+});
+
+it('does not suggest study time when a tutoring response is inconsistent', async () => {
+  const broken = tutor('confirmed');
+  broken.sessions[0]!.interval = slot(5, 4);
+  await expect(previewTutoring('student', schedule, async () => broken, now)).rejects.toMatchObject({
+    status: 503,
+  });
+});
+
+it('interrupts an unresponsive availability read after five seconds and leaves the personal schedule intact', async () => {
+  vi.useFakeTimers({ now });
+  try {
+    const read = vi.fn<ReadTutoring>(() => new Promise<Tutoring>(() => {}));
+    const check = expect(previewTutoring('student', schedule, read, now)).rejects.toMatchObject({
+      status: 503,
+      code: 'MANUAL_ENTRY_AVAILABLE',
+    });
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(read.mock.calls[0]![3].aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await check;
+    expect(read.mock.calls[0]![3].aborted).toBe(true);
+    expect(schedule.busy).toEqual([slot(3, 3.5)]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('rejects tutoring results when access is withdrawn during a read', async () => {
+  const task = new AbortController();
+  const read = vi.fn(async () => {
+    task.abort();
+    return tutor('confirmed');
+  });
+  await expect(previewTutoring('student', schedule, read, now, task.signal)).rejects.toMatchObject({
+    status: 403,
+  });
+  await expect(previewTutoring('student', schedule, read, now, task.signal)).rejects.toMatchObject({
+    status: 403,
+  });
   expect(read).toHaveBeenCalledTimes(1);
 });

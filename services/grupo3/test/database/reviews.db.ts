@@ -261,3 +261,25 @@ it('does not query metadata or recreate results if access is revoked during retr
   expect(send).not.toHaveBeenCalled();
   expect(await server.db.review.count({ where: { id: operationId } })).toBe(0);
 });
+
+it('blocks a cancelled review and checks the session again on status and downloads', async () => {
+  const grant = server.approve('veritas_audit', body);
+  server.cancel(grant);
+  await submit(body, grant).expect(403);
+  const where = { ownerId: server.ownerId };
+  expect(await server.db.review.count({ where })).toBe(0);
+  expect(await server.db.receipt.count({ where })).toBe(0);
+  expect(send).not.toHaveBeenCalled();
+  const { operationId, statusUrl } = (await submit().expect(202)).body.data;
+  expect(await queue.run(operationId)).toBe(true);
+  for (const path of [
+    statusUrl,
+    ...['report', 'apa7', 'ieee'].map((style) => statusUrl + '/exportaciones/' + style),
+  ]) {
+    await get(path, server.expired).expect(401);
+    await get(path, server.other).expect(404);
+    await get(path).expect(200);
+  }
+  expect(await server.db.review.count({ where })).toBe(1);
+  expect(await server.db.receipt.count({ where })).toBe(1);
+});

@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import { expect, it, onTestFinished, vi } from 'vitest';
+import { previewTutoring, type Tutoring } from '../../src/chronostudy/boomerang.js';
 import { academicReader, type AcademicGet } from '../../src/chronostudy/academic-reader.js';
 import { StudyPlanner, type Plan, type Schedule } from '../../src/chronostudy/planner.js';
 import { ChangeTracker } from '../../src/chronostudy/syncacademia.js';
@@ -330,4 +331,47 @@ it('returns one plan for concurrent copies of the same linked submission', async
   ]);
   expect(results[0].body.data).toEqual(results[1].body.data);
   expect(await count()).toBe(1);
+});
+
+it('combines a G1 class with confirmed tutoring and releases the time only in a new approved plan', async () => {
+  const { server, schedule, at, create, preview, count, http, query } = await setup();
+  const { ownerId, approve } = server;
+  const session = {
+    state: 'confirmed' as Tutoring['sessions'][number]['state'],
+    interval: { start: at(4), end: at(6) },
+    tutor: 'Private tutor',
+  };
+  const read = vi.fn(async () => ({ windows: [], sessions: [session] }));
+  const select = async () => ({ ...schedule, busy: (await previewTutoring(ownerId, schedule, read)).busy });
+  const initial = await select();
+  const grant = approve('chronostudy_create', initial, '', undefined, await preview(initial));
+  expect(await count()).toBe(0);
+  const parent: Plan = (await create(initial, grant).expect(201)).body.data;
+  expect(parent.free).toEqual([{ start: at(2), end: at(2.5) }]);
+  expect(parent.effort[0]?.unscheduledMinutes).toBe(50);
+  expect(parent.sessions.map((s) => s.interval)).toEqual(parent.free);
+  const row = await server.db.studyPlan.findUniqueOrThrow({ where: { id: parent.planId } });
+  expect(JSON.stringify(row)).not.toMatch(/Private tutor|confirmed|Private name/);
+  expect(row.schedule).toMatchObject({ busy: [{ start: at(3), end: at(5) }] });
+
+  session.state = 'cancelled';
+  const refreshed = await select();
+  expect(refreshed).toEqual(schedule);
+  await create(refreshed, grant).expect(403);
+  expect(await count()).toBe(1);
+  const change = { schedule: refreshed, missedSessionIds: [] };
+  const next = approve('chronostudy_revise', change, parent.planId, undefined, await preview(refreshed));
+  const child: Plan = (
+    await http
+      .post(base + '/' + parent.planId + '/reajustes')
+      .set(next)
+      .send(change)
+      .expect(201)
+  ).body.data;
+  expect(child.free).toEqual([...parent.free, { start: at(4), end: at(5) }]);
+  expect(child.effort[0]?.unscheduledMinutes).toBe(0);
+  expect(child.sessions.some((s) => s.interval.start >= at(4))).toBe(true);
+  expect((await query(parent.planId).expect(200)).body.data).toEqual(parent);
+  expect(await count()).toBe(2);
+  expect(read).toHaveBeenCalledTimes(2);
 });

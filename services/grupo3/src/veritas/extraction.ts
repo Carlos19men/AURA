@@ -4,6 +4,7 @@ import mammoth from 'mammoth';
 export type Extraction = {
   claims: string[];
   citations: string[];
+  citationNumbers?: number[];
   warnings: string[];
   partial: boolean;
 };
@@ -73,7 +74,7 @@ async function readDraft(format: string, bytes: Buffer) {
 }
 
 const heading = /^(?:referencias(?: bibliográficas)?|bibliografía|references|bibliography)\s*:?$/iu;
-const numbered = /^(?:\[\d+\]|\d+[.)])\s+/;
+const numbered = /^(?:\[(\d+)\]|(\d+)[.)])\s+/;
 const inline = /\(([^()\n]{1,160},\s*(?:19|20)\d{2}[a-z]?)\)|\[\d+(?:\s*[,–-]\s*\d+)*\]/giu;
 const segmenter = new Intl.Segmenter('es', { granularity: 'sentence' });
 
@@ -93,10 +94,14 @@ export async function extractDraft(format: string, bytes: Buffer): Promise<Extra
   let uncertain = draft.uncertain;
 
   const citations: string[] = [];
+  const citationNumbers: number[] = [];
   if (references.length && numbered.test(references[0]!)) {
     for (const line of references) {
-      if (numbered.test(line)) citations.push(line.replace(numbered, ''));
-      else citations[citations.length - 1] += ' ' + line;
+      const label = numbered.exec(line);
+      if (label) {
+        citationNumbers.push(Number(label[1] ?? label[2]));
+        citations.push(line.slice(label[0].length));
+      } else citations[citations.length - 1] += ' ' + line;
     }
   } else if (references.length) {
     // Unnumbered entries may wrap across lines. Require a manual check.
@@ -121,5 +126,11 @@ export async function extractDraft(format: string, bytes: Buffer): Promise<Extra
     claims.push(sentence);
   }
   if (uncertain) warnings.push('CHECK_EXTRACTION');
-  return { claims, citations, warnings, partial: uncertain || warnings.includes('CLAIM_LIMIT') };
+  return {
+    claims,
+    citations,
+    citationNumbers,
+    warnings,
+    partial: uncertain || warnings.includes('CLAIM_LIMIT'),
+  };
 }

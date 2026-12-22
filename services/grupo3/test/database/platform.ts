@@ -15,7 +15,8 @@ export async function testServer(options?: {
   academicRead?: boolean;
 }) {
   const ownerId: string = randomUUID(),
-    other: string = randomUUID();
+    other: string = randomUUID(),
+    expired: string = randomUUID();
   const db = openTestDatabase();
   const approvals = new Map<string, Confirmation>();
   const revoked = new Set<string>();
@@ -26,10 +27,10 @@ export async function testServer(options?: {
       return () => {};
     },
     async verify(token) {
-      if (![ownerId, other].includes(token)) return null;
+      if (![ownerId, other, expired].includes(token)) return null;
       return {
-        ownerId: token,
-        expiresAt: Date.now() + 60_000,
+        ownerId: token === expired ? ownerId : token,
+        expiresAt: token === expired ? Date.now() - 1 : Date.now() + 60_000,
         revoked: revoked.has(token),
         scopes: [
           ...(options?.academicRead ? ['syncacademia:read'] : []),
@@ -71,6 +72,9 @@ export async function testServer(options?: {
     approvals.set(id, { ownerId, operation, body, target, academicStamp, expiresAt: Date.now() + 60_000 });
     return { Authorization: ownerId, 'Idempotency-Key': key, 'X-Confirmation-Id': id };
   }
+  function cancel(headers: ReturnType<typeof approve>) {
+    approvals.delete(headers['X-Confirmation-Id']);
+  }
   async function revoke(id: string) {
     revoked.add(id);
     await purge(id);
@@ -83,5 +87,5 @@ export async function testServer(options?: {
     await app.close();
     await db.$disconnect();
   }
-  return { db, app, documents: options?.documents, ownerId, other, approve, revoke, close };
+  return { db, app, documents: options?.documents, ownerId, other, expired, approve, cancel, revoke, close };
 }

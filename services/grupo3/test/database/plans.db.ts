@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import ICAL from 'ical.js';
 import { contract } from '../../src/contracts.js';
@@ -147,4 +147,102 @@ it('keeps a revision separate, rejects foreign sessions and exports the selected
       plan.sessions.map((s) => s.interval.start),
     );
   }
+});
+
+it('preserves a missed session and reports the shortfall at the 30-assessment limit', async () => {
+  const slot = (day: number) => ({
+    start: '2032-01-0' + day + 'T08:30:00-04:00',
+    end: '2032-01-0' + day + 'T10:00:00-04:00',
+  });
+  const schedule = {
+    ...body,
+    assessments: Array.from({ length: 30 }, (_, index) => ({
+      ...body.assessments[0]!,
+      evaluationId: 'e' + index,
+    })),
+  };
+  const initial = await create(schedule).expect(201);
+  const parent: Plan = initial.body.data;
+  const path = base + '/' + parent.planId;
+  const missed = parent.sessions[0]!;
+  const minutes = ({ interval }: Plan['sessions'][number]) =>
+    (Date.parse(interval.end) - Date.parse(interval.start)) / 60000;
+  expect(minutes(missed)).toBe(40);
+
+  // The first session was missed and the second one was completed before the revision.
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(slot(5).end) + 60000);
+  try {
+    const change = {
+      schedule: {
+        ...schedule,
+        windows: [slot(5), slot(6)],
+        busy: [{ start: '2032-01-06T09:10:00-04:00', end: '2032-01-06T09:20:00-04:00' }],
+      },
+      missedSessionIds: [missed.sessionId],
+    };
+    const headers = server.approve('chronostudy_revise', change, parent.planId);
+    const revise = () =>
+      api()
+        .post(path + '/reajustes')
+        .set(headers)
+        .send(change)
+        .expect(201);
+    const reply = await revise();
+    const child: Plan = reply.body.data;
+    expect(child.planId).not.toBe(parent.planId);
+    expect(child.effort[0]).toMatchObject({
+      evaluationId: missed.evaluationId,
+      estimatedMinutes: 40,
+      unscheduledMinutes: 0,
+    });
+    expect(child.sessions.map((s) => s.evaluationId)).toContain(missed.evaluationId);
+    for (const [response, day, outstanding] of [
+      [initial, 5, 2320],
+      [reply, 6, 2280],
+    ] as const) {
+      const plan: Plan = response.body.data;
+      expect(valid(plan)).toBe(true);
+      expect(response.body.meta).toMatchObject({ completeness: 'partial', missingFields: ['sessions'] });
+      expect(response.body.meta.warnings.join(' ')).toContain('sin asignar');
+      expect(plan.effort).toHaveLength(30);
+      expect(plan.effort.reduce((sum, e) => sum + e.unscheduledMinutes, 0)).toBe(outstanding);
+      expect(plan.sessions.map(minutes)).toEqual([40, 40]);
+      const [first, second] = plan.sessions.map((s) => s.interval);
+      expect(Date.parse(first!.start)).toBe(Date.parse(slot(day).start));
+      expect(Date.parse(second!.start) - Date.parse(first!.end)).toBe(10 * 60000);
+      expect(Date.parse(second!.end)).toBe(Date.parse(slot(day).end));
+      expect(Date.parse(second!.end)).toBeLessThan(Date.parse(schedule.assessments[0]!.dueAt));
+    }
+    expect((await revise()).body.data).toEqual(child);
+    expect((await get(path).expect(200)).body.data).toEqual(parent);
+    expect(await server.db.studyPlan.count({ where: { ownerId: server.ownerId } })).toBe(2);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it('keeps plans and downloads private across cancellation, session expiry and account changes', async () => {
+  const grant = server.approve('chronostudy_create', body);
+  server.cancel(grant);
+  await create(body, grant).expect(403);
+  const where = { ownerId: server.ownerId };
+  expect(await server.db.studyPlan.count({ where })).toBe(0);
+  expect(await server.db.receipt.count({ where })).toBe(0);
+  const parent: Plan = (await create().expect(201)).body.data;
+  const path = base + '/' + parent.planId;
+  const change = { schedule: body, missedSessionIds: [] };
+  const revision = server.approve('chronostudy_revise', change, parent.planId);
+  server.cancel(revision);
+  await api()
+    .post(path + '/reajustes')
+    .set(revision)
+    .send(change)
+    .expect(403);
+  for (const url of [path, path + '/calendario']) {
+    await get(url, server.expired).expect(401);
+    await get(url, server.other).expect(404);
+    await get(url).expect(200);
+  }
+  expect(await server.db.studyPlan.count({ where })).toBe(1);
+  expect(await server.db.receipt.count({ where })).toBe(1);
 });

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
-import { linkedAvailability, ChangeTracker } from '../src/chronostudy/syncacademia.js';
+import { academicReader, type AcademicGet } from '../src/chronostudy/academic-reader.js';
+import { linkedAvailability, ChangeTracker, readSnapshot } from '../src/chronostudy/syncacademia.js';
 import { StudyPlanner, type Schedule } from '../src/chronostudy/planner.js';
 import { Fault } from '../src/shared/http.js';
 
@@ -360,4 +361,90 @@ it('avoids returning an oversized list if G1 splits a long study window', async 
     status: 422,
     code: 'TOO_MANY_FREE_WINDOWS',
   });
+});
+
+it.each([
+  [2900, 1200, 2200],
+  [2999, 2999, 2999],
+])(
+  'fits an agenda and three slow details in the write budget without reordering assessments, case %#',
+  async (a, b, c) => {
+    vi.useFakeTimers({ now });
+    try {
+      const { agenda, exam } = sample();
+      const calls: Array<[string, number]> = [];
+      const delays = new Map([
+        ['a', a],
+        ['b', b],
+        ['c', c],
+      ]);
+      const read: AcademicGet = async (path) => {
+        const id = path.includes('/agenda?') ? 'agenda' : path.split('/').pop()!;
+        calls.push([id, Date.now() - now]);
+        await new Promise((resolve) => setTimeout(resolve, delays.get(id) ?? a));
+        return Response.json(
+          id === 'agenda' ? agenda : { ...exam, data: { ...exam.data, evaluationId: id } },
+        );
+      };
+      const work = readSnapshot(selection(['a', 'b', 'c']), academicReader(read)).then(
+        (s) => ({ ids: s.exams.map((e) => e.evaluationId), elapsed: Date.now() - now }),
+        (e) => ({ code: e.code }),
+      );
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(await work).toEqual({ ids: ['a', 'b', 'c'], elapsed: a * 2 });
+      expect(calls).toEqual([
+        ['agenda', 0],
+        ['a', a],
+        ['b', a],
+        ['c', a],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('limits simultaneous reads and cancels outstanding details when permission is denied', async () => {
+  const { agenda } = sample();
+  const ids: string[] = [];
+  const signals: AbortSignal[] = [];
+  const reader = academicReader(async (path, init) => {
+    if (path.includes('/agenda?')) return Response.json(agenda);
+    const id = path.split('/').pop()!;
+    ids.push(id);
+    if (id === 'a') return new Response(null, { status: 403 });
+    signals.push(init.signal!);
+    return new Promise(() => {});
+  });
+  await expect(readSnapshot(selection(['a', 'b', 'c', 'd']), reader, now)).rejects.toMatchObject({
+    status: 403,
+  });
+  expect(ids).toEqual(['a', 'b', 'c']);
+  expect(signals.map((s) => s.aborted)).toEqual([true, true]);
+});
+
+it('bounds larger batches by eight seconds including all prior reads', async () => {
+  vi.useFakeTimers({ now });
+  try {
+    const { agenda, exam } = sample();
+    const transport = vi.fn<AcademicGet>(async (path) => {
+      await new Promise((resolve) => setTimeout(resolve, 2900));
+      const id = path.split('/').pop()!;
+      return Response.json(
+        path.includes('/agenda?') ? agenda : { ...exam, data: { ...exam.data, evaluationId: id } },
+      );
+    });
+    const check = expect(
+      readSnapshot(selection(['a', 'b', 'c', 'd']), academicReader(transport)),
+    ).rejects.toMatchObject({ status: 503, code: 'MANUAL_ENTRY_AVAILABLE' });
+    await vi.advanceTimersByTimeAsync(7999);
+    expect(transport).toHaveBeenCalledTimes(5);
+    const last = transport.mock.calls.at(-1)![1].signal!;
+    expect(last.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await check;
+    expect(last.aborted).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });

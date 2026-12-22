@@ -1,8 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { validator } from '../contracts.js';
 import { Fault } from '../shared/http.js';
-import { keyFromCitation } from './documents.js';
-import { normalizeDoi } from './providers.js';
+import { readJson, validPathId, type ScopedGet } from '../shared/provider-read.js';
+import { uniqueCitationDois } from './documents.js';
+import type { Extraction } from './extraction.js';
+import { VeritasReview } from './review.js';
+import { normalizeDoi, type Send } from './providers.js';
 
 // Simulation of an AURA adapter. Only AURA can bind a completed audit to this student and draft.
 type Consent = {
@@ -51,6 +54,23 @@ const validAudit = result<Audit>('');
 const validPage = result<Page>('/referencias');
 const stop = (status: number) => new Fault(status, 'CONFIRM_INDEPENDENT_REVIEW');
 
+// Only a simulated platform supplies a consent resolver and an owner-scoped HTTP transport.
+export function refCheckReader(authorize: Reader['authorize'], get: ScopedGet): Reader {
+  const failure = (status: number) => stop([401, 403].includes(status) ? 403 : 503);
+  const root = (id: string) => '/api/v1/refcheck/auditorias/' + encodeURIComponent(id);
+  return {
+    authorize,
+    audit(id, signal) {
+      return readJson(get, root(id), signal, failure);
+    },
+    references(id, { limit, cursor }, signal) {
+      const query = new URLSearchParams({ limit: String(limit) });
+      if (cursor) query.set('cursor', cursor);
+      return readJson(get, root(id) + '/referencias?' + query, signal, failure);
+    },
+  };
+}
+
 function doi(raw?: string | null) {
   try {
     return raw ? normalizeDoi(raw) : null;
@@ -59,13 +79,8 @@ function doi(raw?: string | null) {
   }
 }
 function match(citations: readonly string[], items: Reference[]) {
-  const ids = citations.map((citation) => {
-    if (citation.match(/\b10\.\d{4,9}\//gi)?.length !== 1) return null;
-    const key = keyFromCitation(citation);
-    return key && 'doi' in key ? doi(key.doi) : null;
-  });
-  return ids.map((id) => {
-    if (!id || ids.indexOf(id) !== ids.lastIndexOf(id)) return null;
+  return uniqueCitationDois(citations).map((id) => {
+    if (!id) return null;
     const matches = items.filter((r) => doi(r.matchedRecord?.record.doi) === id || doi(r.parsed.doi) === id);
     const item = matches[0];
     if (
@@ -91,7 +106,7 @@ function match(citations: readonly string[], items: Reference[]) {
   });
 }
 
-export async function refCheckLinks(
+async function readAudit(
   ownerId: string,
   documentId: string,
   citations: readonly string[],
@@ -107,7 +122,13 @@ export async function refCheckLinks(
   let expiresAt = Infinity;
   const check = () => {
     if (signal.aborted || !(grant.expiresAt > (now ?? Date.now()))) throw stop(403);
-    if (!grant.completed || !auditId.trim() || !(expiresAt > (now ?? Date.now()))) throw stop(409);
+    if (
+      !grant.completed ||
+      !validPathId(auditId) ||
+      auditId.length > 128 ||
+      !(expiresAt > (now ?? Date.now()))
+    )
+      throw stop(409);
   };
   async function read(fn: () => Promise<unknown>) {
     check();
@@ -166,5 +187,39 @@ export async function refCheckLinks(
     throw stop(409);
   const links = match(citations, refs);
   if (!links.some(Boolean)) throw stop(409);
-  return { auditId, version, links };
+  async function recheck() {
+    if ((await header()) !== total) throw stop(409);
+  }
+  return { result: { auditId, version, links }, signal, check, recheck };
+}
+
+// The preview exposes only the minimal handoff, never the authorization or the full records.
+export async function refCheckLinks(...args: Parameters<typeof readAudit>) {
+  return (await readAudit(...args)).result;
+}
+
+// Local opt-in path. A change or withdrawal during metadata lookup invalidates the whole result.
+export async function reviewWithRefCheck(
+  ownerId: string,
+  documentId: string,
+  draft: Extraction,
+  reader: Reader,
+  send: Send,
+  now?: number,
+) {
+  const { result, signal, check, recheck } = await readAudit(
+    ownerId,
+    documentId,
+    draft.citations,
+    reader,
+    now,
+  );
+  const keys = result.links.map((link) => link && { doi: link.doi });
+  const authorized: Send = (url, init) => {
+    check();
+    return send(url, { ...init, signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal });
+  };
+  const review = await new VeritasReview().analyze(draft, keys, authorized).finally(check);
+  await recheck();
+  return review;
 }
