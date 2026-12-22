@@ -32,6 +32,17 @@ export class Database extends PrismaClient implements OnModuleDestroy {
     ]);
   }
 
+  // A committed retry must not depend on the availability of an external provider.
+  // once() still serializes concurrent writes and rechecks the digest in the transaction.
+  async replayId({ ownerId, operation, key, digest }: Write) {
+    const prior = await this.receipt.findUnique({
+      where: { ownerId_operation_key: { ownerId, operation, key } },
+    });
+    if (!prior || prior.expiresAt.getTime() <= Date.now()) return null;
+    if (prior.digest !== digest) throw new Fault(409, 'IDEMPOTENCY_CONFLICT');
+    return prior.resourceId;
+  }
+
   async once<T>(
     intent: Write,
     create: (tx: Transaction, id: string) => Promise<T>,

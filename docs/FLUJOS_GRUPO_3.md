@@ -96,6 +96,6 @@ Abra el archivo HTML en el navegador. El menú **Flujos de interacción** lleva 
 - **Decisión informada.** Los datos y el efecto de crear un plan, reajustarlo o iniciar una revisión se ven antes de confirmar. Consultar y descargar no repiten la autorización.
 - **Control.** Es posible volver sin aplicar un cambio, recuperar el plan anterior y corregir un dato inválido. Una revisión en curso mantiene su identidad al salir del chat y volver.
 - **Legibilidad.** Los seis momentos se pueden recorrer con teclado. La consulta del plan funciona en móvil y escritorio. El informe se puede consultar desde un navegador de escritorio. El estado se expresa con texto además de color.
-- **Alcance.** Los bocetos simulan respuestas. No implementan identificación, almacenamiento, análisis científico ni llamadas a proveedores. La reutilización de RefCheck sigue pendiente de acuerdo y no forma parte del recorrido activo.
+- **Alcance.** Los bocetos simulan respuestas. No implementan identificación, almacenamiento, análisis científico ni llamadas a proveedores. La reutilización opcional de RefCheck queda fuera de estos bocetos.
 
 [Requerimientos](REQUERIMIENTOS_GRUPO_3.md) · [Arquitectura y acuerdos](ARQUITECTURA_GRUPO_3.md) · [ChronoStudy](../contracts/grupo3/CHRONOSTUDY.md) · [VeritasAcademia](../contracts/grupo3/VERITAS.md)

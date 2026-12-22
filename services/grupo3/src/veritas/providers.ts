@@ -17,7 +17,7 @@ export type Work = {
   pages: string;
 };
 
-function normalizeDoi(value: string) {
+export function normalizeDoi(value: string) {
   const doi = value
     .trim()
     .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')

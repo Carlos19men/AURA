@@ -119,7 +119,13 @@ it.each(['event_01', 'event_02', 'event_04'])(
   'requires verified mapping and ignores duplicate and older %s notices',
   (name) => {
     const event = { ...events[name].examples[0].payload, resourceVersion: 2 };
-    const known = { ownerId: 'student', resourceId: event.resourceId, type: event.type };
+    const known = {
+      ownerId: 'student',
+      periodId: 'term',
+      evaluationId: 'e1',
+      resourceId: event.resourceId,
+      type: event.type,
+    };
     const tracker = new ChangeTracker();
     expect(tracker.invalidates(event, null, now)).toBe(false);
     expect(tracker.invalidates(event, { ...known, resourceId: 'wrong' }, now)).toBe(false);
@@ -144,9 +150,214 @@ it('does not request data for expired input or accept unsigned resource hints as
   });
   expect(reader.agenda).not.toHaveBeenCalled();
   const event = events.event_02.examples[0].payload;
-  const known = { ownerId: 'student', resourceId: event.resourceId, type: event.type };
+  const known = {
+    ownerId: 'student',
+    periodId: 'term',
+    evaluationId: 'e1',
+    resourceId: event.resourceId,
+    type: event.type,
+  };
   const tracker = new ChangeTracker();
   expect(tracker.invalidates({ ...event, producer: 'unverified' }, known, now)).toBe(false);
   expect(tracker.invalidates({ ...event, schemaVersion: 2 }, known, now)).toBe(false);
   expect(tracker.invalidates(event, known, now)).toBe(true);
+});
+
+const planner = new StudyPlanner();
+const selection = (ids: string[]) => ({
+  ...schedule,
+  assessments: ids.map((evaluationId) => ({ evaluationId, topic: 'Topic', difficulty: 3, mastery: 2 })),
+});
+
+it('previews original decimal and zero weights without scheduling an unknown weight', async () => {
+  const { reader, agenda, exam } = sample();
+  agenda.data.evaluations = [12.5, 0, null].map((weightPercent, index) => ({
+    ...exam.data,
+    evaluationId: 'e' + index,
+    weightPercent,
+  }));
+  const before = structuredClone(agenda);
+  const input = selection(['e0', 'e1', 'e2']);
+  const result = await planner.previewLinked(input, reader, new Map(), now);
+  expect(result.plan?.effort.map((item) => item.estimatedMinutes)).toEqual([60, 25]);
+  expect(result.weights).toEqual([
+    { evaluationId: 'e0', official: 12.5, effective: 12.5 },
+    { evaluationId: 'e1', official: 0, effective: 0 },
+    { evaluationId: 'e2', official: null, effective: null },
+  ]);
+  expect(result.pending).toEqual(['e2']);
+  expect(result.plan?.sessions.some((s) => s.evaluationId === 'e2')).toBe(false);
+  expect(reader.evaluation).not.toHaveBeenCalled();
+  expect(agenda).toEqual(before);
+});
+
+it('keeps a personal estimate separate and produces no plan when all weights are missing', async () => {
+  const { reader, agenda, exam } = sample();
+  agenda.data.evaluations = [{ ...exam.data, weightPercent: null }];
+  const id = exam.data.evaluationId;
+  const input = selection([id]);
+  const empty = await planner.previewLinked(input, reader, new Map(), now);
+  expect(empty.plan).toBeNull();
+  expect(empty.pending).toEqual([id]);
+  const estimated = await planner.previewLinked(input, reader, new Map([[id, 12.5]]), now);
+  expect(estimated.weights).toEqual([{ evaluationId: id, official: null, effective: 12.5 }]);
+  expect(estimated.plan?.effort[0]?.estimatedMinutes).toBe(60);
+  expect(agenda.data.evaluations[0].weightPercent).toBeNull();
+  agenda.data.evaluations[0].weightPercent = 0;
+  const zero = await planner.previewLinked(input, reader, new Map([[id, 65]]), now);
+  expect(zero.weights[0]).toEqual({ evaluationId: id, official: 0, effective: 0 });
+  expect(zero.plan?.effort[0]?.estimatedMinutes).toBe(25);
+});
+
+it.each([-1, 100.1, Number.NaN, Infinity])('rejects invalid personal weight %s', async (value) => {
+  const { reader, exam } = sample();
+  exam.data.weightPercent = null;
+  await expect(
+    planner.previewLinked(
+      selection([exam.data.evaluationId]),
+      reader,
+      new Map([[exam.data.evaluationId, value]]),
+      now,
+    ),
+  ).rejects.toMatchObject({ status: 422 });
+});
+
+it('reads missing evaluations only and stops if the agenda is ambiguous or the identity mismatches', async () => {
+  const { reader, agenda, exam } = sample();
+  agenda.data.evaluations = [{ ...exam.data, evaluationId: 'inline' }];
+  const input = selection(['inline', exam.data.evaluationId]);
+  const preview = await planner.previewLinked(input, reader, new Map(), now);
+  expect(preview.plan?.effort).toHaveLength(2);
+  expect(reader.evaluation).toHaveBeenCalledExactlyOnceWith(exam.data.evaluationId);
+  agenda.data.evaluations.push(agenda.data.evaluations[0]);
+  await expect(planner.previewLinked(input, reader, new Map(), now)).rejects.toMatchObject({ status: 409 });
+  agenda.data.evaluations.pop();
+  exam.data.evaluationId = 'unrelated';
+  await expect(planner.previewLinked(input, reader, new Map(), now)).rejects.toMatchObject({ status: 409 });
+});
+
+it('binds a preview to academic versions and class times without including fresh request IDs', async () => {
+  const { reader, agenda, exam } = sample();
+  const input = selection([exam.data.evaluationId]);
+  const run = async () => (await planner.previewLinked(input, reader, new Map(), now)).stamp;
+  const initial = await run();
+  expect(initial).toBeTruthy();
+  agenda.meta.requestId = 'updated';
+  expect(await run()).toBe(initial);
+  exam.data.version++;
+  const changed = await run();
+  expect(changed).not.toBe(initial);
+  agenda.data.classes[0].endAt = at(4.25);
+  expect(await run()).not.toBe(changed);
+});
+
+it('rechecks the detail on submission and rejects inconsistent agenda and detail versions', async () => {
+  const { reader, agenda, exam } = sample();
+  agenda.data.evaluations = [{ ...exam.data, version: exam.data.version + 1 }];
+  await expect(linkedAvailability(schedule, reader, now)).rejects.toMatchObject({ status: 409 });
+  expect(reader.evaluation).toHaveBeenCalledExactlyOnceWith(exam.data.evaluationId);
+});
+
+it.each(['event_01', 'event_04'])(
+  'scopes a %s notice to a mapped student and period until re-read',
+  (name) => {
+    const tracker = new ChangeTracker();
+    const event = events[name].examples[0].payload;
+    const mapping = { ownerId: 'student', periodId: 'term', resourceId: event.resourceId, type: event.type };
+    const snapshot = { generatedAt: now - 10, exams: [] };
+    expect(tracker.invalidates(event, mapping, now)).toBe(true);
+    expect(tracker.stale('student', 'term', snapshot)).toBe(true);
+    expect(tracker.stale('other', 'term', snapshot)).toBe(false);
+    expect(tracker.stale('student', 'other', snapshot)).toBe(false);
+    expect(tracker.stale('student', 'term', undefined)).toBe(false);
+    expect(tracker.stale('student', 'term', { ...snapshot, generatedAt: now + 10 })).toBe(false);
+  },
+);
+
+it('marks only an explicitly mapped, older assessment version as stale', () => {
+  const tracker = new ChangeTracker();
+  const event = { ...events.event_02.examples[0].payload, resourceVersion: 2 };
+  const mapping = {
+    ownerId: 'student',
+    periodId: 'term',
+    evaluationId: 'e1',
+    resourceId: event.resourceId,
+    type: event.type,
+  };
+  const snapshot = (evaluationId: string, version: number) => ({
+    generatedAt: now - 1,
+    exams: [{ evaluationId, version }],
+  });
+  expect(tracker.invalidates(event, mapping, now)).toBe(true);
+  expect(tracker.stale('student', 'term', snapshot('e1', 1))).toBe(true);
+  expect(tracker.stale('student', 'term', snapshot('e1', 2))).toBe(false);
+  expect(tracker.stale('student', 'term', snapshot('e2', 1))).toBe(false);
+  expect(tracker.stale('student', 'other', snapshot('e1', 1))).toBe(false);
+});
+
+it('does not consume a notice until both the period and assessment are verified', () => {
+  const tracker = new ChangeTracker();
+  const event = events.event_02.examples[0].payload;
+  const mapping = {
+    ownerId: 'student',
+    periodId: 'term',
+    evaluationId: 'e1',
+    resourceId: event.resourceId,
+    type: event.type,
+  };
+  expect(tracker.invalidates(event, { ...mapping, periodId: '' }, now)).toBe(false);
+  expect(tracker.invalidates(event, { ...mapping, evaluationId: undefined }, now)).toBe(false);
+  expect(tracker.invalidates(event, mapping, now)).toBe(true);
+});
+
+it('keeps a confirmation across a reordered list and equivalent UTC timestamps', async () => {
+  const { reader, agenda, exam } = sample();
+  agenda.data.classes.push({ ...agenda.data.classes[0], classId: 'another' });
+  const run = async () =>
+    (await planner.previewLinked(selection([exam.data.evaluationId]), reader, new Map(), now)).stamp;
+  const before = await run();
+  agenda.data.classes.reverse();
+  agenda.data.classes[0].startAt = '2026-12-06T12:30:00-04:00';
+  exam.data.dueAt = new Date(exam.data.dueAt).toISOString();
+  expect(await run()).toBe(before);
+});
+
+it('rejects ambiguous path IDs before disclosing the time range', async () => {
+  const { reader } = sample();
+  await expect(planner.previewLinked(selection(['..']), reader, new Map(), now)).rejects.toMatchObject({
+    status: 422,
+  });
+  expect(reader.agenda).not.toHaveBeenCalled();
+});
+
+it('keeps incomplete or invalid provider responses out of the plan', async () => {
+  const { reader, agenda, exam } = sample();
+  agenda.meta.missingFields = ['classes'];
+  await expect(linkedAvailability(schedule, reader, now)).rejects.toMatchObject({ status: 409 });
+  agenda.meta.missingFields = [];
+  delete exam.data.source;
+  await expect(linkedAvailability(schedule, reader, now)).rejects.toMatchObject({
+    status: 503,
+    code: 'INVALID_PROVIDER_RESPONSE',
+  });
+});
+
+it('avoids returning an oversized list if G1 splits a long study window', async () => {
+  const { reader, agenda, exam } = sample();
+  const input = {
+    ...selection([exam.data.evaluationId]),
+    busy: [],
+    minimumMinutes: 15,
+    windows: [{ start: at(1), end: at(601) }],
+  };
+  agenda.data.classes = Array.from({ length: 1100 }, (_, i) => ({
+    ...agenda.data.classes[0],
+    classId: String(i),
+    startAt: at(1.25 + i / 2),
+    endAt: at(1.5 + i / 2),
+  }));
+  await expect(planner.previewLinked(input, reader, new Map(), now)).rejects.toMatchObject({
+    status: 422,
+    code: 'TOO_MANY_FREE_WINDOWS',
+  });
 });

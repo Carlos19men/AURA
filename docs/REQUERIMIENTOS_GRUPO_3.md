@@ -52,10 +52,10 @@ El estudiante autoriza la revisión de un borrador, consulta el avance y recibe 
 
 Los [diagramas de arquitectura y comunicación](ARQUITECTURA_GRUPO_3.md) muestran cómo se crea un plan, cómo se revisa un borrador y qué conexiones requieren aprobación.
 
-| Equipo | Reparto propuesto | Pendiente de acordar |
+| Equipo | Responsabilidades aceptadas | Pendiente de acordar |
 | --- | --- | --- |
-| Grupo 1 · SyncAcademia | SyncAcademia aporta clases y evaluaciones. ChronoStudy calcula el tiempo libre y organiza el plan. También admite horarios ingresados a mano. | Qué datos se pueden consultar con permiso del estudiante y cómo avisar de cambios. |
-| Grupo 2 · Boomerang | Boomerang busca horarios comunes para tutorías. ChronoStudy organiza el estudio individual. | Si ambos servicios usarán la misma información de disponibilidad y con qué permisos. |
-| Grupo 2 · RefCheck | RefCheck verifica las referencias y prepara la bibliografía. VeritasAcademia contrasta las afirmaciones, revisa los avisos de retiro y sugiere estudios alternativos. | Ratificar el reparto de RF-VA-02 y RF-VA-06 y cómo reutilizar una revisión autorizada. Se conservan ambos requisitos mientras se acuerda la integración. |
+| Grupo 1 · SyncAcademia | SyncAcademia aporta clases y evaluaciones. ChronoStudy calcula el tiempo libre y organiza el plan. También admite horarios ingresados a mano. | Identificadores, permisos, ponderaciones, tiempos de consulta y avisos de cambios. |
+| Grupo 2 · Boomerang | Boomerang busca horarios comunes para tutorías. ChronoStudy organiza el estudio individual. | El Grupo 2 acepta compartir disponibilidad. Falta precisar los permisos, las franjas que se compartirán y cómo informar de una cancelación. |
+| Grupo 2 · RefCheck | RefCheck verifica las referencias, las contrasta con las citas y prepara la bibliografía. VeritasAcademia contrasta las afirmaciones, revisa los avisos de retiro y sugiere estudios alternativos. | El estudiante podrá autorizar la reutilización de una revisión previa. Falta acordar cómo comprobar su vigencia y cómo presentar la bibliografía. Se conservan RF-VA-02 y RF-VA-06 en el modo independiente. |
 
 Los límites de tiempo y los formatos de esta propuesta proceden de las fichas de [ChronoStudy](../contracts/grupo3/CHRONOSTUDY.md) y [VeritasAcademia](../contracts/grupo3/VERITAS.md). Quedan sujetos a revisión.

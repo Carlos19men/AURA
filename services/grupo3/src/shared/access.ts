@@ -10,6 +10,7 @@ export type Confirmation = {
   operation: string;
   target: string;
   body: unknown;
+  academicStamp?: string;
   expiresAt: number;
 };
 const permission = {
@@ -45,6 +46,7 @@ function digest(input: unknown) {
 
 @Injectable()
 export class Access {
+  private readonly revocationHandlers = new Set<(ownerId: string) => void>();
   private readonly active = new Map<AbortController, string>();
   private readonly requests = new Map<string, number[]>();
 
@@ -55,13 +57,19 @@ export class Access {
     return () => this.active.delete(task);
   }
 
+  onRevocation(handler: (ownerId: string) => void) {
+    this.revocationHandlers.add(handler);
+    return () => this.revocationHandlers.delete(handler);
+  }
+
   revoke(ownerId: string) {
     for (const [task, owner] of this.active) {
       if (owner === ownerId) task.abort(new Fault(403, 'ACCESS_REVOKED'));
     }
+    for (const clear of this.revocationHandlers) clear(ownerId);
   }
 
-  async read(headers: IncomingHttpHeaders, scope: string) {
+  private async session(headers: IncomingHttpHeaders, scope: string) {
     const session = headers.authorization ? await this.platform.verify(headers.authorization) : null;
     const now = Date.now();
     if (!session?.ownerId || !(session.expiresAt > now)) throw new Fault(401, 'INVALID_DELEGATION');
@@ -73,11 +81,16 @@ export class Access {
     const recent = (this.requests.get(bucket) ?? []).filter((t) => t > now - 60_000);
     if (recent.length >= 30) throw new Fault(429, 'TOO_MANY_REQUESTS');
     this.requests.set(bucket, [...recent, now]);
-    return session.ownerId;
+    return session;
+  }
+
+  async read(headers: IncomingHttpHeaders, scope: string) {
+    return (await this.session(headers, scope)).ownerId;
   }
 
   async write(headers: IncomingHttpHeaders, operation: keyof typeof permission, body: unknown, target = '') {
-    const ownerId = await this.read(headers, permission[operation]);
+    const session = await this.session(headers, permission[operation]);
+    const { ownerId } = session;
     const key = headers['idempotency-key'],
       id = headers['x-confirmation-id'];
     if (
@@ -100,6 +113,16 @@ export class Access {
     ) {
       throw new Fault(403, 'INVALID_CONFIRMATION');
     }
-    return { ownerId, operation, key, requestId: randomUUID(), digest: digest({ id, target, body }) };
+    const { academicStamp } = grant;
+    return {
+      ownerId,
+      operation,
+      key,
+      requestId: randomUUID(),
+      digest: digest({ id, target, body, academicStamp }),
+      academicStamp,
+      scopes: session.scopes,
+      expiresAt: Math.min(session.expiresAt, grant.expiresAt),
+    };
   }
 }

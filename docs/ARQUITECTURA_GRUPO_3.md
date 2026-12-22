@@ -210,20 +210,20 @@ Para la primera entrega se propone **una aplicación en TypeScript con dos módu
 | Plataforma | Cómo verificar identidad y confirmación, cómo leer el archivo temporal y qué direcciones usar en cada entorno. |
 | Grupo 1 y plataforma | Identificadores compartidos, permisos de acceso a la sección y entrega de eventos. La tecnología de mensajería sigue abierta. |
 | Grupo 1 | Acordar cómo representar el peso de cada evaluación y cuánto tiempo se puede dedicar a las consultas de agenda y evaluaciones. |
-| Grupo 2 | Ratificar el reparto bibliográfico evaluado en la sección 8 y decidir si Boomerang compartirá disponibilidad con ChronoStudy. No hay llamadas acordadas con estos servicios. |
+| Grupo 2 | [A-03 y A-04](../services/grupo3/README.md#group-2-coordination) · Permisos, vigencia, exportación bibliográfica y cancelaciones de tutorías. |
 
 No se ha definido una conexión directa con el Grupo 4.
 
 ### Dos casos para revisar con SyncAcademia
 
-1. **Un parcial vale 12,5 %.** SyncAcademia admite `12.5` en `weightPercent`. ChronoStudy exige un entero de 1 a 100. Se propone aceptar porcentajes decimales positivos hasta 100 sin redondearlos, pedir el dato si falta y distinguir una actividad de peso cero de una sin peso conocido. El tratamiento del cero requiere acuerdo.
-2. **Un plan incluye tres evaluaciones.** La agenda y las tres consultas de detalle podrían consumir hasta 12 segundos si se ejecutan en serie, a 3 segundos por llamada. ChronoStudy prevé 10 segundos para crear o reajustar el plan. Se propone probar las consultas de detalle en paralelo con un límite común de tiempo. Son plazos contractuales propuestos, todavía sin mediciones reales.
+1. **Un parcial vale 12,5 %.** SyncAcademia admite `12.5` en `weightPercent`. ChronoStudy exige un entero de 1 a 100. Se propone aceptar porcentajes decimales positivos hasta 100 sin redondearlos, pedir el dato si falta y distinguir una actividad de peso cero de una sin peso conocido. La [simulación](../services/grupo3/README.md#syncacademia-simulation) conserva el cero y los decimales en la vista previa. La regla definitiva requiere acuerdo.
+2. **Un plan incluye tres evaluaciones.** La agenda y las tres consultas de detalle podrían consumir hasta 12 segundos si se ejecutan en serie, a 3 segundos por llamada. ChronoStudy prevé 10 segundos para crear o reajustar el plan. La simulación limita el conjunto de consultas a 8 segundos. Faltan mediciones y un acuerdo con el Grupo 1.
 
 Las fichas de [ChronoStudy](../contracts/grupo3/CHRONOSTUDY.md) y [VeritasAcademia](../contracts/grupo3/VERITAS.md) detallan los permisos y límites. La [política de integración](politicas/contratos-y-servicios.md) exige revisar los acuerdos con cada proveedor y consumidor antes de activar las conexiones.
 
 ## 8. RefCheck y VeritasAcademia
 
-**Recomendación.** Permitir que el estudiante reutilice una revisión bibliográfica terminada. Los [casos de uso E10 y E11](https://github.com/Carlos19men/AURA/blob/f68e8a6f50be15e78c0eac6930b0345da126d5b7/docs/CASOS_DE_USO_Y_SERVICIOS.md) proponen que RefCheck identifique las obras y prepare la bibliografía, y que VeritasAcademia contraste las afirmaciones y revise las advertencias sobre las fuentes. El reparto requiere ratificación.
+**Acuerdo con el Grupo 2 (22 de diciembre de 2026).** El estudiante podrá autorizar la reutilización de una revisión bibliográfica terminada. Ambos servicios seguirán funcionando por separado. Los [casos de uso E10 y E11](https://github.com/Carlos19men/AURA/blob/f68e8a6f50be15e78c0eac6930b0345da126d5b7/docs/CASOS_DE_USO_Y_SERVICIOS.md) proponen que RefCheck identifique las obras y prepare la bibliografía, y que VeritasAcademia contraste las afirmaciones y revise las advertencias sobre las fuentes.
 
 | Alternativa | Evaluación |
 | --- | --- |
@@ -244,4 +244,4 @@ En un ejemplo del [contrato de RefCheck](https://github.com/Carlos19men/AURA/blo
 
 Para afirmar que un estudio respalda una cifra, VeritasAcademia tendría que vincular la afirmación con una cita y un pasaje comprobable del estudio. Sin ese pasaje, el respaldo queda sin determinar.
 
-**Límite actual.** La entrada `Draft` de [VeritasAcademia](../contracts/grupo3/veritas.openapi.json) admite únicamente `documentId` y `format`. La salida separa las afirmaciones (`claims`) de los hallazgos (`findings`) sin relacionarlos. La propuesta requiere acordar ambos cambios con el Grupo 2 y la plataforma. Los contratos 0.1.0 y los diagramas anteriores conservan el recorrido independiente.
+**Límite actual.** La entrada `Draft` de [VeritasAcademia](../contracts/grupo3/veritas.openapi.json) admite únicamente `documentId` y `format`. La salida separa las afirmaciones (`claims`) de los hallazgos (`findings`) sin relacionarlos. La propuesta requiere acordar ambos cambios con el Grupo 2 y la plataforma. Los contratos vigentes y los diagramas anteriores conservan el recorrido independiente.

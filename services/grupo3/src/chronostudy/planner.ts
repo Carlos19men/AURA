@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { contract } from '../contracts.js';
+import { Fault } from '../shared/http.js';
+import {
+  validSchedule,
+  readSnapshot,
+  checkSnapshot,
+  type AcademicSnapshot,
+  type Reader,
+  type Selection,
+} from './syncacademia.js';
 import { freeWindows, iso, type Interval } from './availability.js';
 import { allocate, estimateMinutes, minute } from './allocation.js';
 
@@ -33,15 +41,46 @@ export type Plan = {
   effort: Effort[];
   sessions: Session[];
 };
-const validate = contract<Schedule>('chronostudy', 'Schedule');
 
 @Injectable()
 export class StudyPlanner {
-  create(schedule: Schedule, now = Date.now()): Plan {
-    return this.build(schedule, now, new Map());
+  // Exploratory calculations accept G1 weights. No public request, plan ID or write is produced.
+  async previewLinked(
+    input: Selection,
+    reader: Reader,
+    estimates: ReadonlyMap<string, number> = new Map(),
+    now?: number,
+  ) {
+    const snapshot = await readSnapshot(input, reader, now, 'preview');
+    const assessments: Assessment[] = [];
+    const pending: string[] = [];
+    const weights = snapshot.exams.map(({ evaluationId, dueAt, weightPercent: official }, index) => {
+      const effective = official ?? estimates.get(evaluationId) ?? null;
+      if (effective === null) pending.push(evaluationId);
+      else {
+        if (!Number.isFinite(effective) || effective < 0 || effective > 100)
+          throw new Fault(422, 'INVALID_PERSONAL_WEIGHT');
+        assessments.push({ ...input.assessments[index]!, dueAt, weightPercent: effective });
+      }
+      return { evaluationId, official, effective };
+    });
+    const plan = assessments.length
+      ? this.allocateSchedule({ ...input, assessments }, now ?? Date.now(), new Map(), snapshot.classes)
+      : null;
+    return { stamp: snapshot.stamp, weights, pending, plan };
   }
 
-  revise(parent: Plan, change: Revision, now = Date.now(), prior?: Schedule): Plan {
+  create(schedule: Schedule, now = Date.now(), snapshot?: AcademicSnapshot): Plan {
+    return this.build(schedule, now, new Map(), snapshot);
+  }
+
+  revise(
+    parent: Plan,
+    change: Revision,
+    now = Date.now(),
+    prior?: Schedule,
+    snapshot?: AcademicSnapshot,
+  ): Plan {
     const missed = new Set(change.missedSessionIds);
     const work = new Map<string, { done: number; missed: number }>();
     // A revision stores outstanding work. Carry forward credit from earlier versions.
@@ -67,20 +106,41 @@ export class StudyPlanner {
       work.set(key, state);
     }
     if (missed.size) throw new RangeError('Unknown missed session');
-    return this.build(change.schedule, now, work);
+    return this.build(change.schedule, now, work, snapshot);
   }
 
-  private build(schedule: Schedule, now: number, work: Map<string, { done: number; missed: number }>): Plan {
-    if (!validate(schedule) || !schedule.periodId.trim() || !Number.isFinite(now)) {
+  private build(
+    schedule: Schedule,
+    now: number,
+    work: Map<string, { done: number; missed: number }>,
+    snapshot?: AcademicSnapshot,
+  ): Plan {
+    if (!validSchedule(schedule) || !schedule.periodId.trim() || !Number.isFinite(now)) {
       throw new RangeError('Invalid study schedule');
     }
-    if (schedule.source !== 'manual')
-      throw new Error('Linked schedules require a verified provider snapshot');
+    if (schedule.source === 'syncacademia') {
+      if (!snapshot) throw new Error('Linked schedules require a verified provider snapshot');
+      checkSnapshot(schedule, snapshot, now);
+    } else if (snapshot) throw new RangeError('Manual schedules cannot use an academic snapshot');
+    return {
+      planId: randomUUID(),
+      expiresAt: new Date(now + 30 * 1440 * minute).toISOString(),
+      ...this.allocateSchedule(schedule, now, work, snapshot?.classes ?? []),
+    };
+  }
+
+  private allocateSchedule(
+    schedule: Schedule,
+    now: number,
+    work: Map<string, { done: number; missed: number }>,
+    classes: Interval[],
+  ) {
     const { windows, busy, assessments, minimumMinutes: minimum } = schedule;
     if (new Set(assessments.map((a) => a.evaluationId)).size !== assessments.length) {
       throw new RangeError('Duplicate assessment');
     }
-    const free = freeWindows(windows, busy, minimum, now);
+    const free = freeWindows(windows, [...busy, ...classes], minimum, now);
+    if (free.length > 1100) throw new Fault(422, 'TOO_MANY_FREE_WINDOWS');
     let remaining = free.map((slot) => ({ start: Date.parse(slot.start), end: Date.parse(slot.end) }));
     const sessions: Session[] = [];
     const effort: Effort[] = [];
@@ -104,12 +164,6 @@ export class StudyPlanner {
       effort.push({ evaluationId, estimatedMinutes, unscheduledMinutes: result.pending });
     }
     sessions.sort((a, b) => Date.parse(a.interval.start) - Date.parse(b.interval.start));
-    return {
-      planId: randomUUID(),
-      expiresAt: new Date(now + 30 * 1440 * minute).toISOString(),
-      free,
-      effort,
-      sessions,
-    };
+    return { free, effort, sessions };
   }
 }
