@@ -18,8 +18,8 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { vi } from 'vitest';
 import { AppModule } from '../app.module.js';
-import { SyncnotesImportWorker } from './import-worker.service.js';
-import { PrismaService } from './prisma.service.js';
+import { SyncnotesImportWorker } from './infrastructure/import-worker.service.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
 
 interface E2eOwner {
   id: string;

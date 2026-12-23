@@ -14,15 +14,15 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { vi } from 'vitest';
 import { AppModule } from '../app.module.js';
-import { SyncnotesImportWorker } from './import-worker.service.js';
-import { PrismaService } from './prisma.service.js';
+import { SyncnotesImportWorker } from './infrastructure/import-worker.service.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
 import {
   MILLISECONDS_PER_DAY,
   MILLISECONDS_PER_HOUR,
   SYNCNOTES_CLOCK,
   type SyncnotesClock,
-} from './syncnotes.config.js';
-import { SyncnotesRetentionCleanupService } from './syncnotes-retention-cleanup.service.js';
+} from './infrastructure/syncnotes.config.js';
+import { SyncnotesRetentionCleanupService } from './infrastructure/syncnotes-retention-cleanup.service.js';
 
 class MutableE2eClock implements SyncnotesClock {
   constructor(private current: Date) {}

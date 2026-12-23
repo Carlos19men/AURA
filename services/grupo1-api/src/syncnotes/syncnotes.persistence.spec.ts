@@ -1,4 +1,4 @@
-import { PrismaService } from './prisma.service.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
 
 const databaseSuite = process.env.DATABASE_URL ? describe : describe.skip;
 

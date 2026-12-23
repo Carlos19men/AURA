@@ -10,7 +10,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { vi } from 'vitest';
-import { SyncnotesDomainEventPublisherService } from './domain-event-publisher.service.js';
+import { SyncnotesDomainEventPublisherService } from './infrastructure/domain-event-publisher.service.js';
 import {
   SYNCNOTES_ASYNCAPI_VERSION,
   SYNCNOTES_DOMAIN_EVENT_PUBLISHER,
@@ -25,7 +25,7 @@ import {
   type SyncnotesDomainEventPublisher,
   type SyncnotesDomainEventTransport,
   type SyncnotesEventTransportDispatchContext,
-} from './domain-events.types.js';
+} from './domain/domain-events.types.js';
 import {
   SyncnotesEventDeduplicator,
   buildMaterialAudienceUpdatedEvent,
@@ -36,24 +36,24 @@ import {
   extractCorrelationIdFromHeaders,
   resolveSyncnotesCorrelationId,
   validateSyncnotesDomainEventEnvelope,
-} from './domain-events.utils.js';
+} from './domain/domain-events.utils.js';
 import {
   SYNCNOTES_IMPORT_JOB_EXECUTOR,
   SyncnotesImportWorker,
   SyncnotesProcessingError,
   type SyncnotesImportJobExecutor,
-} from './import-worker.service.js';
-import { PdfExtractionService } from './pdf-extraction.service.js';
-import { XlsxExtractionService } from './xlsx-extraction.service.js';
-import { ContentNormalizationService } from './content-normalization.service.js';
-import { PrismaService } from './prisma.service.js';
+} from './infrastructure/import-worker.service.js';
+import { PdfExtractionService } from './application/pdf-extraction.service.js';
+import { XlsxExtractionService } from './application/xlsx-extraction.service.js';
+import { ContentNormalizationService } from './application/content-normalization.service.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
 import {
   MILLISECONDS_PER_HOUR,
   SYNCNOTES_CLOCK,
   type SyncnotesClock,
-} from './syncnotes.config.js';
+} from './infrastructure/syncnotes.config.js';
 import { SyncnotesModule } from './syncnotes.module.js';
-import { SyncnotesService } from './syncnotes.service.js';
+import { SyncnotesService } from './application/syncnotes.service.js';
 
 const OWNER_UUID = '00000000-0000-4000-8000-000000000101';
 const MATERIAL_UUID = '00000000-0000-4000-8000-000000000201';

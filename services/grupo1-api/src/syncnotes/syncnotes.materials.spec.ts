@@ -10,10 +10,10 @@ import {
   SourceType,
 } from '@prisma/client';
 import request from 'supertest';
-import { SYNCNOTES_ACTOR_IDENTITY_RESOLVER } from './material-access.types.js';
-import type { SyncnotesActorIdentityResolver } from './material-access.types.js';
-import { PrismaService } from './prisma.service.js';
-import { SyncnotesImportWorker } from './import-worker.service.js';
+import { SYNCNOTES_ACTOR_IDENTITY_RESOLVER } from './domain/material-access.types.js';
+import type { SyncnotesActorIdentityResolver } from './domain/material-access.types.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
+import { SyncnotesImportWorker } from './infrastructure/import-worker.service.js';
 import { SyncnotesModule } from './syncnotes.module.js';
 
 interface StoredOwner {

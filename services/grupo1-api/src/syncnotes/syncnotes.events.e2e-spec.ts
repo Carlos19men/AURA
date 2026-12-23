@@ -14,16 +14,16 @@ import {
   type SyncnotesDomainEventEnvelope,
   type SyncnotesDomainEventTransport,
   type SyncnotesEventTransportDispatchContext,
-} from './domain-events.types.js';
+} from './domain/domain-events.types.js';
 import {
   computeDeterministicSyncnotesEventId,
   containsProhibitedEventContent,
   validateSyncnotesDomainEventEnvelope,
-} from './domain-events.utils.js';
-import { SyncnotesDomainEventPublisherService } from './domain-event-publisher.service.js';
-import { SyncnotesImportWorker } from './import-worker.service.js';
-import { PrismaService } from './prisma.service.js';
-import { SYNCNOTES_CLOCK, type SyncnotesClock } from './syncnotes.config.js';
+} from './domain/domain-events.utils.js';
+import { SyncnotesDomainEventPublisherService } from './infrastructure/domain-event-publisher.service.js';
+import { SyncnotesImportWorker } from './infrastructure/import-worker.service.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
+import { SYNCNOTES_CLOCK, type SyncnotesClock } from './infrastructure/syncnotes.config.js';
 
 class MutableE2eClock implements SyncnotesClock {
   constructor(private current: Date) {}

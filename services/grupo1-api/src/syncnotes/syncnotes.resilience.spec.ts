@@ -24,13 +24,13 @@ import {
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { vi } from 'vitest';
-import { validateImportMaterialInput } from './import-validation.js';
+import { validateImportMaterialInput } from './domain/import-validation.js';
 import {
   SyncnotesImportJobExecutor,
   SyncnotesImportWorker,
-} from './import-worker.service.js';
-import { MaterialAccessService } from './material-access.service.js';
-import { PrismaService } from './prisma.service.js';
+} from './infrastructure/import-worker.service.js';
+import { MaterialAccessService } from './application/material-access.service.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
 import {
   DEFAULT_CLEANUP_BATCH_SIZE,
   DEFAULT_FAILED_OPERATION_RETENTION_HOURS,
@@ -52,20 +52,20 @@ import {
   calculateIdempotencyExpiresAt,
   calculateOperationRetentionUntilFromConfig,
   getSyncnotesRuntimeConfig,
-} from './syncnotes.config.js';
+} from './infrastructure/syncnotes.config.js';
 import {
   computeCanonicalImportFingerprint,
   extractCanonicalImportFingerprintFromOperation,
   isOperationIdempotencyWindowActive,
   parseWriteIdempotencyKey,
-} from './syncnotes-idempotency.utils.js';
+} from './domain/syncnotes-idempotency.utils.js';
 import {
   buildSyncnotesProblemDetails,
   rethrowSyncnotesDependencyError,
-} from './syncnotes-problem-details.js';
-import { SyncnotesRetentionCleanupService } from './syncnotes-retention-cleanup.service.js';
+} from './presentation/syncnotes-problem-details.js';
+import { SyncnotesRetentionCleanupService } from './infrastructure/syncnotes-retention-cleanup.service.js';
 import { SyncnotesModule } from './syncnotes.module.js';
-import { SyncnotesService } from './syncnotes.service.js';
+import { SyncnotesService } from './application/syncnotes.service.js';
 
 const MANAGED_ENV_KEYS = [
   'SYNCNOTES_IDEMPOTENCY_WINDOW_HOURS',

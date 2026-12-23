@@ -8,7 +8,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import request from 'supertest';
-import { PrismaService } from './prisma.service.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
 import { SyncnotesModule } from './syncnotes.module.js';
 import {
   SYNCNOTES_IMPORT_JOB_EXECUTOR,
@@ -17,7 +17,7 @@ import {
   SyncnotesImportWorker,
   SyncnotesProcessingError,
   defaultExecuteImportJob,
-} from './import-worker.service.js';
+} from './infrastructure/import-worker.service.js';
 
 interface StoredOwner {
   id: string;

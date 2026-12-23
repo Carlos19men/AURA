@@ -1,27 +1,27 @@
 import { Module } from '@nestjs/common';
-import { SyncnotesController } from './syncnotes.controller.js';
-import { SyncnotesService } from './syncnotes.service.js';
-import { PrismaService } from './prisma.service.js';
+import { SyncnotesController } from './presentation/syncnotes.controller.js';
+import { SyncnotesService } from './application/syncnotes.service.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
 import {
   SYNCNOTES_IMPORT_JOB_EXECUTOR,
   SyncnotesImportWorker,
   defaultExecuteImportJob,
-} from './import-worker.service.js';
-import { PdfExtractionService } from './pdf-extraction.service.js';
-import { SYNCNOTES_PDF_DOCUMENT_READER } from './pdf-extraction.types.js';
-import { XlsxExtractionService } from './xlsx-extraction.service.js';
-import { SYNCNOTES_XLSX_DOCUMENT_READER } from './xlsx-extraction.types.js';
-import { ContentNormalizationService } from './content-normalization.service.js';
-import { MaterialAccessService } from './material-access.service.js';
-import { SYNCNOTES_ACTOR_IDENTITY_RESOLVER } from './material-access.types.js';
-import { SYNCNOTES_CLOCK, SYSTEM_SYNCNOTES_CLOCK } from './syncnotes.config.js';
-import { SyncnotesProblemDetailsFilter } from './syncnotes-problem-details.js';
-import { SyncnotesRetentionCleanupService } from './syncnotes-retention-cleanup.service.js';
-import { SyncnotesDomainEventPublisherService } from './domain-event-publisher.service.js';
+} from './infrastructure/import-worker.service.js';
+import { PdfExtractionService } from './application/pdf-extraction.service.js';
+import { SYNCNOTES_PDF_DOCUMENT_READER } from './domain/pdf-extraction.types.js';
+import { XlsxExtractionService } from './application/xlsx-extraction.service.js';
+import { SYNCNOTES_XLSX_DOCUMENT_READER } from './domain/xlsx-extraction.types.js';
+import { ContentNormalizationService } from './application/content-normalization.service.js';
+import { MaterialAccessService } from './application/material-access.service.js';
+import { SYNCNOTES_ACTOR_IDENTITY_RESOLVER } from './domain/material-access.types.js';
+import { SYNCNOTES_CLOCK, SYSTEM_SYNCNOTES_CLOCK } from './infrastructure/syncnotes.config.js';
+import { SyncnotesProblemDetailsFilter } from './presentation/syncnotes-problem-details.js';
+import { SyncnotesRetentionCleanupService } from './infrastructure/syncnotes-retention-cleanup.service.js';
+import { SyncnotesDomainEventPublisherService } from './infrastructure/domain-event-publisher.service.js';
 import {
   SYNCNOTES_DOMAIN_EVENT_PUBLISHER,
   SYNCNOTES_DOMAIN_EVENT_TRANSPORT,
-} from './domain-events.types.js';
+} from './domain/domain-events.types.js';
 
 @Module({
   controllers: [SyncnotesController],

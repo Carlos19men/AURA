@@ -15,11 +15,11 @@ import {
 } from '@prisma/client';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
-import { SyncnotesImportWorker } from './import-worker.service.js';
-import { MaterialAccessService } from './material-access.service.js';
-import { PrismaService } from './prisma.service.js';
+import { SyncnotesImportWorker } from './infrastructure/import-worker.service.js';
+import { MaterialAccessService } from './application/material-access.service.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
 import { SyncnotesModule } from './syncnotes.module.js';
-import { SyncnotesService } from './syncnotes.service.js';
+import { SyncnotesService } from './application/syncnotes.service.js';
 
 interface StoredOwner {
   id: string;

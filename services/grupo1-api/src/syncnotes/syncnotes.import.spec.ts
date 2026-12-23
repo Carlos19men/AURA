@@ -2,8 +2,8 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
-import { PrismaService } from './prisma.service.js';
-import { SyncnotesImportWorker } from './import-worker.service.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
+import { SyncnotesImportWorker } from './infrastructure/import-worker.service.js';
 import { SyncnotesModule } from './syncnotes.module.js';
 
 const databaseSuite = process.env.DATABASE_URL ? describe : describe.skip;
