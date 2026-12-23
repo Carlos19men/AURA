@@ -25,6 +25,7 @@ import {
   type SyncnotesActorIdentityResolver,
 } from '../domain/material-access.types.js';
 import { PrismaService } from '../infrastructure/prisma.service.js';
+import { NormalizationRepository } from '../infrastructure/persistence/normalization.repository.js';
 import { SyncnotesImportWorker } from '../infrastructure/import-worker.service.js';
 import { SyncnotesModule } from '../syncnotes.module.js';
 
@@ -464,7 +465,7 @@ describe('MaterialAccessService unit tests (SN-10)', () => {
       store.prisma as unknown as PrismaService,
     );
     const normalizationService = new ContentNormalizationService(
-      store.prisma as unknown as PrismaService,
+      new NormalizationRepository(store.prisma as unknown as PrismaService),
       accessService,
     );
 
@@ -530,7 +531,7 @@ describe('MaterialAccessService unit tests (SN-10)', () => {
       store.prisma as unknown as PrismaService,
     );
     const normalizationService = new ContentNormalizationService(
-      store.prisma as unknown as PrismaService,
+      new NormalizationRepository(store.prisma as unknown as PrismaService),
       accessService,
     );
 
@@ -596,7 +597,7 @@ describe('MaterialAccessService unit tests (SN-10)', () => {
       store.prisma as unknown as PrismaService,
     );
     const normalizationService = new ContentNormalizationService(
-      store.prisma as unknown as PrismaService,
+      new NormalizationRepository(store.prisma as unknown as PrismaService),
       accessService,
     );
 
@@ -664,7 +665,7 @@ describe('MaterialAccessService unit tests (SN-10)', () => {
       store.prisma as unknown as PrismaService,
     );
     const normalizationService = new ContentNormalizationService(
-      store.prisma as unknown as PrismaService,
+      new NormalizationRepository(store.prisma as unknown as PrismaService),
       accessService,
     );
 
@@ -728,7 +729,7 @@ describe('MaterialAccessService unit tests (SN-10)', () => {
       store.prisma as unknown as PrismaService,
     );
     const normalizationService = new ContentNormalizationService(
-      store.prisma as unknown as PrismaService,
+      new NormalizationRepository(store.prisma as unknown as PrismaService),
       accessService,
     );
 

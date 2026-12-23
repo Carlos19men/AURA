@@ -16,6 +16,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../infrastructure/prisma.service.js';
+import { NormalizationRepository } from '../infrastructure/persistence/normalization.repository.js';
 import { SyncnotesModule } from '../syncnotes.module.js';
 import { PdfExtractionService } from './pdf-extraction.service.js';
 import { XlsxExtractionService } from './xlsx-extraction.service.js';
@@ -533,7 +534,7 @@ describe('ContentNormalizationService (SN-09)', () => {
     });
 
     const service = new ContentNormalizationService(
-      store.prisma as unknown as PrismaService,
+      new NormalizationRepository(store.prisma as unknown as PrismaService),
     );
 
     const result = await service.normalizeMaterialVersion({
@@ -685,7 +686,7 @@ describe('ContentNormalizationService (SN-09)', () => {
     });
 
     const service = new ContentNormalizationService(
-      store.prisma as unknown as PrismaService,
+      new NormalizationRepository(store.prisma as unknown as PrismaService),
     );
 
     const result = await service.normalizeMaterialVersion({
@@ -758,7 +759,7 @@ describe('ContentNormalizationService (SN-09)', () => {
     });
 
     const service = new ContentNormalizationService(
-      store.prisma as unknown as PrismaService,
+      new NormalizationRepository(store.prisma as unknown as PrismaService),
     );
 
     const first = await service.normalizeMaterialVersion({
@@ -889,7 +890,7 @@ describe('ContentNormalizationService (SN-09)', () => {
     });
 
     const service = new ContentNormalizationService(
-      store.prisma as unknown as PrismaService,
+      new NormalizationRepository(store.prisma as unknown as PrismaService),
     );
 
     const readyNorm = await service.normalizeMaterialVersion({
@@ -974,7 +975,7 @@ describe('ContentNormalizationService (SN-09)', () => {
   it('enforces preconditions (404, 403, 422, 409) strictly', async () => {
     const store = createInMemoryNormalizationStore();
     const service = new ContentNormalizationService(
-      store.prisma as unknown as PrismaService,
+      new NormalizationRepository(store.prisma as unknown as PrismaService),
     );
 
     await expect(

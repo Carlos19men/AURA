@@ -19,17 +19,14 @@ import {
   SyncnotesErrorMessage,
   SyncnotesFormat,
   SyncnotesPipelineStatus,
-  SyncnotesSortOrder,
   UNKNOWN_ERROR_MESSAGE,
 } from '../syncnotes.constants.js';
-import { PrismaService } from '../infrastructure/prisma.service.js';
+import { NormalizationRepository } from '../infrastructure/persistence/normalization.repository.js';
 import { MaterialAccessService } from './material-access.service.js';
-import { calculateOperationRetentionUntil } from '../infrastructure/import-worker.service.js';
 import {
   normalizeExtractedBlocks,
   normalizeExtractionOutput,
 } from '../domain/content-normalizer.js';
-import { INSUFFICIENT_CONTENT_ERROR_CODES } from '../domain/content-normalization.types.js';
 import type {
   ContentNormalizationErrorCode,
   GetNormalizedFragmentsInput,
@@ -61,7 +58,6 @@ import {
   assertMaterialOwnership,
   assertValidMaterialId,
   isUuid,
-  toInputJson,
 } from './extraction/extraction-common.helpers.js';
 import type {
   LoadedMaterialRecord,
@@ -72,7 +68,6 @@ import {
   assertMaterialMatchesExtraction,
   buildAutoNormalizationKey,
   buildNormalizationOptions,
-  findLatestOperationByType,
   isNormalizeBlocksInput,
   isUniqueConstraintError,
   isVersionMarkedNormalized,
@@ -90,6 +85,11 @@ import {
   hydratePersistedFragment,
   mapPersistedNormalizedFragments,
 } from './normalization/normalization-mapping.helpers.js';
+import {
+  buildNormalizedFragmentsView,
+  buildSucceededNormalizationResult,
+  normalizeSourceVersionBlocks,
+} from './normalization/normalization-orchestration.helpers.js';
 
 @Injectable()
 export class ContentNormalizationService {
@@ -99,7 +99,7 @@ export class ContentNormalizationService {
   private readonly eventPublisher: SyncnotesDomainEventPublisher;
 
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly repository: NormalizationRepository,
     @Optional()
     materialAccess?: MaterialAccessService,
     @Optional()
@@ -109,7 +109,8 @@ export class ContentNormalizationService {
     @Inject(SYNCNOTES_CLOCK)
     clock?: SyncnotesClock,
   ) {
-    this.access = materialAccess ?? new MaterialAccessService(this.prisma);
+    this.access =
+      materialAccess ?? new MaterialAccessService(this.repository.prismaService);
     this.clock = clock ?? SYSTEM_SYNCNOTES_CLOCK;
     this.eventPublisher =
       eventPublisher ??
@@ -167,10 +168,9 @@ export class ContentNormalizationService {
       });
     }
 
-    const sourceBlocks = await this.prisma.contentBlock.findMany({
-      where: { versionId: sourceVersion.id },
-      orderBy: { ordinal: SyncnotesSortOrder.ASC },
-    });
+    const sourceBlocks = await this.repository.findContentBlocksByVersion(
+      sourceVersion.id,
+    );
 
     const format = resolveVersionFormat(sourceBlocks, material.sources[0]);
     if (!format) {
@@ -190,41 +190,12 @@ export class ContentNormalizationService {
       documentId,
     );
 
-    let rawNorm: RawContentNormalizationResult;
-    if (sourceVersion.status === MaterialVersionStatus.FAILED) {
-      const extractOp = findLatestOperationByType(
-        sourceVersion.operations,
-        OperationType.EXTRACT,
-      );
-      const upstreamCode =
-        (extractOp?.errorCode as ContentNormalizationErrorCode | null) ??
-        SyncnotesErrorCode.NORMALIZATION_SOURCE_FAILED;
-      const upstreamMessage =
-        extractOp?.errorMessage ??
-        SyncnotesErrorMessage.NORMALIZATION_SOURCE_FAILED;
-      const isInsufficient = INSUFFICIENT_CONTENT_ERROR_CODES.has(upstreamCode);
-
-      rawNorm = normalizeExtractedBlocks({
-        format,
-        blocks: [],
-        options: normalizationOptions,
-        upstreamStatus: isInsufficient
-          ? SyncnotesPipelineStatus.INSUFFICIENT_CONTENT
-          : SyncnotesPipelineStatus.FAILED,
-        upstreamError: {
-          code: upstreamCode,
-          message: upstreamMessage,
-        },
-        upstreamRequiresReview: isInsufficient,
-      });
-    } else {
-      rawNorm = normalizeExtractedBlocks({
-        format,
-        blocks: sourceBlocks,
-        options: normalizationOptions,
-        upstreamStatus: SyncnotesPipelineStatus.EXTRACTED,
-      });
-    }
+    const rawNorm = normalizeSourceVersionBlocks({
+      sourceVersion,
+      sourceBlocks,
+      format,
+      normalizationOptions,
+    });
 
     return this.persistOrDeduplicateNormalization({
       material,
@@ -313,10 +284,9 @@ export class ContentNormalizationService {
     }
 
     const targetVersion = resolveTargetNormalizedVersion(material, input);
-    const blocks = await this.prisma.contentBlock.findMany({
-      where: { versionId: targetVersion.id },
-      orderBy: { ordinal: SyncnotesSortOrder.ASC },
-    });
+    const blocks = await this.repository.findContentBlocksByVersion(
+      targetVersion.id,
+    );
 
     const fallbackFormat = resolveVersionFormat(blocks, material.sources[0]);
     const fragments = blocks.map((block) =>
@@ -328,20 +298,12 @@ export class ContentNormalizationService {
       ),
     );
 
-    const firstLocator = fragments[0]?.sourceLocator;
-    return {
-      materialId: material.id,
-      subjectId: material.subjectId,
-      periodId: material.periodId,
-      versionId: targetVersion.id,
-      versionNumber: targetVersion.versionNumber,
-      versionStatus: targetVersion.status,
-      sourceVersionId: firstLocator?.sourceVersionId ?? null,
-      sourceVersionNumber: firstLocator?.sourceVersionNumber ?? null,
-      format: firstLocator?.format ?? fallbackFormat,
-      checksum: targetVersion.checksum,
+    return buildNormalizedFragmentsView({
+      material,
+      targetVersion,
       fragments,
-    };
+      fallbackFormat,
+    });
   }
 
   private async persistOrDeduplicateNormalization(params: {
@@ -399,13 +361,10 @@ export class ContentNormalizationService {
     }
 
     const nextVersionNumber = (material.versions[0]?.versionNumber ?? 0) + 1;
-    const newVersion = await this.prisma.materialVersion.create({
-      data: {
-        materialId: material.id,
-        versionNumber: nextVersionNumber,
-        status: MaterialVersionStatus.PROCESSING,
-        checksum: rawNorm.normalizationChecksum,
-      },
+    const newVersion = await this.repository.createProcessingVersion({
+      materialId: material.id,
+      versionNumber: nextVersionNumber,
+      checksum: rawNorm.normalizationChecksum,
     });
 
     const createdOpOrResult = await this.createNormalizeOperationOrDeduplicate({
@@ -477,9 +436,10 @@ export class ContentNormalizationService {
     sourceVersionId: string | null,
     sourceVersionNumber: number | null,
   ): Promise<MaterialNormalizationResult | null> {
-    const existingByKey = await this.prisma.processingOperation.findUnique({
-      where: { idempotencyKey: explicitIdempotencyKey },
-    });
+    const existingByKey =
+      await this.repository.findOperationByIdempotencyKey(
+        explicitIdempotencyKey,
+      );
     if (!existingByKey) {
       return null;
     }
@@ -552,9 +512,10 @@ export class ContentNormalizationService {
       return null;
     }
 
-    const existingAutoOp = await this.prisma.processingOperation.findUnique({
-      where: { idempotencyKey: effectiveIdempotencyKey },
-    });
+    const existingAutoOp =
+      await this.repository.findOperationByIdempotencyKey(
+        effectiveIdempotencyKey,
+      );
     if (
       !existingAutoOp ||
       existingAutoOp.materialId !== material.id ||
@@ -563,10 +524,9 @@ export class ContentNormalizationService {
       return null;
     }
 
-    const existingVersion = await this.prisma.materialVersion.findUnique({
-      where: { id: existingAutoOp.versionId },
-      include: { operations: { orderBy: { createdAt: SyncnotesSortOrder.DESC } } },
-    });
+    const existingVersion = await this.repository.findVersionWithOperations(
+      existingAutoOp.versionId,
+    );
     if (!existingVersion) {
       return null;
     }
@@ -592,19 +552,14 @@ export class ContentNormalizationService {
     rawNorm: RawContentNormalizationResult;
     sourceVersionId: string | null;
     sourceVersionNumber: number | null;
-  }): Promise<{ id: string; status: OperationStatus } | MaterialNormalizationResult> {
-    const retentionUntil = calculateOperationRetentionUntil();
+  }): Promise<
+    { id: string; status: OperationStatus } | MaterialNormalizationResult
+  > {
     try {
-      return await this.prisma.processingOperation.create({
-        data: {
-          materialId: params.material.id,
-          versionId: params.newVersionId,
-          operationType: OperationType.NORMALIZE,
-          status: OperationStatus.PROCESSING,
-          idempotencyKey: params.effectiveIdempotencyKey,
-          startedAt: new Date(),
-          retentionUntil,
-        },
+      return await this.repository.createNormalizeOperation({
+        materialId: params.material.id,
+        versionId: params.newVersionId,
+        idempotencyKey: params.effectiveIdempotencyKey,
       });
     } catch (createOpError) {
       await this.safeDeleteEmptyVersion(params.newVersionId);
@@ -615,16 +570,14 @@ export class ContentNormalizationService {
         throw createOpError;
       }
 
-      const winningOp = await this.prisma.processingOperation.findUnique({
-        where: { idempotencyKey: params.effectiveIdempotencyKey },
-      });
+      const winningOp =
+        await this.repository.findOperationByIdempotencyKey(
+          params.effectiveIdempotencyKey,
+        );
       if (winningOp && winningOp.versionId) {
-        const winningVersion = await this.prisma.materialVersion.findUnique({
-          where: { id: winningOp.versionId },
-          include: {
-            operations: { orderBy: { createdAt: SyncnotesSortOrder.DESC } },
-          },
-        });
+        const winningVersion = await this.repository.findVersionWithOperations(
+          winningOp.versionId,
+        );
         if (
           winningVersion &&
           winningOp.materialId === params.material.id &&
@@ -687,36 +640,18 @@ export class ContentNormalizationService {
         documentId,
       });
 
-      const updatedVersion = await this.prisma.materialVersion.update({
-        where: { id: newVersionId },
-        data: {
-          status: MaterialVersionStatus.READY,
-          blocks: {
-            create: enrichedFragments.map((fragment) => ({
-              ordinal: fragment.ordinal,
-              blockType: fragment.blockType,
-              text: fragment.text,
-              sourceLocator: toInputJson(fragment.sourceLocator),
-            })),
-          },
-        },
-        include: {
-          blocks: {
-            orderBy: { ordinal: SyncnotesSortOrder.ASC },
-          },
-        },
-      });
+      const updatedVersion = await this.repository.markVersionReadyWithBlocks(
+        newVersionId,
+        enrichedFragments.map((fragment) => ({
+          ordinal: fragment.ordinal,
+          blockType: fragment.blockType,
+          text: fragment.text,
+          sourceLocator: fragment.sourceLocator,
+        })),
+      );
 
       const completedAt = this.clock.now();
-      await this.prisma.processingOperation.update({
-        where: { id: operationId },
-        data: {
-          status: OperationStatus.SUCCEEDED,
-          completedAt,
-          errorCode: null,
-          errorMessage: null,
-        },
-      });
+      await this.repository.markOperationSucceeded(operationId, completedAt);
 
       await safePublishSyncnotesEvent(
         () =>
@@ -746,31 +681,17 @@ export class ContentNormalizationService {
         },
       );
 
-      return {
-        status: SyncnotesPipelineStatus.NORMALIZED,
-        deduplicated: false,
-        format: rawNorm.format,
-        materialId: material.id,
-        subjectId: material.subjectId,
-        periodId: material.periodId,
+      return buildSucceededNormalizationResult({
+        material,
+        rawNorm,
         versionId: updatedVersion.id,
         versionNumber: updatedVersion.versionNumber,
-        versionStatus: MaterialVersionStatus.READY,
         sourceVersionId,
         sourceVersionNumber,
         operationId,
-        operationStatus: OperationStatus.SUCCEEDED,
         documentId,
-        checksum: rawNorm.normalizationChecksum,
-        documentLanguage: rawNorm.documentLanguage,
-        fragments: persistedFragments,
-        normalizedCharCount: rawNorm.normalizedCharCount,
-        sourceBlockCount: rawNorm.sourceBlockCount,
-        fragmentCount: persistedFragments.length,
-        requiresReview: rawNorm.requiresReview,
-        warnings: rawNorm.warnings,
-        error: null,
-      };
+        persistedFragments,
+      });
     } catch (persistError) {
       const errorMessage = sanitizeNormalizationErrorMessage(
         persistError instanceof Error && persistError.message.trim().length > 0
@@ -806,19 +727,9 @@ export class ContentNormalizationService {
   private async findMaterialAggregate(
     materialId: string,
   ): Promise<LoadedMaterialRecord | null> {
-    return (await this.prisma.studyMaterial.findUnique({
-      where: { id: materialId },
-      include: {
-        owner: { select: { id: true, externalId: true } },
-        sources: { orderBy: { createdAt: SyncnotesSortOrder.ASC }, take: 1 },
-        versions: {
-          orderBy: { versionNumber: SyncnotesSortOrder.DESC },
-          include: {
-            operations: { orderBy: { createdAt: SyncnotesSortOrder.DESC } },
-          },
-        },
-      },
-    })) as LoadedMaterialRecord | null;
+    return (await this.repository.findMaterialAggregate(
+      materialId,
+    )) as LoadedMaterialRecord | null;
   }
 
   private async loadValidatedMaterial(
@@ -921,11 +832,8 @@ export class ContentNormalizationService {
     if (version.status !== MaterialVersionStatus.READY) {
       return false;
     }
-    const sampleBlocks = await this.prisma.contentBlock.findMany({
-      where: { versionId: version.id },
-      orderBy: { ordinal: SyncnotesSortOrder.ASC },
-      take: 1,
-    });
+    const sampleBlocks =
+      await this.repository.findFirstContentBlockByVersion(version.id);
     const first = sampleBlocks[0];
     if (!first) {
       return false;
@@ -950,10 +858,9 @@ export class ContentNormalizationService {
     fallbackDocumentLanguage?: string | null;
     fallbackSourceBlockCount?: number;
   }): Promise<MaterialNormalizationResult> {
-    const blocks = await this.prisma.contentBlock.findMany({
-      where: { versionId: params.version.id },
-      orderBy: { ordinal: SyncnotesSortOrder.ASC },
-    });
+    const blocks = await this.repository.findContentBlocksByVersion(
+      params.version.id,
+    );
     return buildExistingNormalizationResult({ ...params, blocks });
   }
 
@@ -965,19 +872,12 @@ export class ContentNormalizationService {
     clearIdempotencyKey: boolean,
   ): Promise<void> {
     try {
-      await this.prisma.materialVersion.update({
-        where: { id: versionId },
-        data: { status: MaterialVersionStatus.FAILED },
-      });
-      await this.prisma.processingOperation.update({
-        where: { id: operationId },
-        data: {
-          status: OperationStatus.FAILED,
-          completedAt: new Date(),
-          errorCode,
-          errorMessage,
-          ...(clearIdempotencyKey ? { idempotencyKey: null } : {}),
-        },
+      await this.repository.markVersionFailed(versionId);
+      await this.repository.markOperationFailed({
+        operationId,
+        errorCode,
+        errorMessage,
+        clearIdempotencyKey,
       });
     } catch (persistError) {
       this.logger.error(
@@ -992,9 +892,7 @@ export class ContentNormalizationService {
 
   private async safeDeleteEmptyVersion(versionId: string): Promise<void> {
     try {
-      await this.prisma.materialVersion.delete({
-        where: { id: versionId },
-      });
+      await this.repository.deleteVersion(versionId);
     } catch {
       // Best-effort cleanup after concurrent race
     }
