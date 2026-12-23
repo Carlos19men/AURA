@@ -335,10 +335,10 @@ function assertValidAsyncApiMaterialEnvelope(
 }
 
 describe('SyncNotes SN-17 Domain Event Contract, Privacy, Deduplication & Publisher', () => {
-  it('aligns logical channel names and envelope schema with docs/contratos/grupo1/grupo1.asyncapi.json', () => {
+  it('aligns logical channel names and envelope schema with contracts/grupo1/grupo1.asyncapi.json', () => {
     const asyncApiPath = resolve(
       process.cwd(),
-      '../../docs/contratos/grupo1/grupo1.asyncapi.json',
+      '../../contracts/grupo1/grupo1.asyncapi.json',
     );
     const asyncApiDoc = JSON.parse(readFileSync(asyncApiPath, 'utf8')) as {
       asyncapi: string;

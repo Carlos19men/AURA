@@ -1,7 +1,7 @@
 /**
  * Logical SyncNotes domain-event contract (SN-17 / AUR-60).
  *
- * Aligned with `docs/contratos/grupo1/grupo1.asyncapi.json` (AsyncAPI 3.0.0):
+ * Aligned with `contracts/grupo1/grupo1.asyncapi.json` (AsyncAPI 3.0.0):
  * - Transport-independent and broker-free (`x-transport-state: pending`).
  * - Envelopes carry ONLY safe metadata and resource references; document bytes,
  *   private text, full content, tokens, and credentials are strictly prohibited.
