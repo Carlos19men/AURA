@@ -31,14 +31,14 @@ describe('AppController (e2e)', () => {
     await app.init();
   });
 
-  it('/ (GET)', () => {
+  it('should return Hello World! when requesting GET /', () => {
     return request(app.getHttpServer())
       .get('/')
       .expect(200)
       .expect('Hello World!');
   });
 
-  it('/api/v1/syncacademia (GET)', () => {
+  it('should return ok status when requesting GET /api/v1/syncacademia', () => {
     return request(app.getHttpServer())
       .get('/api/v1/syncacademia')
       .expect(200)
@@ -50,7 +50,7 @@ describe('AppController (e2e)', () => {
       });
   });
 
-  it('/docs-json includes the SyncAcademia route and schedule import contract', () => {
+  it('should include SyncAcademia route and schedule import contract when requesting /docs-json', () => {
     return request(app.getHttpServer())
       .get('/docs-json')
       .expect(200)
@@ -72,7 +72,7 @@ describe('AppController (e2e)', () => {
       });
   });
 
-  it('/api/v1/syncnotes (GET)', () => {
+  it('should return ok status when requesting GET /api/v1/syncnotes', () => {
     return request(app.getHttpServer())
       .get('/api/v1/syncnotes')
       .expect(200)
@@ -84,7 +84,7 @@ describe('AppController (e2e)', () => {
       });
   });
 
-  it('/docs-json includes the SyncNotes route', () => {
+  it('should include the SyncNotes route when requesting /docs-json', () => {
     return request(app.getHttpServer())
       .get('/docs-json')
       .expect(200)

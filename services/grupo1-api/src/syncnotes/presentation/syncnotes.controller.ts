@@ -1,0 +1,263 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+  UseFilters,
+} from '@nestjs/common';
+import { ApiExtraModels, ApiTags } from '@nestjs/swagger';
+import { SyncnotesService } from '../application/syncnotes.service.js';
+import { extractCorrelationIdFromHeaders } from '../domain/domain-events.utils.js';
+import {
+  SYNCNOTES_BASE_PATH,
+  SYNCNOTES_SWAGGER_TAG,
+  SyncnotesHeader,
+  SyncnotesParam,
+  SyncnotesRoute,
+} from '../syncnotes.constants.js';
+import {
+  ConsultationAppliedFiltersDto,
+  ConsultationCitationDto,
+  ConsultationRequestDto,
+  ConsultationResponseDto,
+} from './dto/consultation.dto.js';
+import {
+  SyncnotesDomainEventEnvelopeDto,
+  SyncnotesMaterialEventDataDto,
+} from './dto/domain-event.dto.js';
+import {
+  ImportMaterialAcceptedDto,
+  ImportMaterialDto,
+  SyncnotesErrorDto,
+} from './dto/import-material.dto.js';
+import {
+  ListMaterialsQueryDto,
+  ListMaterialsResponseDto,
+  MaterialListItemDto,
+  MaterialSourceSummaryDto,
+} from './dto/list-materials.dto.js';
+import {
+  MaterialContentBlockDto,
+  MaterialContentQueryDto,
+  MaterialContentResponseDto,
+  MaterialDetailQueryDto,
+  MaterialDetailResponseDto,
+  MaterialSourceDetailDto,
+  MaterialVersionSummaryDto,
+} from './dto/material-content.dto.js';
+import {
+  OperationResultRefDto,
+  OperationStatusDto,
+} from './dto/operation-status.dto.js';
+import {
+  MaterialPurgePolicyDto,
+  MaterialRetirementAffectedResourcesDto,
+  RetireMaterialQueryDto,
+  RetireMaterialResponseDto,
+} from './dto/retire-material.dto.js';
+import {
+  SyncnotesProblemDetailsDto,
+  SyncnotesProblemDetailsFilter,
+} from './syncnotes-problem-details.js';
+import {
+  extractScopeHeaders,
+  parseBodyOwnerId,
+  parseOwnerIdQuery,
+  parseQueryOwnerId,
+} from './syncnotes-request.helpers.js';
+import { ApiConsultNotes } from './swagger/syncnotes-consultations.swagger.js';
+import { ApiSyncnotesHealth } from './swagger/syncnotes-health.swagger.js';
+import {
+  ApiGetMaterialContent,
+  ApiGetMaterialDetail,
+} from './swagger/syncnotes-material-detail.swagger.js';
+import { ApiImportMaterial } from './swagger/syncnotes-material-import.swagger.js';
+import { ApiRetireMaterial } from './swagger/syncnotes-material-retire.swagger.js';
+import { ApiListMaterials } from './swagger/syncnotes-materials-list.swagger.js';
+import { ApiGetOperationStatus } from './swagger/syncnotes-operations.swagger.js';
+
+/** HTTP controller exposing SyncNotes material management and consultations. */
+@ApiTags(SYNCNOTES_SWAGGER_TAG)
+@ApiExtraModels(
+  OperationStatusDto,
+  OperationResultRefDto,
+  SyncnotesErrorDto,
+  SyncnotesProblemDetailsDto,
+  ListMaterialsResponseDto,
+  MaterialListItemDto,
+  MaterialSourceSummaryDto,
+  MaterialDetailResponseDto,
+  MaterialContentResponseDto,
+  MaterialVersionSummaryDto,
+  MaterialSourceDetailDto,
+  MaterialContentBlockDto,
+  ConsultationRequestDto,
+  ConsultationAppliedFiltersDto,
+  ConsultationCitationDto,
+  ConsultationResponseDto,
+  RetireMaterialResponseDto,
+  MaterialPurgePolicyDto,
+  MaterialRetirementAffectedResourcesDto,
+  SyncnotesDomainEventEnvelopeDto,
+  SyncnotesMaterialEventDataDto,
+)
+@UseFilters(SyncnotesProblemDetailsFilter)
+@Controller(SYNCNOTES_BASE_PATH)
+export class SyncnotesController {
+  constructor(private readonly syncnotesService: SyncnotesService) {}
+
+  /** Returns the operational health status of the SyncNotes module. */
+  @Get()
+  @ApiSyncnotesHealth()
+  getHealth() {
+    return this.syncnotesService.getHealth();
+  }
+
+  /** Lists authorized study materials with AND filters and cursor pagination. */
+  @Get(SyncnotesRoute.MATERIALS)
+  @ApiListMaterials()
+  async listMaterials(
+    @Query() query: ListMaterialsQueryDto,
+    @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
+    @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
+    @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
+  ): Promise<ListMaterialsResponseDto> {
+    return this.syncnotesService.listMaterials(query, {
+      queryActorId: parseQueryOwnerId(query),
+      headerActorId: ownerIdHeader,
+      scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
+    });
+  }
+
+  /** Answers extractive questions over authorized study note blocks. */
+  @Post(SyncnotesRoute.CONSULTATIONS)
+  @HttpCode(HttpStatus.OK)
+  @ApiConsultNotes()
+  async consultNotes(
+    @Body() dto: ConsultationRequestDto,
+    @Query(SyncnotesParam.OWNER_ID) ownerIdQuery?: string | string[],
+    @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
+    @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
+    @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
+  ): Promise<ConsultationResponseDto> {
+    return this.syncnotesService.consultNotes(dto, {
+      ownerId: parseBodyOwnerId(dto),
+      queryActorId: parseOwnerIdQuery(ownerIdQuery),
+      headerActorId: ownerIdHeader,
+      scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
+    });
+  }
+
+  /** Registers and queues an authorized material reference for ingestion. */
+  @Post(SyncnotesRoute.MATERIAL_IMPORT)
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiImportMaterial()
+  async importMaterial(
+    @Body() dto: ImportMaterialDto,
+    @Headers(SyncnotesHeader.IDEMPOTENCY_KEY)
+    idempotencyKeyHeader?: string | string[],
+    @Headers(SyncnotesHeader.CORRELATION_ID)
+    correlationIdHeader?: string | string[],
+    @Headers(SyncnotesHeader.REQUEST_ID) requestIdHeader?: string | string[],
+  ): Promise<ImportMaterialAcceptedDto> {
+    const correlationId = extractCorrelationIdFromHeaders({
+      correlationId: correlationIdHeader,
+      requestId: requestIdHeader,
+    });
+    return this.syncnotesService.importMaterial(dto, {
+      idempotencyKey: idempotencyKeyHeader,
+      ...(correlationId !== undefined ? { correlationId } : {}),
+    });
+  }
+
+  /** Retrieves authorized structured blocks and locators for a material. */
+  @Get(SyncnotesRoute.MATERIAL_CONTENT)
+  @ApiGetMaterialContent()
+  async getMaterialContent(
+    @Param(SyncnotesParam.MATERIAL_ID) materialId: string,
+    @Query() query: MaterialContentQueryDto,
+    @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
+    @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
+    @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
+  ): Promise<MaterialContentResponseDto> {
+    return this.syncnotesService.getMaterialContent(materialId, query, {
+      queryActorId: parseQueryOwnerId(query),
+      headerActorId: ownerIdHeader,
+      scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
+    });
+  }
+
+  /** Retrieves the authorized detail card of a study material. */
+  @Get(SyncnotesRoute.MATERIAL_BY_ID)
+  @ApiGetMaterialDetail()
+  async getMaterialDetail(
+    @Param(SyncnotesParam.MATERIAL_ID) materialId: string,
+    @Query() query: MaterialDetailQueryDto,
+    @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
+    @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
+    @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
+  ): Promise<MaterialDetailResponseDto> {
+    return this.syncnotesService.getMaterialDetail(materialId, {
+      queryActorId: parseQueryOwnerId(query),
+      headerActorId: ownerIdHeader,
+      scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
+    });
+  }
+
+  /** Logically retires a study material (status REVOKED). */
+  @Delete(SyncnotesRoute.MATERIAL_BY_ID)
+  @HttpCode(HttpStatus.OK)
+  @ApiRetireMaterial()
+  async retireMaterial(
+    @Param(SyncnotesParam.MATERIAL_ID) materialId: string,
+    @Query() query: RetireMaterialQueryDto,
+    @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
+    @Headers(SyncnotesHeader.CONFIRMATION_ID)
+    confirmationIdHeader?: string | string[],
+    @Headers(SyncnotesHeader.IDEMPOTENCY_KEY)
+    idempotencyKeyHeader?: string | string[],
+    @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
+    @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
+    @Headers(SyncnotesHeader.CORRELATION_ID)
+    correlationIdHeader?: string | string[],
+    @Headers(SyncnotesHeader.REQUEST_ID) requestIdHeader?: string | string[],
+  ): Promise<RetireMaterialResponseDto> {
+    const correlationId = extractCorrelationIdFromHeaders({
+      correlationId: correlationIdHeader,
+      requestId: requestIdHeader,
+    });
+    return this.syncnotesService.retireMaterial(materialId, query, {
+      requester: {
+        queryActorId: parseQueryOwnerId(query),
+        headerActorId: ownerIdHeader,
+        scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
+      },
+      confirmationId: confirmationIdHeader,
+      idempotencyKey: idempotencyKeyHeader,
+      ...(correlationId !== undefined ? { correlationId } : {}),
+    });
+  }
+
+  /** Retrieves the persisted status of an asynchronous SyncNotes operation. */
+  @Get(SyncnotesRoute.OPERATION_BY_ID)
+  @ApiGetOperationStatus()
+  async getOperationStatus(
+    @Param(SyncnotesParam.OPERATION_ID) operationId: string,
+    @Query(SyncnotesParam.OWNER_ID) ownerIdQuery?: string,
+    @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
+    @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
+    @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
+  ): Promise<OperationStatusDto> {
+    return this.syncnotesService.getOperationStatus(operationId, {
+      queryActorId: ownerIdQuery,
+      headerActorId: ownerIdHeader,
+      scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
+    });
+  }
+}

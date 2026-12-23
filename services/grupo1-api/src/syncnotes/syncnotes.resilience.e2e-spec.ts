@@ -14,15 +14,15 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { vi } from 'vitest';
 import { AppModule } from '../app.module.js';
-import { SyncnotesImportWorker } from './import-worker.service.js';
-import { PrismaService } from './prisma.service.js';
+import { SyncnotesImportWorker } from './infrastructure/import-worker.service.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
 import {
   MILLISECONDS_PER_DAY,
   MILLISECONDS_PER_HOUR,
   SYNCNOTES_CLOCK,
   type SyncnotesClock,
-} from './syncnotes.config.js';
-import { SyncnotesRetentionCleanupService } from './syncnotes-retention-cleanup.service.js';
+} from './infrastructure/syncnotes.config.js';
+import { SyncnotesRetentionCleanupService } from './infrastructure/syncnotes-retention-cleanup.service.js';
 
 class MutableE2eClock implements SyncnotesClock {
   constructor(private current: Date) {}
@@ -54,7 +54,7 @@ describe('SyncNotes SN-16 Resilience Swagger & HTTP E2E (AppModule)', () => {
     await app.close();
   });
 
-  it('documents Idempotency-Key, 409 conflict, 503 dependency, and Problem Details schema in Swagger', () => {
+  it('should document Idempotency-Key, 409 conflict, 503 dependency, and Problem Details schema in Swagger when generating OpenAPI spec', () => {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('Grupo 1 API')
       .setVersion(process.env.API_VERSION ?? '0.0.1')
@@ -110,7 +110,7 @@ describe('SyncNotes SN-16 Resilience Swagger & HTTP E2E (AppModule)', () => {
     );
   });
 
-  it('returns structured Problem Details for validation errors on write endpoints without touching DB', async () => {
+  it('should return structured Problem Details without touching DB when write validation fails', async () => {
     const server = app.getHttpServer() as App;
     await request(server)
       .post('/api/v1/syncnotes/materials/import')
@@ -149,7 +149,7 @@ describe('SyncNotes SN-16 Resilience Swagger & HTTP E2E (AppModule)', () => {
 });
 
 databaseSuite('SyncNotes SN-16 Full PostgreSQL E2E (AppModule)', () => {
-  it('validates end-to-end idempotency replay/conflict, keyless reads, configurable limits/retention, controlled cleanup, and Problem Details distinctions', async () => {
+  it('should validate idempotency, keyless reads, limits/retention, cleanup, and Problem Details when integrated with PostgreSQL', async () => {
     const originalEnv = {
       maxSize: process.env.SYNCNOTES_MAX_FILE_SIZE_BYTES,
       opDays: process.env.SYNCNOTES_OPERATION_RETENTION_DAYS,

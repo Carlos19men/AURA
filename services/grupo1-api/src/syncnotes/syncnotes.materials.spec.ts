@@ -10,10 +10,10 @@ import {
   SourceType,
 } from '@prisma/client';
 import request from 'supertest';
-import { SYNCNOTES_ACTOR_IDENTITY_RESOLVER } from './material-access.types.js';
-import type { SyncnotesActorIdentityResolver } from './material-access.types.js';
-import { PrismaService } from './prisma.service.js';
-import { SyncnotesImportWorker } from './import-worker.service.js';
+import { SYNCNOTES_ACTOR_IDENTITY_RESOLVER } from './domain/material-access.types.js';
+import type { SyncnotesActorIdentityResolver } from './domain/material-access.types.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
+import { SyncnotesImportWorker } from './infrastructure/import-worker.service.js';
 import { SyncnotesModule } from './syncnotes.module.js';
 
 interface StoredOwner {
@@ -514,7 +514,7 @@ function matchesDateFilter(
 }
 
 describe('SyncNotes GET /api/v1/syncnotes/materials HTTP & unit tests (SN-11)', () => {
-  it('enforces authorization before filters/limit/cursor and rejects missing identity or scopes-only with 401', async () => {
+  it('should reject with 401 or 403 before filters/limit/cursor when identity is missing or conflicting', async () => {
     const store = createInMemoryMaterialListStore();
     const owner = store.seedOwner('owner-auth-test');
 
@@ -580,7 +580,7 @@ describe('SyncNotes GET /api/v1/syncnotes/materials HTTP & unit tests (SN-11)', 
     }
   });
 
-  it('paginates two+ pages with stable tie-breaking, no duplicates, default limit 20, and enforces 1..100 limits', async () => {
+  it('should paginate without duplicates with default limit 20 and reject invalid limits when listing materials', async () => {
     const store = createInMemoryMaterialListStore();
     const owner = store.seedOwner('owner-pagination');
     const sharedTimestamp = new Date('2026-12-12T12:00:00.000Z');
@@ -677,7 +677,7 @@ describe('SyncNotes GET /api/v1/syncnotes/materials HTTP & unit tests (SN-11)', 
     }
   });
 
-  it('applies combinable AND filters, enforces owner/viewer/unauthorized/revoked/archived rules, and validates cursor tampering and filter/actor changes', async () => {
+  it('should apply AND filters, enforce access rules, and reject tampered or mismatched cursors when listing materials', async () => {
     const store = createInMemoryMaterialListStore();
     const ownerA = store.seedOwner('owner-a');
     const viewerB = store.seedOwner('viewer-b');
@@ -957,7 +957,7 @@ describe('SyncNotes GET /api/v1/syncnotes/materials HTTP & unit tests (SN-11)', 
     }
   });
 
-  it('respects an injected SYNCNOTES_ACTOR_IDENTITY_RESOLVER boundary', async () => {
+  it('should resolve actor via SYNCNOTES_ACTOR_IDENTITY_RESOLVER when custom resolver is injected', async () => {
     const store = createInMemoryMaterialListStore();
     const owner = store.seedOwner('delegated-owner');
     const material = store.seedMaterial({
@@ -1008,7 +1008,7 @@ databaseSuite(
   'SyncNotes GET /api/v1/syncnotes/materials PostgreSQL integration (SN-11)',
   () => {
     it(
-      'paginates two+ pages without duplicates, applies AND filters, validates limits/cursors, and enforces owner/viewer/unauthorized/revoked/archived isolation in PostgreSQL',
+      'should paginate, filter, validate cursors, and enforce isolation when run on PostgreSQL',
       async () => {
         const moduleFixture = await Test.createTestingModule({
           imports: [SyncnotesModule],
