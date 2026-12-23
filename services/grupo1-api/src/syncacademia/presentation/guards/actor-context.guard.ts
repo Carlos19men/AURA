@@ -1,6 +1,6 @@
 import {
-  CanActivate,
-  ExecutionContext,
+  type CanActivate,
+  type ExecutionContext,
   HttpStatus,
   Inject,
   Injectable,
@@ -9,25 +9,36 @@ import {
 import { Reflector } from '@nestjs/core';
 import { randomUUID } from 'node:crypto';
 import type { Request } from 'express';
-import { SyncacademiaProblemException } from '../errors/syncacademia-problem.exception.js';
+import {
+  BEARER_TOKEN_PATTERN,
+  HttpHeader,
+  MAX_HEADER_ID_LENGTH,
+} from '../../../common/constants/http.constants.js';
 import {
   ACTOR_CONTEXT_PORT,
   type ActorContextPort,
   type AuthenticatedActor,
-} from '../ports/actor-context.port.js';
+} from '../../application/ports/actor-context.port.js';
+import {
+  ErrorCode,
+  REQUIRE_SYNCACADEMIA_SCOPES_KEY,
+  SyncacademiaErrorDetail,
+} from '../../syncacademia.constants.js';
+import { SyncacademiaProblemException } from '../errors/syncacademia-problem.exception.js';
 
-export const REQUIRE_SYNCACADEMIA_SCOPES_KEY = 'syncacademia:required_scopes';
-
+/** Decorator declaring required SyncAcademia scopes on a route handler. */
 export const RequireSyncacademiaScopes = (...scopes: string[]) =>
   SetMetadata(REQUIRE_SYNCACADEMIA_SCOPES_KEY, scopes);
 
+/** Express request augmented with SyncAcademia authentication context. */
 export interface SyncacademiaAuthenticatedRequest extends Request {
   actor?: AuthenticatedActor;
   requestId?: string;
 }
 
 /**
- * Guardia que extrae y valida la identidad exclusivamente desde el contexto autenticado Bearer.
+ * Guard extracting and validating actor identity exclusively from the
+ * authenticated Bearer context.
  */
 @Injectable()
 export class ActorContextGuard implements CanActivate {
@@ -45,12 +56,14 @@ export class ActorContextGuard implements CanActivate {
     const requestId = this.extractRequestId(request);
     request.requestId = requestId;
 
-    const token = this.extractBearerToken(request.headers.authorization);
+    const token = this.extractBearerToken(
+      request.headers[HttpHeader.AUTHORIZATION],
+    );
     if (!token) {
       throw new SyncacademiaProblemException({
         status: HttpStatus.UNAUTHORIZED,
-        code: 'AUTHENTICATION_REQUIRED',
-        detail: 'Valid Bearer authentication context is required',
+        code: ErrorCode.AUTHENTICATION_REQUIRED,
+        detail: SyncacademiaErrorDetail.BEARER_AUTH_REQUIRED,
       });
     }
 
@@ -58,8 +71,8 @@ export class ActorContextGuard implements CanActivate {
     if (!actor) {
       throw new SyncacademiaProblemException({
         status: HttpStatus.UNAUTHORIZED,
-        code: 'AUTHENTICATION_REQUIRED',
-        detail: 'The authentication token is invalid or unrecognized',
+        code: ErrorCode.AUTHENTICATION_REQUIRED,
+        detail: SyncacademiaErrorDetail.INVALID_AUTH_TOKEN,
       });
     }
 
@@ -75,22 +88,14 @@ export class ActorContextGuard implements CanActivate {
     if (!hasAllScopes) {
       throw new SyncacademiaProblemException({
         status: HttpStatus.FORBIDDEN,
-        code: 'ACCESS_DENIED',
-        detail: 'Authenticated actor lacks required SyncAcademia permissions',
+        code: ErrorCode.ACCESS_DENIED,
+        detail: SyncacademiaErrorDetail.INSUFFICIENT_SCOPES,
       });
     }
 
-    const correlationHeader = request.headers['x-correlation-id'];
-    const correlationId =
-      typeof correlationHeader === 'string' &&
-      correlationHeader.trim().length > 0 &&
-      correlationHeader.trim().length <= 128
-        ? correlationHeader.trim()
-        : requestId;
-
     request.actor = {
       ...actor,
-      correlationId,
+      correlationId: this.extractCorrelationId(request, requestId),
     };
 
     return true;
@@ -100,23 +105,35 @@ export class ActorContextGuard implements CanActivate {
     if (typeof authorizationHeader !== 'string') {
       return null;
     }
-    const match = /^Bearer\s+(.+)$/i.exec(authorizationHeader.trim());
+
+    const match = BEARER_TOKEN_PATTERN.exec(authorizationHeader.trim());
     if (!match || !match[1]) {
       return null;
     }
+
     const token = match[1].trim();
     return token.length > 0 ? token : null;
   }
 
   private extractRequestId(request: SyncacademiaAuthenticatedRequest): string {
-    const header = request.headers['x-request-id'];
-    if (
-      typeof header === 'string' &&
-      header.trim().length > 0 &&
-      header.trim().length <= 128
-    ) {
-      return header.trim();
+    const header = request.headers[HttpHeader.REQUEST_ID_LOWER];
+    return this.extractBoundedHeader(header) ?? randomUUID();
+  }
+
+  private extractCorrelationId(
+    request: SyncacademiaAuthenticatedRequest,
+    fallbackRequestId: string,
+  ): string {
+    const header = request.headers[HttpHeader.CORRELATION_ID_LOWER];
+    return this.extractBoundedHeader(header) ?? fallbackRequestId;
+  }
+
+  private extractBoundedHeader(value: unknown): string | null {
+    if (typeof value !== 'string') {
+      return null;
     }
-    return randomUUID();
+    const trimmed = value.trim();
+    const isValid = trimmed.length > 0 && trimmed.length <= MAX_HEADER_ID_LENGTH;
+    return isValid ? trimmed : null;
   }
 }

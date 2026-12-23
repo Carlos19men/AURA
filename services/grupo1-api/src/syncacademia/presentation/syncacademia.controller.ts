@@ -31,6 +31,29 @@ import {
 } from '@nestjs/swagger';
 import { randomUUID } from 'node:crypto';
 import {
+  HttpHeader,
+  MimeType,
+  SWAGGER_BEARER_AUTH_NAME,
+} from '../../common/constants/http.constants.js';
+import {
+  SyncacademiaService,
+  type SyncacademiaHealthResponse,
+} from '../application/syncacademia.service.js';
+import {
+  ScheduleImportPurpose,
+  SyncacademiaScope,
+} from '../domain/syncacademia.enums.js';
+import {
+  ErrorCode,
+  SYNCACADEMIA_BASE_PATH,
+  SYNCACADEMIA_SWAGGER_TAG,
+  SyncacademiaErrorDetail,
+  SyncacademiaOperationId,
+  SyncacademiaRoute,
+  SyncacademiaSwaggerExample,
+  SyncacademiaSwaggerText,
+} from '../syncacademia.constants.js';
+import {
   ImportScheduleRequestDto,
   ScheduleImportAcceptedEnvelopeDto,
   SyncacademiaProblemDto,
@@ -42,25 +65,25 @@ import {
   RequireSyncacademiaScopes,
   type SyncacademiaAuthenticatedRequest,
 } from './guards/actor-context.guard.js';
-import { SyncacademiaService } from './syncacademia.service.js';
 
-@ApiTags('SyncAcademia')
+/** HTTP controller exposing SyncAcademia health and schedule import routes. */
+@ApiTags(SYNCACADEMIA_SWAGGER_TAG)
 @UseFilters(SyncacademiaProblemExceptionFilter)
-@Controller('api/v1/syncacademia')
+@Controller(SYNCACADEMIA_BASE_PATH)
 export class SyncacademiaController {
   constructor(private readonly syncacademiaService: SyncacademiaService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Comprueba que SyncAcademia está cargado' })
-  @ApiOkResponse({ description: 'Estado operativo del módulo SyncAcademia' })
-  getHealth() {
+  @ApiOperation({ summary: SyncacademiaSwaggerText.HEALTH_SUMMARY })
+  @ApiOkResponse({ description: SyncacademiaSwaggerText.HEALTH_OK_DESCRIPTION })
+  getHealth(): SyncacademiaHealthResponse {
     return this.syncacademiaService.getHealth();
   }
 
-  @Post('importaciones/horario')
+  @Post(SyncacademiaRoute.SCHEDULE_IMPORTS)
   @HttpCode(HttpStatus.ACCEPTED)
   @UseGuards(ActorContextGuard)
-  @RequireSyncacademiaScopes('syncacademia:write')
+  @RequireSyncacademiaScopes(SyncacademiaScope.WRITE)
   @UsePipes(
     new ValidationPipe({
       whitelist: true,
@@ -69,89 +92,83 @@ export class SyncacademiaController {
       stopAtFirstError: false,
     }),
   )
-  @ApiBearerAuth('platformBearer')
+  @ApiBearerAuth(SWAGGER_BEARER_AUTH_NAME)
   @ApiOperation({
-    operationId: 'syncacademia_importar_horario',
-    summary:
-      'Registrar solicitud de importación de horario PDF mediante documentId autorizado',
-    description:
-      'Valida identidad desde el contexto autenticado, existencia, propiedad, período, finalidad y formato PDF sin ejecutar todavía la extracción ni aceptar URLs arbitrarias.',
+    operationId: SyncacademiaOperationId.IMPORT_SCHEDULE,
+    summary: SyncacademiaSwaggerText.IMPORT_SUMMARY,
+    description: SyncacademiaSwaggerText.IMPORT_DESCRIPTION,
   })
   @ApiHeader({
-    name: 'Idempotency-Key',
+    name: HttpHeader.IDEMPOTENCY_KEY,
     required: false,
-    description:
-      'Clave opcional de deduplicación (1-128 caracteres) para evitar duplicados o detectar conflictos.',
+    description: SyncacademiaSwaggerText.IDEMPOTENCY_HEADER_DESCRIPTION,
   })
   @ApiHeader({
-    name: 'X-Request-Id',
+    name: HttpHeader.REQUEST_ID,
     required: false,
-    description: 'Identificador opcional de correlación de solicitud.',
+    description: SyncacademiaSwaggerText.REQUEST_ID_HEADER_DESCRIPTION,
   })
   @ApiBody({
     type: ImportScheduleRequestDto,
     examples: {
       validPdf: {
-        summary: 'Solicitud válida de horario PDF',
+        summary: SyncacademiaSwaggerText.VALID_PDF_EXAMPLE_SUMMARY,
         value: {
-          documentId: 'doc-horario-2026-01',
-          periodId: '2026-1',
-          purpose: 'academic_schedule_import',
-          declaredFormat: 'application/pdf',
+          documentId: SyncacademiaSwaggerExample.DOCUMENT_ID,
+          periodId: SyncacademiaSwaggerExample.PERIOD_ID,
+          purpose: ScheduleImportPurpose.ACADEMIC_SCHEDULE_IMPORT,
+          declaredFormat: MimeType.APPLICATION_PDF,
         },
       },
     },
   })
   @ApiAcceptedResponse({
     type: ScheduleImportAcceptedEnvelopeDto,
-    description:
-      'Solicitud validada y registrada en estado queued; consultar statusUrl sin iniciar extracción todavía.',
+    description: SyncacademiaSwaggerText.ACCEPTED_DESCRIPTION,
   })
   @ApiBadRequestResponse({
     type: SyncacademiaProblemDto,
-    description:
-      'Solicitud malformada, URL arbitraria en documentId o propiedad no permitida (ej. studentId).',
+    description: SyncacademiaSwaggerText.BAD_REQUEST_DESCRIPTION,
   })
   @ApiUnauthorizedResponse({
     type: SyncacademiaProblemDto,
-    description: 'Contexto autenticado Bearer ausente o inválido.',
+    description: SyncacademiaSwaggerText.UNAUTHORIZED_DESCRIPTION,
   })
   @ApiForbiddenResponse({
     type: SyncacademiaProblemDto,
-    description:
-      'Documento ajeno, finalidad no autorizada o permiso insuficiente.',
+    description: SyncacademiaSwaggerText.FORBIDDEN_DESCRIPTION,
   })
   @ApiNotFoundResponse({
     type: SyncacademiaProblemDto,
-    description: 'Referencia documental o período académico inexistente.',
+    description: SyncacademiaSwaggerText.NOT_FOUND_DESCRIPTION,
   })
   @ApiConflictResponse({
     type: SyncacademiaProblemDto,
-    description: 'Conflicto de Idempotency-Key con parámetros distintos.',
+    description: SyncacademiaSwaggerText.CONFLICT_DESCRIPTION,
   })
   @ApiPayloadTooLargeResponse({
     type: SyncacademiaProblemDto,
-    description: 'El PDF excede el límite permitido de 20 MiB.',
+    description: SyncacademiaSwaggerText.PAYLOAD_TOO_LARGE_DESCRIPTION,
   })
   @ApiResponse({
     status: HttpStatus.UNSUPPORTED_MEDIA_TYPE,
     type: SyncacademiaProblemDto,
-    description: 'Formato declarado o real distinto de application/pdf.',
+    description: SyncacademiaSwaggerText.UNSUPPORTED_MEDIA_TYPE_DESCRIPTION,
   })
   @ApiUnprocessableEntityResponse({
     type: SyncacademiaProblemDto,
-    description: 'Finalidad inválida o período no habilitado/inconsistente.',
+    description: SyncacademiaSwaggerText.UNPROCESSABLE_ENTITY_DESCRIPTION,
   })
   async receiveScheduleImport(
     @Body() dto: ImportScheduleRequestDto,
     @Req() request: SyncacademiaAuthenticatedRequest,
-    @Headers('idempotency-key') idempotencyKey?: string,
+    @Headers(HttpHeader.IDEMPOTENCY_KEY_LOWER) idempotencyKey?: string,
   ): Promise<ScheduleImportAcceptedEnvelopeDto> {
     if (!request.actor) {
       throw new SyncacademiaProblemException({
         status: HttpStatus.UNAUTHORIZED,
-        code: 'AUTHENTICATION_REQUIRED',
-        detail: 'Authenticated actor context is missing',
+        code: ErrorCode.AUTHENTICATION_REQUIRED,
+        detail: SyncacademiaErrorDetail.MISSING_ACTOR_CONTEXT,
       });
     }
 

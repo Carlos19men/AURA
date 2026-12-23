@@ -3,7 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { LocalDocumentStorageAdapter } from './adapters/local-document-storage.adapter.js';
+import { LocalDocumentStorageAdapter } from './infrastructure/adapters/local-document-storage.adapter.js';
 import { SyncacademiaModule } from './syncacademia.module.js';
 
 interface MockPeriodRecord {

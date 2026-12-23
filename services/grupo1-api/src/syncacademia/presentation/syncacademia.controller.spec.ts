@@ -1,7 +1,9 @@
-import { Test, TestingModule } from '@nestjs/testing';
+import { Test, type TestingModule } from '@nestjs/testing';
+import { HealthStatus } from '../../common/constants/http.constants.js';
+import { SyncacademiaService } from '../application/syncacademia.service.js';
+import { SYNCACADEMIA_MODULE_NAME } from '../syncacademia.constants.js';
+import { SyncacademiaModule } from '../syncacademia.module.js';
 import { SyncacademiaController } from './syncacademia.controller.js';
-import { SyncacademiaModule } from './syncacademia.module.js';
-import { SyncacademiaService } from './syncacademia.service.js';
 
 describe('SyncacademiaModule', () => {
   let moduleFixture: TestingModule;
@@ -19,17 +21,17 @@ describe('SyncacademiaModule', () => {
     await moduleFixture.close();
   });
 
-  it('loads the controller and service', () => {
+  it('should load the controller and service when the module compiles', () => {
     expect(controller).toBeInstanceOf(SyncacademiaController);
     expect(moduleFixture.get(SyncacademiaService)).toBeInstanceOf(
       SyncacademiaService,
     );
   });
 
-  it('returns an operational health response', () => {
+  it('should return an operational health response when queried', () => {
     expect(controller.getHealth()).toMatchObject({
-      status: 'ok',
-      module: 'syncacademia',
+      status: HealthStatus.OK,
+      module: SYNCACADEMIA_MODULE_NAME,
     });
   });
 });

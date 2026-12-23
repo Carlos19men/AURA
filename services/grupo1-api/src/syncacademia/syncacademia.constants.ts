@@ -1,0 +1,288 @@
+import {
+  BYTES_PER_MIB,
+  MimeType,
+} from '../common/constants/http.constants.js';
+import {
+  ScheduleImportPurpose,
+  ScheduleOperationResponseStatus,
+} from './domain/syncacademia.enums.js';
+
+/** Logical module name reported in health responses. */
+export const SYNCACADEMIA_MODULE_NAME = 'syncacademia';
+
+/** Environment variable overriding the SyncAcademia service identifier. */
+export const SYNCACADEMIA_SERVICE_NAME_ENV = 'SYNCACADEMIA_SERVICE_NAME';
+
+/** Default service identifier matching the SyncAcademia OpenAPI contract. */
+export const DEFAULT_SYNCACADEMIA_SERVICE_NAME = 'g1.syncacademia';
+
+/** Base HTTP path of the SyncAcademia controller. */
+export const SYNCACADEMIA_BASE_PATH = 'api/v1/syncacademia';
+
+/** Route segments exposed under SyncAcademia (kept in Spanish per contract). */
+export const SyncacademiaRoute = {
+  SCHEDULE_IMPORTS: 'importaciones/horario',
+  OPERATIONS: 'operaciones',
+} as const;
+
+/** Base relative path used to build operation status polling URLs. */
+export const SYNCACADEMIA_OPERATIONS_BASE_PATH =
+  `/${SYNCACADEMIA_BASE_PATH}/${SyncacademiaRoute.OPERATIONS}`;
+
+/** Metadata key storing required SyncAcademia scopes on route handlers. */
+export const REQUIRE_SYNCACADEMIA_SCOPES_KEY = 'syncacademia:required_scopes';
+
+/** Registered name of the safe document reference class-validator decorator. */
+export const SAFE_DOCUMENT_REFERENCE_VALIDATOR_NAME = 'isSafeDocumentReference';
+
+/** String source of the opaque document identifier regular expression. */
+export const SAFE_DOCUMENT_ID_PATTERN_SOURCE =
+  '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$';
+
+/** Regular expression validating opaque document references. */
+export const SAFE_DOCUMENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+/** Regular expression detecting arbitrary URL schemes in document references. */
+export const UNSAFE_DOCUMENT_SCHEME_PATTERN =
+  /^(https?|ftp|file|data|javascript|blob):/i;
+
+/** Substrings that indicate URLs, paths, or directory traversal in references. */
+export const UNSAFE_DOCUMENT_TOKENS = ['//', '://', '..', '/', '\\'] as const;
+
+/** Minimum length for SyncAcademia string identifiers. */
+export const MIN_IDENTIFIER_LENGTH = 1;
+
+/** Maximum length for SyncAcademia identifiers and MIME format strings. */
+export const MAX_IDENTIFIER_LENGTH = 128;
+
+/** Maximum length for declared import purpose strings. */
+export const MAX_PURPOSE_LENGTH = 64;
+
+/** Maximum allowed schedule PDF file size in mebibytes. */
+export const MAX_SCHEDULE_PDF_SIZE_MIB = 20;
+
+/** Maximum allowed schedule PDF file size in bytes (20 MiB). */
+export const MAX_SCHEDULE_PDF_SIZE_BYTES =
+  MAX_SCHEDULE_PDF_SIZE_MIB * BYTES_PER_MIB;
+
+/** Allowed import purposes for the schedule import endpoint. */
+export const SYNCACADEMIA_SCHEDULE_IMPORT_PURPOSES = [
+  ScheduleImportPurpose.ACADEMIC_SCHEDULE_IMPORT,
+] as const;
+
+/** Allowed declared MIME formats for the schedule import endpoint. */
+export const SYNCACADEMIA_ALLOWED_SCHEDULE_FORMATS = [
+  MimeType.APPLICATION_PDF,
+] as const;
+
+/** Allowed public statuses on the accepted schedule import response. */
+export const SCHEDULE_OPERATION_RESPONSE_STATUSES = [
+  ScheduleOperationResponseStatus.QUEUED,
+  ScheduleOperationResponseStatus.PROCESSING,
+] as const;
+
+/** Default file extension recorded for PDF schedule sources. */
+export const PDF_FILE_EXTENSION = '.pdf';
+
+/** File extension used for PNG image fixtures. */
+export const PNG_FILE_EXTENSION = '.png';
+
+/** Origin tag persisted in schedule source traceability metadata. */
+export const SCHEDULE_SOURCE_ORIGIN = 'student_pdf_reference';
+
+/** Initial source version persisted when queueing a schedule import operation. */
+export const INITIAL_SOURCE_VERSION = 1;
+
+/** Stable, machine-readable error codes exposed by the SyncAcademia API. */
+export const ErrorCode = {
+  BAD_REQUEST: 'BAD_REQUEST',
+  AUTHENTICATION_REQUIRED: 'AUTHENTICATION_REQUIRED',
+  ACCESS_DENIED: 'ACCESS_DENIED',
+  RESOURCE_NOT_FOUND: 'RESOURCE_NOT_FOUND',
+  VERSION_OR_IDEMPOTENCY_CONFLICT: 'VERSION_OR_IDEMPOTENCY_CONFLICT',
+  FILE_TOO_LARGE: 'FILE_TOO_LARGE',
+  UNSUPPORTED_FORMAT: 'UNSUPPORTED_FORMAT',
+  INVALID_OR_INSUFFICIENT_INPUT: 'INVALID_OR_INSUFFICIENT_INPUT',
+  RATE_LIMITED: 'RATE_LIMITED',
+  DEPENDENCY_UNAVAILABLE: 'DEPENDENCY_UNAVAILABLE',
+  PROCESSING_DEADLINE_EXCEEDED: 'PROCESSING_DEADLINE_EXCEEDED',
+} as const;
+
+export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
+
+/** Default human-readable message for every SyncAcademia error code. */
+export const ERROR_MESSAGES: Record<ErrorCode, string> = {
+  [ErrorCode.BAD_REQUEST]: 'The request payload or parameters are invalid.',
+  [ErrorCode.AUTHENTICATION_REQUIRED]:
+    'Valid Bearer authentication context is required.',
+  [ErrorCode.ACCESS_DENIED]:
+    'The authenticated actor is not authorized to access this resource.',
+  [ErrorCode.RESOURCE_NOT_FOUND]: 'The requested resource does not exist.',
+  [ErrorCode.VERSION_OR_IDEMPOTENCY_CONFLICT]:
+    'Idempotency-Key was already used with different schedule import parameters.',
+  [ErrorCode.FILE_TOO_LARGE]:
+    'Schedule PDF exceeds the maximum allowed size of 20 MiB.',
+  [ErrorCode.UNSUPPORTED_FORMAT]:
+    'Only application/pdf schedule documents are supported.',
+  [ErrorCode.INVALID_OR_INSUFFICIENT_INPUT]:
+    'The provided academic input is invalid or insufficient.',
+  [ErrorCode.RATE_LIMITED]: 'Too many requests were sent in a short period.',
+  [ErrorCode.DEPENDENCY_UNAVAILABLE]:
+    'An upstream dependency is temporarily unavailable.',
+  [ErrorCode.PROCESSING_DEADLINE_EXCEEDED]:
+    'The operation exceeded the allowed processing deadline.',
+};
+
+/** Scenario-specific static error details without interpolated personal data. */
+export const SyncacademiaErrorDetail = {
+  MISSING_ACTOR_CONTEXT: 'Authenticated actor context is missing.',
+  BEARER_AUTH_REQUIRED: 'Valid Bearer authentication context is required.',
+  INVALID_AUTH_TOKEN: 'The authentication token is invalid or unrecognized.',
+  INSUFFICIENT_SCOPES:
+    'Authenticated actor lacks required SyncAcademia permissions.',
+  INVALID_IDEMPOTENCY_KEY:
+    'Idempotency-Key must be a non-empty string up to 128 characters.',
+  UNSAFE_DOCUMENT_REFERENCE:
+    'documentId must be an authorized opaque reference and must not be an ' +
+    'arbitrary URL or path.',
+  UNSUPPORTED_PURPOSE: 'The declared schedule import purpose is not supported.',
+  UNSUPPORTED_DECLARED_FORMAT:
+    'Only application/pdf schedule documents are supported.',
+  UNSUPPORTED_STORED_FORMAT: 'Stored document format is not application/pdf.',
+  DOCUMENT_NOT_FOUND: 'The referenced document does not exist.',
+  DOCUMENT_OWNERSHIP_DENIED:
+    'The document does not belong to the authenticated actor.',
+  DOCUMENT_PURPOSE_DENIED:
+    'The document reference is not authorized for this purpose.',
+  SCHEDULE_PDF_TOO_LARGE:
+    'Schedule PDF exceeds the maximum allowed size of 20 MiB.',
+  ACADEMIC_PERIOD_NOT_FOUND: 'The referenced academic period does not exist.',
+  ACADEMIC_PERIOD_INACTIVE:
+    'The academic period is closed or archived and cannot receive schedule ' +
+    'imports.',
+  DOCUMENT_PERIOD_MISMATCH:
+    'Declared periodId does not match the period metadata of the authorized ' +
+    'document.',
+  IDEMPOTENCY_KEY_CONFLICT:
+    'Idempotency-Key was already used with different schedule import ' +
+    'parameters.',
+} as const;
+
+/** Static validation error messages used by SyncAcademia request DTOs. */
+export const ValidationMessage = {
+  DOCUMENT_ID_MUST_BE_STRING: 'documentId must be a string.',
+  DOCUMENT_ID_REQUIRED: 'documentId must not be empty.',
+  DOCUMENT_ID_MAX_LENGTH:
+    'documentId must be shorter than or equal to 128 characters.',
+  UNSAFE_DOCUMENT_REFERENCE:
+    SyncacademiaErrorDetail.UNSAFE_DOCUMENT_REFERENCE,
+  PERIOD_ID_MUST_BE_STRING: 'periodId must be a string.',
+  PERIOD_ID_REQUIRED: 'periodId must not be empty.',
+  PERIOD_ID_MAX_LENGTH:
+    'periodId must be shorter than or equal to 128 characters.',
+  PURPOSE_MUST_BE_STRING: 'purpose must be a string.',
+  PURPOSE_REQUIRED: 'purpose must not be empty.',
+  PURPOSE_MAX_LENGTH: 'purpose must be shorter than or equal to 64 characters.',
+  DECLARED_FORMAT_MUST_BE_STRING: 'declaredFormat must be a string.',
+  DECLARED_FORMAT_REQUIRED: 'declaredFormat must not be empty.',
+  DECLARED_FORMAT_MAX_LENGTH:
+    'declaredFormat must be shorter than or equal to 128 characters.',
+  METADATA_MUST_BE_OBJECT: 'metadata must be an object.',
+} as const;
+
+/** Warning included in response metadata when the local storage double is active. */
+export const LOCAL_STORAGE_DOUBLE_WARNING =
+  'STORAGE_DOUBLE_ACTIVE: Reference verified through controlled local double ' +
+  '(local_double); real platform storage and extraction were not executed.';
+
+/** Constants used by controlled local authentication and storage doubles. */
+export const LocalDoubleDefaults = {
+  SERVICE_ID: 'platform-local-double',
+  CORRELATION_ID_PREFIX: 'corr-',
+  SYNTHETIC_TOKEN_PREFIX: 'local:',
+  SYNTHETIC_TOKEN_DELIMITER: ':',
+  SYNTHETIC_SCOPE_DELIMITER: ',',
+  SYNTHETIC_TOKEN_PARTS: 3,
+  SAFE_ACTOR_ID_PATTERN: /^[A-Za-z0-9._-]{1,64}$/,
+  SAFE_SCOPE_PATTERN: /^[a-z0-9:_-]{1,64}$/,
+  STORAGE_SOURCE_CHANNEL: 'platform_upload_double',
+  RESTRICTED_FIXTURE_PURPOSE: 'study_notes_import',
+  OVERSIZED_FIXTURE_PDF_MIB: 25,
+} as const;
+
+/** Swagger tag grouping SyncAcademia endpoints. */
+export const SYNCACADEMIA_SWAGGER_TAG = 'SyncAcademia';
+
+/** Stable OpenAPI operationIds published in the SyncAcademia contract. */
+export const SyncacademiaOperationId = {
+  IMPORT_SCHEDULE: 'syncacademia_importar_horario',
+} as const;
+
+/** English OpenAPI summaries and descriptions for SyncAcademia endpoints. */
+export const SyncacademiaSwaggerText = {
+  HEALTH_SUMMARY: 'Check whether the SyncAcademia module is loaded.',
+  HEALTH_OK_DESCRIPTION: 'Operational status of the SyncAcademia module.',
+  IMPORT_SUMMARY:
+    'Register a PDF schedule import request using an authorized documentId.',
+  IMPORT_DESCRIPTION:
+    'Validates actor identity from the authenticated context, document ' +
+    'existence, ownership, academic period, purpose, and PDF format without ' +
+    'executing extraction or accepting arbitrary URLs.',
+  IDEMPOTENCY_HEADER_DESCRIPTION:
+    'Optional deduplication key (1-128 characters) to replay identical ' +
+    'requests or detect parameter conflicts.',
+  REQUEST_ID_HEADER_DESCRIPTION:
+    'Optional request correlation identifier (1-128 characters).',
+  VALID_PDF_EXAMPLE_SUMMARY: 'Valid PDF schedule import request',
+  ACCEPTED_DESCRIPTION:
+    'Request validated and queued; poll statusUrl while extraction has not ' +
+    'yet started.',
+  BAD_REQUEST_DESCRIPTION:
+    'Malformed payload, arbitrary URL in documentId, or disallowed property ' +
+    '(such as studentId).',
+  UNAUTHORIZED_DESCRIPTION:
+    'Missing or invalid Bearer authentication context.',
+  FORBIDDEN_DESCRIPTION:
+    'Foreign document owner, unauthorized purpose, or insufficient ' +
+    'permissions.',
+  NOT_FOUND_DESCRIPTION:
+    'Referenced document or academic period does not exist.',
+  CONFLICT_DESCRIPTION:
+    'Idempotency-Key conflict with different schedule import parameters.',
+  PAYLOAD_TOO_LARGE_DESCRIPTION:
+    'Schedule PDF exceeds the 20 MiB maximum size limit.',
+  UNSUPPORTED_MEDIA_TYPE_DESCRIPTION:
+    'Declared or stored MIME format is different from application/pdf.',
+  UNPROCESSABLE_ENTITY_DESCRIPTION:
+    'Unsupported import purpose or closed, archived, or mismatched academic ' +
+    'period.',
+  DOCUMENT_ID_DESCRIPTION:
+    'Authorized opaque identifier of the PDF document in storage. Rejects ' +
+    'arbitrary URLs and file paths.',
+  PERIOD_ID_DESCRIPTION: 'Identifier or code of the target academic period.',
+  PURPOSE_DESCRIPTION: 'Authorized business purpose of the schedule import.',
+  DECLARED_FORMAT_DESCRIPTION:
+    'Declared MIME format of the schedule document.',
+  METADATA_DESCRIPTION:
+    'Optional client-declared metadata containing no credentials or secrets.',
+  OPERATION_ID_DESCRIPTION:
+    'Unique identifier of the registered asynchronous import operation.',
+  OPERATION_STATUS_DESCRIPTION:
+    'Initial processing state of the registered operation.',
+  STATUS_URL_DESCRIPTION:
+    'Relative path used to poll the status of the operation.',
+} as const;
+
+/** Reusable OpenAPI example values for SyncAcademia DTO properties. */
+export const SyncacademiaSwaggerExample = {
+  DOCUMENT_ID: 'doc-horario-2026-01',
+  PERIOD_ID: '2026-1',
+  METADATA_FILE_NAME: 'horario-2026-1.pdf',
+  OPERATION_ID: '00000000-0000-4000-8000-000000000201',
+  STATUS_URL:
+    '/api/v1/syncacademia/operaciones/00000000-0000-4000-8000-000000000201',
+  REQUEST_ID: 'req-sa04-001',
+  GENERATED_AT: '2026-12-18T14:00:00.000Z',
+  PROBLEM_INSTANCE: '/requests/req-sa04-001',
+  BAD_REQUEST_STATUS: 400,
+} as const;

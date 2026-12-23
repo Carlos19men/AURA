@@ -1,9 +1,11 @@
+import type { StorageMode } from '../../domain/syncacademia.enums.js';
+
+/** Injection token for the authorized document storage port. */
 export const DOCUMENT_STORAGE_PORT = Symbol('DOCUMENT_STORAGE_PORT');
 
-export type StorageMode = 'local_double' | 'platform_storage';
-
 /**
- * Descriptor de documento autorizado obtenido desde el puerto de almacenamiento de plataforma.
+ * Descriptor of an authorized document retrieved through the platform document
+ * storage port.
  */
 export interface StoredDocumentDescriptor {
   documentId: string;
@@ -23,7 +25,8 @@ export interface StoredDocumentDescriptor {
 }
 
 /**
- * Puerto de lectura de documentos por referencia autorizada (sin acceso directo a URLs arbitrarias).
+ * Port reading document metadata by authorized opaque reference without
+ * permitting arbitrary external URLs.
  */
 export interface DocumentStoragePort {
   readonly storageMode: StorageMode;

@@ -1,6 +1,7 @@
 import { PrismaService } from '../prisma/prisma.service.js';
-import { LocalDocumentStorageAdapter } from './adapters/local-document-storage.adapter.js';
-import { SyncacademiaService } from './syncacademia.service.js';
+import { LocalDocumentStorageAdapter } from './infrastructure/adapters/local-document-storage.adapter.js';
+import { SyncacademiaService } from './application/syncacademia.service.js';
+import { PrismaScheduleImportRepository } from './infrastructure/persistence/prisma-schedule-import.repository.js';
 
 const databaseSuite = process.env.DATABASE_URL ? describe : describe.skip;
 
@@ -195,7 +196,10 @@ databaseSuite('SyncAcademia persistence', () => {
     });
 
     const storageDouble = new LocalDocumentStorageAdapter();
-    const service = new SyncacademiaService(prisma, storageDouble);
+    const service = new SyncacademiaService(
+      new PrismaScheduleImportRepository(prisma),
+      storageDouble,
+    );
 
     const accepted = await service.receiveScheduleImport(
       {

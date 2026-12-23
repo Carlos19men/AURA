@@ -1,36 +1,46 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
+import {
+  ERROR_MESSAGES,
+  type ErrorCode,
+} from '../../syncacademia.constants.js';
 
+/** Options accepted when constructing a SyncAcademia RFC 7807 problem error. */
 export interface SyncacademiaProblemOptions {
   status: HttpStatus;
-  code: string;
-  detail: string;
+  code: ErrorCode;
+  detail?: string;
   title?: string;
   retryable?: boolean;
 }
 
 /**
- * Excepción de dominio de SyncAcademia alineada al esquema Problem (RFC 7807) del contrato OpenAPI.
+ * SyncAcademia HTTP exception aligned with the RFC 7807 Problem schema
+ * published in the OpenAPI contract.
  */
 export class SyncacademiaProblemException extends HttpException {
-  readonly code: string;
+  readonly code: ErrorCode;
   readonly title: string;
   readonly detail: string;
   readonly retryable: boolean;
 
   constructor(options: SyncacademiaProblemOptions) {
     const title = options.title ?? options.code;
+    const detail = options.detail ?? ERROR_MESSAGES[options.code];
+    const retryable = options.retryable ?? false;
+
     super(
       {
         code: options.code,
         title,
-        detail: options.detail,
-        retryable: options.retryable ?? false,
+        detail,
+        retryable,
       },
       options.status,
     );
+
     this.code = options.code;
     this.title = title;
-    this.detail = options.detail;
-    this.retryable = options.retryable ?? false;
+    this.detail = detail;
+    this.retryable = retryable;
   }
 }
