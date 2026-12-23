@@ -25,9 +25,42 @@ No se requiere ningún archivo `.env` ni credenciales para arrancar en desarroll
 - `PORT`: puerto HTTP (opcional, entero entre `1` y `65535`, por defecto `3001`).
 - `CHAT_DATABASE_URL`: cadena de conexión PostgreSQL exclusiva de `chat-api` (opcional para
   arranque y `GET /health`, nunca usar `DATABASE_URL` que pertenece a Grupo 1).
-- `GOOGLE_CLIENT_ID`: opcional, sin uso por ahora.
-- `GOOGLE_CLIENT_SECRET`: opcional, sin uso por ahora.
+- `GOOGLE_CLIENT_ID`: opcional; sin cliente/secreto el servicio arranca y `GET /health` responde,
+  pero las rutas `/auth/google*` responden `503`.
+- `GOOGLE_CLIENT_SECRET`: opcional; se mantiene únicamente en el backend.
+- `GOOGLE_REDIRECT_URI`: opcional, por defecto `http://localhost:3001/auth/google/callback`.
+- `GOOGLE_ALLOWED_HD`: dominio alojado (`hd`) exacto permitido para cuentas UCAB (sin valor por
+  defecto). Si falta, el callback verifica el token pero lo rechaza incluyendo `receivedHd` en
+  `details`.
 - `GEMINI_API_KEY`: opcional, sin uso por ahora.
+
+## Autenticación con Google (CHAT-04)
+
+El inicio de sesión usa `google-auth-library` (`OAuth2Client`) con flujo *authorization code* y
+scopes exactos `openid`, `email` y `profile`:
+
+1. En **Google Cloud Console**, crea un cliente OAuth 2.0 de tipo **Aplicación web**.
+2. Configura la URI de redirección autorizada `http://localhost:3001/auth/google/callback` (o el
+   valor de `GOOGLE_REDIRECT_URI`).
+3. Coloca `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` en `apps/chat-api/.env` (nunca en el
+   frontend ni en Git).
+4. Inicia el flujo visitando `GET http://localhost:3001/auth/google`. El servicio guarda `state` y
+   `nonce` en cookies `HttpOnly`, `SameSite=Lax` (con `Secure` solo en producción) acotadas a
+   `/auth/google`, y redirige a Google.
+5. Google redirige a `GET /auth/google/callback`, donde se valida `state` en tiempo constante, se
+   intercambia el código, se verifica el ID token (firma, emisor, audiencia y expiración), se
+   exige `nonce` coincidente, `email_verified: true` y `hd` igual a `GOOGLE_ALLOWED_HD`.
+
+### Verificar el valor real de `hd`
+
+Verificado el 2026-12-23 con una cuenta de estudiante real: el `hd` es `est.ucab.edu.ve`. La
+comparación es exacta, así que las cuentas de otros dominios (incluido `ucab.edu.ve`) se rechazan.
+
+Para volver a comprobarlo, deja `GOOGLE_ALLOWED_HD` vacío: el callback responderá `403` con
+`GOOGLE_AUTH_ALLOWED_HD_UNSET` e incluirá únicamente `details.receivedHd`.
+
+> **Nota:** Esta tarea no emite cookies de sesión ni tokens de usuario; la gestión de sesiones se
+> implementa en **CHAT-05**. Una cuenta UCAB nunca recibe rol `ADMIN` ni demuestra inscripción.
 
 ## ORM y persistencia
 

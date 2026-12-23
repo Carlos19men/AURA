@@ -27,11 +27,23 @@ export class EnvironmentVariables {
 
   @IsOptional()
   @IsString()
+  NODE_ENV?: string;
+
+  @IsOptional()
+  @IsString()
   GOOGLE_CLIENT_ID?: string;
 
   @IsOptional()
   @IsString()
   GOOGLE_CLIENT_SECRET?: string;
+
+  @IsOptional()
+  @IsString()
+  GOOGLE_REDIRECT_URI?: string;
+
+  @IsOptional()
+  @IsString()
+  GOOGLE_ALLOWED_HD?: string;
 
   @IsOptional()
   @IsString()

@@ -7,12 +7,21 @@ export const MIN_PORT = 1;
 /** Maximum valid TCP port number. */
 export const MAX_PORT = 65535;
 
+/** Default OAuth redirect URI for local Google sign-in callbacks. */
+export const DEFAULT_GOOGLE_REDIRECT_URI = 'http://localhost:3001/auth/google/callback';
+
+/** Value of NODE_ENV indicating a production deployment. */
+export const NODE_ENV_PRODUCTION = 'production';
+
 /** Environment variable names used by the application. */
 export const EnvKey = {
   PORT: 'PORT',
+  NODE_ENV: 'NODE_ENV',
   CHAT_DATABASE_URL: 'CHAT_DATABASE_URL',
   GOOGLE_CLIENT_ID: 'GOOGLE_CLIENT_ID',
   GOOGLE_CLIENT_SECRET: 'GOOGLE_CLIENT_SECRET',
+  GOOGLE_REDIRECT_URI: 'GOOGLE_REDIRECT_URI',
+  GOOGLE_ALLOWED_HD: 'GOOGLE_ALLOWED_HD',
   GEMINI_API_KEY: 'GEMINI_API_KEY',
 } as const;
 

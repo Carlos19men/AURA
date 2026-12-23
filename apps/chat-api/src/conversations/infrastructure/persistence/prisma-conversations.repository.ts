@@ -25,7 +25,10 @@ export class PrismaConversationsRepository implements ConversationsRepositoryPor
         email: input.email,
         displayName: input.displayName ?? null,
       },
-      update: {},
+      update: {
+        email: input.email,
+        ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+      },
     });
   }
 
