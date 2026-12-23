@@ -23,7 +23,9 @@
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
-    "test:e2e": "vitest run --config ./vitest.config.e2e.ts"
+    "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
+    "test:sn19:local": "vitest run --config ./vitest.config.e2e.ts src/syncnotes/syncnotes.sn19.local.e2e-spec.ts",
+    "test:sn19:platform": "vitest run --config ./vitest.config.e2e.ts src/syncnotes/syncnotes.sn19.platform.e2e-spec.ts"
   },
   "prisma": {
     "seed": "node prisma/seed.mjs"

@@ -5,8 +5,8 @@ import { PrismaService } from './prisma.service.js';
 import {
   SYNCNOTES_IMPORT_JOB_EXECUTOR,
   SyncnotesImportWorker,
-  defaultExecuteImportJob,
 } from './import-worker.service.js';
+import { SyncnotesImportPipelineExecutor } from './import-pipeline-executor.service.js';
 import { PdfExtractionService } from './pdf-extraction.service.js';
 import { SYNCNOTES_PDF_DOCUMENT_READER } from './pdf-extraction.types.js';
 import { XlsxExtractionService } from './xlsx-extraction.service.js';
@@ -49,10 +49,12 @@ import { SyncnotesChatCatalogService } from './chat-client.service.js';
       useValue: undefined,
     },
     MaterialAccessService,
+    SyncnotesImportPipelineExecutor,
     {
       provide: SYNCNOTES_IMPORT_JOB_EXECUTOR,
-      useValue: { execute: defaultExecuteImportJob },
+      useExisting: SyncnotesImportPipelineExecutor,
     },
+    SyncnotesImportPipelineExecutor,
     SyncnotesImportWorker,
     {
       provide: SYNCNOTES_PDF_DOCUMENT_READER,
@@ -76,6 +78,7 @@ import { SyncnotesChatCatalogService } from './chat-client.service.js';
     SyncnotesProblemDetailsFilter,
     SyncnotesRetentionCleanupService,
     MaterialAccessService,
+    SyncnotesImportPipelineExecutor,
     SyncnotesImportWorker,
     PdfExtractionService,
     XlsxExtractionService,

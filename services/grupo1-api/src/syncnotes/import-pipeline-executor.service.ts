@@ -1,0 +1,109 @@
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { ContentNormalizationService } from './content-normalization.service.js';
+import {
+  SyncnotesImportJobContext,
+  SyncnotesImportJobExecutor,
+  SyncnotesProcessingError,
+  defaultExecuteImportJob,
+} from './import-worker.service.js';
+import { PdfExtractionService } from './pdf-extraction.service.js';
+import {
+  SYNCNOTES_PDF_DOCUMENT_READER,
+  type PdfDocumentReader,
+} from './pdf-extraction.types.js';
+import { XlsxExtractionService } from './xlsx-extraction.service.js';
+import {
+  SYNCNOTES_XLSX_DOCUMENT_READER,
+  type XlsxDocumentReader,
+} from './xlsx-extraction.types.js';
+
+@Injectable()
+export class SyncnotesImportPipelineExecutor
+  implements SyncnotesImportJobExecutor
+{
+  constructor(
+    private readonly pdfExtraction: PdfExtractionService,
+    private readonly xlsxExtraction: XlsxExtractionService,
+    private readonly contentNormalization: ContentNormalizationService,
+    @Optional()
+    @Inject(SYNCNOTES_PDF_DOCUMENT_READER)
+    private readonly pdfReader?: PdfDocumentReader,
+    @Optional()
+    @Inject(SYNCNOTES_XLSX_DOCUMENT_READER)
+    private readonly xlsxReader?: XlsxDocumentReader,
+  ) {}
+
+  async execute(context: SyncnotesImportJobContext): Promise<void> {
+    await defaultExecuteImportJob(context);
+
+    const metadata = isPlainObject(context.source.metadata)
+      ? context.source.metadata
+      : null;
+    const format = metadata?.format;
+
+    if (format === 'pdf') {
+      if (!this.pdfReader) {
+        return;
+      }
+
+      const extraction = await this.pdfExtraction.extractMaterialPdf({
+        materialId: context.materialId,
+        ownerId: context.ownerId,
+      });
+      if (extraction.status !== 'extracted') {
+        throw new SyncnotesProcessingError(
+          extraction.error?.code ?? 'PDF_EXTRACTION_FAILED',
+          extraction.error?.message ?? 'PDF content extraction failed',
+        );
+      }
+
+      const normalized =
+        await this.contentNormalization.normalizeMaterialVersion({
+          materialId: context.materialId,
+          ownerId: context.ownerId,
+          sourceVersionId: extraction.versionId,
+        });
+      if (normalized.status !== 'normalized') {
+        throw new SyncnotesProcessingError(
+          normalized.error?.code ?? 'NORMALIZATION_FAILED',
+          normalized.error?.message ?? 'PDF normalization failed',
+        );
+      }
+      return;
+    }
+
+    if (format === 'xlsx') {
+      if (!this.xlsxReader) {
+        return;
+      }
+
+      const extraction = await this.xlsxExtraction.extractMaterialXlsx({
+        materialId: context.materialId,
+        ownerId: context.ownerId,
+      });
+      if (extraction.status !== 'extracted') {
+        throw new SyncnotesProcessingError(
+          extraction.error?.code ?? 'XLSX_EXTRACTION_FAILED',
+          extraction.error?.message ?? 'XLSX content extraction failed',
+        );
+      }
+
+      const normalized =
+        await this.contentNormalization.normalizeMaterialVersion({
+          materialId: context.materialId,
+          ownerId: context.ownerId,
+          sourceVersionId: extraction.versionId,
+        });
+      if (normalized.status !== 'normalized') {
+        throw new SyncnotesProcessingError(
+          normalized.error?.code ?? 'NORMALIZATION_FAILED',
+          normalized.error?.message ?? 'XLSX normalization failed',
+        );
+      }
+    }
+  }
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
