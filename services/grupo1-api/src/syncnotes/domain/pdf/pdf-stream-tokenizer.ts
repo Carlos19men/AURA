@@ -75,6 +75,11 @@ export function tokenizeContentStream(stream: string): StreamToken[] {
     while (i < stream.length && !isDelimiterOrWhitespace(stream[i]!)) {
       i += 1;
     }
+    // A stray delimiter matches no branch above; consume it or the loop never ends.
+    if (i === start) {
+      i += 1;
+      continue;
+    }
     const word = stream.slice(start, i);
     if (word === PdfKeyword.BI) {
       tokens.push({ type: 'operator', value: PdfKeyword.BI });
