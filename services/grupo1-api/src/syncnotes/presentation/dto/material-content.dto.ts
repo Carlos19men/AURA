@@ -1,66 +1,73 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { MimeType } from '../../../common/constants/http.constants.js';
 import {
-  MaterialSourceSummaryDto,
+  SYNCNOTES_ACCESS_ROLES,
+  SYNCNOTES_ACTIVE_MATERIAL_STATUS,
+  SYNCNOTES_CONTENT_BLOCK_TYPES,
   SYNCNOTES_MATERIAL_VERSION_STATUSES,
+  SYNCNOTES_MATERIAL_VISIBILITIES,
+  SyncnotesFieldBounds,
+  SyncnotesSwaggerExample,
+  type SyncnotesContentBlockType,
   type SyncnotesMaterialVersionStatus,
-} from './list-materials.dto.js';
+} from '../../syncnotes.constants.js';
+import { MaterialSourceSummaryDto } from './list-materials.dto.js';
 
-export const SYNCNOTES_CONTENT_BLOCK_TYPES = [
-  'TEXT',
-  'CODE',
-  'FORMULA',
-  'TABLE',
-] as const;
+export { SYNCNOTES_CONTENT_BLOCK_TYPES, type SyncnotesContentBlockType };
 
-export type SyncnotesContentBlockType =
-  (typeof SYNCNOTES_CONTENT_BLOCK_TYPES)[number];
-
+/** Query parameters accepted when retrieving a material detail card. */
 export class MaterialDetailQueryDto {
   @ApiPropertyOptional({
     description:
-      'UUID o identificador externo del solicitante cuando no se envía en la cabecera x-owner-id (o cuando no existe un resolvedor de identidad inyectado).',
+      'UUID or external identifier of the requester when omitted from the ' +
+      'x-owner-id header.',
   })
   ownerId?: string;
 }
 
+/** Query parameters accepted when retrieving structured material content. */
 export class MaterialContentQueryDto {
   @ApiPropertyOptional({
     format: 'uuid',
     description:
-      'Opcional. UUID de una versión específica perteneciente al material autorizado. No combinable con versionNumber.',
+      'Optional. UUID of a specific version belonging to the authorized ' +
+      'material. Mutually exclusive with versionNumber.',
   })
   versionId?: string;
 
   @ApiPropertyOptional({
     type: 'integer',
-    minimum: 1,
-    example: 1,
+    minimum: SyncnotesFieldBounds.MIN_VERSION_NUMBER,
+    example: SyncnotesFieldBounds.MIN_VERSION_NUMBER,
     description:
-      'Opcional. Número entero positivo de una versión específica perteneciente al material autorizado. Si se omite junto con versionId, se sirve la última versión READY.',
+      'Optional. Positive integer version number. When omitted together with ' +
+      'versionId, the latest READY version is served.',
   })
   versionNumber?: number | string;
 
   @ApiPropertyOptional({
     description:
-      'UUID o identificador externo del solicitante cuando no se envía en la cabecera x-owner-id (o cuando no existe un resolvedor de identidad inyectado).',
+      'UUID or external identifier of the requester when omitted from the ' +
+      'x-owner-id header.',
   })
   ownerId?: string;
 }
 
+/** Detailed source metadata attached to material detail/content responses. */
 export class MaterialSourceDetailDto extends MaterialSourceSummaryDto {
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'application/pdf',
-    description: 'Tipo MIME declarado en los metadatos de la fuente, o null.',
+    example: MimeType.APPLICATION_PDF,
+    description: 'MIME type declared in source metadata, or null.',
   })
   mediaType!: string | null;
 
   @ApiProperty({
     type: String,
     nullable: true,
-    example: '.pdf',
-    description: 'Extensión declarada en los metadatos de la fuente, o null.',
+    example: SyncnotesSwaggerExample.EXT_PDF,
+    description: 'File extension declared in source metadata, or null.',
   })
   extension!: string | null;
 
@@ -68,146 +75,147 @@ export class MaterialSourceDetailDto extends MaterialSourceSummaryDto {
     type: 'object',
     additionalProperties: true,
     nullable: true,
-    example: { title: 'Apuntes de Cálculo I', pageCount: 12 },
-    description:
-      'Metadatos adicionales declarados al registrar la fuente, o null.',
+    example: {
+      title: SyncnotesSwaggerExample.TITLE_PDF,
+      pageCount: SyncnotesSwaggerExample.PAGE_COUNT_PDF,
+    },
+    description: 'Additional metadata declared when registering the source.',
   })
   declaredMetadata!: Record<string, unknown> | null;
 
   @ApiProperty({
     format: 'date-time',
-    example: '2026-12-12T10:00:00.000Z',
-    description: 'Fecha de registro de la fuente en formato ISO 8601.',
+    example: SyncnotesSwaggerExample.CREATED_AT,
+    description: 'Source registration timestamp in ISO 8601 format.',
   })
   createdAt!: string;
 }
 
+/** Summary of a persisted material version. */
 export class MaterialVersionSummaryDto {
   @ApiProperty({
     format: 'uuid',
-    description: 'Identificador UUID de la versión del material.',
+    description: 'UUID identifier of the material version.',
   })
   versionId!: string;
 
   @ApiProperty({
     format: 'uuid',
-    description:
-      'Identificador UUID del material propietario de esta versión (trazabilidad).',
+    description: 'UUID identifier of the owning material.',
   })
   materialId!: string;
 
   @ApiProperty({
     type: 'integer',
-    minimum: 1,
-    example: 1,
-    description: 'Número secuencial de versión del material.',
+    minimum: SyncnotesFieldBounds.MIN_VERSION_NUMBER,
+    example: SyncnotesFieldBounds.MIN_VERSION_NUMBER,
+    description: 'Sequential version number of the material.',
   })
   versionNumber!: number;
 
   @ApiProperty({
     enum: SYNCNOTES_MATERIAL_VERSION_STATUSES,
-    example: 'ready',
-    description: 'Estado persistido de la versión (processing, ready o failed).',
+    example: SYNCNOTES_MATERIAL_VERSION_STATUSES[1],
+    description: 'Persisted version status (processing, ready, or failed).',
   })
   status!: SyncnotesMaterialVersionStatus;
 
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'sha256-example-checksum',
-    description: 'Checksum determinístico de la versión si existe, o null.',
+    example: SyncnotesSwaggerExample.CHECKSUM_V1,
+    description: 'Deterministic version checksum if present, or null.',
   })
   checksum!: string | null;
 
   @ApiProperty({
     type: 'integer',
-    minimum: 0,
+    minimum: SyncnotesFieldBounds.MIN_BLOCK_COUNT,
     example: 4,
-    description: 'Cantidad de bloques de contenido persistidos en esta versión.',
+    description: 'Number of content blocks persisted in this version.',
   })
   blockCount!: number;
 
   @ApiProperty({
-    example:
-      '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=1',
-    description:
-      'Ruta protegida relativa para consultar los bloques de esta versión.',
+    example: SyncnotesSwaggerExample.CONTENT_URL_V1,
+    description: 'Relative protected path to read blocks for this version.',
   })
   contentUrl!: string;
 
   @ApiProperty({
     format: 'date-time',
-    example: '2026-12-12T10:01:00.000Z',
-    description: 'Fecha de creación de la versión en formato ISO 8601.',
+    example: SyncnotesSwaggerExample.VERSION_CREATED_AT,
+    description: 'Version creation timestamp in ISO 8601 format.',
   })
   createdAt!: string;
 }
 
+/** Authorized material detail payload with versions and traceable sources. */
 export class MaterialDetailResponseDto {
   @ApiProperty({
     format: 'uuid',
-    description: 'Identificador único del material de estudio.',
+    description: 'Unique identifier of the study material.',
   })
   materialId!: string;
 
   @ApiProperty({
     format: 'uuid',
-    description: 'UUID del propietario del material.',
+    description: 'UUID of the material owner.',
   })
   ownerId!: string;
 
   @ApiProperty({
-    example: 'student-example-01',
-    description: 'Identificador externo del propietario del material.',
+    example: SyncnotesSwaggerExample.OWNER_EXTERNAL_ID,
+    description: 'External identifier of the material owner.',
   })
   ownerExternalId!: string;
 
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'Estudiante Ejemplo',
-    description: 'Nombre visible del propietario si existe, o null.',
+    example: SyncnotesSwaggerExample.OWNER_DISPLAY_NAME,
+    description: 'Visible display name of the owner if present, or null.',
   })
   ownerDisplayName!: string | null;
 
   @ApiProperty({
-    example: 'subject-calculo-1',
-    description: 'Identificador de la materia asociada al material.',
+    example: SyncnotesSwaggerExample.SUBJECT_ID,
+    description: 'Identifier of the subject associated with the material.',
   })
   subjectId!: string;
 
   @ApiProperty({
-    example: 'period-2026-1',
-    description: 'Identificador del período académico asociado al material.',
+    example: SyncnotesSwaggerExample.PERIOD_ID,
+    description:
+      'Identifier of the academic period associated with the material.',
   })
   periodId!: string;
 
   @ApiProperty({
-    example: 'Apuntes de Cálculo I',
-    description: 'Título del material de estudio.',
+    example: SyncnotesSwaggerExample.TITLE_PDF,
+    description: 'Title of the study material.',
   })
   title!: string;
 
   @ApiProperty({
-    enum: ['PRIVATE', 'SHARED'],
-    example: 'PRIVATE',
-    description: 'Visibilidad persistida del material (por defecto PRIVATE).',
+    enum: SYNCNOTES_MATERIAL_VISIBILITIES,
+    example: SYNCNOTES_MATERIAL_VISIBILITIES[0],
+    description: 'Persisted visibility of the material (PRIVATE by default).',
   })
   visibility!: 'PRIVATE' | 'SHARED';
 
   @ApiProperty({
-    enum: ['ACTIVE'],
-    example: 'ACTIVE',
-    description:
-      'Estado del material; únicamente los materiales ACTIVE son consultables.',
+    enum: SYNCNOTES_ACTIVE_MATERIAL_STATUS,
+    example: SYNCNOTES_ACTIVE_MATERIAL_STATUS[0],
+    description: 'Material status; only ACTIVE materials are readable.',
   })
   status!: 'ACTIVE';
 
   @ApiProperty({
-    enum: ['OWNER', 'VIEWER'],
-    example: 'OWNER',
+    enum: SYNCNOTES_ACCESS_ROLES,
+    example: SYNCNOTES_ACCESS_ROLES[0],
     description:
-      'Rol efectivo de acceso del solicitante sobre este material (OWNER o permiso explícito VIEWER).',
+      'Effective requester access role on this material (OWNER or VIEWER).',
   })
   accessRole!: 'OWNER' | 'VIEWER';
 
@@ -216,7 +224,7 @@ export class MaterialDetailResponseDto {
     format: 'date-time',
     nullable: true,
     example: null,
-    description: 'Fecha límite de retención del material si existe, o null.',
+    description: 'Retention deadline of the material if set, or null.',
   })
   retentionUntil!: string | null;
 
@@ -225,7 +233,7 @@ export class MaterialDetailResponseDto {
     nullable: true,
     example: 2,
     description:
-      'Número de la versión vigente (última READY, o última registrada si ninguna está READY), o null.',
+      'Current version number (latest READY or latest registered), or null.',
   })
   version!: number | null;
 
@@ -233,9 +241,8 @@ export class MaterialDetailResponseDto {
     type: String,
     enum: SYNCNOTES_MATERIAL_VERSION_STATUSES,
     nullable: true,
-    example: 'ready',
-    description:
-      'Estado de la versión vigente (processing, ready o failed), o null.',
+    example: SYNCNOTES_MATERIAL_VERSION_STATUSES[1],
+    description: 'Status of the current version, or null.',
   })
   versionStatus!: SyncnotesMaterialVersionStatus | null;
 
@@ -243,139 +250,137 @@ export class MaterialDetailResponseDto {
     type: () => MaterialVersionSummaryDto,
     nullable: true,
     description:
-      'Resumen de la versión vigente del material (última READY o última registrada), o null si no existen versiones.',
+      'Summary of the current version (latest READY or latest registered).',
   })
   currentVersion!: MaterialVersionSummaryDto | null;
 
   @ApiProperty({
     type: () => [MaterialVersionSummaryDto],
-    description:
-      'Todas las versiones registradas del material ordenadas de la más reciente a la más antigua.',
+    description: 'All registered versions ordered from newest to oldest.',
   })
   availableVersions!: MaterialVersionSummaryDto[];
 
   @ApiProperty({
     type: () => MaterialSourceDetailDto,
     nullable: true,
-    description: 'Fuente principal registrada del material, o null.',
+    description: 'Primary source registered for the material, or null.',
   })
   source!: MaterialSourceDetailDto | null;
 
   @ApiProperty({
     type: () => [MaterialSourceDetailDto],
-    description: 'Lista completa de fuentes trazables asociadas al material.',
+    description: 'Complete list of traceable sources linked to the material.',
   })
   sources!: MaterialSourceDetailDto[];
 
   @ApiProperty({
-    example: '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001',
-    description: 'Ruta relativa protegida de la ficha del material.',
+    example: SyncnotesSwaggerExample.MATERIAL_URL,
+    description: 'Relative protected path of the material detail card.',
   })
   url!: string;
 
   @ApiProperty({
-    example:
-      '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content',
-    description: 'Ruta relativa protegida del contenido del material.',
+    example: SyncnotesSwaggerExample.CONTENT_URL,
+    description: 'Relative protected path of the material content.',
   })
   contentUrl!: string;
 
   @ApiProperty({
     format: 'date-time',
-    example: '2026-12-12T10:00:00.000Z',
-    description: 'Fecha de creación del material en formato ISO 8601.',
+    example: SyncnotesSwaggerExample.CREATED_AT,
+    description: 'Material creation timestamp in ISO 8601 format.',
   })
   createdAt!: string;
 
   @ApiProperty({
     format: 'date-time',
-    example: '2026-12-12T10:05:00.000Z',
-    description: 'Fecha de última actualización del material en formato ISO 8601.',
+    example: SyncnotesSwaggerExample.UPDATED_AT,
+    description: 'Last material update timestamp in ISO 8601 format.',
   })
   updatedAt!: string;
 }
 
+/** Single structured content block belonging to a material version. */
 export class MaterialContentBlockDto {
   @ApiProperty({
     format: 'uuid',
-    description:
-      'Identificador único del bloque/fragmento de contenido persistido.',
+    description: 'Unique identifier of the persisted content block.',
   })
   blockId!: string;
 
   @ApiProperty({
     format: 'uuid',
-    description: 'Identificador del material propietario (trazabilidad).',
+    description: 'Identifier of the owning material.',
   })
   materialId!: string;
 
   @ApiProperty({
     format: 'uuid',
-    description: 'Identificador de la versión propietaria (trazabilidad).',
+    description: 'Identifier of the owning version.',
   })
   versionId!: string;
 
   @ApiProperty({
     type: 'integer',
-    minimum: 1,
-    example: 1,
-    description: 'Número de versión a la que pertenece el bloque (trazabilidad).',
+    minimum: SyncnotesFieldBounds.MIN_VERSION_NUMBER,
+    example: SyncnotesFieldBounds.MIN_VERSION_NUMBER,
+    description: 'Version number containing this block.',
   })
   versionNumber!: number;
 
   @ApiProperty({
     type: 'integer',
-    minimum: 0,
-    example: 0,
-    description: 'Orden secuencial determinístico del bloque dentro de la versión.',
+    minimum: SyncnotesFieldBounds.MIN_ORDINAL,
+    example: SyncnotesFieldBounds.MIN_ORDINAL,
+    description: 'Deterministic sequential order of the block in the version.',
   })
   ordinal!: number;
 
   @ApiProperty({
     enum: SYNCNOTES_CONTENT_BLOCK_TYPES,
-    example: 'TEXT',
-    description: 'Tipo estructurado persistido del bloque (TEXT, CODE, FORMULA o TABLE).',
+    example: SYNCNOTES_CONTENT_BLOCK_TYPES[0],
+    description:
+      'Persisted structured block type (TEXT, CODE, FORMULA, or TABLE).',
   })
   blockType!: SyncnotesContentBlockType;
 
   @ApiProperty({
-    example: 'paragraph',
+    example: SyncnotesSwaggerExample.KIND_PARAGRAPH,
     description:
-      'Subtipo semántico del bloque preservado desde la extracción o normalización (p. ej. heading, paragraph, code, math, table, table_row, formula_cell).',
+      'Semantic block subtype preserved from extraction or normalization.',
   })
   kind!: string;
 
   @ApiProperty({
-    example: 'El teorema fundamental del cálculo relaciona derivación e integración.',
+    example: SyncnotesSwaggerExample.EXCERPT_SAMPLE,
     description:
-      'Texto íntegro del bloque conservando indentación en código y representación de fórmulas.',
+      'Full block text preserving code indentation and formula notation.',
   })
   text!: string;
 
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'es',
-    description: 'Idioma o lenguaje de código asociado al bloque si aplica, o null.',
+    example: SyncnotesSwaggerExample.LANGUAGE_ES,
+    description: 'Natural or programming language associated with the block.',
   })
   language!: string | null;
 
   @ApiProperty({
     type: 'integer',
     nullable: true,
-    minimum: 1,
-    maximum: 6,
+    minimum: SyncnotesFieldBounds.MIN_HEADING_LEVEL,
+    maximum: SyncnotesFieldBounds.MAX_HEADING_LEVEL,
     example: null,
-    description: 'Nivel de encabezado (1 a 6) cuando el bloque es un título, o null.',
+    description: 'Heading level (1-6) when the block is a heading, or null.',
   })
   level!: number | null;
 
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'page:1#block:1',
-    description:
-      'Localizador canónico legible derivado del sourceLocator (p. ej. page:1#block:1 o sheet:Notas!A2:C2).',
+    example: SyncnotesSwaggerExample.LOCATOR_PDF,
+    description: 'Canonical readable locator derived from sourceLocator.',
   })
   locator!: string | null;
 
@@ -386,16 +391,16 @@ export class MaterialContentBlockDto {
     example: {
       normalized: true,
       schemaVersion: 1,
-      format: 'pdf',
+      format: SyncnotesSwaggerExample.FORMAT_PDF,
       page: 1,
       pageCount: 4,
       blockIndexOnPage: 1,
-      localizer: 'page:1#block:1',
-      locator: 'page 1, block 1',
-      documentId: 'document-001',
+      localizer: SyncnotesSwaggerExample.LOCATOR_PDF,
+      locator: SyncnotesSwaggerExample.LOCATOR_READABLE,
+      documentId: SyncnotesSwaggerExample.DOCUMENT_ID,
     },
     description:
-      'Objeto JSONB sourceLocator preservado fielmente desde persistencia con información de ubicación y procedencia.',
+      'Persisted JSONB sourceLocator preserving location and provenance data.',
   })
   sourceLocator!: Record<string, unknown> | string | null;
 
@@ -403,92 +408,92 @@ export class MaterialContentBlockDto {
     type: String,
     format: 'uuid',
     nullable: true,
-    description: 'Identificador de la fuente principal asociada al material, o null.',
+    description: 'Identifier of the primary source linked to the material.',
   })
   sourceId!: string | null;
 
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'document-001',
-    description:
-      'Referencia documentId preservada desde el localizador o la fuente del material, o null.',
+    example: SyncnotesSwaggerExample.DOCUMENT_ID,
+    description: 'documentId reference preserved from locator or source.',
   })
   documentId!: string | null;
 
   @ApiProperty({
     format: 'date-time',
-    example: '2026-12-12T10:01:00.000Z',
-    description: 'Fecha de creación del bloque en formato ISO 8601.',
+    example: SyncnotesSwaggerExample.VERSION_CREATED_AT,
+    description: 'Block creation timestamp in ISO 8601 format.',
   })
   createdAt!: string;
 }
 
+/** Structured material content response with ordered blocks and locators. */
 export class MaterialContentResponseDto {
   @ApiProperty({
     format: 'uuid',
-    description: 'Identificador único del material de estudio.',
+    description: 'Unique identifier of the study material.',
   })
   materialId!: string;
 
   @ApiProperty({
     format: 'uuid',
-    description: 'UUID del propietario del material.',
+    description: 'UUID of the material owner.',
   })
   ownerId!: string;
 
   @ApiProperty({
-    example: 'student-example-01',
-    description: 'Identificador externo del propietario del material.',
+    example: SyncnotesSwaggerExample.OWNER_EXTERNAL_ID,
+    description: 'External identifier of the material owner.',
   })
   ownerExternalId!: string;
 
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'Estudiante Ejemplo',
-    description: 'Nombre visible del propietario si existe, o null.',
+    example: SyncnotesSwaggerExample.OWNER_DISPLAY_NAME,
+    description: 'Visible display name of the owner if present, or null.',
   })
   ownerDisplayName!: string | null;
 
   @ApiProperty({
-    example: 'subject-calculo-1',
-    description: 'Identificador de la materia asociada al material.',
+    example: SyncnotesSwaggerExample.SUBJECT_ID,
+    description: 'Identifier of the subject associated with the material.',
   })
   subjectId!: string;
 
   @ApiProperty({
-    example: 'period-2026-1',
-    description: 'Identificador del período académico asociado al material.',
+    example: SyncnotesSwaggerExample.PERIOD_ID,
+    description:
+      'Identifier of the academic period associated with the material.',
   })
   periodId!: string;
 
   @ApiProperty({
-    example: 'Apuntes de Cálculo I',
-    description: 'Título del material de estudio.',
+    example: SyncnotesSwaggerExample.TITLE_PDF,
+    description: 'Title of the study material.',
   })
   title!: string;
 
   @ApiProperty({
-    enum: ['PRIVATE', 'SHARED'],
-    example: 'PRIVATE',
-    description: 'Visibilidad persistida del material (por defecto PRIVATE).',
+    enum: SYNCNOTES_MATERIAL_VISIBILITIES,
+    example: SYNCNOTES_MATERIAL_VISIBILITIES[0],
+    description: 'Persisted visibility of the material (PRIVATE by default).',
   })
   visibility!: 'PRIVATE' | 'SHARED';
 
   @ApiProperty({
-    enum: ['ACTIVE'],
-    example: 'ACTIVE',
-    description:
-      'Estado del material; únicamente los materiales ACTIVE exponen contenido.',
+    enum: SYNCNOTES_ACTIVE_MATERIAL_STATUS,
+    example: SYNCNOTES_ACTIVE_MATERIAL_STATUS[0],
+    description: 'Material status; only ACTIVE materials expose content.',
   })
   status!: 'ACTIVE';
 
   @ApiProperty({
-    enum: ['OWNER', 'VIEWER'],
-    example: 'OWNER',
+    enum: SYNCNOTES_ACCESS_ROLES,
+    example: SYNCNOTES_ACCESS_ROLES[0],
     description:
-      'Rol efectivo de acceso del solicitante sobre este material (OWNER o permiso explícito VIEWER).',
+      'Effective requester access role on this material (OWNER or VIEWER).',
   })
   accessRole!: 'OWNER' | 'VIEWER';
 
@@ -497,26 +502,25 @@ export class MaterialContentResponseDto {
     format: 'date-time',
     nullable: true,
     example: null,
-    description: 'Fecha límite de retención del material si existe, o null.',
+    description: 'Retention deadline of the material if set, or null.',
   })
   retentionUntil!: string | null;
 
   @ApiProperty({
-    example: '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001',
-    description: 'Ruta relativa protegida de la ficha del material.',
+    example: SyncnotesSwaggerExample.MATERIAL_URL,
+    description: 'Relative protected path of the material detail card.',
   })
   url!: string;
 
   @ApiProperty({
-    example:
-      '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content',
-    description: 'Ruta relativa protegida del contenido del material.',
+    example: SyncnotesSwaggerExample.CONTENT_URL,
+    description: 'Relative protected path of the material content.',
   })
   contentUrl!: string;
 
   @ApiProperty({
     type: () => MaterialVersionSummaryDto,
-    description: 'Versión exacta cuyos bloques se devuelven en esta respuesta.',
+    description: 'Exact version whose blocks are returned in this response.',
   })
   version!: MaterialVersionSummaryDto;
 
@@ -524,56 +528,55 @@ export class MaterialContentResponseDto {
     type: () => MaterialVersionSummaryDto,
     nullable: true,
     description:
-      'Resumen de la versión vigente del material (última READY o última registrada), o null.',
+      'Summary of the current version (latest READY or latest registered).',
   })
   currentVersion!: MaterialVersionSummaryDto | null;
 
   @ApiProperty({
     type: () => [MaterialVersionSummaryDto],
-    description:
-      'Todas las versiones registradas del material ordenadas de la más reciente a la más antigua.',
+    description: 'All registered versions ordered from newest to oldest.',
   })
   availableVersions!: MaterialVersionSummaryDto[];
 
   @ApiProperty({
     type: () => MaterialSourceDetailDto,
     nullable: true,
-    description: 'Fuente principal trazable del material, o null.',
+    description: 'Primary traceable source of the material, or null.',
   })
   source!: MaterialSourceDetailDto | null;
 
   @ApiProperty({
     type: () => [MaterialSourceDetailDto],
-    description: 'Lista completa de fuentes trazables asociadas al material.',
+    description: 'Complete list of traceable sources linked to the material.',
   })
   sources!: MaterialSourceDetailDto[];
 
   @ApiProperty({
     type: 'integer',
-    minimum: 0,
+    minimum: SyncnotesFieldBounds.MIN_BLOCK_COUNT,
     example: 2,
-    description: 'Número total de bloques incluidos en esta versión.',
+    description: 'Total number of blocks included in this version.',
   })
   blockCount!: number;
 
   @ApiProperty({
     type: () => [MaterialContentBlockDto],
     description:
-      'Bloques ordenados por ordinal ascendente con localizadores y trazabilidad de material, versión y fuente.',
+      'Blocks ordered by ascending ordinal with locators and traceability.',
   })
   blocks!: MaterialContentBlockDto[];
 
   @ApiProperty({
     format: 'date-time',
-    example: '2026-12-12T10:00:00.000Z',
-    description: 'Fecha de creación del material en formato ISO 8601.',
+    example: SyncnotesSwaggerExample.CREATED_AT,
+    description: 'Material creation timestamp in ISO 8601 format.',
   })
   createdAt!: string;
 
   @ApiProperty({
     format: 'date-time',
-    example: '2026-12-12T10:05:00.000Z',
-    description: 'Fecha de última actualización del material en formato ISO 8601.',
+    example: SyncnotesSwaggerExample.UPDATED_AT,
+    description: 'Last material update timestamp in ISO 8601 format.',
   })
   updatedAt!: string;
 }

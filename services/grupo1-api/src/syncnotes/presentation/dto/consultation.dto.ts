@@ -1,56 +1,66 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  DEFAULT_MAX_CONSULTATION_CITATIONS,
+  MAX_CONSULTATION_CITATIONS,
+  MAX_CONSULTATION_QUESTION_LENGTH,
+  MIN_CONSULTATION_CITATIONS,
+  MIN_CONSULTATION_QUESTION_LENGTH,
+  SYNCNOTES_CONSULTATION_ANSWER_STATUSES,
   SYNCNOTES_CONTENT_BLOCK_TYPES,
+  SyncnotesFieldBounds,
+  SyncnotesSwaggerExample,
+  type SyncnotesConsultationAnswerStatus,
   type SyncnotesContentBlockType,
-} from './material-content.dto.js';
+} from '../../syncnotes.constants.js';
 
-export const MIN_CONSULTATION_QUESTION_LENGTH = 1;
-export const MAX_CONSULTATION_QUESTION_LENGTH = 2000;
-export const DEFAULT_MAX_CONSULTATION_CITATIONS = 5;
-export const MIN_CONSULTATION_CITATIONS = 1;
-export const MAX_CONSULTATION_CITATIONS = 10;
+export {
+  DEFAULT_MAX_CONSULTATION_CITATIONS,
+  MAX_CONSULTATION_CITATIONS,
+  MAX_CONSULTATION_QUESTION_LENGTH,
+  MIN_CONSULTATION_CITATIONS,
+  MIN_CONSULTATION_QUESTION_LENGTH,
+  SYNCNOTES_CONSULTATION_ANSWER_STATUSES,
+  type SyncnotesConsultationAnswerStatus,
+};
 
-export const SYNCNOTES_CONSULTATION_ANSWER_STATUSES = [
-  'answered',
-  'insufficient_evidence',
-] as const;
-
-export type SyncnotesConsultationAnswerStatus =
-  (typeof SYNCNOTES_CONSULTATION_ANSWER_STATUSES)[number];
-
+/** Request body for extractive consultations over authorized study notes. */
 export class ConsultationRequestDto {
   @ApiProperty({
     minLength: MIN_CONSULTATION_QUESTION_LENGTH,
     maxLength: MAX_CONSULTATION_QUESTION_LENGTH,
-    example: '¿Qué explica el teorema fundamental del cálculo?',
+    example: SyncnotesSwaggerExample.QUESTION_DTO,
     description:
-      'Pregunta académica a responder exclusivamente con evidencia autorizada (1 a 2000 caracteres).',
+      'Academic question to answer strictly from authorized evidence ' +
+      '(1 to 2000 characters).',
   })
   question!: string;
 
   @ApiPropertyOptional({
-    minLength: 1,
-    maxLength: 128,
-    example: 'subject-calculo-1',
+    minLength: SyncnotesFieldBounds.MIN_ID_LENGTH,
+    maxLength: SyncnotesFieldBounds.MAX_ID_LENGTH,
+    example: SyncnotesSwaggerExample.SUBJECT_ID,
     description:
-      'Opcional. Restringe la consulta a materiales autorizados de una materia exacta.',
+      'Optional. Restricts the consultation to authorized materials of an ' +
+      'exact subject.',
   })
   subjectId?: string;
 
   @ApiPropertyOptional({
-    minLength: 1,
-    maxLength: 128,
-    example: 'period-2026-1',
+    minLength: SyncnotesFieldBounds.MIN_ID_LENGTH,
+    maxLength: SyncnotesFieldBounds.MAX_ID_LENGTH,
+    example: SyncnotesSwaggerExample.PERIOD_ID,
     description:
-      'Opcional. Restringe la consulta a materiales autorizados de un período académico exacto.',
+      'Optional. Restricts the consultation to authorized materials of an ' +
+      'exact academic period.',
   })
   periodId?: string;
 
   @ApiPropertyOptional({
     format: 'uuid',
-    example: '00000000-0000-4000-8000-000000000001',
+    example: SyncnotesSwaggerExample.MATERIAL_ID,
     description:
-      'Opcional. Restringe la consulta a un material autorizado específico (verificado mediante MaterialAccessService).',
+      'Optional. Restricts the consultation to a specific authorized material ' +
+      'verified via MaterialAccessService.',
   })
   materialId?: string;
 
@@ -61,31 +71,34 @@ export class ConsultationRequestDto {
     default: DEFAULT_MAX_CONSULTATION_CITATIONS,
     example: DEFAULT_MAX_CONSULTATION_CITATIONS,
     description:
-      'Opcional. Cantidad máxima de citas verificables a incluir en la respuesta (1 a 10, defecto 5).',
+      'Optional. Maximum number of verifiable citations to return ' +
+      '(1 to 10, default 5).',
   })
   maxCitations?: number;
 
   @ApiPropertyOptional({
     description:
-      'Opcional. UUID o identificador externo del solicitante cuando no se envía en la cabecera x-owner-id ni en query ownerId.',
+      'Optional. UUID or external identifier of the requester when omitted ' +
+      'from x-owner-id header and ownerId query parameter.',
   })
   ownerId?: string;
 }
 
+/** Explicit filter set applied to the requester's authorized material scope. */
 export class ConsultationAppliedFiltersDto {
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'subject-calculo-1',
-    description: 'Filtro de materia aplicado, o null si no se especificó.',
+    example: SyncnotesSwaggerExample.SUBJECT_ID,
+    description: 'Applied subject filter, or null when omitted.',
   })
   subjectId!: string | null;
 
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'period-2026-1',
-    description: 'Filtro de período aplicado, o null si no se especificó.',
+    example: SyncnotesSwaggerExample.PERIOD_ID,
+    description: 'Applied academic period filter, or null when omitted.',
   })
   periodId!: string | null;
 
@@ -94,126 +107,121 @@ export class ConsultationAppliedFiltersDto {
     format: 'uuid',
     nullable: true,
     example: null,
-    description: 'Filtro de material específico aplicado, o null si no se especificó.',
+    description: 'Applied specific material filter, or null when omitted.',
   })
   materialId!: string | null;
 }
 
+/** Verifiable citation pointing to a persisted authorized content block. */
 export class ConsultationCitationDto {
   @ApiProperty({
     format: 'uuid',
-    description: 'Identificador UUID del material de estudio citado.',
+    description: 'UUID identifier of the cited study material.',
   })
   materialId!: string;
 
   @ApiProperty({
     format: 'uuid',
-    description:
-      'Identificador UUID del fragmento citado (equivalente a blockId en el contrato de consultas).',
+    description: 'UUID identifier of the cited fragment (equivalent to blockId).',
   })
   fragmentId!: string;
 
   @ApiProperty({
     format: 'uuid',
-    description:
-      'Identificador UUID del ContentBlock persistido (alineado con MaterialContentBlockDto).',
+    description: 'UUID identifier of the persisted ContentBlock.',
   })
   blockId!: string;
 
   @ApiProperty({
     format: 'uuid',
-    description: 'Identificador UUID de la versión del material citada.',
+    description: 'UUID identifier of the cited material version.',
   })
   versionId!: string;
 
   @ApiProperty({
     type: 'integer',
-    minimum: 1,
-    example: 1,
-    description: 'Número de versión del material al que pertenece el fragmento.',
+    minimum: SyncnotesFieldBounds.MIN_VERSION_NUMBER,
+    example: SyncnotesFieldBounds.MIN_VERSION_NUMBER,
+    description: 'Version number of the material containing the fragment.',
   })
   versionNumber!: number;
 
   @ApiProperty({
     type: 'integer',
-    minimum: 1,
-    example: 1,
-    description:
-      'Número de versión de origen de la cita (equivalente a versionNumber en el contrato OpenAPI).',
+    minimum: SyncnotesFieldBounds.MIN_VERSION_NUMBER,
+    example: SyncnotesFieldBounds.MIN_VERSION_NUMBER,
+    description: 'Source version number of the citation.',
   })
   sourceVersion!: number;
 
   @ApiProperty({
     format: 'uuid',
-    description: 'UUID del propietario/autor registrado del material citado.',
+    description: 'UUID of the registered owner/author of the cited material.',
   })
   ownerId!: string;
 
   @ApiProperty({
-    example: 'student-example-01',
-    description: 'Identificador externo del propietario del material citado.',
+    example: SyncnotesSwaggerExample.OWNER_EXTERNAL_ID,
+    description: 'External identifier of the cited material owner.',
   })
   ownerExternalId!: string;
 
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'Estudiante Ejemplo',
-    description: 'Nombre visible del propietario/autor del material si existe, o null.',
+    example: SyncnotesSwaggerExample.OWNER_DISPLAY_NAME,
+    description: 'Display name of the owner/author if present, or null.',
   })
   ownerDisplayName!: string | null;
 
   @ApiProperty({
-    example: 'student-example-01',
-    description:
-      'Identificador de autoría atribuida de la cita (externalId del propietario del material).',
+    example: SyncnotesSwaggerExample.OWNER_EXTERNAL_ID,
+    description: 'Attributed author identifier (owner externalId).',
   })
   authorId!: string;
 
   @ApiProperty({
-    example: 'Apuntes de Cálculo I',
-    description: 'Título del material de estudio citado.',
+    example: SyncnotesSwaggerExample.TITLE_PDF,
+    description: 'Title of the cited study material.',
   })
   title!: string;
 
   @ApiProperty({
-    example: 'subject-calculo-1',
-    description: 'Identificador de la materia del material citado.',
+    example: SyncnotesSwaggerExample.SUBJECT_ID,
+    description: 'Subject identifier of the cited material.',
   })
   subjectId!: string;
 
   @ApiProperty({
-    example: 'period-2026-1',
-    description: 'Identificador del período académico del material citado.',
+    example: SyncnotesSwaggerExample.PERIOD_ID,
+    description: 'Academic period identifier of the cited material.',
   })
   periodId!: string;
 
   @ApiProperty({
     type: 'integer',
-    minimum: 0,
-    example: 0,
-    description: 'Orden secuencial determinístico del bloque dentro de la versión.',
+    minimum: SyncnotesFieldBounds.MIN_ORDINAL,
+    example: SyncnotesFieldBounds.MIN_ORDINAL,
+    description: 'Deterministic sequential order of the block in the version.',
   })
   ordinal!: number;
 
   @ApiProperty({
     enum: SYNCNOTES_CONTENT_BLOCK_TYPES,
-    example: 'TEXT',
-    description: 'Tipo estructurado persistido del bloque (TEXT, CODE, FORMULA o TABLE).',
+    example: SYNCNOTES_CONTENT_BLOCK_TYPES[0],
+    description: 'Structured persisted block type (TEXT, CODE, FORMULA, TABLE).',
   })
   blockType!: SyncnotesContentBlockType;
 
   @ApiProperty({
-    example: 'paragraph',
-    description:
-      'Subtipo semántico del bloque preservado (p. ej. heading, paragraph, code, math, table).',
+    example: SyncnotesSwaggerExample.KIND_PARAGRAPH,
+    description: 'Preserved semantic block subtype.',
   })
   kind!: string;
 
   @ApiProperty({
-    example: 'page:1#block:1',
-    description:
-      'Ubicación canónica legible derivada del sourceLocator (p. ej. page:1#block:1 o sheet:Evaluaciones!A3:D3).',
+    example: SyncnotesSwaggerExample.LOCATOR_PDF,
+    description: 'Canonical readable locator derived from sourceLocator.',
   })
   locator!: string;
 
@@ -224,31 +232,27 @@ export class ConsultationCitationDto {
     example: {
       normalized: true,
       schemaVersion: 1,
-      format: 'pdf',
+      format: SyncnotesSwaggerExample.FORMAT_PDF,
       page: 1,
       blockIndexOnPage: 1,
-      localizer: 'page:1#block:1',
-      locator: 'page 1, block 1',
-      documentId: 'document-001',
+      localizer: SyncnotesSwaggerExample.LOCATOR_PDF,
+      locator: SyncnotesSwaggerExample.LOCATOR_READABLE,
+      documentId: SyncnotesSwaggerExample.DOCUMENT_ID,
     },
-    description:
-      'Objeto JSONB sourceLocator preservado fielmente desde persistencia con la ubicación exacta.',
+    description: 'Persisted JSONB sourceLocator with exact location metadata.',
   })
   sourceLocator!: Record<string, unknown> | string | null;
 
   @ApiProperty({
-    example:
-      '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=1',
+    example: SyncnotesSwaggerExample.CONTENT_URL_V1,
     description:
-      'Enlace relativo protegido al contenido del material (requiere autorización vigente; nunca omite permisos).',
+      'Protected relative link to the material content (never bypasses access).',
   })
   url!: string;
 
   @ApiProperty({
-    example:
-      '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=1',
-    description:
-      'Alias de url alineado con las convenciones de MaterialContentResponseDto y MaterialVersionSummaryDto.',
+    example: SyncnotesSwaggerExample.CONTENT_URL_V1,
+    description: 'Alias of url aligned with content response conventions.',
   })
   contentUrl!: string;
 
@@ -256,48 +260,48 @@ export class ConsultationCitationDto {
     type: String,
     format: 'uuid',
     nullable: true,
-    description: 'Identificador UUID de la fuente principal del material si existe, o null.',
+    description: 'UUID identifier of the primary material source, or null.',
   })
   sourceId!: string | null;
 
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'document-001',
-    description: 'Referencia documentId preservada desde el bloque o fuente, o null.',
+    example: SyncnotesSwaggerExample.DOCUMENT_ID,
+    description: 'documentId reference preserved from block or source, or null.',
   })
   documentId!: string | null;
 
   @ApiProperty({
-    example:
-      'El teorema fundamental del cálculo relaciona derivación e integración.',
-    description:
-      'Fragmento extractivo literal tomado del bloque autorizado que respalda la respuesta.',
+    example: SyncnotesSwaggerExample.EXCERPT_SAMPLE,
+    description: 'Literal extractive excerpt from the authorized block.',
   })
   excerpt!: string;
 }
 
+/** Response payload for extractive consultations over authorized notes. */
 export class ConsultationResponseDto {
   @ApiProperty({
     enum: SYNCNOTES_CONSULTATION_ANSWER_STATUSES,
-    example: 'answered',
+    example: SYNCNOTES_CONSULTATION_ANSWER_STATUSES[0],
     description:
-      'Estado de la consulta: answered cuando existe evidencia autorizada verificable (al menos una cita), o insufficient_evidence cuando no existe respaldo suficiente.',
+      'Consultation status: answered with citations, or insufficient_evidence.',
   })
   answerStatus!: SyncnotesConsultationAnswerStatus;
 
   @ApiProperty({
-    example:
-      'Según "Apuntes de Cálculo I" (page:1#block:1): El teorema fundamental del cálculo relaciona derivación e integración.',
+    example: SyncnotesSwaggerExample.ANSWER_SAMPLE,
     description:
-      'Respuesta extractiva determinística construida exclusivamente a partir de fragmentos autorizados, o declaración explícita de insuficiencia de evidencia.',
+      'Deterministic extractive answer built strictly from authorized ' +
+      'fragments, or explicit insufficient evidence statement.',
   })
   answer!: string;
 
   @ApiProperty({
     type: () => [ConsultationCitationDto],
     description:
-      'Citas verificables que respaldan la respuesta (mínimo 1 cuando answerStatus es answered; vacío cuando es insufficient_evidence).',
+      'Verifiable citations supporting the answer (empty when ' +
+      'insufficient_evidence).',
   })
   citations!: ConsultationCitationDto[];
 
@@ -305,19 +309,20 @@ export class ConsultationResponseDto {
     type: [String],
     example: [],
     description:
-      'Limitaciones explícitas de la consulta (mínimo 1 cuando answerStatus es insufficient_evidence).',
+      'Explicit consultation limitations (at least 1 when ' +
+      'insufficient_evidence).',
   })
   limitations!: string[];
 
   @ApiProperty({
-    example: '¿Qué explica el teorema fundamental del cálculo?',
-    description: 'Pregunta normalizada (sin espacios extremos) que fue evaluada.',
+    example: SyncnotesSwaggerExample.QUESTION_DTO,
+    description: 'Normalized question that was evaluated.',
   })
   question!: string;
 
   @ApiProperty({
     type: () => ConsultationAppliedFiltersDto,
-    description: 'Filtros explícitos aplicados sobre el conjunto autorizado del actor.',
+    description: 'Explicit filters applied to the authorized material scope.',
   })
   appliedFilters!: ConsultationAppliedFiltersDto;
 }

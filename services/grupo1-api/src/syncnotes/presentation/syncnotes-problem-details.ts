@@ -11,110 +11,101 @@ import {
 import { ApiProperty } from '@nestjs/swagger';
 import { Prisma } from '@prisma/client';
 import type { Request, Response } from 'express';
+import {
+  PRISMA_UNAVAILABLE_ERROR_CODES,
+  PROBLEM_DETAILS_CONTENT_TYPE,
+  SYNCNOTES_PROBLEM_CATEGORIES,
+  SyncnotesErrorCode,
+  SyncnotesErrorMessage,
+  SyncnotesHeader,
+  SyncnotesProblemCategory,
+  SyncnotesProblemDefaults,
+  SyncnotesProblemTitle,
+  SyncnotesSwaggerExample,
+} from '../syncnotes.constants.js';
 
-export const PROBLEM_DETAILS_CONTENT_TYPE =
-  'application/problem+json; charset=utf-8';
+export {
+  PROBLEM_DETAILS_CONTENT_TYPE,
+  SYNCNOTES_PROBLEM_CATEGORIES,
+  type SyncnotesProblemCategory,
+};
 
-export const SYNCNOTES_PROBLEM_CATEGORIES = [
-  'validation',
-  'authentication',
-  'authorization',
-  'not_found',
-  'conflict',
-  'rate_limit',
-  'dependency',
-  'timeout',
-  'internal',
-] as const;
-
-export type SyncnotesProblemCategory =
-  (typeof SYNCNOTES_PROBLEM_CATEGORIES)[number];
-
-const MAX_REQUEST_ID_LENGTH = 128;
-const MAX_DETAIL_LENGTH = 500;
-
-const PRISMA_UNAVAILABLE_ERROR_CODES: ReadonlySet<string> = new Set([
-  'P1000',
-  'P1001',
-  'P1002',
-  'P1008',
-  'P1017',
-  'P2024',
-]);
-
+/** RFC 9457 Problem Details payload returned by SyncNotes error responses. */
 export class SyncnotesProblemDetailsDto {
   @ApiProperty({
-    example: 'urn:aura:syncnotes:problem:conflict',
+    example: SyncnotesSwaggerExample.PROBLEM_TYPE_CONFLICT,
     description:
-      'Referencia URI que identifica la categoría estructurada del problema (RFC 9457).',
+      'URI reference identifying the structured problem category (RFC 9457).',
   })
   type!: string;
 
   @ApiProperty({
-    example: 'Conflict',
-    description: 'Resumen legible del tipo de error.',
+    example: SyncnotesProblemTitle.CONFLICT,
+    description: 'Short human-readable summary of the error type.',
   })
   title!: string;
 
   @ApiProperty({
     type: 'integer',
-    minimum: 400,
-    maximum: 599,
-    example: 409,
-    description: 'Código de estado HTTP asociado al fallo.',
+    minimum: SyncnotesProblemDefaults.MIN_STATUS,
+    maximum: SyncnotesProblemDefaults.MAX_STATUS,
+    example: HttpStatus.CONFLICT,
+    description: 'HTTP status code associated with the failure.',
   })
   status!: number;
 
   @ApiProperty({
-    example:
-      'Idempotency-Key was already used for a different import request payload',
-    description: 'Detalle seguro y comprensible del error sin datos sensibles.',
+    example: SyncnotesSwaggerExample.PROBLEM_DETAIL_IDEMPOTENCY,
+    description: 'Safe, understandable error detail without sensitive data.',
   })
   detail!: string;
 
   @ApiProperty({
-    example: '/api/v1/syncnotes/materials/import',
-    description: 'Ruta relativa de la petición donde ocurrió el problema.',
+    example: SyncnotesSwaggerExample.IMPORT_PATH,
+    description: 'Relative request path where the problem occurred.',
   })
   instance!: string;
 
   @ApiProperty({
-    example: 'IDEMPOTENCY_KEY_CONFLICT',
+    example: SyncnotesErrorCode.IDEMPOTENCY_KEY_CONFLICT,
     description:
-      'Código estable de dominio SyncNotes que distingue validación, permisos, conflicto y dependencia.',
+      'Stable SyncNotes domain code distinguishing validation, permissions, ' +
+      'conflicts, and dependency failures.',
   })
   code!: string;
 
   @ApiProperty({
-    example:
-      'Idempotency-Key was already used for a different import request payload',
+    example: SyncnotesSwaggerExample.PROBLEM_DETAIL_IDEMPOTENCY,
     description:
-      'Alias compatible con clientes existentes que leen el campo message.',
+      'Compatible alias for existing clients reading the message field.',
   })
   message!: string;
 
   @ApiProperty({
     enum: SYNCNOTES_PROBLEM_CATEGORIES,
-    example: 'conflict',
-    description:
-      'Categoría explícita del fallo (validation, authentication, authorization, not_found, conflict, dependency, timeout, rate_limit, internal).',
+    example: SyncnotesProblemCategory.CONFLICT,
+    description: 'Explicit failure category for client error handling.',
   })
   category!: SyncnotesProblemCategory;
 
   @ApiProperty({
-    example: 'req-00000000-0000-4000-8000-000000000001',
-    description: 'Identificador de correlación de la solicitud.',
+    example: SyncnotesSwaggerExample.REQUEST_ID,
+    description: 'Correlation identifier of the request.',
   })
   requestId!: string;
 
   @ApiProperty({
     example: false,
     description:
-      'Indica si el cliente puede reintentar la operación de forma segura tras un fallo transitorio.',
+      'Indicates whether the client may safely retry after a transient fault.',
   })
   retryable!: boolean;
 }
 
+/**
+ * Checks whether an unknown error represents an unavailable persistence
+ * dependency (Prisma initialization or transient connectivity errors).
+ */
 export function isSyncnotesDependencyUnavailableError(error: unknown): boolean {
   if (error instanceof Prisma.PrismaClientInitializationError) {
     return true;
@@ -126,7 +117,7 @@ export function isSyncnotesDependencyUnavailableError(error: unknown): boolean {
 
   if (typeof error === 'object' && error !== null) {
     const record = error as { name?: unknown; code?: unknown };
-    if (record.name === 'PrismaClientInitializationError') {
+    if (record.name === SyncnotesProblemDefaults.PRISMA_INIT_ERROR_NAME) {
       return true;
     }
     if (
@@ -140,9 +131,13 @@ export function isSyncnotesDependencyUnavailableError(error: unknown): boolean {
   return false;
 }
 
+/**
+ * Rethrows HTTP exceptions as-is and translates persistence availability
+ * failures into a structured HTTP 503 ServiceUnavailableException.
+ */
 export function rethrowSyncnotesDependencyError(
   error: unknown,
-  message = 'SyncNotes persistence dependency is temporarily unavailable',
+  message: string = SyncnotesErrorMessage.PERSISTENCE_UNAVAILABLE,
 ): never {
   if (error instanceof HttpException) {
     throw error;
@@ -150,7 +145,7 @@ export function rethrowSyncnotesDependencyError(
 
   if (isSyncnotesDependencyUnavailableError(error)) {
     throw new ServiceUnavailableException({
-      code: 'DEPENDENCY_UNAVAILABLE',
+      code: SyncnotesErrorCode.DEPENDENCY_UNAVAILABLE,
       message,
     });
   }
@@ -158,6 +153,7 @@ export function rethrowSyncnotesDependencyError(
   throw error;
 }
 
+/** Builds a normalized RFC 9457 Problem Details object from an exception. */
 export function buildSyncnotesProblemDetails(params: {
   exception: unknown;
   instance: string;
@@ -174,7 +170,7 @@ export function buildSyncnotesProblemDetails(params: {
     const meta = resolveProblemMeta(status, extracted.code);
 
     return {
-      type: `urn:aura:syncnotes:problem:${meta.category}`,
+      type: `${SyncnotesProblemDefaults.TYPE_PREFIX}${meta.category}`,
       title: meta.title,
       status,
       detail: extracted.message,
@@ -188,37 +184,41 @@ export function buildSyncnotesProblemDetails(params: {
   }
 
   if (isSyncnotesDependencyUnavailableError(exception)) {
-    const message =
-      'SyncNotes persistence dependency is temporarily unavailable';
+    const message = SyncnotesErrorMessage.PERSISTENCE_UNAVAILABLE;
     return {
-      type: 'urn:aura:syncnotes:problem:dependency',
-      title: 'Dependency Unavailable',
+      type:
+        `${SyncnotesProblemDefaults.TYPE_PREFIX}` +
+        `${SyncnotesProblemCategory.DEPENDENCY}`,
+      title: SyncnotesProblemTitle.DEPENDENCY_UNAVAILABLE,
       status: HttpStatus.SERVICE_UNAVAILABLE,
       detail: message,
       instance,
-      code: 'DEPENDENCY_UNAVAILABLE',
+      code: SyncnotesErrorCode.DEPENDENCY_UNAVAILABLE,
       message,
-      category: 'dependency',
+      category: SyncnotesProblemCategory.DEPENDENCY,
       requestId,
       retryable: true,
     };
   }
 
-  const message = 'An unexpected internal error occurred while processing the request';
+  const message = SyncnotesErrorMessage.INTERNAL_SERVER_ERROR;
   return {
-    type: 'urn:aura:syncnotes:problem:internal',
-    title: 'Internal Server Error',
+    type:
+      `${SyncnotesProblemDefaults.TYPE_PREFIX}` +
+      `${SyncnotesProblemCategory.INTERNAL}`,
+    title: SyncnotesProblemTitle.INTERNAL_SERVER_ERROR,
     status: HttpStatus.INTERNAL_SERVER_ERROR,
     detail: message,
     instance,
-    code: 'INTERNAL_SERVER_ERROR',
+    code: SyncnotesErrorCode.INTERNAL_SERVER_ERROR,
     message,
-    category: 'internal',
+    category: SyncnotesProblemCategory.INTERNAL,
     requestId,
     retryable: false,
   };
 }
 
+/** NestJS exception filter converting SyncNotes errors to Problem Details. */
 @Catch()
 export class SyncnotesProblemDetailsFilter implements ExceptionFilter {
   private readonly logger = new Logger(SyncnotesProblemDetailsFilter.name);
@@ -229,28 +229,34 @@ export class SyncnotesProblemDetailsFilter implements ExceptionFilter {
     const response = http.getResponse<Response>();
 
     const rawRequestId =
-      request.headers?.['x-request-id'] ??
-      request.headers?.['x-correlation-id'];
+      request.headers?.[SyncnotesHeader.REQUEST_ID] ??
+      request.headers?.[SyncnotesHeader.CORRELATION_ID];
 
     const problem = buildSyncnotesProblemDetails({
       exception,
-      instance: request.path || request.url || '/api/v1/syncnotes',
+      instance:
+        request.path ||
+        request.url ||
+        SyncnotesProblemDefaults.DEFAULT_INSTANCE,
       requestId: rawRequestId,
     });
 
-    if (problem.status >= 500 && !(exception instanceof HttpException)) {
+    if (
+      problem.status >= SyncnotesProblemDefaults.SERVER_ERROR_THRESHOLD &&
+      !(exception instanceof HttpException)
+    ) {
       this.logger.error(
         exception instanceof Error
           ? `${exception.name}: ${exception.message}`
-          : 'Unhandled SyncNotes exception',
+          : SyncnotesErrorMessage.UNHANDLED_EXCEPTION,
         exception instanceof Error ? exception.stack : undefined,
       );
     }
 
     response
       .status(problem.status)
-      .setHeader('Content-Type', PROBLEM_DETAILS_CONTENT_TYPE)
-      .setHeader('X-Request-Id', problem.requestId)
+      .setHeader(SyncnotesHeader.CONTENT_TYPE, PROBLEM_DETAILS_CONTENT_TYPE)
+      .setHeader(SyncnotesHeader.X_REQUEST_ID, problem.requestId)
       .json(problem);
   }
 }
@@ -316,113 +322,121 @@ function resolveProblemMeta(
     case HttpStatus.BAD_REQUEST:
     case HttpStatus.UNPROCESSABLE_ENTITY:
       return {
-        category: 'validation',
-        title: 'Validation Failed',
+        category: SyncnotesProblemCategory.VALIDATION,
+        title: SyncnotesProblemTitle.VALIDATION_FAILED,
         retryable: false,
       };
     case HttpStatus.PAYLOAD_TOO_LARGE:
       return {
-        category: 'validation',
-        title: 'Payload Too Large',
+        category: SyncnotesProblemCategory.VALIDATION,
+        title: SyncnotesProblemTitle.PAYLOAD_TOO_LARGE,
         retryable: false,
       };
     case HttpStatus.UNSUPPORTED_MEDIA_TYPE:
       return {
-        category: 'validation',
-        title: 'Unsupported Media Type',
+        category: SyncnotesProblemCategory.VALIDATION,
+        title: SyncnotesProblemTitle.UNSUPPORTED_MEDIA_TYPE,
         retryable: false,
       };
     case HttpStatus.UNAUTHORIZED:
       return {
-        category: 'authentication',
-        title: 'Authentication Required',
+        category: SyncnotesProblemCategory.AUTHENTICATION,
+        title: SyncnotesProblemTitle.AUTHENTICATION_REQUIRED,
         retryable: false,
       };
     case HttpStatus.FORBIDDEN:
       return {
-        category: 'authorization',
-        title: 'Access Denied',
+        category: SyncnotesProblemCategory.AUTHORIZATION,
+        title: SyncnotesProblemTitle.ACCESS_DENIED,
         retryable: false,
       };
     case HttpStatus.NOT_FOUND:
       return {
-        category: 'not_found',
-        title: 'Resource Not Found',
+        category: SyncnotesProblemCategory.NOT_FOUND,
+        title: SyncnotesProblemTitle.RESOURCE_NOT_FOUND,
         retryable: false,
       };
     case HttpStatus.CONFLICT:
       return {
-        category: 'conflict',
-        title:
-          code === 'IDEMPOTENCY_KEY_CONFLICT'
-            ? 'Idempotency Conflict'
-            : code === 'VERSION_CONFLICT'
-              ? 'Version Conflict'
-              : 'Conflict',
+        category: SyncnotesProblemCategory.CONFLICT,
+        title: resolveConflictTitle(code),
         retryable: false,
       };
     case HttpStatus.TOO_MANY_REQUESTS:
       return {
-        category: 'rate_limit',
-        title: 'Rate Limited',
+        category: SyncnotesProblemCategory.RATE_LIMIT,
+        title: SyncnotesProblemTitle.RATE_LIMITED,
         retryable: true,
       };
     case HttpStatus.SERVICE_UNAVAILABLE:
       return {
-        category: 'dependency',
+        category: SyncnotesProblemCategory.DEPENDENCY,
         title:
-          code === 'SOURCE_UNAVAILABLE'
-            ? 'Source Unavailable'
-            : 'Dependency Unavailable',
+          code === SyncnotesErrorCode.SOURCE_UNAVAILABLE
+            ? SyncnotesProblemTitle.SOURCE_UNAVAILABLE
+            : SyncnotesProblemTitle.DEPENDENCY_UNAVAILABLE,
         retryable: true,
       };
     case HttpStatus.GATEWAY_TIMEOUT:
       return {
-        category: 'timeout',
-        title: 'Processing Deadline Exceeded',
+        category: SyncnotesProblemCategory.TIMEOUT,
+        title: SyncnotesProblemTitle.PROCESSING_DEADLINE_EXCEEDED,
         retryable: true,
       };
     default:
-      if (status >= 400 && status < 500) {
+      if (
+        status >= SyncnotesProblemDefaults.MIN_STATUS &&
+        status < SyncnotesProblemDefaults.SERVER_ERROR_THRESHOLD
+      ) {
         return {
-          category: 'validation',
-          title: 'Request Error',
+          category: SyncnotesProblemCategory.VALIDATION,
+          title: SyncnotesProblemTitle.REQUEST_ERROR,
           retryable: false,
         };
       }
       return {
-        category: 'internal',
-        title: 'Internal Server Error',
+        category: SyncnotesProblemCategory.INTERNAL,
+        title: SyncnotesProblemTitle.INTERNAL_SERVER_ERROR,
         retryable: false,
       };
   }
+}
+
+function resolveConflictTitle(code: string): string {
+  if (code === SyncnotesErrorCode.IDEMPOTENCY_KEY_CONFLICT) {
+    return SyncnotesProblemTitle.IDEMPOTENCY_CONFLICT;
+  }
+  if (code === SyncnotesErrorCode.VERSION_CONFLICT) {
+    return SyncnotesProblemTitle.VERSION_CONFLICT;
+  }
+  return SyncnotesProblemTitle.CONFLICT;
 }
 
 function defaultCodeForStatus(status: number): string {
   switch (status) {
     case HttpStatus.BAD_REQUEST:
     case HttpStatus.UNPROCESSABLE_ENTITY:
-      return 'INVALID_INPUT';
+      return SyncnotesErrorCode.INVALID_INPUT;
     case HttpStatus.UNAUTHORIZED:
-      return 'AUTHENTICATION_REQUIRED';
+      return SyncnotesErrorCode.AUTHENTICATION_REQUIRED;
     case HttpStatus.FORBIDDEN:
-      return 'ACCESS_DENIED';
+      return SyncnotesErrorCode.ACCESS_DENIED;
     case HttpStatus.NOT_FOUND:
-      return 'RESOURCE_NOT_FOUND';
+      return SyncnotesErrorCode.RESOURCE_NOT_FOUND;
     case HttpStatus.CONFLICT:
-      return 'CONFLICT';
+      return SyncnotesErrorCode.CONFLICT;
     case HttpStatus.PAYLOAD_TOO_LARGE:
-      return 'FILE_TOO_LARGE';
+      return SyncnotesErrorCode.FILE_TOO_LARGE;
     case HttpStatus.UNSUPPORTED_MEDIA_TYPE:
-      return 'UNSUPPORTED_FORMAT';
+      return SyncnotesErrorCode.UNSUPPORTED_FORMAT;
     case HttpStatus.TOO_MANY_REQUESTS:
-      return 'RATE_LIMITED';
+      return SyncnotesErrorCode.RATE_LIMITED;
     case HttpStatus.SERVICE_UNAVAILABLE:
-      return 'DEPENDENCY_UNAVAILABLE';
+      return SyncnotesErrorCode.DEPENDENCY_UNAVAILABLE;
     case HttpStatus.GATEWAY_TIMEOUT:
-      return 'PROCESSING_DEADLINE_EXCEEDED';
+      return SyncnotesErrorCode.PROCESSING_DEADLINE_EXCEEDED;
     default:
-      return 'INTERNAL_SERVER_ERROR';
+      return SyncnotesErrorCode.INTERNAL_SERVER_ERROR;
   }
 }
 
@@ -430,27 +444,27 @@ function defaultMessageForStatus(status: number): string {
   switch (status) {
     case HttpStatus.BAD_REQUEST:
     case HttpStatus.UNPROCESSABLE_ENTITY:
-      return 'Request input failed validation';
+      return SyncnotesErrorMessage.INVALID_INPUT;
     case HttpStatus.UNAUTHORIZED:
-      return 'Valid requester identity is required';
+      return SyncnotesErrorMessage.AUTHENTICATION_REQUIRED;
     case HttpStatus.FORBIDDEN:
-      return 'The requesting user is not authorized for this resource';
+      return SyncnotesErrorMessage.ACCESS_DENIED;
     case HttpStatus.NOT_FOUND:
-      return 'The requested resource was not found';
+      return SyncnotesErrorMessage.RESOURCE_NOT_FOUND;
     case HttpStatus.CONFLICT:
-      return 'The request conflicts with the current resource state';
+      return SyncnotesErrorMessage.CONFLICT;
     case HttpStatus.PAYLOAD_TOO_LARGE:
-      return 'The payload exceeds the configured maximum size';
+      return SyncnotesErrorMessage.FILE_TOO_LARGE;
     case HttpStatus.UNSUPPORTED_MEDIA_TYPE:
-      return 'The media type or file format is not supported';
+      return SyncnotesErrorMessage.UNSUPPORTED_FORMAT;
     case HttpStatus.TOO_MANY_REQUESTS:
-      return 'Too many requests; retry later';
+      return SyncnotesErrorMessage.RATE_LIMITED;
     case HttpStatus.SERVICE_UNAVAILABLE:
-      return 'A required dependency is temporarily unavailable';
+      return SyncnotesErrorMessage.DEPENDENCY_UNAVAILABLE;
     case HttpStatus.GATEWAY_TIMEOUT:
-      return 'The operation exceeded its processing deadline';
+      return SyncnotesErrorMessage.PROCESSING_DEADLINE_EXCEEDED;
     default:
-      return 'An unexpected internal error occurred while processing the request';
+      return SyncnotesErrorMessage.INTERNAL_SERVER_ERROR;
   }
 }
 
@@ -462,13 +476,13 @@ function sanitizeDetail(raw: string | undefined, fallback: string): string {
   if (normalized.length === 0) {
     return fallback;
   }
-  return normalized.slice(0, MAX_DETAIL_LENGTH);
+  return normalized.slice(0, SyncnotesProblemDefaults.MAX_DETAIL_LENGTH);
 }
 
 function sanitizeInstancePath(rawPath: string): string {
   const withoutQuery = rawPath.split('?')[0]?.trim() ?? '';
   if (withoutQuery.length === 0) {
-    return '/api/v1/syncnotes';
+    return SyncnotesProblemDefaults.DEFAULT_INSTANCE;
   }
   return withoutQuery.startsWith('/') ? withoutQuery : `/${withoutQuery}`;
 }
@@ -477,21 +491,23 @@ function resolveRequestId(raw?: string | string[]): string {
   const candidate = Array.isArray(raw) ? raw[0] : raw;
   if (typeof candidate === 'string') {
     const trimmed = candidate.trim();
-    if (
+    const isValidLength =
       trimmed.length > 0 &&
-      trimmed.length <= MAX_REQUEST_ID_LENGTH &&
-      !hasControlCharacters(trimmed)
-    ) {
+      trimmed.length <= SyncnotesProblemDefaults.MAX_REQUEST_ID_LENGTH;
+    if (isValidLength && !hasControlCharacters(trimmed)) {
       return trimmed;
     }
   }
-  return `req-${randomUUID()}`;
+  return `${SyncnotesProblemDefaults.REQUEST_ID_PREFIX}${randomUUID()}`;
 }
 
 function hasControlCharacters(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);
-    if (code < 0x20 || code === 0x7f) {
+    if (
+      code < SyncnotesProblemDefaults.CONTROL_CHAR_MAX ||
+      code === SyncnotesProblemDefaults.DEL_CHAR_CODE
+    ) {
       return true;
     }
   }

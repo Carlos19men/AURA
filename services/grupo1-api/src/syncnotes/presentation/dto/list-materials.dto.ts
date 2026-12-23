@@ -1,127 +1,125 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  DEFAULT_LIST_MATERIALS_LIMIT,
+  MAX_LIST_MATERIALS_LIMIT,
+  MIN_LIST_MATERIALS_LIMIT,
+  SYNCNOTES_ACCESS_ROLES,
+  SYNCNOTES_ACTIVE_MATERIAL_STATUS,
+  SYNCNOTES_MATERIAL_ACCESS_ROLES,
+  SYNCNOTES_MATERIAL_FORMATS,
+  SYNCNOTES_MATERIAL_SORT_FIELDS,
+  SYNCNOTES_MATERIAL_SORT_ORDERS,
+  SYNCNOTES_MATERIAL_SOURCE_TYPES,
+  SYNCNOTES_MATERIAL_VERSION_STATUSES,
+  SYNCNOTES_MATERIAL_VISIBILITIES,
+  SyncnotesFieldBounds,
+  SyncnotesSwaggerExample,
+  type SyncnotesMaterialAccessRoleFilter,
+  type SyncnotesMaterialFormat,
+  type SyncnotesMaterialSortField,
+  type SyncnotesMaterialSortOrder,
+  type SyncnotesMaterialSourceType,
+  type SyncnotesMaterialVersionStatus,
+} from '../../syncnotes.constants.js';
 
-export const SYNCNOTES_MATERIAL_FORMATS = ['pdf', 'xlsx'] as const;
-export type SyncnotesMaterialFormat =
-  (typeof SYNCNOTES_MATERIAL_FORMATS)[number];
+export {
+  DEFAULT_LIST_MATERIALS_LIMIT,
+  MAX_LIST_MATERIALS_LIMIT,
+  MIN_LIST_MATERIALS_LIMIT,
+  SYNCNOTES_MATERIAL_ACCESS_ROLES,
+  SYNCNOTES_MATERIAL_FORMATS,
+  SYNCNOTES_MATERIAL_SORT_FIELDS,
+  SYNCNOTES_MATERIAL_SORT_ORDERS,
+  SYNCNOTES_MATERIAL_SOURCE_TYPES,
+  SYNCNOTES_MATERIAL_VERSION_STATUSES,
+  type SyncnotesMaterialAccessRoleFilter,
+  type SyncnotesMaterialFormat,
+  type SyncnotesMaterialSortField,
+  type SyncnotesMaterialSortOrder,
+  type SyncnotesMaterialSourceType,
+  type SyncnotesMaterialVersionStatus,
+};
 
-export const SYNCNOTES_MATERIAL_SOURCE_TYPES = [
-  'UPLOAD',
-  'EXTERNAL_REFERENCE',
-] as const;
-export type SyncnotesMaterialSourceType =
-  (typeof SYNCNOTES_MATERIAL_SOURCE_TYPES)[number];
-
-export const SYNCNOTES_MATERIAL_ACCESS_ROLES = ['owner', 'viewer'] as const;
-export type SyncnotesMaterialAccessRoleFilter =
-  (typeof SYNCNOTES_MATERIAL_ACCESS_ROLES)[number];
-
-export const SYNCNOTES_MATERIAL_VERSION_STATUSES = [
-  'processing',
-  'ready',
-  'failed',
-] as const;
-export type SyncnotesMaterialVersionStatus =
-  (typeof SYNCNOTES_MATERIAL_VERSION_STATUSES)[number];
-
-export const SYNCNOTES_MATERIAL_SORT_FIELDS = [
-  'createdAt',
-  'updatedAt',
-  'title',
-] as const;
-export type SyncnotesMaterialSortField =
-  (typeof SYNCNOTES_MATERIAL_SORT_FIELDS)[number];
-
-export const SYNCNOTES_MATERIAL_SORT_ORDERS = ['asc', 'desc'] as const;
-export type SyncnotesMaterialSortOrder =
-  (typeof SYNCNOTES_MATERIAL_SORT_ORDERS)[number];
-
-export const DEFAULT_LIST_MATERIALS_LIMIT = 20;
-export const MIN_LIST_MATERIALS_LIMIT = 1;
-export const MAX_LIST_MATERIALS_LIMIT = 100;
-
+/** Query parameters supported when listing authorized study materials. */
 export class ListMaterialsQueryDto {
   @ApiPropertyOptional({
-    example: 'subject-calculo-1',
-    minLength: 1,
-    maxLength: 128,
+    example: SyncnotesSwaggerExample.SUBJECT_ID,
+    minLength: SyncnotesFieldBounds.MIN_ID_LENGTH,
+    maxLength: SyncnotesFieldBounds.MAX_ID_LENGTH,
     description:
-      'Filtro exacto por identificador de materia (combinable con AND sobre el conjunto autorizado).',
+      'Exact filter by subject identifier (AND-combined over authorized set).',
   })
   subjectId?: string;
 
   @ApiPropertyOptional({
-    example: 'period-2026-1',
-    minLength: 1,
-    maxLength: 128,
+    example: SyncnotesSwaggerExample.PERIOD_ID,
+    minLength: SyncnotesFieldBounds.MIN_ID_LENGTH,
+    maxLength: SyncnotesFieldBounds.MAX_ID_LENGTH,
     description:
-      'Filtro exacto por identificador de período académico (combinable con AND).',
+      'Exact filter by academic period identifier (AND-combined).',
   })
   periodId?: string;
 
   @ApiPropertyOptional({
     enum: SYNCNOTES_MATERIAL_FORMATS,
-    example: 'pdf',
-    description:
-      'Filtro por formato de fuente registrado (pdf o xlsx, combinable con AND).',
+    example: SyncnotesSwaggerExample.FORMAT_PDF,
+    description: 'Filter by registered source format (pdf or xlsx).',
   })
   format?: string;
 
   @ApiPropertyOptional({
     enum: SYNCNOTES_MATERIAL_SOURCE_TYPES,
-    example: 'EXTERNAL_REFERENCE',
-    description:
-      'Filtro por tipo de origen de la fuente (UPLOAD o EXTERNAL_REFERENCE, combinable con AND).',
+    example: SYNCNOTES_MATERIAL_SOURCE_TYPES[1],
+    description: 'Filter by source origin type (UPLOAD or EXTERNAL_REFERENCE).',
   })
   sourceType?: string;
 
   @ApiPropertyOptional({
-    example: 'document-001',
-    minLength: 1,
-    maxLength: 128,
-    description:
-      'Filtro exacto por referencia documentId de la fuente (combinable con AND).',
+    example: SyncnotesSwaggerExample.DOCUMENT_ID,
+    minLength: SyncnotesFieldBounds.MIN_ID_LENGTH,
+    maxLength: SyncnotesFieldBounds.MAX_ID_LENGTH,
+    description: 'Exact filter by source documentId reference.',
   })
   documentId?: string;
 
   @ApiPropertyOptional({
-    example: 'Cálculo',
-    minLength: 1,
-    maxLength: 200,
-    description:
-      'Búsqueda insensible a mayúsculas sobre el título del material autorizado (combinable con AND).',
+    example: SyncnotesSwaggerExample.SEARCH_TERM,
+    minLength: SyncnotesFieldBounds.MIN_ID_LENGTH,
+    maxLength: SyncnotesFieldBounds.MAX_SEARCH_LENGTH,
+    description: 'Case-insensitive search over authorized material titles.',
   })
   search?: string;
 
   @ApiPropertyOptional({
     enum: SYNCNOTES_MATERIAL_ACCESS_ROLES,
-    example: 'owner',
+    example: SYNCNOTES_MATERIAL_ACCESS_ROLES[0],
     description:
-      'Restringe el conjunto autorizado a materiales propios (owner) o compartidos explícitamente como VIEWER (viewer).',
+      'Restricts results to owned materials (owner) or explicitly shared ' +
+      'VIEWER materials (viewer).',
   })
   accessRole?: string;
 
   @ApiPropertyOptional({
     enum: SYNCNOTES_MATERIAL_VERSION_STATUSES,
-    example: 'ready',
-    description:
-      'Filtro por estado de versión del material (processing, ready o failed, combinable con AND).',
+    example: SYNCNOTES_MATERIAL_VERSION_STATUSES[1],
+    description: 'Filter by material version status (processing, ready, failed).',
   })
   versionStatus?: string;
 
   @ApiPropertyOptional({
     enum: SYNCNOTES_MATERIAL_SORT_FIELDS,
-    default: 'createdAt',
-    example: 'createdAt',
+    default: SYNCNOTES_MATERIAL_SORT_FIELDS[0],
+    example: SYNCNOTES_MATERIAL_SORT_FIELDS[0],
     description:
-      'Campo principal de ordenamiento estable (desempate determinístico por id).',
+      'Primary stable sort field with deterministic id tie-breaking.',
   })
   sortBy?: string;
 
   @ApiPropertyOptional({
     enum: SYNCNOTES_MATERIAL_SORT_ORDERS,
-    default: 'desc',
-    example: 'desc',
-    description: 'Dirección de ordenamiento estable (asc o desc).',
+    default: SYNCNOTES_MATERIAL_SORT_ORDERS[1],
+    example: SYNCNOTES_MATERIAL_SORT_ORDERS[1],
+    description: 'Stable sort direction (asc or desc).',
   })
   sortOrder?: string;
 
@@ -131,144 +129,151 @@ export class ListMaterialsQueryDto {
     maximum: MAX_LIST_MATERIALS_LIMIT,
     default: DEFAULT_LIST_MATERIALS_LIMIT,
     example: DEFAULT_LIST_MATERIALS_LIMIT,
-    description: 'Cantidad máxima de elementos por página (1 a 100, defecto 20).',
+    description:
+      `Maximum items per page (${MIN_LIST_MATERIALS_LIMIT} to ` +
+      `${MAX_LIST_MATERIALS_LIMIT}, default ${DEFAULT_LIST_MATERIALS_LIMIT}).`,
   })
   limit?: number | string;
 
   @ApiPropertyOptional({
     description:
-      'Cursor opaco devuelto en nextCursor por una página anterior; vinculado al solicitante, filtros y orden.',
+      'Opaque cursor returned in nextCursor by a previous page; bound to ' +
+      'requester, filters, and sort order.',
   })
   cursor?: string;
 
   @ApiPropertyOptional({
     description:
-      'UUID o identificador externo del solicitante cuando no se envía en la cabecera x-owner-id (o cuando no existe un resolvedor de identidad inyectado).',
+      'UUID or external identifier of the requester when omitted from the ' +
+      'x-owner-id header.',
   })
   ownerId?: string;
 }
 
+/** Summary of a material source shown in listing cards. */
 export class MaterialSourceSummaryDto {
   @ApiProperty({
     format: 'uuid',
-    description: 'Identificador de la fuente registrada.',
+    description: 'Identifier of the registered source.',
   })
   sourceId!: string;
 
   @ApiProperty({
     enum: SYNCNOTES_MATERIAL_SOURCE_TYPES,
-    example: 'EXTERNAL_REFERENCE',
-    description: 'Tipo de fuente registrada para el material.',
+    example: SYNCNOTES_MATERIAL_SOURCE_TYPES[1],
+    description: 'Type of source registered for the material.',
   })
   sourceType!: SyncnotesMaterialSourceType;
 
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'document-001',
-    description: 'Referencia autorizada del documento (documentId), o null.',
+    example: SyncnotesSwaggerExample.DOCUMENT_ID,
+    description: 'Authorized document reference (documentId), or null.',
   })
   documentId!: string | null;
 
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'pdf',
-    description: 'Formato o etiqueta de la fuente (pdf o xlsx), o null.',
+    example: SyncnotesSwaggerExample.FORMAT_PDF,
+    description: 'Source format label (pdf or xlsx), or null.',
   })
   format!: string | null;
 
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'apuntes-calculo-1.pdf',
-    description: 'Nombre del archivo declarado en los metadatos de la fuente, o null.',
+    example: SyncnotesSwaggerExample.FILE_NAME_PDF,
+    description: 'File name declared in source metadata, or null.',
   })
   fileName!: string | null;
 
   @ApiProperty({
     type: Number,
     nullable: true,
-    example: 245760,
-    description: 'Tamaño del archivo en bytes si fue declarado, o null.',
+    example: SyncnotesSwaggerExample.FILE_SIZE_PDF,
+    description: 'Declared file size in bytes, or null.',
   })
   fileSize!: number | null;
 
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'study',
-    description: 'Finalidad declarada de la incorporación, o null.',
+    example: SyncnotesSwaggerExample.PURPOSE_STUDY,
+    description: 'Declared import purpose, or null.',
   })
   purpose!: string | null;
 }
 
+/** Card item representing one authorized material in a list response. */
 export class MaterialListItemDto {
   @ApiProperty({
     format: 'uuid',
-    description: 'Identificador único del material de estudio.',
+    description: 'Unique identifier of the study material.',
   })
   materialId!: string;
 
   @ApiProperty({
     format: 'uuid',
-    description: 'UUID del propietario del material.',
+    description: 'UUID of the material owner.',
   })
   ownerId!: string;
 
   @ApiProperty({
-    example: 'student-example-01',
-    description: 'Identificador externo del propietario del material.',
+    example: SyncnotesSwaggerExample.OWNER_EXTERNAL_ID,
+    description: 'External identifier of the material owner.',
   })
   ownerExternalId!: string;
 
   @ApiProperty({
-    example: 'subject-calculo-1',
-    description: 'Identificador de la materia asociada al material.',
+    example: SyncnotesSwaggerExample.SUBJECT_ID,
+    description: 'Identifier of the subject associated with the material.',
   })
   subjectId!: string;
 
   @ApiProperty({
-    example: 'period-2026-1',
-    description: 'Identificador del período académico asociado al material.',
+    example: SyncnotesSwaggerExample.PERIOD_ID,
+    description:
+      'Identifier of the academic period associated with the material.',
   })
   periodId!: string;
 
   @ApiProperty({
-    example: 'Apuntes de Cálculo I',
-    description: 'Título del material de estudio.',
+    example: SyncnotesSwaggerExample.TITLE_PDF,
+    description: 'Title of the study material.',
   })
   title!: string;
 
   @ApiProperty({
-    enum: ['PRIVATE', 'SHARED'],
-    example: 'PRIVATE',
-    description: 'Visibilidad persistida del material (por defecto PRIVATE).',
+    enum: SYNCNOTES_MATERIAL_VISIBILITIES,
+    example: SYNCNOTES_MATERIAL_VISIBILITIES[0],
+    description: 'Persisted visibility of the material (PRIVATE by default).',
   })
   visibility!: 'PRIVATE' | 'SHARED';
 
   @ApiProperty({
-    enum: ['ACTIVE'],
-    example: 'ACTIVE',
+    enum: SYNCNOTES_ACTIVE_MATERIAL_STATUS,
+    example: SYNCNOTES_ACTIVE_MATERIAL_STATUS[0],
     description:
-      'Estado del material; el listado autorizado únicamente expone materiales ACTIVE.',
+      'Material status; the authorized listing exposes only ACTIVE items.',
   })
   status!: 'ACTIVE';
 
   @ApiProperty({
-    enum: ['OWNER', 'VIEWER'],
-    example: 'OWNER',
+    enum: SYNCNOTES_ACCESS_ROLES,
+    example: SYNCNOTES_ACCESS_ROLES[0],
     description:
-      'Rol efectivo de acceso del solicitante sobre este material (OWNER o permiso explícito VIEWER).',
+      'Effective requester access role on this material (OWNER or VIEWER).',
   })
   accessRole!: 'OWNER' | 'VIEWER';
 
   @ApiProperty({
     type: Number,
     nullable: true,
-    example: 1,
+    example: SyncnotesFieldBounds.MIN_VERSION_NUMBER,
     description:
-      'Número de la última versión registrada del material, o null si aún no existe versión.',
+      'Number of the latest registered version, or null if none exists yet.',
   })
   version!: number | null;
 
@@ -276,44 +281,45 @@ export class MaterialListItemDto {
     type: String,
     enum: SYNCNOTES_MATERIAL_VERSION_STATUSES,
     nullable: true,
-    example: 'ready',
+    example: SYNCNOTES_MATERIAL_VERSION_STATUSES[1],
     description:
-      'Estado de la última versión registrada (processing, ready o failed), o null si aún no existe versión.',
+      'Status of the latest registered version, or null if none exists yet.',
   })
   versionStatus!: SyncnotesMaterialVersionStatus | null;
 
   @ApiProperty({
-    example: '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001',
-    description: 'Ruta relativa del recurso de material.',
+    example: SyncnotesSwaggerExample.MATERIAL_URL,
+    description: 'Relative path of the material resource.',
   })
   url!: string;
 
   @ApiProperty({
     type: () => MaterialSourceSummaryDto,
     nullable: true,
-    description: 'Resumen de la fuente principal del material, o null.',
+    description: 'Summary of the primary source of the material, or null.',
   })
   source!: MaterialSourceSummaryDto | null;
 
   @ApiProperty({
     format: 'date-time',
-    example: '2026-12-12T10:00:00.000Z',
-    description: 'Fecha de creación del material en formato ISO 8601.',
+    example: SyncnotesSwaggerExample.CREATED_AT,
+    description: 'Material creation timestamp in ISO 8601 format.',
   })
   createdAt!: string;
 
   @ApiProperty({
     format: 'date-time',
-    example: '2026-12-12T10:05:00.000Z',
-    description: 'Fecha de última actualización del material en formato ISO 8601.',
+    example: SyncnotesSwaggerExample.UPDATED_AT,
+    description: 'Last material update timestamp in ISO 8601 format.',
   })
   updatedAt!: string;
 }
 
+/** Cursor-paginated response returned when listing authorized materials. */
 export class ListMaterialsResponseDto {
   @ApiProperty({
     type: () => [MaterialListItemDto],
-    description: 'Página de fichas de materiales autorizados que cumplen los filtros.',
+    description: 'Page of authorized material cards matching the filters.',
   })
   items!: MaterialListItemDto[];
 
@@ -322,14 +328,14 @@ export class ListMaterialsResponseDto {
     nullable: true,
     example: null,
     description:
-      'Cursor opaco para recuperar la página siguiente, o null si no existen más resultados.',
+      'Opaque cursor to fetch the next page, or null when no more rows exist.',
   })
   nextCursor!: string | null;
 
   @ApiProperty({
     type: Boolean,
     example: false,
-    description: 'Indica si existen más materiales autorizados después de esta página.',
+    description: 'Whether additional authorized materials exist after this page.',
   })
   hasMore!: boolean;
 }

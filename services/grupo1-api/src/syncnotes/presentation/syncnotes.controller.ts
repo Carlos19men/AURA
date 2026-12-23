@@ -32,26 +32,61 @@ import {
   ApiUnprocessableEntityResponse,
   getSchemaPath,
 } from '@nestjs/swagger';
+import { MimeType } from '../../common/constants/http.constants.js';
 import { SyncnotesService } from '../application/syncnotes.service.js';
+import { extractCorrelationIdFromHeaders } from '../domain/domain-events.utils.js';
 import {
-  ImportMaterialAcceptedDto,
-  ImportMaterialDto,
-  SyncnotesErrorDto,
-} from './dto/import-material.dto.js';
-import {
-  DEFAULT_LIST_MATERIALS_LIMIT,
-  ListMaterialsQueryDto,
-  ListMaterialsResponseDto,
-  MAX_LIST_MATERIALS_LIMIT,
-  MIN_LIST_MATERIALS_LIMIT,
-  MaterialListItemDto,
-  MaterialSourceSummaryDto,
+  JSON_CONTENT_TYPE,
+  SYNCNOTES_ACCESS_ROLES,
+  SYNCNOTES_ACTIVE_MATERIAL_STATUS,
+  SYNCNOTES_BASE_PATH,
+  SYNCNOTES_CONSULTATION_ANSWER_STATUSES,
+  SYNCNOTES_CONTENT_BLOCK_TYPES,
   SYNCNOTES_MATERIAL_ACCESS_ROLES,
   SYNCNOTES_MATERIAL_FORMATS,
   SYNCNOTES_MATERIAL_SORT_FIELDS,
   SYNCNOTES_MATERIAL_SORT_ORDERS,
   SYNCNOTES_MATERIAL_SOURCE_TYPES,
   SYNCNOTES_MATERIAL_VERSION_STATUSES,
+  SYNCNOTES_MATERIAL_VISIBILITIES,
+  SYNCNOTES_OPERATION_STATUSES,
+  SYNCNOTES_RETIREMENT_PURGE_POLICY_MODE,
+  SYNCNOTES_RETIREMENT_PURGE_POLICY_STATUS,
+  SYNCNOTES_REVOKED_MATERIAL_STATE,
+  SYNCNOTES_REVOKED_MATERIAL_STATUS,
+  SYNCNOTES_SWAGGER_TAG,
+  SYNCNOTES_XLSX_MIME_TYPE,
+  SyncnotesAgentAlias,
+  SyncnotesErrorCode,
+  SyncnotesErrorMessage,
+  SyncnotesHeader,
+  SyncnotesHttpStatus,
+  SyncnotesParam,
+  SyncnotesRoute,
+  SyncnotesSwaggerExample,
+  SyncnotesSwaggerExtension,
+  SyncnotesSwaggerText,
+} from '../syncnotes.constants.js';
+import {
+  ConsultationAppliedFiltersDto,
+  ConsultationCitationDto,
+  ConsultationRequestDto,
+  ConsultationResponseDto,
+} from './dto/consultation.dto.js';
+import {
+  SyncnotesDomainEventEnvelopeDto,
+  SyncnotesMaterialEventDataDto,
+} from './dto/domain-event.dto.js';
+import {
+  ImportMaterialAcceptedDto,
+  ImportMaterialDto,
+  SyncnotesErrorDto,
+} from './dto/import-material.dto.js';
+import {
+  ListMaterialsQueryDto,
+  ListMaterialsResponseDto,
+  MaterialListItemDto,
+  MaterialSourceSummaryDto,
 } from './dto/list-materials.dto.js';
 import {
   MaterialContentBlockDto,
@@ -62,12 +97,6 @@ import {
   MaterialSourceDetailDto,
   MaterialVersionSummaryDto,
 } from './dto/material-content.dto.js';
-import {
-  ConsultationAppliedFiltersDto,
-  ConsultationCitationDto,
-  ConsultationRequestDto,
-  ConsultationResponseDto,
-} from './dto/consultation.dto.js';
 import {
   OperationResultRefDto,
   OperationStatusDto,
@@ -82,13 +111,104 @@ import {
   SyncnotesProblemDetailsDto,
   SyncnotesProblemDetailsFilter,
 } from './syncnotes-problem-details.js';
-import {
-  SyncnotesDomainEventEnvelopeDto,
-  SyncnotesMaterialEventDataDto,
-} from './dto/domain-event.dto.js';
-import { extractCorrelationIdFromHeaders } from '../domain/domain-events.utils.js';
 
-@ApiTags('SyncNotes')
+const EXAMPLE_SOURCE_SUMMARY = {
+  sourceId: SyncnotesSwaggerExample.SOURCE_ID,
+  sourceType: SYNCNOTES_MATERIAL_SOURCE_TYPES[1],
+  documentId: SyncnotesSwaggerExample.DOCUMENT_ID,
+  format: SyncnotesSwaggerExample.FORMAT_PDF,
+  fileName: SyncnotesSwaggerExample.FILE_NAME_PDF,
+  fileSize: SyncnotesSwaggerExample.FILE_SIZE_PDF,
+  purpose: SyncnotesSwaggerExample.PURPOSE_STUDY,
+};
+
+const EXAMPLE_SOURCE_DETAIL = {
+  ...EXAMPLE_SOURCE_SUMMARY,
+  mediaType: MimeType.APPLICATION_PDF,
+  extension: SyncnotesSwaggerExample.EXT_PDF,
+  declaredMetadata: {
+    title: SyncnotesSwaggerExample.TITLE_PDF,
+    pageCount: SyncnotesSwaggerExample.PAGE_COUNT_PDF,
+  },
+  createdAt: SyncnotesSwaggerExample.CREATED_AT,
+};
+
+const EXAMPLE_VERSION_V2 = {
+  versionId: SyncnotesSwaggerExample.VERSION_ID,
+  materialId: SyncnotesSwaggerExample.MATERIAL_ID,
+  versionNumber: 2,
+  status: SYNCNOTES_MATERIAL_VERSION_STATUSES[1],
+  checksum: SyncnotesSwaggerExample.CHECKSUM_V2,
+  blockCount: 1,
+  contentUrl: SyncnotesSwaggerExample.CONTENT_URL_V2,
+  createdAt: SyncnotesSwaggerExample.VERSION_V2_CREATED_AT,
+};
+
+const EXAMPLE_CITATION = {
+  materialId: SyncnotesSwaggerExample.MATERIAL_ID,
+  fragmentId: SyncnotesSwaggerExample.BLOCK_ID,
+  blockId: SyncnotesSwaggerExample.BLOCK_ID,
+  versionId: SyncnotesSwaggerExample.VERSION_ID,
+  versionNumber: 2,
+  sourceVersion: 2,
+  ownerId: SyncnotesSwaggerExample.OWNER_ID,
+  ownerExternalId: SyncnotesSwaggerExample.OWNER_EXTERNAL_ID,
+  ownerDisplayName: SyncnotesSwaggerExample.OWNER_DISPLAY_NAME,
+  authorId: SyncnotesSwaggerExample.OWNER_EXTERNAL_ID,
+  title: SyncnotesSwaggerExample.TITLE_PDF,
+  subjectId: SyncnotesSwaggerExample.SUBJECT_ID,
+  periodId: SyncnotesSwaggerExample.PERIOD_ID,
+  ordinal: 0,
+  blockType: SYNCNOTES_CONTENT_BLOCK_TYPES[0],
+  kind: SyncnotesSwaggerExample.KIND_PARAGRAPH,
+  locator: SyncnotesSwaggerExample.LOCATOR_PDF,
+  sourceLocator: {
+    normalized: true,
+    schemaVersion: 1,
+    format: SyncnotesSwaggerExample.FORMAT_PDF,
+    page: 1,
+    blockIndexOnPage: 1,
+    localizer: SyncnotesSwaggerExample.LOCATOR_PDF,
+    locator: SyncnotesSwaggerExample.LOCATOR_READABLE,
+    documentId: SyncnotesSwaggerExample.DOCUMENT_ID,
+  },
+  url: SyncnotesSwaggerExample.CONTENT_URL_V2,
+  contentUrl: SyncnotesSwaggerExample.CONTENT_URL_V2,
+  sourceId: SyncnotesSwaggerExample.SOURCE_ID,
+  documentId: SyncnotesSwaggerExample.DOCUMENT_ID,
+  excerpt: SyncnotesSwaggerExample.EXCERPT_SAMPLE,
+};
+
+const EXAMPLE_RETIREMENT_BASE = {
+  materialId: SyncnotesSwaggerExample.MATERIAL_ID,
+  ownerId: SyncnotesSwaggerExample.OWNER_ID,
+  ownerExternalId: SyncnotesSwaggerExample.OWNER_EXTERNAL_ID,
+  status: SYNCNOTES_REVOKED_MATERIAL_STATUS[0],
+  state: SYNCNOTES_REVOKED_MATERIAL_STATE[0],
+  version: 2,
+  confirmationId: SyncnotesSwaggerExample.CONFIRMATION_ID,
+  idempotencyKey: SyncnotesSwaggerExample.IDEMPOTENCY_KEY_RETIRE,
+  retiredAt: SyncnotesSwaggerExample.RETIRED_AT,
+  affectedResources: {
+    versionsBlocked: 2,
+    contentBlocksBlocked: 12,
+    viewerPermissionsBlocked: 1,
+    operationsBlocked: 2,
+    externalSourceDocumentIds: [SyncnotesSwaggerExample.DOCUMENT_ID],
+    derivedProductsNote: SyncnotesSwaggerExample.DERIVED_PRODUCTS_NOTE,
+  },
+  purgePolicy: {
+    mode: SYNCNOTES_RETIREMENT_PURGE_POLICY_MODE,
+    status: SYNCNOTES_RETIREMENT_PURGE_POLICY_STATUS,
+    physicalPurgePerformed: false,
+    externalOriginalsDeleted: false,
+    retentionUntil: null,
+    summary: SyncnotesSwaggerExample.PURGE_POLICY_SUMMARY,
+  },
+};
+
+/** HTTP controller exposing SyncNotes material management and consultations. */
+@ApiTags(SYNCNOTES_SWAGGER_TAG)
 @ApiExtraModels(
   OperationStatusDto,
   OperationResultRefDto,
@@ -113,161 +233,141 @@ import { extractCorrelationIdFromHeaders } from '../domain/domain-events.utils.j
   SyncnotesMaterialEventDataDto,
 )
 @UseFilters(SyncnotesProblemDetailsFilter)
-@Controller('api/v1/syncnotes')
+@Controller(SYNCNOTES_BASE_PATH)
 export class SyncnotesController {
   constructor(private readonly syncnotesService: SyncnotesService) {}
 
+  /** Returns the operational health status of the SyncNotes module. */
   @Get()
-  @ApiOperation({ summary: 'Comprueba que SyncNotes está cargado' })
-  @ApiOkResponse({ description: 'Estado operativo del módulo SyncNotes' })
+  @ApiOperation({ summary: SyncnotesSwaggerText.HEALTH_SUMMARY })
+  @ApiOkResponse({ description: SyncnotesSwaggerText.HEALTH_OK_DESCRIPTION })
   getHealth() {
     return this.syncnotesService.getHealth();
   }
 
-  @Get('materials')
+  /** Lists authorized study materials with AND filters and cursor pagination. */
+  @Get(SyncnotesRoute.MATERIALS)
   @ApiOperation({
-    summary:
-      'Lista materiales académicos autorizados con filtros combinables AND y paginación por cursor opaco',
-    description:
-      'Aplica autorización del solicitante antes de evaluar filtros (solo materiales ACTIVE propiedad del usuario o con permiso explícito USER + VIEWER; excluye ARCHIVED y REVOKED). Combina los filtros enviados con AND, aplica ordenamiento estable con desempate determinístico por id, limita resultados entre 1 y 100 (defecto 20) y vincula el cursor opaco al actor, filtros y orden.',
+    summary: SyncnotesSwaggerText.LIST_SUMMARY,
+    description: SyncnotesSwaggerText.LIST_DESCRIPTION,
   })
   @ApiHeader({
-    name: 'x-owner-id',
+    name: SyncnotesHeader.OWNER_ID,
     required: false,
-    description:
-      'UUID o identificador externo del solicitante (alternativa a ownerId en query). Un scope de cliente por sí solo no concede acceso.',
+    description: SyncnotesSwaggerText.OWNER_HEADER_DESC,
   })
   @ApiHeader({
-    name: 'x-syncnotes-scope',
+    name: SyncnotesHeader.SYNCNOTES_SCOPE,
     required: false,
-    description:
-      'Opcional. Scopes declarados por el cliente; se evalúan únicamente como contexto y nunca sustituyen la autorización por propietario o permiso explícito VIEWER.',
+    description: SyncnotesSwaggerText.SCOPE_HEADER_DESC,
   })
   @ApiQuery({
-    name: 'subjectId',
+    name: SyncnotesParam.SUBJECT_ID,
     required: false,
-    description: 'Filtro exacto por materia (combinable con AND).',
+    description: SyncnotesSwaggerText.SUBJECT_ID_FILTER_DESC,
   })
   @ApiQuery({
-    name: 'periodId',
+    name: SyncnotesParam.PERIOD_ID,
     required: false,
-    description: 'Filtro exacto por período académico (combinable con AND).',
+    description: SyncnotesSwaggerText.PERIOD_ID_FILTER_DESC,
   })
   @ApiQuery({
-    name: 'format',
+    name: SyncnotesParam.FORMAT,
     required: false,
     enum: SYNCNOTES_MATERIAL_FORMATS,
-    description: 'Filtro por formato de fuente (pdf o xlsx, combinable con AND).',
+    description: SyncnotesSwaggerText.FORMAT_FILTER_DESC,
   })
   @ApiQuery({
-    name: 'sourceType',
+    name: SyncnotesParam.SOURCE_TYPE,
     required: false,
     enum: SYNCNOTES_MATERIAL_SOURCE_TYPES,
-    description: 'Filtro por tipo de origen (UPLOAD o EXTERNAL_REFERENCE).',
+    description: SyncnotesSwaggerText.SOURCE_TYPE_FILTER_DESC,
   })
   @ApiQuery({
-    name: 'documentId',
+    name: SyncnotesParam.DOCUMENT_ID,
     required: false,
-    description: 'Filtro exacto por referencia documentId de la fuente.',
+    description: SyncnotesSwaggerText.DOCUMENT_ID_FILTER_DESC,
   })
   @ApiQuery({
-    name: 'search',
+    name: SyncnotesParam.SEARCH,
     required: false,
-    description:
-      'Búsqueda insensible a mayúsculas sobre el título del material autorizado.',
+    description: SyncnotesSwaggerText.SEARCH_FILTER_DESC,
   })
   @ApiQuery({
-    name: 'accessRole',
+    name: SyncnotesParam.ACCESS_ROLE,
     required: false,
     enum: SYNCNOTES_MATERIAL_ACCESS_ROLES,
-    description: 'Filtra dentro del conjunto autorizado por rol (owner o viewer).',
+    description: SyncnotesSwaggerText.ACCESS_ROLE_FILTER_DESC,
   })
   @ApiQuery({
-    name: 'versionStatus',
+    name: SyncnotesParam.VERSION_STATUS,
     required: false,
     enum: SYNCNOTES_MATERIAL_VERSION_STATUSES,
-    description: 'Filtra por estado de versión (processing, ready o failed).',
+    description: SyncnotesSwaggerText.VERSION_STATUS_FILTER_DESC,
   })
   @ApiQuery({
-    name: 'sortBy',
+    name: SyncnotesParam.SORT_BY,
     required: false,
     enum: SYNCNOTES_MATERIAL_SORT_FIELDS,
-    description: 'Campo principal de ordenamiento estable (defecto createdAt).',
+    description: SyncnotesSwaggerText.SORT_BY_DESC,
   })
   @ApiQuery({
-    name: 'sortOrder',
+    name: SyncnotesParam.SORT_ORDER,
     required: false,
     enum: SYNCNOTES_MATERIAL_SORT_ORDERS,
-    description: 'Dirección de ordenamiento estable (asc o desc, defecto desc).',
+    description: SyncnotesSwaggerText.SORT_ORDER_DESC,
   })
   @ApiQuery({
-    name: 'limit',
+    name: SyncnotesParam.LIMIT,
     required: false,
     type: Number,
-    description: `Cantidad máxima de elementos por página (${MIN_LIST_MATERIALS_LIMIT} a ${MAX_LIST_MATERIALS_LIMIT}, defecto ${DEFAULT_LIST_MATERIALS_LIMIT}).`,
+    description: SyncnotesSwaggerText.LIMIT_DESC,
   })
   @ApiQuery({
-    name: 'cursor',
+    name: SyncnotesParam.CURSOR,
     required: false,
-    description:
-      'Cursor opaco devuelto en nextCursor por una página anterior; vinculado al actor, filtros y orden.',
+    description: SyncnotesSwaggerText.CURSOR_DESC,
   })
   @ApiQuery({
-    name: 'ownerId',
+    name: SyncnotesParam.OWNER_ID,
     required: false,
-    description:
-      'UUID o identificador externo del solicitante cuando no se envía en la cabecera x-owner-id.',
+    description: SyncnotesSwaggerText.OWNER_QUERY_DESC,
   })
   @ApiOkResponse({
-    description:
-      'Página de fichas de materiales autorizados con items, nextCursor y hasMore.',
+    description: SyncnotesSwaggerText.LIST_OK_DESC,
     content: {
-      'application/json': {
-        schema: {
-          $ref: getSchemaPath(ListMaterialsResponseDto),
-        },
+      [JSON_CONTENT_TYPE]: {
+        schema: { $ref: getSchemaPath(ListMaterialsResponseDto) },
         examples: {
           firstPage: {
-            summary: 'Primera página con más resultados',
+            summary: SyncnotesSwaggerText.LIST_EXAMPLE_FIRST_PAGE,
             value: {
               items: [
                 {
-                  materialId: '00000000-0000-4000-8000-000000000001',
-                  ownerId: '00000000-0000-4000-8000-000000000101',
-                  ownerExternalId: 'student-example-01',
-                  subjectId: 'subject-calculo-1',
-                  periodId: 'period-2026-1',
-                  title: 'Apuntes de Cálculo I',
-                  visibility: 'PRIVATE',
-                  status: 'ACTIVE',
-                  accessRole: 'OWNER',
+                  materialId: SyncnotesSwaggerExample.MATERIAL_ID,
+                  ownerId: SyncnotesSwaggerExample.OWNER_ID,
+                  ownerExternalId: SyncnotesSwaggerExample.OWNER_EXTERNAL_ID,
+                  subjectId: SyncnotesSwaggerExample.SUBJECT_ID,
+                  periodId: SyncnotesSwaggerExample.PERIOD_ID,
+                  title: SyncnotesSwaggerExample.TITLE_PDF,
+                  visibility: SYNCNOTES_MATERIAL_VISIBILITIES[0],
+                  status: SYNCNOTES_ACTIVE_MATERIAL_STATUS[0],
+                  accessRole: SYNCNOTES_ACCESS_ROLES[0],
                   version: 1,
-                  versionStatus: 'ready',
-                  url: '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001',
-                  source: {
-                    sourceId: '00000000-0000-4000-8000-000000000201',
-                    sourceType: 'EXTERNAL_REFERENCE',
-                    documentId: 'document-001',
-                    format: 'pdf',
-                    fileName: 'apuntes-calculo-1.pdf',
-                    fileSize: 245760,
-                    purpose: 'study',
-                  },
-                  createdAt: '2026-12-12T10:00:00.000Z',
-                  updatedAt: '2026-12-12T10:05:00.000Z',
+                  versionStatus: SYNCNOTES_MATERIAL_VERSION_STATUSES[1],
+                  url: SyncnotesSwaggerExample.MATERIAL_URL,
+                  source: EXAMPLE_SOURCE_SUMMARY,
+                  createdAt: SyncnotesSwaggerExample.CREATED_AT,
+                  updatedAt: SyncnotesSwaggerExample.UPDATED_AT,
                 },
               ],
-              nextCursor: 'opaque-cursor-token-example',
+              nextCursor: SyncnotesSwaggerExample.CURSOR_TOKEN,
               hasMore: true,
             },
           },
           lastPage: {
-            summary: 'Última página sin más resultados',
-            value: {
-              items: [],
-              nextCursor: null,
-              hasMore: false,
-            },
+            summary: SyncnotesSwaggerText.LIST_EXAMPLE_LAST_PAGE,
+            value: { items: [], nextCursor: null, hasMore: false },
           },
         },
       },
@@ -275,30 +375,27 @@ export class SyncnotesController {
   })
   @ApiUnauthorizedResponse({
     type: SyncnotesErrorDto,
-    description:
-      'Identidad del solicitante ausente o inválida; enviar únicamente scopes de cliente no concede acceso',
+    description: SyncnotesSwaggerText.UNAUTHORIZED_DESC,
   })
   @ApiForbiddenResponse({
     type: SyncnotesErrorDto,
-    description:
-      'Solicitante no reconocido, identificadores conflictivos o intento de reutilizar un cursor vinculado a otro usuario',
+    description: SyncnotesSwaggerText.FORBIDDEN_LIST_DESC,
   })
   @ApiUnprocessableEntityResponse({
     type: SyncnotesErrorDto,
-    description:
-      'Límite fuera de rango (1..100), filtro/orden inválido, cursor manipulado o cambio de filtros/orden respecto al cursor',
+    description: SyncnotesSwaggerText.LIST_UNPROCESSABLE_DESC,
   })
   async listMaterials(
     @Query() query: ListMaterialsQueryDto,
-    @Headers('x-owner-id') ownerIdHeader?: string,
-    @Headers('x-syncnotes-scope') syncnotesScopeHeader?: string,
-    @Headers('x-scopes') scopesHeader?: string,
+    @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
+    @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
+    @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
   ): Promise<ListMaterialsResponseDto> {
     const rawOwnerId = (query as Record<string, unknown> | undefined)?.ownerId;
     if (Array.isArray(rawOwnerId)) {
       throw new ForbiddenException({
-        code: 'MATERIAL_NOT_AUTHORIZED',
-        message: 'Conflicting actor identifiers provided',
+        code: SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
+        message: SyncnotesErrorMessage.CONFLICTING_ACTOR_IDENTIFIERS,
       });
     }
 
@@ -314,187 +411,100 @@ export class SyncnotesController {
     });
   }
 
-  @Post('consultas')
+  /** Answers extractive questions over authorized study note blocks. */
+  @Post(SyncnotesRoute.CONSULTATIONS)
   @HttpCode(HttpStatus.OK)
-  @ApiExtension('x-agent', {
+  @ApiExtension(SyncnotesSwaggerExtension.AGENT, {
     exposed: true,
-    alias: 'syncnotes_consultar_apuntes',
+    alias: SyncnotesAgentAlias.CONSULT_NOTES,
   })
   @ApiOperation({
-    summary:
-      'Responde consultas extractivas con citas verificables sobre bloques autorizados o declara insuficiencia de evidencia',
-    description:
-      'Evalúa una pregunta de 1 a 2000 caracteres de forma determinística y estrictamente extractiva sobre bloques ContentBlock persistidos en la última versión READY de materiales ACTIVE autorizados al solicitante mediante MaterialAccessService (propietario o permiso explícito USER + VIEWER). Devuelve HTTP 200 con answerStatus=answered y al menos una cita trazable cuando existe respaldo verificable (incluyendo limitations explícitas cuando la cobertura es parcial), o HTTP 200 con answerStatus=insufficient_evidence, citations=[] y al menos una limitación cuando no hay evidencia suficiente. Distingue insuficiencia de evidencia de fuentes o dependencias no disponibles (HTTP 503 SOURCE_UNAVAILABLE / DEPENDENCY_UNAVAILABLE) y nunca presenta una falla técnica o fuente caída como respuesta completa.',
+    summary: SyncnotesSwaggerText.CONSULT_SUMMARY,
+    description: SyncnotesSwaggerText.CONSULT_DESCRIPTION,
   })
   @ApiHeader({
-    name: 'x-owner-id',
+    name: SyncnotesHeader.OWNER_ID,
     required: false,
-    description:
-      'UUID o identificador externo del solicitante (alternativa a ownerId en query o cuerpo). Un scope de cliente por sí solo no concede acceso.',
+    description: SyncnotesSwaggerText.OWNER_HEADER_DESC,
   })
   @ApiHeader({
-    name: 'x-syncnotes-scope',
+    name: SyncnotesHeader.SYNCNOTES_SCOPE,
     required: false,
-    description:
-      'Opcional. Scopes declarados por el cliente; se evalúan únicamente como contexto y nunca sustituyen la autorización por propietario o permiso explícito VIEWER.',
+    description: SyncnotesSwaggerText.SCOPE_HEADER_DESC,
   })
   @ApiQuery({
-    name: 'ownerId',
+    name: SyncnotesParam.OWNER_ID,
     required: false,
-    description:
-      'Opcional. UUID o identificador externo del solicitante cuando no se envía en x-owner-id ni en el cuerpo.',
+    description: SyncnotesSwaggerText.OWNER_QUERY_ALT_DESC,
   })
   @ApiBody({
     type: ConsultationRequestDto,
     examples: {
       supportedQuestion: {
-        summary: 'Consulta con evidencia respaldada',
+        summary: SyncnotesSwaggerText.CONSULT_EXAMPLE_SUPPORTED,
         value: {
-          question: '¿Qué relaciona el teorema fundamental del cálculo?',
-          subjectId: 'subject-calculo-1',
+          question: SyncnotesSwaggerExample.QUESTION_SUPPORTED,
+          subjectId: SyncnotesSwaggerExample.SUBJECT_ID,
         },
       },
       insufficientEvidenceQuestion: {
-        summary: 'Consulta sin respaldo en el material autorizado',
+        summary: SyncnotesSwaggerText.CONSULT_EXAMPLE_INSUFFICIENT,
         value: {
-          question: '¿Cuáles son las fases de la mitosis celular?',
-          subjectId: 'subject-calculo-1',
+          question: SyncnotesSwaggerExample.QUESTION_INSUFFICIENT,
+          subjectId: SyncnotesSwaggerExample.SUBJECT_ID,
         },
       },
     },
   })
   @ApiOkResponse({
-    description:
-      'Resultado determinístico de la consulta (answered con citas trazables, o insufficient_evidence con limitaciones explícitas y citas vacías).',
+    description: SyncnotesSwaggerText.CONSULT_OK_DESC,
     content: {
-      'application/json': {
-        schema: {
-          $ref: getSchemaPath(ConsultationResponseDto),
-        },
+      [JSON_CONTENT_TYPE]: {
+        schema: { $ref: getSchemaPath(ConsultationResponseDto) },
         examples: {
           answered: {
-            summary: 'Respuesta con evidencia autorizada y cita trazable',
+            summary: SyncnotesSwaggerText.CONSULT_EXAMPLE_ANSWERED,
             value: {
-              answerStatus: 'answered',
-              answer:
-                'Según "Apuntes de Cálculo I" (page:1#block:1): El teorema fundamental del cálculo relaciona derivación e integración.',
-              citations: [
-                {
-                  materialId: '00000000-0000-4000-8000-000000000001',
-                  fragmentId: '00000000-0000-4000-8000-000000000401',
-                  blockId: '00000000-0000-4000-8000-000000000401',
-                  versionId: '00000000-0000-4000-8000-000000000302',
-                  versionNumber: 2,
-                  sourceVersion: 2,
-                  ownerId: '00000000-0000-4000-8000-000000000101',
-                  ownerExternalId: 'student-example-01',
-                  ownerDisplayName: 'Estudiante Ejemplo',
-                  authorId: 'student-example-01',
-                  title: 'Apuntes de Cálculo I',
-                  subjectId: 'subject-calculo-1',
-                  periodId: 'period-2026-1',
-                  ordinal: 0,
-                  blockType: 'TEXT',
-                  kind: 'paragraph',
-                  locator: 'page:1#block:1',
-                  sourceLocator: {
-                    normalized: true,
-                    schemaVersion: 1,
-                    format: 'pdf',
-                    page: 1,
-                    blockIndexOnPage: 1,
-                    localizer: 'page:1#block:1',
-                    locator: 'page 1, block 1',
-                    documentId: 'document-001',
-                  },
-                  url: '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=2',
-                  contentUrl:
-                    '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=2',
-                  sourceId: '00000000-0000-4000-8000-000000000201',
-                  documentId: 'document-001',
-                  excerpt:
-                    'El teorema fundamental del cálculo relaciona derivación e integración.',
-                },
-              ],
+              answerStatus: SYNCNOTES_CONSULTATION_ANSWER_STATUSES[0],
+              answer: SyncnotesSwaggerExample.ANSWER_SAMPLE,
+              citations: [EXAMPLE_CITATION],
               limitations: [],
-              question: '¿Qué relaciona el teorema fundamental del cálculo?',
+              question: SyncnotesSwaggerExample.QUESTION_SUPPORTED,
               appliedFilters: {
-                subjectId: 'subject-calculo-1',
+                subjectId: SyncnotesSwaggerExample.SUBJECT_ID,
                 periodId: null,
                 materialId: null,
               },
             },
           },
           partial_coverage: {
-            summary:
-              'Respuesta con cobertura parcial (citas autorizadas y limitaciones explícitas)',
+            summary: SyncnotesSwaggerText.CONSULT_EXAMPLE_PARTIAL,
             value: {
-              answerStatus: 'answered',
-              answer:
-                'Según "Apuntes de Cálculo I" (page:1#block:1): El teorema fundamental del cálculo relaciona derivación e integración.',
-              citations: [
-                {
-                  materialId: '00000000-0000-4000-8000-000000000001',
-                  fragmentId: '00000000-0000-4000-8000-000000000401',
-                  blockId: '00000000-0000-4000-8000-000000000401',
-                  versionId: '00000000-0000-4000-8000-000000000302',
-                  versionNumber: 2,
-                  sourceVersion: 2,
-                  ownerId: '00000000-0000-4000-8000-000000000101',
-                  ownerExternalId: 'student-example-01',
-                  ownerDisplayName: 'Estudiante Ejemplo',
-                  authorId: 'student-example-01',
-                  title: 'Apuntes de Cálculo I',
-                  subjectId: 'subject-calculo-1',
-                  periodId: 'period-2026-1',
-                  ordinal: 0,
-                  blockType: 'TEXT',
-                  kind: 'paragraph',
-                  locator: 'page:1#block:1',
-                  sourceLocator: {
-                    normalized: true,
-                    schemaVersion: 1,
-                    format: 'pdf',
-                    page: 1,
-                    blockIndexOnPage: 1,
-                    localizer: 'page:1#block:1',
-                    locator: 'page 1, block 1',
-                    documentId: 'document-001',
-                  },
-                  url: '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=2',
-                  contentUrl:
-                    '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=2',
-                  sourceId: '00000000-0000-4000-8000-000000000201',
-                  documentId: 'document-001',
-                  excerpt:
-                    'El teorema fundamental del cálculo relaciona derivación e integración.',
-                },
-              ],
-              limitations: [
-                'Cobertura parcial: 1 material autorizado en el alcance no está disponible para consulta ("Guía Complementaria" [fuente en procesamiento]); la respuesta puede estar incompleta.',
-              ],
-              question: '¿Qué relaciona el teorema fundamental del cálculo?',
+              answerStatus: SYNCNOTES_CONSULTATION_ANSWER_STATUSES[0],
+              answer: SyncnotesSwaggerExample.ANSWER_SAMPLE,
+              citations: [EXAMPLE_CITATION],
+              limitations: [SyncnotesSwaggerExample.PARTIAL_LIMITATION],
+              question: SyncnotesSwaggerExample.QUESTION_SUPPORTED,
               appliedFilters: {
-                subjectId: 'subject-calculo-1',
+                subjectId: SyncnotesSwaggerExample.SUBJECT_ID,
                 periodId: null,
                 materialId: null,
               },
             },
           },
           insufficient_evidence: {
-            summary: 'Declaración explícita de insuficiencia de evidencia',
+            summary: SyncnotesSwaggerText.CONSULT_EXAMPLE_NO_EVIDENCE,
             value: {
-              answerStatus: 'insufficient_evidence',
-              answer:
-                'Evidencia insuficiente en los materiales autorizados para responder la pregunta.',
+              answerStatus: SYNCNOTES_CONSULTATION_ANSWER_STATUSES[1],
+              answer: SyncnotesSwaggerExample.ANSWER_INSUFFICIENT,
               citations: [],
               limitations: [
-                'Los fragmentos autorizados consultados no contienen evidencia suficiente para responder la pregunta sin inventar información.',
-                'Información faltante en el material autorizado para los términos consultados: fases, mitosis, celular.',
+                SyncnotesSwaggerExample.INSUFFICIENT_LIMITATION_1,
+                SyncnotesSwaggerExample.INSUFFICIENT_LIMITATION_2,
               ],
-              question: '¿Cuáles son las fases de la mitosis celular?',
+              question: SyncnotesSwaggerExample.QUESTION_INSUFFICIENT,
               appliedFilters: {
-                subjectId: 'subject-calculo-1',
+                subjectId: SyncnotesSwaggerExample.SUBJECT_ID,
                 periodId: null,
                 materialId: null,
               },
@@ -506,39 +516,35 @@ export class SyncnotesController {
   })
   @ApiUnauthorizedResponse({
     type: SyncnotesErrorDto,
-    description:
-      'Identidad del solicitante ausente o inválida; enviar únicamente scopes de cliente no concede acceso',
+    description: SyncnotesSwaggerText.UNAUTHORIZED_DESC,
   })
   @ApiForbiddenResponse({
     type: SyncnotesErrorDto,
-    description:
-      'Solicitante no reconocido, identificadores conflictivos o materialId explícito no autorizado/archivado/revocado',
+    description: SyncnotesSwaggerText.CONSULT_FORBIDDEN_DESC,
   })
   @ApiNotFoundResponse({
     type: SyncnotesErrorDto,
-    description: 'Material específico (materialId) no encontrado',
+    description: SyncnotesSwaggerText.CONSULT_NOT_FOUND_DESC,
   })
   @ApiUnprocessableEntityResponse({
     type: SyncnotesErrorDto,
-    description:
-      'Pregunta ausente, vacía o fuera del rango de 1 a 2000 caracteres, o filtros opcionales inválidos',
+    description: SyncnotesSwaggerText.CONSULT_UNPROCESSABLE_DESC,
   })
   @ApiServiceUnavailableResponse({
     type: SyncnotesErrorDto,
-    description:
-      'Fuente de consulta no disponible (SOURCE_UNAVAILABLE) o dependencia de persistencia/identidad caída (DEPENDENCY_UNAVAILABLE)',
+    description: SyncnotesSwaggerText.CONSULT_UNAVAILABLE_DESC,
   })
   async consultNotes(
     @Body() dto: ConsultationRequestDto,
-    @Query('ownerId') ownerIdQuery?: string | string[],
-    @Headers('x-owner-id') ownerIdHeader?: string,
-    @Headers('x-syncnotes-scope') syncnotesScopeHeader?: string,
-    @Headers('x-scopes') scopesHeader?: string,
+    @Query(SyncnotesParam.OWNER_ID) ownerIdQuery?: string | string[],
+    @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
+    @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
+    @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
   ): Promise<ConsultationResponseDto> {
     if (Array.isArray(ownerIdQuery)) {
       throw new ForbiddenException({
-        code: 'MATERIAL_NOT_AUTHORIZED',
-        message: 'Conflicting actor identifiers provided',
+        code: SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
+        message: SyncnotesErrorMessage.CONFLICTING_ACTOR_IDENTIFIERS,
       });
     }
 
@@ -560,58 +566,57 @@ export class SyncnotesController {
     });
   }
 
-  @Post('materials/import')
+  /** Registers and queues an authorized material reference for ingestion. */
+  @Post(SyncnotesRoute.MATERIAL_IMPORT)
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
-    summary:
-      'Valida, registra y encola una referencia autorizada para incorporación privada asíncrona',
-    description:
-      'Valida metadatos obligatorios, formato PDF o XLSX, consistencia entre MIME, extensión y nombre de archivo, y límites de tamaño configurables antes de registrar la operación en estado queued y ejecutarla fuera de la petición HTTP. Soporta deduplicación idempotente mediante cabecera Idempotency-Key (ventana configurable por entorno, 24 h propuestas) usando ProcessingOperation.idempotencyKey sin duplicar material ni operación; reutilizar la misma clave con otra petición devuelve HTTP 409 IDEMPOTENCY_KEY_CONFLICT en formato Problem Details. Al completarse satisfactoriamente la operación asíncrona publica el evento lógico AsyncAPI 3.0.0 syncnotes.material.indexado.v1 (sin bytes ni contenido privado, independiente de transporte/broker). Devuelve HTTP 202 con operationId, statusUrl y expiresAt.',
+    summary: SyncnotesSwaggerText.IMPORT_SUMMARY,
+    description: SyncnotesSwaggerText.IMPORT_DESCRIPTION,
   })
   @ApiHeader({
-    name: 'idempotency-key',
+    name: SyncnotesHeader.IDEMPOTENCY_KEY,
     required: false,
-    description:
-      'Clave de idempotencia (1 a 128 caracteres imprimibles por defecto, ventana configurable de 24 h propuestas). Repetir la misma clave con la misma petición canónica devuelve el mismo resultado lógico sin duplicar material ni operación; reutilizarla con contenido u operador distinto devuelve HTTP 409 IDEMPOTENCY_KEY_CONFLICT.',
+    description: SyncnotesSwaggerText.IMPORT_IDEMPOTENCY_DESC,
   })
   @ApiHeader({
-    name: 'x-correlation-id',
+    name: SyncnotesHeader.CORRELATION_ID,
     required: false,
-    description:
-      'Opcional. Identificador de correlación (alternativa: x-request-id) propagado al evento lógico de dominio syncnotes.material.indexado.v1 cuando finaliza el procesamiento.',
+    description: SyncnotesSwaggerText.IMPORT_CORRELATION_DESC,
   })
   @ApiBody({
     type: ImportMaterialDto,
     examples: {
       pdf: {
         value: {
-          documentId: 'document-001',
-          ownerId: '00000000-0000-4000-8000-000000000001',
-          subjectId: 'subject-calculo-1',
-          periodId: 'period-2026-1',
-          purpose: 'study',
-          fileName: 'apuntes-calculo-1.pdf',
-          fileSize: 245760,
-          mediaType: 'application/pdf',
-          extension: '.pdf',
-          metadata: { title: 'Apuntes de Cálculo I', pageCount: 12 },
+          documentId: SyncnotesSwaggerExample.DOCUMENT_ID,
+          ownerId: SyncnotesSwaggerExample.MATERIAL_ID,
+          subjectId: SyncnotesSwaggerExample.SUBJECT_ID,
+          periodId: SyncnotesSwaggerExample.PERIOD_ID,
+          purpose: SyncnotesSwaggerExample.PURPOSE_STUDY,
+          fileName: SyncnotesSwaggerExample.FILE_NAME_PDF,
+          fileSize: SyncnotesSwaggerExample.FILE_SIZE_PDF,
+          mediaType: MimeType.APPLICATION_PDF,
+          extension: SyncnotesSwaggerExample.EXT_PDF,
+          metadata: {
+            title: SyncnotesSwaggerExample.TITLE_PDF,
+            pageCount: SyncnotesSwaggerExample.PAGE_COUNT_PDF,
+          },
         },
       },
       xlsx: {
         value: {
-          documentId: 'document-002',
-          ownerId: '00000000-0000-4000-8000-000000000001',
-          subjectId: 'subject-calculo-1',
-          periodId: 'period-2026-1',
-          purpose: 'course_material',
-          fileName: 'ejercicios-calculo-1.xlsx',
-          fileSize: 65536,
-          mediaType:
-            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          extension: '.xlsx',
+          documentId: SyncnotesSwaggerExample.DOCUMENT_ID_XLSX,
+          ownerId: SyncnotesSwaggerExample.MATERIAL_ID,
+          subjectId: SyncnotesSwaggerExample.SUBJECT_ID,
+          periodId: SyncnotesSwaggerExample.PERIOD_ID,
+          purpose: SyncnotesSwaggerExample.PURPOSE_COURSE_MATERIAL,
+          fileName: SyncnotesSwaggerExample.FILE_NAME_XLSX,
+          fileSize: SyncnotesSwaggerExample.FILE_SIZE_XLSX,
+          mediaType: SYNCNOTES_XLSX_MIME_TYPE,
+          extension: SyncnotesSwaggerExample.EXT_XLSX,
           metadata: {
-            title: 'Tabla de ejercicios',
-            sheetCount: 2,
+            title: SyncnotesSwaggerExample.TITLE_XLSX,
+            sheetCount: SyncnotesSwaggerExample.SHEET_COUNT_XLSX,
             sheetNames: ['Limites', 'Derivadas'],
           },
         },
@@ -620,45 +625,41 @@ export class SyncnotesController {
   })
   @ApiAcceptedResponse({
     type: ImportMaterialAcceptedDto,
-    description:
-      'Referencia validada, operación persistida en estado queued y encolada para procesamiento asíncrono local. Consultar statusUrl para recuperar el estado.',
+    description: SyncnotesSwaggerText.IMPORT_ACCEPTED_DESC,
   })
   @ApiForbiddenResponse({
     type: SyncnotesProblemDetailsDto,
-    description:
-      'Propietario no autorizado o documento ya asociado a otro propietario (el material siempre se registra en visibilidad PRIVATE)',
+    description: SyncnotesSwaggerText.IMPORT_FORBIDDEN_DESC,
   })
   @ApiConflictResponse({
     type: SyncnotesProblemDetailsDto,
-    description:
-      'Conflicto de idempotencia: Idempotency-Key reutilizada con otra petición o usuario dentro de la ventana activa (IDEMPOTENCY_KEY_CONFLICT)',
+    description: SyncnotesSwaggerText.IMPORT_CONFLICT_DESC,
   })
   @ApiResponse({
-    status: HttpStatus.PAYLOAD_TOO_LARGE,
+    status: SyncnotesHttpStatus.PAYLOAD_TOO_LARGE,
     type: SyncnotesProblemDetailsDto,
-    description: 'Tamaño de archivo superior al límite máximo configurado',
+    description: SyncnotesSwaggerText.IMPORT_PAYLOAD_TOO_LARGE_DESC,
   })
   @ApiResponse({
-    status: HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+    status: SyncnotesHttpStatus.UNSUPPORTED_MEDIA_TYPE,
     type: SyncnotesProblemDetailsDto,
-    description:
-      'Formato MIME o extensión no permitidos (solo PDF y XLSX sin macros)',
+    description: SyncnotesSwaggerText.IMPORT_UNSUPPORTED_MEDIA_DESC,
   })
   @ApiUnprocessableEntityResponse({
     type: SyncnotesProblemDetailsDto,
-    description:
-      'Metadatos obligatorios faltantes, referencia inválida, inconsistencia MIME/extensión, Idempotency-Key inválida o archivo inválido',
+    description: SyncnotesSwaggerText.IMPORT_UNPROCESSABLE_DESC,
   })
   @ApiServiceUnavailableResponse({
     type: SyncnotesProblemDetailsDto,
-    description:
-      'Dependencia de persistencia temporalmente no disponible (DEPENDENCY_UNAVAILABLE)',
+    description: SyncnotesSwaggerText.IMPORT_UNAVAILABLE_DESC,
   })
   async importMaterial(
     @Body() dto: ImportMaterialDto,
-    @Headers('idempotency-key') idempotencyKeyHeader?: string | string[],
-    @Headers('x-correlation-id') correlationIdHeader?: string | string[],
-    @Headers('x-request-id') requestIdHeader?: string | string[],
+    @Headers(SyncnotesHeader.IDEMPOTENCY_KEY)
+    idempotencyKeyHeader?: string | string[],
+    @Headers(SyncnotesHeader.CORRELATION_ID)
+    correlationIdHeader?: string | string[],
+    @Headers(SyncnotesHeader.REQUEST_ID) requestIdHeader?: string | string[],
   ): Promise<ImportMaterialAcceptedDto> {
     const correlationId = extractCorrelationIdFromHeaders({
       correlationId: correlationIdHeader,
@@ -670,174 +671,106 @@ export class SyncnotesController {
     });
   }
 
-  @Get('materials/:materialId/content')
-  @ApiExtension('x-agent', {
+  /** Retrieves authorized structured blocks and locators for a material. */
+  @Get(SyncnotesRoute.MATERIAL_CONTENT)
+  @ApiExtension(SyncnotesSwaggerExtension.AGENT, {
     exposed: false,
-    alias: 'syncnotes_consultar_contenido',
+    alias: SyncnotesAgentAlias.CONSULT_CONTENT,
   })
   @ApiOperation({
-    summary:
-      'Consulta los bloques y localizadores autorizados de una versión de material de estudio',
-    description:
-      'Ruta protegida de contenido (destino de citas y lecturas autorizadas; no expuesta como herramienta general del chat). Aplica exactamente la misma autorización que la ficha del material mediante MaterialAccessService: únicamente el propietario o un usuario con permiso explícito USER + VIEWER sobre un material ACTIVE (rechaza ARCHIVED, REVOKED, accesos cruzados o peticiones con solo scopes de cliente). Devuelve metadatos, versión servida, versión vigente, versiones disponibles, fuentes y bloques ordenados con sus sourceLocator preservados.',
+    summary: SyncnotesSwaggerText.CONTENT_SUMMARY,
+    description: SyncnotesSwaggerText.CONTENT_DESCRIPTION,
   })
   @ApiParam({
-    name: 'materialId',
+    name: SyncnotesParam.MATERIAL_ID,
     format: 'uuid',
-    description: 'Identificador UUID del material de estudio.',
+    description: SyncnotesSwaggerText.MATERIAL_ID_PARAM_DESC,
   })
   @ApiHeader({
-    name: 'x-owner-id',
+    name: SyncnotesHeader.OWNER_ID,
     required: false,
-    description:
-      'UUID o identificador externo del solicitante (alternativa a ownerId en query). Un scope de cliente por sí solo no concede acceso.',
+    description: SyncnotesSwaggerText.OWNER_HEADER_DESC,
   })
   @ApiHeader({
-    name: 'x-syncnotes-scope',
+    name: SyncnotesHeader.SYNCNOTES_SCOPE,
     required: false,
-    description:
-      'Opcional. Scopes declarados por el cliente; se evalúan únicamente como contexto y nunca sustituyen la autorización por propietario o permiso explícito VIEWER.',
+    description: SyncnotesSwaggerText.SCOPE_HEADER_DESC,
   })
   @ApiQuery({
-    name: 'versionId',
+    name: SyncnotesParam.VERSION_ID,
     required: false,
-    description:
-      'Opcional. UUID de una versión específica perteneciente al material autorizado (no combinable con versionNumber).',
+    description: SyncnotesSwaggerText.CONTENT_VERSION_ID_DESC,
   })
   @ApiQuery({
-    name: 'versionNumber',
+    name: SyncnotesParam.VERSION_NUMBER,
     required: false,
     type: Number,
-    description:
-      'Opcional. Número entero positivo de versión del material autorizado. Si se omite junto con versionId, se sirve la última versión READY.',
+    description: SyncnotesSwaggerText.CONTENT_VERSION_NUM_DESC,
   })
   @ApiQuery({
-    name: 'ownerId',
+    name: SyncnotesParam.OWNER_ID,
     required: false,
-    description:
-      'UUID o identificador externo del solicitante cuando no se envía en la cabecera x-owner-id.',
+    description: SyncnotesSwaggerText.OWNER_QUERY_DESC,
   })
   @ApiOkResponse({
-    description:
-      'Contenido estructurado del material autorizado con versión servida, versiones disponibles, fuentes, bloques y sourceLocator trazables.',
+    description: SyncnotesSwaggerText.CONTENT_OK_DESC,
     content: {
-      'application/json': {
-        schema: {
-          $ref: getSchemaPath(MaterialContentResponseDto),
-        },
+      [JSON_CONTENT_TYPE]: {
+        schema: { $ref: getSchemaPath(MaterialContentResponseDto) },
         examples: {
           pdfNormalized: {
-            summary: 'Contenido PDF con localizador de página y trazabilidad',
+            summary: SyncnotesSwaggerText.CONTENT_EXAMPLE_PDF,
             value: {
-              materialId: '00000000-0000-4000-8000-000000000001',
-              ownerId: '00000000-0000-4000-8000-000000000101',
-              ownerExternalId: 'student-example-01',
-              ownerDisplayName: 'Estudiante Ejemplo',
-              subjectId: 'subject-calculo-1',
-              periodId: 'period-2026-1',
-              title: 'Apuntes de Cálculo I',
-              visibility: 'PRIVATE',
-              status: 'ACTIVE',
-              accessRole: 'OWNER',
+              materialId: SyncnotesSwaggerExample.MATERIAL_ID,
+              ownerId: SyncnotesSwaggerExample.OWNER_ID,
+              ownerExternalId: SyncnotesSwaggerExample.OWNER_EXTERNAL_ID,
+              ownerDisplayName: SyncnotesSwaggerExample.OWNER_DISPLAY_NAME,
+              subjectId: SyncnotesSwaggerExample.SUBJECT_ID,
+              periodId: SyncnotesSwaggerExample.PERIOD_ID,
+              title: SyncnotesSwaggerExample.TITLE_PDF,
+              visibility: SYNCNOTES_MATERIAL_VISIBILITIES[0],
+              status: SYNCNOTES_ACTIVE_MATERIAL_STATUS[0],
+              accessRole: SYNCNOTES_ACCESS_ROLES[0],
               retentionUntil: null,
-              url: '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001',
-              contentUrl:
-                '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content',
-              version: {
-                versionId: '00000000-0000-4000-8000-000000000302',
-                materialId: '00000000-0000-4000-8000-000000000001',
-                versionNumber: 2,
-                status: 'ready',
-                checksum: 'sha256-example-v2',
-                blockCount: 1,
-                contentUrl:
-                  '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=2',
-                createdAt: '2026-12-12T10:02:00.000Z',
-              },
-              currentVersion: {
-                versionId: '00000000-0000-4000-8000-000000000302',
-                materialId: '00000000-0000-4000-8000-000000000001',
-                versionNumber: 2,
-                status: 'ready',
-                checksum: 'sha256-example-v2',
-                blockCount: 1,
-                contentUrl:
-                  '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=2',
-                createdAt: '2026-12-12T10:02:00.000Z',
-              },
-              availableVersions: [
-                {
-                  versionId: '00000000-0000-4000-8000-000000000302',
-                  materialId: '00000000-0000-4000-8000-000000000001',
-                  versionNumber: 2,
-                  status: 'ready',
-                  checksum: 'sha256-example-v2',
-                  blockCount: 1,
-                  contentUrl:
-                    '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=2',
-                  createdAt: '2026-12-12T10:02:00.000Z',
-                },
-              ],
-              source: {
-                sourceId: '00000000-0000-4000-8000-000000000201',
-                sourceType: 'EXTERNAL_REFERENCE',
-                documentId: 'document-001',
-                format: 'pdf',
-                fileName: 'apuntes-calculo-1.pdf',
-                fileSize: 245760,
-                purpose: 'study',
-                mediaType: 'application/pdf',
-                extension: '.pdf',
-                declaredMetadata: { title: 'Apuntes de Cálculo I', pageCount: 12 },
-                createdAt: '2026-12-12T10:00:00.000Z',
-              },
-              sources: [
-                {
-                  sourceId: '00000000-0000-4000-8000-000000000201',
-                  sourceType: 'EXTERNAL_REFERENCE',
-                  documentId: 'document-001',
-                  format: 'pdf',
-                  fileName: 'apuntes-calculo-1.pdf',
-                  fileSize: 245760,
-                  purpose: 'study',
-                  mediaType: 'application/pdf',
-                  extension: '.pdf',
-                  declaredMetadata: { title: 'Apuntes de Cálculo I', pageCount: 12 },
-                  createdAt: '2026-12-12T10:00:00.000Z',
-                },
-              ],
+              url: SyncnotesSwaggerExample.MATERIAL_URL,
+              contentUrl: SyncnotesSwaggerExample.CONTENT_URL,
+              version: EXAMPLE_VERSION_V2,
+              currentVersion: EXAMPLE_VERSION_V2,
+              availableVersions: [EXAMPLE_VERSION_V2],
+              source: EXAMPLE_SOURCE_DETAIL,
+              sources: [EXAMPLE_SOURCE_DETAIL],
               blockCount: 1,
               blocks: [
                 {
-                  blockId: '00000000-0000-4000-8000-000000000401',
-                  materialId: '00000000-0000-4000-8000-000000000001',
-                  versionId: '00000000-0000-4000-8000-000000000302',
+                  blockId: SyncnotesSwaggerExample.BLOCK_ID,
+                  materialId: SyncnotesSwaggerExample.MATERIAL_ID,
+                  versionId: SyncnotesSwaggerExample.VERSION_ID,
                   versionNumber: 2,
                   ordinal: 0,
-                  blockType: 'TEXT',
-                  kind: 'paragraph',
-                  text: 'El teorema fundamental del cálculo relaciona derivación e integración.',
-                  language: 'es',
+                  blockType: SYNCNOTES_CONTENT_BLOCK_TYPES[0],
+                  kind: SyncnotesSwaggerExample.KIND_PARAGRAPH,
+                  text: SyncnotesSwaggerExample.EXCERPT_SAMPLE,
+                  language: SyncnotesSwaggerExample.LANGUAGE_ES,
                   level: null,
-                  locator: 'page:1#block:1',
+                  locator: SyncnotesSwaggerExample.LOCATOR_PDF,
                   sourceLocator: {
                     normalized: true,
                     schemaVersion: 1,
-                    format: 'pdf',
+                    format: SyncnotesSwaggerExample.FORMAT_PDF,
                     page: 1,
-                    pageCount: 12,
+                    pageCount: SyncnotesSwaggerExample.PAGE_COUNT_PDF,
                     blockIndexOnPage: 1,
-                    localizer: 'page:1#block:1',
-                    locator: 'page 1, block 1',
-                    documentId: 'document-001',
+                    localizer: SyncnotesSwaggerExample.LOCATOR_PDF,
+                    locator: SyncnotesSwaggerExample.LOCATOR_READABLE,
+                    documentId: SyncnotesSwaggerExample.DOCUMENT_ID,
                   },
-                  sourceId: '00000000-0000-4000-8000-000000000201',
-                  documentId: 'document-001',
-                  createdAt: '2026-12-12T10:02:00.000Z',
+                  sourceId: SyncnotesSwaggerExample.SOURCE_ID,
+                  documentId: SyncnotesSwaggerExample.DOCUMENT_ID,
+                  createdAt: SyncnotesSwaggerExample.VERSION_V2_CREATED_AT,
                 },
               ],
-              createdAt: '2026-12-12T10:00:00.000Z',
-              updatedAt: '2026-12-12T10:05:00.000Z',
+              createdAt: SyncnotesSwaggerExample.CREATED_AT,
+              updatedAt: SyncnotesSwaggerExample.UPDATED_AT,
             },
           },
         },
@@ -846,35 +779,32 @@ export class SyncnotesController {
   })
   @ApiUnauthorizedResponse({
     type: SyncnotesErrorDto,
-    description:
-      'Identidad del solicitante ausente o inválida; enviar únicamente scopes de cliente no concede acceso',
+    description: SyncnotesSwaggerText.UNAUTHORIZED_DESC,
   })
   @ApiForbiddenResponse({
     type: SyncnotesErrorDto,
-    description:
-      'Acceso denegado (usuario sin propiedad ni permiso explícito VIEWER, identificadores conflictivos o material ARCHIVED/REVOKED)',
+    description: SyncnotesSwaggerText.FORBIDDEN_MATERIAL_DESC,
   })
   @ApiNotFoundResponse({
     type: SyncnotesErrorDto,
-    description: 'Material no encontrado o versión solicitada/READY inexistente',
+    description: SyncnotesSwaggerText.CONTENT_NOT_FOUND_DESC,
   })
   @ApiUnprocessableEntityResponse({
     type: SyncnotesErrorDto,
-    description:
-      'Selector de versión inválido (versionNumber no positivo o combinación simultánea de versionId y versionNumber)',
+    description: SyncnotesSwaggerText.CONTENT_UNPROCESSABLE_DESC,
   })
   async getMaterialContent(
-    @Param('materialId') materialId: string,
+    @Param(SyncnotesParam.MATERIAL_ID) materialId: string,
     @Query() query: MaterialContentQueryDto,
-    @Headers('x-owner-id') ownerIdHeader?: string,
-    @Headers('x-syncnotes-scope') syncnotesScopeHeader?: string,
-    @Headers('x-scopes') scopesHeader?: string,
+    @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
+    @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
+    @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
   ): Promise<MaterialContentResponseDto> {
     const rawOwnerId = (query as Record<string, unknown> | undefined)?.ownerId;
     if (Array.isArray(rawOwnerId)) {
       throw new ForbiddenException({
-        code: 'MATERIAL_NOT_AUTHORIZED',
-        message: 'Conflicting actor identifiers provided',
+        code: SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
+        message: SyncnotesErrorMessage.CONFLICTING_ACTOR_IDENTIFIERS,
       });
     }
 
@@ -890,118 +820,62 @@ export class SyncnotesController {
     });
   }
 
-  @Get('materials/:materialId')
+  /** Retrieves the authorized detail card of a study material. */
+  @Get(SyncnotesRoute.MATERIAL_BY_ID)
   @ApiOperation({
-    summary:
-      'Consulta la ficha autorizada de un material con sus versiones y fuentes trazables',
-    description:
-      'Aplica autorización mediante MaterialAccessService: únicamente el propietario o un usuario con permiso explícito USER + VIEWER sobre un material ACTIVE (rechaza ARCHIVED, REVOKED, accesos cruzados o peticiones con solo scopes de cliente). Devuelve metadatos del material, versión vigente, versiones disponibles y fuentes registradas.',
+    summary: SyncnotesSwaggerText.DETAIL_SUMMARY,
+    description: SyncnotesSwaggerText.DETAIL_DESCRIPTION,
   })
   @ApiParam({
-    name: 'materialId',
+    name: SyncnotesParam.MATERIAL_ID,
     format: 'uuid',
-    description: 'Identificador UUID del material de estudio.',
+    description: SyncnotesSwaggerText.MATERIAL_ID_PARAM_DESC,
   })
   @ApiHeader({
-    name: 'x-owner-id',
+    name: SyncnotesHeader.OWNER_ID,
     required: false,
-    description:
-      'UUID o identificador externo del solicitante (alternativa a ownerId en query). Un scope de cliente por sí solo no concede acceso.',
+    description: SyncnotesSwaggerText.OWNER_HEADER_DESC,
   })
   @ApiHeader({
-    name: 'x-syncnotes-scope',
+    name: SyncnotesHeader.SYNCNOTES_SCOPE,
     required: false,
-    description:
-      'Opcional. Scopes declarados por el cliente; se evalúan únicamente como contexto y nunca sustituyen la autorización por propietario o permiso explícito VIEWER.',
+    description: SyncnotesSwaggerText.SCOPE_HEADER_DESC,
   })
   @ApiQuery({
-    name: 'ownerId',
+    name: SyncnotesParam.OWNER_ID,
     required: false,
-    description:
-      'UUID o identificador externo del solicitante cuando no se envía en la cabecera x-owner-id.',
+    description: SyncnotesSwaggerText.OWNER_QUERY_DESC,
   })
   @ApiOkResponse({
-    description:
-      'Ficha completa del material autorizado con versión vigente, versiones disponibles y fuentes trazables.',
+    description: SyncnotesSwaggerText.DETAIL_OK_DESC,
     content: {
-      'application/json': {
-        schema: {
-          $ref: getSchemaPath(MaterialDetailResponseDto),
-        },
+      [JSON_CONTENT_TYPE]: {
+        schema: { $ref: getSchemaPath(MaterialDetailResponseDto) },
         examples: {
           materialDetail: {
-            summary: 'Ficha de material autorizado con versiones y fuente',
+            summary: SyncnotesSwaggerText.DETAIL_EXAMPLE,
             value: {
-              materialId: '00000000-0000-4000-8000-000000000001',
-              ownerId: '00000000-0000-4000-8000-000000000101',
-              ownerExternalId: 'student-example-01',
-              ownerDisplayName: 'Estudiante Ejemplo',
-              subjectId: 'subject-calculo-1',
-              periodId: 'period-2026-1',
-              title: 'Apuntes de Cálculo I',
-              visibility: 'PRIVATE',
-              status: 'ACTIVE',
-              accessRole: 'OWNER',
+              materialId: SyncnotesSwaggerExample.MATERIAL_ID,
+              ownerId: SyncnotesSwaggerExample.OWNER_ID,
+              ownerExternalId: SyncnotesSwaggerExample.OWNER_EXTERNAL_ID,
+              ownerDisplayName: SyncnotesSwaggerExample.OWNER_DISPLAY_NAME,
+              subjectId: SyncnotesSwaggerExample.SUBJECT_ID,
+              periodId: SyncnotesSwaggerExample.PERIOD_ID,
+              title: SyncnotesSwaggerExample.TITLE_PDF,
+              visibility: SYNCNOTES_MATERIAL_VISIBILITIES[0],
+              status: SYNCNOTES_ACTIVE_MATERIAL_STATUS[0],
+              accessRole: SYNCNOTES_ACCESS_ROLES[0],
               retentionUntil: null,
               version: 2,
-              versionStatus: 'ready',
-              currentVersion: {
-                versionId: '00000000-0000-4000-8000-000000000302',
-                materialId: '00000000-0000-4000-8000-000000000001',
-                versionNumber: 2,
-                status: 'ready',
-                checksum: 'sha256-example-v2',
-                blockCount: 4,
-                contentUrl:
-                  '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=2',
-                createdAt: '2026-12-12T10:02:00.000Z',
-              },
-              availableVersions: [
-                {
-                  versionId: '00000000-0000-4000-8000-000000000302',
-                  materialId: '00000000-0000-4000-8000-000000000001',
-                  versionNumber: 2,
-                  status: 'ready',
-                  checksum: 'sha256-example-v2',
-                  blockCount: 4,
-                  contentUrl:
-                    '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content?versionNumber=2',
-                  createdAt: '2026-12-12T10:02:00.000Z',
-                },
-              ],
-              source: {
-                sourceId: '00000000-0000-4000-8000-000000000201',
-                sourceType: 'EXTERNAL_REFERENCE',
-                documentId: 'document-001',
-                format: 'pdf',
-                fileName: 'apuntes-calculo-1.pdf',
-                fileSize: 245760,
-                purpose: 'study',
-                mediaType: 'application/pdf',
-                extension: '.pdf',
-                declaredMetadata: { title: 'Apuntes de Cálculo I', pageCount: 12 },
-                createdAt: '2026-12-12T10:00:00.000Z',
-              },
-              sources: [
-                {
-                  sourceId: '00000000-0000-4000-8000-000000000201',
-                  sourceType: 'EXTERNAL_REFERENCE',
-                  documentId: 'document-001',
-                  format: 'pdf',
-                  fileName: 'apuntes-calculo-1.pdf',
-                  fileSize: 245760,
-                  purpose: 'study',
-                  mediaType: 'application/pdf',
-                  extension: '.pdf',
-                  declaredMetadata: { title: 'Apuntes de Cálculo I', pageCount: 12 },
-                  createdAt: '2026-12-12T10:00:00.000Z',
-                },
-              ],
-              url: '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001',
-              contentUrl:
-                '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001/content',
-              createdAt: '2026-12-12T10:00:00.000Z',
-              updatedAt: '2026-12-12T10:05:00.000Z',
+              versionStatus: SYNCNOTES_MATERIAL_VERSION_STATUSES[1],
+              currentVersion: { ...EXAMPLE_VERSION_V2, blockCount: 4 },
+              availableVersions: [{ ...EXAMPLE_VERSION_V2, blockCount: 4 }],
+              source: EXAMPLE_SOURCE_DETAIL,
+              sources: [EXAMPLE_SOURCE_DETAIL],
+              url: SyncnotesSwaggerExample.MATERIAL_URL,
+              contentUrl: SyncnotesSwaggerExample.CONTENT_URL,
+              createdAt: SyncnotesSwaggerExample.CREATED_AT,
+              updatedAt: SyncnotesSwaggerExample.UPDATED_AT,
             },
           },
         },
@@ -1010,30 +884,28 @@ export class SyncnotesController {
   })
   @ApiUnauthorizedResponse({
     type: SyncnotesErrorDto,
-    description:
-      'Identidad del solicitante ausente o inválida; enviar únicamente scopes de cliente no concede acceso',
+    description: SyncnotesSwaggerText.UNAUTHORIZED_DESC,
   })
   @ApiForbiddenResponse({
     type: SyncnotesErrorDto,
-    description:
-      'Acceso denegado (usuario sin propiedad ni permiso explícito VIEWER, identificadores conflictivos o material ARCHIVED/REVOKED)',
+    description: SyncnotesSwaggerText.FORBIDDEN_MATERIAL_DESC,
   })
   @ApiNotFoundResponse({
     type: SyncnotesErrorDto,
-    description: 'Material no encontrado',
+    description: SyncnotesSwaggerText.MATERIAL_NOT_FOUND_DESC,
   })
   async getMaterialDetail(
-    @Param('materialId') materialId: string,
+    @Param(SyncnotesParam.MATERIAL_ID) materialId: string,
     @Query() query: MaterialDetailQueryDto,
-    @Headers('x-owner-id') ownerIdHeader?: string,
-    @Headers('x-syncnotes-scope') syncnotesScopeHeader?: string,
-    @Headers('x-scopes') scopesHeader?: string,
+    @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
+    @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
+    @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
   ): Promise<MaterialDetailResponseDto> {
     const rawOwnerId = (query as Record<string, unknown> | undefined)?.ownerId;
     if (Array.isArray(rawOwnerId)) {
       throw new ForbiddenException({
-        code: 'MATERIAL_NOT_AUTHORIZED',
-        message: 'Conflicting actor identifiers provided',
+        code: SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
+        message: SyncnotesErrorMessage.CONFLICTING_ACTOR_IDENTIFIERS,
       });
     }
 
@@ -1049,152 +921,90 @@ export class SyncnotesController {
     });
   }
 
-  @Delete('materials/:materialId')
+  /** Logically retires a study material (status REVOKED). */
+  @Delete(SyncnotesRoute.MATERIAL_BY_ID)
   @HttpCode(HttpStatus.OK)
-  @ApiExtension('x-agent', {
+  @ApiExtension(SyncnotesSwaggerExtension.AGENT, {
     exposed: true,
-    alias: 'syncnotes_retirar_material',
+    alias: SyncnotesAgentAlias.RETIRE_MATERIAL,
   })
-  @ApiExtension('x-confirmation-policy', 'explicit')
+  @ApiExtension(
+    SyncnotesSwaggerExtension.CONFIRMATION_POLICY,
+    SyncnotesSwaggerExtension.CONFIRMATION_EXPLICIT,
+  )
   @ApiOperation({
-    summary:
-      'Retira lógicamente un material de estudio (estado REVOKED) y revoca inmediatamente todos sus accesos',
-    description:
-      'Aplica retirada lógica autorizada mediante MaterialAccessService: únicamente el propietario del material puede retirarlo (SyncNotes no tiene permiso administrativo externo integrado ni confía en scopes o cabeceras de confirmación por sí solas). Exige confirmación explícita (cabecera X-Confirmation-Id; si se envía confirm en query debe ser true) y verificación optimista de versión (expectedVersion >= 1). Marca el material como REVOKED para denegar inmediatamente listado, ficha, contenido, consultas y operaciones; las repeticiones autorizadas son idempotentes y nunca restauran el acceso. Tras persistir la transición efectiva a REVOKED publica el evento lógico AsyncAPI 3.0.0 syncnotes.material.retirado.v1 (sin contenido privado ni bloqueo si no hay transporte configurado). No elimina físicamente registros internos ni archivos originales externos; expone la política de purga como no ejecutada / pendiente de política de custodia.',
+    summary: SyncnotesSwaggerText.RETIRE_SUMMARY,
+    description: SyncnotesSwaggerText.RETIRE_DESCRIPTION,
   })
   @ApiParam({
-    name: 'materialId',
+    name: SyncnotesParam.MATERIAL_ID,
     format: 'uuid',
-    description: 'Identificador UUID del material de estudio a retirar.',
+    description: SyncnotesSwaggerText.RETIRE_PARAM_DESC,
   })
   @ApiQuery({
-    name: 'expectedVersion',
+    name: SyncnotesParam.EXPECTED_VERSION,
     required: true,
     type: Number,
-    description:
-      'Versión esperada del material para control de concurrencia optimista (entero positivo >= 1).',
+    description: SyncnotesSwaggerText.RETIRE_EXPECTED_VERSION_DESC,
   })
   @ApiQuery({
-    name: 'confirm',
+    name: SyncnotesParam.CONFIRM,
     required: false,
     type: Boolean,
-    description:
-      'Opcional. Bandera explícita de confirmación; si se proporciona debe ser true (false es rechazado con HTTP 422).',
+    description: SyncnotesSwaggerText.RETIRE_CONFIRM_DESC,
   })
   @ApiQuery({
-    name: 'ownerId',
+    name: SyncnotesParam.OWNER_ID,
     required: false,
-    description:
-      'UUID o identificador externo del propietario cuando no se envía en la cabecera x-owner-id.',
+    description: SyncnotesSwaggerText.OWNER_QUERY_OWNER_DESC,
   })
   @ApiHeader({
-    name: 'x-owner-id',
+    name: SyncnotesHeader.OWNER_ID,
     required: false,
-    description:
-      'UUID o identificador externo del propietario solicitante (alternativa a ownerId en query). Un scope de cliente o X-Confirmation-Id por sí solos no conceden acceso.',
+    description: SyncnotesSwaggerText.OWNER_HEADER_DESC,
   })
   @ApiHeader({
-    name: 'x-confirmation-id',
+    name: SyncnotesHeader.CONFIRMATION_ID,
     required: true,
-    description:
-      'Referencia explícita de confirmación de retirada (1 a 128 caracteres imprimibles). Obligatoria; su sola presencia no sustituye la autorización del propietario.',
+    description: SyncnotesSwaggerText.RETIRE_CONFIRMATION_HEADER_DESC,
   })
   @ApiHeader({
-    name: 'idempotency-key',
+    name: SyncnotesHeader.IDEMPOTENCY_KEY,
     required: false,
-    description:
-      'Opcional. Clave de idempotencia (1 a 128 caracteres). Reutilizar la misma clave para una petición distinta (otro material, actor o expectedVersion) u otra operación devuelve HTTP 409 IDEMPOTENCY_KEY_CONFLICT.',
+    description: SyncnotesSwaggerText.RETIRE_IDEMPOTENCY_HEADER_DESC,
   })
   @ApiHeader({
-    name: 'x-syncnotes-scope',
+    name: SyncnotesHeader.SYNCNOTES_SCOPE,
     required: false,
-    description:
-      'Opcional. Scopes declarados por el cliente; retenidos solo como contexto y nunca suficientes para autorizar ni conceder permisos administrativos.',
+    description: SyncnotesSwaggerText.SCOPE_HEADER_DESC,
   })
   @ApiHeader({
-    name: 'x-correlation-id',
+    name: SyncnotesHeader.CORRELATION_ID,
     required: false,
-    description:
-      'Opcional. Identificador de correlación (alternativa: x-request-id) propagado al evento lógico de dominio syncnotes.material.retirado.v1 tras persistir la retirada.',
+    description: SyncnotesSwaggerText.RETIRE_CORRELATION_HEADER_DESC,
   })
   @ApiOkResponse({
-    description:
-      'Material retirado lógicamente (estado REVOKED) o confirmación idempotente de una retirada previa, con recursos afectados y política de purga explícita.',
+    description: SyncnotesSwaggerText.RETIRE_OK_DESC,
     content: {
-      'application/json': {
-        schema: {
-          $ref: getSchemaPath(RetireMaterialResponseDto),
-        },
+      [JSON_CONTENT_TYPE]: {
+        schema: { $ref: getSchemaPath(RetireMaterialResponseDto) },
         examples: {
           retired: {
-            summary: 'Primera retirada lógica efectiva (ACTIVE -> REVOKED)',
+            summary: SyncnotesSwaggerText.RETIRE_EXAMPLE_FIRST,
             value: {
-              materialId: '00000000-0000-4000-8000-000000000001',
-              ownerId: '00000000-0000-4000-8000-000000000101',
-              ownerExternalId: 'student-example-01',
-              status: 'REVOKED',
-              state: 'revoked',
-              previousStatus: 'ACTIVE',
-              version: 2,
+              ...EXAMPLE_RETIREMENT_BASE,
+              previousStatus: SYNCNOTES_ACTIVE_MATERIAL_STATUS[0],
               alreadyRevoked: false,
               idempotentReplay: false,
-              confirmationId: 'confirm-retire-001',
-              idempotencyKey: 'idem-retire-001',
-              retiredAt: '2026-12-14T14:30:00.000Z',
-              affectedResources: {
-                versionsBlocked: 2,
-                contentBlocksBlocked: 12,
-                viewerPermissionsBlocked: 1,
-                operationsBlocked: 2,
-                externalSourceDocumentIds: ['document-001'],
-                derivedProductsNote:
-                  'Derived study products (guides/transcriptions) are not enabled in this phase; any future derived product referencing this material must remain blocked while status is REVOKED.',
-              },
-              purgePolicy: {
-                mode: 'logical_retirement_only',
-                status: 'not_performed_pending_custody_policy',
-                physicalPurgePerformed: false,
-                externalOriginalsDeleted: false,
-                retentionUntil: null,
-                summary:
-                  'Logical retirement applied immediately (status REVOKED). Physical purge of internal records and external originals is not performed by this endpoint and remains pending platform custody and retention policy.',
-              },
             },
           },
           idempotentReplay: {
-            summary:
-              'Reintento autorizado idempotente sobre material ya REVOKED (sin restaurar acceso)',
+            summary: SyncnotesSwaggerText.RETIRE_EXAMPLE_REPLAY,
             value: {
-              materialId: '00000000-0000-4000-8000-000000000001',
-              ownerId: '00000000-0000-4000-8000-000000000101',
-              ownerExternalId: 'student-example-01',
-              status: 'REVOKED',
-              state: 'revoked',
-              previousStatus: 'REVOKED',
-              version: 2,
+              ...EXAMPLE_RETIREMENT_BASE,
+              previousStatus: SYNCNOTES_REVOKED_MATERIAL_STATUS[0],
               alreadyRevoked: true,
               idempotentReplay: true,
-              confirmationId: 'confirm-retire-001',
-              idempotencyKey: 'idem-retire-001',
-              retiredAt: '2026-12-14T14:30:00.000Z',
-              affectedResources: {
-                versionsBlocked: 2,
-                contentBlocksBlocked: 12,
-                viewerPermissionsBlocked: 1,
-                operationsBlocked: 2,
-                externalSourceDocumentIds: ['document-001'],
-                derivedProductsNote:
-                  'Derived study products (guides/transcriptions) are not enabled in this phase; any future derived product referencing this material must remain blocked while status is REVOKED.',
-              },
-              purgePolicy: {
-                mode: 'logical_retirement_only',
-                status: 'not_performed_pending_custody_policy',
-                physicalPurgePerformed: false,
-                externalOriginalsDeleted: false,
-                retentionUntil: null,
-                summary:
-                  'Logical retirement applied immediately (status REVOKED). Physical purge of internal records and external originals is not performed by this endpoint and remains pending platform custody and retention policy.',
-              },
             },
           },
         },
@@ -1203,51 +1013,49 @@ export class SyncnotesController {
   })
   @ApiUnauthorizedResponse({
     type: SyncnotesErrorDto,
-    description:
-      'Identidad del solicitante ausente o inválida; X-Confirmation-Id o scopes por sí solos no autentican ni autorizan la retirada',
+    description: SyncnotesSwaggerText.UNAUTHORIZED_DESC,
   })
   @ApiForbiddenResponse({
     type: SyncnotesErrorDto,
-    description:
-      'Acceso denegado: solo el propietario del material puede retirarlo (usuarios cruzados, VIEWER o scopes administrativos no verificados son rechazados)',
+    description: SyncnotesSwaggerText.RETIRE_FORBIDDEN_DESC,
   })
   @ApiNotFoundResponse({
     type: SyncnotesErrorDto,
-    description: 'Material no encontrado',
+    description: SyncnotesSwaggerText.MATERIAL_NOT_FOUND_DESC,
   })
   @ApiConflictResponse({
     type: SyncnotesErrorDto,
-    description:
-      'Conflicto de concurrencia (VERSION_CONFLICT por discrepancia con expectedVersion) o conflicto de reutilización de Idempotency-Key (IDEMPOTENCY_KEY_CONFLICT)',
+    description: SyncnotesSwaggerText.RETIRE_CONFLICT_DESC,
   })
   @ApiUnprocessableEntityResponse({
     type: SyncnotesProblemDetailsDto,
-    description:
-      'Confirmación explícita ausente o inválida (CONFIRMATION_REQUIRED / INVALID_CONFIRMATION_ID), expectedVersion ausente o inválido (EXPECTED_VERSION_REQUIRED / INVALID_EXPECTED_VERSION) o Idempotency-Key inválido',
+    description: SyncnotesSwaggerText.RETIRE_UNPROCESSABLE_DESC,
   })
   @ApiServiceUnavailableResponse({
     type: SyncnotesProblemDetailsDto,
-    description:
-      'Dependencia de persistencia temporalmente no disponible (DEPENDENCY_UNAVAILABLE)',
+    description: SyncnotesSwaggerText.IMPORT_UNAVAILABLE_DESC,
   })
   async retireMaterial(
-    @Param('materialId') materialId: string,
+    @Param(SyncnotesParam.MATERIAL_ID) materialId: string,
     @Query() query: RetireMaterialQueryDto,
-    @Headers('x-owner-id') ownerIdHeader?: string,
-    @Headers('x-confirmation-id') confirmationIdHeader?: string | string[],
-    @Headers('idempotency-key') idempotencyKeyHeader?: string | string[],
-    @Headers('x-syncnotes-scope') syncnotesScopeHeader?: string,
-    @Headers('x-scopes') scopesHeader?: string,
-    @Headers('x-correlation-id') correlationIdHeader?: string | string[],
-    @Headers('x-request-id') requestIdHeader?: string | string[],
+    @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
+    @Headers(SyncnotesHeader.CONFIRMATION_ID)
+    confirmationIdHeader?: string | string[],
+    @Headers(SyncnotesHeader.IDEMPOTENCY_KEY)
+    idempotencyKeyHeader?: string | string[],
+    @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
+    @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
+    @Headers(SyncnotesHeader.CORRELATION_ID)
+    correlationIdHeader?: string | string[],
+    @Headers(SyncnotesHeader.REQUEST_ID) requestIdHeader?: string | string[],
   ): Promise<RetireMaterialResponseDto> {
     const rawOwnerId = (
       query as unknown as Record<string, unknown> | undefined
     )?.ownerId;
     if (Array.isArray(rawOwnerId)) {
       throw new ForbiddenException({
-        code: 'MATERIAL_NOT_AUTHORIZED',
-        message: 'Conflicting actor identifiers provided',
+        code: SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
+        message: SyncnotesErrorMessage.CONFLICTING_ACTOR_IDENTIFIERS,
       });
     }
 
@@ -1273,194 +1081,108 @@ export class SyncnotesController {
     });
   }
 
-  @Get('operations/:operationId')
+  /** Retrieves the persisted status of an asynchronous SyncNotes operation. */
+  @Get(SyncnotesRoute.OPERATION_BY_ID)
   @ApiOperation({
-    summary:
-      'Consulta el estado persistido de una operación asíncrona de SyncNotes',
-    description:
-      'Permite recuperar el estado actual (queued, processing, succeeded o failed), resultRefs y expiresAt después de una desconexión o en una nueva petición. Requiere identidad local del solicitante (propietario o permiso explícito VIEWER sobre material ACTIVE); los scopes enviados por el cliente nunca conceden acceso por sí solos y un fallo nunca se reporta como succeeded.',
+    summary: SyncnotesSwaggerText.OPERATION_SUMMARY,
+    description: SyncnotesSwaggerText.OPERATION_DESCRIPTION,
   })
   @ApiParam({
-    name: 'operationId',
+    name: SyncnotesParam.OPERATION_ID,
     format: 'uuid',
-    description: 'Identificador UUID de la operación registrada.',
+    description: SyncnotesSwaggerText.OPERATION_ID_PARAM_DESC,
   })
   @ApiQuery({
-    name: 'ownerId',
+    name: SyncnotesParam.OWNER_ID,
     required: false,
-    description:
-      'UUID o identificador externo del solicitante cuando no se envía en la cabecera x-owner-id (o cuando no existe un resolvedor de identidad inyectado).',
+    description: SyncnotesSwaggerText.OWNER_QUERY_DESC,
   })
   @ApiHeader({
-    name: 'x-owner-id',
+    name: SyncnotesHeader.OWNER_ID,
     required: false,
-    description:
-      'UUID o identificador externo del solicitante (alternativa a ownerId en query). Un scope de cliente por sí solo no concede acceso.',
+    description: SyncnotesSwaggerText.OWNER_HEADER_DESC,
   })
   @ApiHeader({
-    name: 'x-syncnotes-scope',
+    name: SyncnotesHeader.SYNCNOTES_SCOPE,
     required: false,
-    description:
-      'Opcional. Scopes declarados por el cliente; se evalúan únicamente como contexto y nunca sustituyen la autorización por propietario o permiso explícito VIEWER.',
-  })
-  @ApiQuery({
-    name: 'subjectId',
-    required: false,
-    description: 'Filtro exacto por materia (combinable con AND).',
-  })
-  @ApiQuery({
-    name: 'periodId',
-    required: false,
-    description: 'Filtro exacto por período académico (combinable con AND).',
-  })
-  @ApiQuery({
-    name: 'format',
-    required: false,
-    enum: SYNCNOTES_MATERIAL_FORMATS,
-    description: 'Filtro por formato de fuente (pdf o xlsx, combinable con AND).',
-  })
-  @ApiQuery({
-    name: 'sourceType',
-    required: false,
-    enum: SYNCNOTES_MATERIAL_SOURCE_TYPES,
-    description: 'Filtro por tipo de origen (UPLOAD o EXTERNAL_REFERENCE).',
-  })
-  @ApiQuery({
-    name: 'documentId',
-    required: false,
-    description: 'Filtro exacto por referencia documentId de la fuente.',
-  })
-  @ApiQuery({
-    name: 'search',
-    required: false,
-    description:
-      'Búsqueda insensible a mayúsculas sobre el título del material autorizado.',
-  })
-  @ApiQuery({
-    name: 'accessRole',
-    required: false,
-    enum: SYNCNOTES_MATERIAL_ACCESS_ROLES,
-    description: 'Filtra dentro del conjunto autorizado por rol (owner o viewer).',
-  })
-  @ApiQuery({
-    name: 'versionStatus',
-    required: false,
-    enum: SYNCNOTES_MATERIAL_VERSION_STATUSES,
-    description: 'Filtra por estado de versión (processing, ready o failed).',
-  })
-  @ApiQuery({
-    name: 'sortBy',
-    required: false,
-    enum: SYNCNOTES_MATERIAL_SORT_FIELDS,
-    description: 'Campo principal de ordenamiento estable (defecto createdAt).',
-  })
-  @ApiQuery({
-    name: 'sortOrder',
-    required: false,
-    enum: SYNCNOTES_MATERIAL_SORT_ORDERS,
-    description: 'Dirección de ordenamiento estable (asc o desc, defecto desc).',
-  })
-  @ApiQuery({
-    name: 'limit',
-    required: false,
-    type: Number,
-    description: `Cantidad máxima de elementos por página (${MIN_LIST_MATERIALS_LIMIT} a ${MAX_LIST_MATERIALS_LIMIT}, defecto ${DEFAULT_LIST_MATERIALS_LIMIT}).`,
-  })
-  @ApiQuery({
-    name: 'cursor',
-    required: false,
-    description:
-      'Cursor opaco devuelto en nextCursor por una página anterior; vinculado al actor, filtros y orden.',
-  })
-  @ApiQuery({
-    name: 'ownerId',
-    required: false,
-    description:
-      'UUID o identificador externo del solicitante cuando no se envía en la cabecera x-owner-id.',
+    description: SyncnotesSwaggerText.SCOPE_HEADER_DESC,
   })
   @ApiOkResponse({
-    description:
-      'Estado persistido de la operación (queued, processing, succeeded o failed), referencias resultRefs y expiresAt.',
+    description: SyncnotesSwaggerText.OPERATION_OK_DESC,
     content: {
-      'application/json': {
-        schema: {
-          $ref: getSchemaPath(OperationStatusDto),
-        },
+      [JSON_CONTENT_TYPE]: {
+        schema: { $ref: getSchemaPath(OperationStatusDto) },
         examples: {
           queued: {
-            summary: 'Operación en cola',
+            summary: SyncnotesSwaggerText.OPERATION_EXAMPLE_QUEUED,
             value: {
-              operationId: '00000000-0000-4000-8000-000000000010',
-              status: 'queued',
-              statusUrl:
-                '/api/v1/syncnotes/operations/00000000-0000-4000-8000-000000000010',
-              materialId: '00000000-0000-4000-8000-000000000001',
-              createdAt: '2026-12-12T10:00:00.000Z',
-              updatedAt: '2026-12-12T10:00:00.000Z',
+              operationId: SyncnotesSwaggerExample.OPERATION_ID,
+              status: SYNCNOTES_OPERATION_STATUSES[0],
+              statusUrl: SyncnotesSwaggerExample.OPERATION_URL,
+              materialId: SyncnotesSwaggerExample.MATERIAL_ID,
+              createdAt: SyncnotesSwaggerExample.CREATED_AT,
+              updatedAt: SyncnotesSwaggerExample.CREATED_AT,
               startedAt: null,
               completedAt: null,
-              expiresAt: '2026-12-19T10:00:00.000Z',
+              expiresAt: SyncnotesSwaggerExample.EXPIRES_AT,
               resultRefs: [],
               error: null,
             },
           },
           processing: {
-            summary: 'Operación en procesamiento',
+            summary: SyncnotesSwaggerText.OPERATION_EXAMPLE_PROCESSING,
             value: {
-              operationId: '00000000-0000-4000-8000-000000000010',
-              status: 'processing',
-              statusUrl:
-                '/api/v1/syncnotes/operations/00000000-0000-4000-8000-000000000010',
-              materialId: '00000000-0000-4000-8000-000000000001',
-              createdAt: '2026-12-12T10:00:00.000Z',
-              updatedAt: '2026-12-12T10:00:01.000Z',
-              startedAt: '2026-12-12T10:00:01.000Z',
+              operationId: SyncnotesSwaggerExample.OPERATION_ID,
+              status: SYNCNOTES_OPERATION_STATUSES[1],
+              statusUrl: SyncnotesSwaggerExample.OPERATION_URL,
+              materialId: SyncnotesSwaggerExample.MATERIAL_ID,
+              createdAt: SyncnotesSwaggerExample.CREATED_AT,
+              updatedAt: SyncnotesSwaggerExample.STARTED_AT,
+              startedAt: SyncnotesSwaggerExample.STARTED_AT,
               completedAt: null,
-              expiresAt: '2026-12-19T10:00:00.000Z',
+              expiresAt: SyncnotesSwaggerExample.EXPIRES_AT,
               resultRefs: [],
               error: null,
             },
           },
           succeeded: {
-            summary: 'Operación completada con referencia al material',
+            summary: SyncnotesSwaggerText.OPERATION_EXAMPLE_SUCCEEDED,
             value: {
-              operationId: '00000000-0000-4000-8000-000000000010',
-              status: 'succeeded',
-              statusUrl:
-                '/api/v1/syncnotes/operations/00000000-0000-4000-8000-000000000010',
-              materialId: '00000000-0000-4000-8000-000000000001',
-              createdAt: '2026-12-12T10:00:00.000Z',
-              updatedAt: '2026-12-12T10:00:02.000Z',
-              startedAt: '2026-12-12T10:00:01.000Z',
-              completedAt: '2026-12-12T10:00:02.000Z',
-              expiresAt: '2026-12-19T10:00:00.000Z',
+              operationId: SyncnotesSwaggerExample.OPERATION_ID,
+              status: SYNCNOTES_OPERATION_STATUSES[2],
+              statusUrl: SyncnotesSwaggerExample.OPERATION_URL,
+              materialId: SyncnotesSwaggerExample.MATERIAL_ID,
+              createdAt: SyncnotesSwaggerExample.CREATED_AT,
+              updatedAt: SyncnotesSwaggerExample.COMPLETED_AT,
+              startedAt: SyncnotesSwaggerExample.STARTED_AT,
+              completedAt: SyncnotesSwaggerExample.COMPLETED_AT,
+              expiresAt: SyncnotesSwaggerExample.EXPIRES_AT,
               resultRefs: [
                 {
                   kind: 'material',
-                  resourceId: '00000000-0000-4000-8000-000000000001',
-                  url: '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001',
+                  resourceId: SyncnotesSwaggerExample.MATERIAL_ID,
+                  url: SyncnotesSwaggerExample.MATERIAL_URL,
                 },
               ],
               error: null,
             },
           },
           failed: {
-            summary: 'Operación fallida con detalle estructurado',
+            summary: SyncnotesSwaggerText.OPERATION_EXAMPLE_FAILED,
             value: {
-              operationId: '00000000-0000-4000-8000-000000000010',
-              status: 'failed',
-              statusUrl:
-                '/api/v1/syncnotes/operations/00000000-0000-4000-8000-000000000010',
-              materialId: '00000000-0000-4000-8000-000000000001',
-              createdAt: '2026-12-12T10:00:00.000Z',
-              updatedAt: '2026-12-12T10:00:02.000Z',
-              startedAt: '2026-12-12T10:00:01.000Z',
-              completedAt: '2026-12-12T10:00:02.000Z',
-              expiresAt: '2026-12-19T10:00:00.000Z',
+              operationId: SyncnotesSwaggerExample.OPERATION_ID,
+              status: SYNCNOTES_OPERATION_STATUSES[3],
+              statusUrl: SyncnotesSwaggerExample.OPERATION_URL,
+              materialId: SyncnotesSwaggerExample.MATERIAL_ID,
+              createdAt: SyncnotesSwaggerExample.CREATED_AT,
+              updatedAt: SyncnotesSwaggerExample.COMPLETED_AT,
+              startedAt: SyncnotesSwaggerExample.STARTED_AT,
+              completedAt: SyncnotesSwaggerExample.COMPLETED_AT,
+              expiresAt: SyncnotesSwaggerExample.EXPIRES_AT,
               resultRefs: [],
               error: {
-                code: 'IMPORT_PROCESSING_FAILED',
-                message: 'Asynchronous import processing failed',
+                code: SyncnotesErrorCode.IMPORT_PROCESSING_FAILED,
+                message: SyncnotesErrorMessage.ASYNC_IMPORT_FAILED,
               },
             },
           },
@@ -1470,24 +1192,22 @@ export class SyncnotesController {
   })
   @ApiUnauthorizedResponse({
     type: SyncnotesErrorDto,
-    description:
-      'Identidad del solicitante ausente o inválida; conocer operationId o enviar scopes de cliente por sí solos no concede acceso',
+    description: SyncnotesSwaggerText.OPERATION_UNAUTHORIZED_DESC,
   })
   @ApiForbiddenResponse({
     type: SyncnotesErrorDto,
-    description:
-      'Operación no autorizada para el solicitante (acceso cruzado entre usuarios, sin permiso explícito VIEWER o material en estado ARCHIVED/REVOKED)',
+    description: SyncnotesSwaggerText.OPERATION_FORBIDDEN_DESC,
   })
   @ApiNotFoundResponse({
     type: SyncnotesErrorDto,
-    description: 'Operación no encontrada',
+    description: SyncnotesSwaggerText.OPERATION_NOT_FOUND_DESC,
   })
   async getOperationStatus(
-    @Param('operationId') operationId: string,
-    @Query('ownerId') ownerIdQuery?: string,
-    @Headers('x-owner-id') ownerIdHeader?: string,
-    @Headers('x-syncnotes-scope') syncnotesScopeHeader?: string,
-    @Headers('x-scopes') scopesHeader?: string,
+    @Param(SyncnotesParam.OPERATION_ID) operationId: string,
+    @Query(SyncnotesParam.OWNER_ID) ownerIdQuery?: string,
+    @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
+    @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
+    @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
   ): Promise<OperationStatusDto> {
     const scopes = [syncnotesScopeHeader, scopesHeader].filter(
       (value): value is string =>

@@ -1,85 +1,93 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { MimeType } from '../../../common/constants/http.constants.js';
 import {
-  ApiProperty,
-  ApiPropertyOptional,
-} from '@nestjs/swagger';
+  MIN_IMPORT_FILE_SIZE_BYTES,
+  SYNCNOTES_ALLOWED_EXTENSIONS,
+  SYNCNOTES_ALLOWED_MEDIA_TYPES,
+  SYNCNOTES_IMPORT_PURPOSES,
+  SYNCNOTES_QUEUED_OPERATION_STATUS,
+  SyncnotesErrorCode,
+  SyncnotesErrorMessage,
+  SyncnotesSwaggerExample,
+} from '../../syncnotes.constants.js';
 
-export const SYNCNOTES_IMPORT_PURPOSES = [
-  'study',
-  'private_study',
-  'academic_notes',
-  'course_material',
-] as const;
+export {
+  SYNCNOTES_ALLOWED_EXTENSIONS,
+  SYNCNOTES_ALLOWED_MEDIA_TYPES,
+  SYNCNOTES_IMPORT_PURPOSES,
+};
 
-export const SYNCNOTES_ALLOWED_MEDIA_TYPES = [
-  'application/pdf',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-] as const;
-
-export const SYNCNOTES_ALLOWED_EXTENSIONS = ['.pdf', '.xlsx'] as const;
-
+/** Request payload for registering an authorized material reference. */
 export class ImportMaterialDto {
   @ApiProperty({
-    example: 'document-001',
+    example: SyncnotesSwaggerExample.DOCUMENT_ID,
     description:
-      'Referencia autorizada del documento emitida por la plataforma (no URL arbitraria).',
+      'Authorized document reference issued by the platform (not an arbitrary ' +
+      'URL).',
   })
   documentId!: string;
 
   @ApiProperty({
     description:
-      'UUID o identificador externo del propietario representado por la plataforma.',
+      'UUID or external identifier of the owning user represented by the ' +
+      'platform.',
     format: 'uuid',
   })
   ownerId!: string;
 
   @ApiProperty({
-    example: 'subject-calculo-1',
-    description: 'Identificador de la materia asociada al material.',
+    example: SyncnotesSwaggerExample.SUBJECT_ID,
+    description: 'Identifier of the subject associated with the material.',
   })
   subjectId!: string;
 
   @ApiProperty({
-    example: 'period-2026-1',
-    description: 'Identificador del período académico asociado al material.',
+    example: SyncnotesSwaggerExample.PERIOD_ID,
+    description:
+      'Identifier of the academic period associated with the material.',
   })
   periodId!: string;
 
   @ApiProperty({
     enum: SYNCNOTES_IMPORT_PURPOSES,
-    example: 'study',
-    description: 'Finalidad declarada para la incorporación del material.',
+    example: SyncnotesSwaggerExample.PURPOSE_STUDY,
+    description: 'Declared purpose for importing the material.',
   })
   purpose!: string;
 
   @ApiProperty({
-    example: 'apuntes-calculo-1.pdf',
+    example: SyncnotesSwaggerExample.FILE_NAME_PDF,
     description:
-      'Nombre del archivo referenciado sin rutas ni traversal. Si incluye extensión, debe coincidir con mediaType y extension.',
+      'Referenced file name without paths or traversal. If it includes an ' +
+      'extension, it must match mediaType and extension.',
   })
   fileName!: string;
 
   @ApiProperty({
     type: 'integer',
-    minimum: 1024,
-    example: 245760,
+    minimum: MIN_IMPORT_FILE_SIZE_BYTES,
+    example: SyncnotesSwaggerExample.FILE_SIZE_PDF,
     description:
-      'Tamaño declarado del archivo en bytes. Debe cumplir el mínimo técnico (por defecto 1024 bytes) y no exceder el máximo configurable (por defecto 25 MiB).',
+      'Declared file size in bytes. Must meet the technical minimum (1024 ' +
+      'bytes by default) and not exceed the configured maximum.',
   })
   fileSize!: number;
 
   @ApiPropertyOptional({
     enum: SYNCNOTES_ALLOWED_MEDIA_TYPES,
-    example: 'application/pdf',
+    example: MimeType.APPLICATION_PDF,
     description:
-      'Tipo MIME declarado (PDF o XLSX). Al menos mediaType o extension debe informarse y ambos deben ser consistentes con fileName.',
+      'Declared MIME type (PDF or XLSX). At least mediaType or extension ' +
+      'must be supplied and consistent with fileName.',
   })
   mediaType?: string;
 
   @ApiPropertyOptional({
     enum: SYNCNOTES_ALLOWED_EXTENSIONS,
-    example: '.pdf',
+    example: SyncnotesSwaggerExample.EXT_PDF,
     description:
-      'Extensión declarada (.pdf o .xlsx). Debe ser consistente con mediaType y con fileName.',
+      'Declared extension (.pdf or .xlsx). Must be consistent with ' +
+      'mediaType and fileName.',
   })
   extension?: string;
 
@@ -87,59 +95,65 @@ export class ImportMaterialDto {
     type: 'object',
     additionalProperties: true,
     description:
-      'Metadatos declarados opcionales (por ejemplo title, pageCount para PDF, sheetCount/sheetNames para XLSX, o indicadores de integridad).',
-    example: { title: 'Apuntes de Cálculo I', pageCount: 12 },
+      'Optional declared metadata (e.g. title, pageCount for PDF, ' +
+      'sheetCount/sheetNames for XLSX, or integrity flags).',
+    example: {
+      title: SyncnotesSwaggerExample.TITLE_PDF,
+      pageCount: SyncnotesSwaggerExample.PAGE_COUNT_PDF,
+    },
   })
   metadata?: Record<string, unknown>;
 }
 
+/** HTTP 202 response payload returned when a material import is queued. */
 export class ImportMaterialAcceptedDto {
   @ApiProperty({
     format: 'uuid',
-    description: 'Identificador de la operación asíncrona registrada.',
+    description: 'Identifier of the registered asynchronous operation.',
   })
   operationId!: string;
 
   @ApiProperty({
-    enum: ['queued'],
-    example: 'queued',
-    description: 'Estado inicial de la operación al ser aceptada.',
+    enum: SYNCNOTES_QUEUED_OPERATION_STATUS,
+    example: SYNCNOTES_QUEUED_OPERATION_STATUS[0],
+    description: 'Initial status of the accepted operation.',
   })
   status!: 'queued';
 
   @ApiProperty({
-    example: '/api/v1/syncnotes/operations/00000000-0000-4000-8000-000000000010',
+    example: SyncnotesSwaggerExample.OPERATION_URL,
     description:
-      'Ruta relativa para consultar el estado y resultado de la operación.',
+      'Relative path to poll the status and result of the operation.',
   })
   statusUrl!: string;
 
   @ApiProperty({
     format: 'uuid',
-    description: 'Identificador del material privado registrado.',
+    description: 'Identifier of the registered private material.',
   })
   materialId!: string;
 
   @ApiProperty({
     format: 'date-time',
-    example: '2026-12-19T10:00:00.000Z',
-    description:
-      'Fecha límite de retención del estado de la operación en formato ISO 8601.',
+    example: SyncnotesSwaggerExample.EXPIRES_AT,
+    description: 'Operation status retention deadline in ISO 8601 format.',
   })
   expiresAt!: string;
 }
 
+/** Standard structured error response payload for SyncNotes endpoints. */
 export class SyncnotesErrorDto {
   @ApiProperty({
-    example: 'UNSUPPORTED_FORMAT',
+    example: SyncnotesErrorCode.UNSUPPORTED_FORMAT,
     description:
-      'Código estructurado de error (p. ej. FILE_TOO_LARGE, UNSUPPORTED_FORMAT, MEDIA_TYPE_EXTENSION_MISMATCH, INVALID_INPUT).',
+      'Structured error code (e.g. FILE_TOO_LARGE, UNSUPPORTED_FORMAT, ' +
+      'MEDIA_TYPE_EXTENSION_MISMATCH, INVALID_INPUT).',
   })
   code!: string;
 
   @ApiProperty({
-    example: 'Only PDF and XLSX documents are supported',
-    description: 'Descripción legible del motivo del rechazo.',
+    example: SyncnotesErrorMessage.UNSUPPORTED_PDF_XLSX,
+    description: 'Human-readable description of the rejection reason.',
   })
   message!: string;
 }

@@ -1,75 +1,75 @@
 import { ApiProperty } from '@nestjs/swagger';
+import {
+  SYNCNOTES_OPERATION_STATUSES,
+  SYNCNOTES_RESULT_REF_KINDS,
+  SyncnotesSwaggerExample,
+  type SyncnotesOperationStatus,
+} from '../../syncnotes.constants.js';
 import { SyncnotesErrorDto } from './import-material.dto.js';
 
-export const SYNCNOTES_OPERATION_STATUSES = [
-  'queued',
-  'processing',
-  'succeeded',
-  'failed',
-] as const;
+export { SYNCNOTES_OPERATION_STATUSES, type SyncnotesOperationStatus };
 
-export type SyncnotesOperationStatus =
-  (typeof SYNCNOTES_OPERATION_STATUSES)[number];
-
+/** Reference to a resource produced by an asynchronous operation. */
 export class OperationResultRefDto {
   @ApiProperty({
-    enum: ['material'],
-    example: 'material',
-    description: 'Tipo de recurso resultante de la operación.',
+    enum: SYNCNOTES_RESULT_REF_KINDS,
+    example: SYNCNOTES_RESULT_REF_KINDS[0],
+    description: 'Kind of resource produced by the operation.',
   })
   kind!: 'material';
 
   @ApiProperty({
     format: 'uuid',
-    description: 'Identificador del material creado o referenciado.',
+    description: 'Identifier of the created or referenced material.',
   })
   resourceId!: string;
 
   @ApiProperty({
-    example: '/api/v1/syncnotes/materials/00000000-0000-4000-8000-000000000001',
-    description: 'Ruta relativa del recurso resultante.',
+    example: SyncnotesSwaggerExample.MATERIAL_URL,
+    description: 'Relative path of the resulting resource.',
   })
   url!: string;
 }
 
+/** Persisted status payload for an asynchronous SyncNotes operation. */
 export class OperationStatusDto {
   @ApiProperty({
     format: 'uuid',
-    description: 'Identificador único de la operación asíncrona.',
+    description: 'Unique identifier of the asynchronous operation.',
   })
   operationId!: string;
 
   @ApiProperty({
     enum: SYNCNOTES_OPERATION_STATUSES,
-    example: 'succeeded',
+    example: SYNCNOTES_OPERATION_STATUSES[2],
     description:
-      'Estado actual del trabajo asíncrono (queued, processing, succeeded o failed).',
+      'Current job state (queued, processing, succeeded, or failed).',
   })
   status!: SyncnotesOperationStatus;
 
   @ApiProperty({
-    example: '/api/v1/syncnotes/operations/00000000-0000-4000-8000-000000000010',
-    description: 'Ruta relativa de consulta de estado de esta operación.',
+    example: SyncnotesSwaggerExample.OPERATION_URL,
+    description: 'Relative polling path for this operation status.',
   })
   statusUrl!: string;
 
   @ApiProperty({
     format: 'uuid',
-    description: 'Identificador del material privado asociado a la operación.',
+    description: 'Identifier of the private material bound to the operation.',
   })
   materialId!: string;
 
   @ApiProperty({
     format: 'date-time',
-    example: '2026-12-12T10:00:00.000Z',
-    description: 'Fecha de creación de la operación en formato ISO 8601.',
+    example: SyncnotesSwaggerExample.CREATED_AT,
+    description: 'Operation creation timestamp in ISO 8601 format.',
   })
   createdAt!: string;
 
   @ApiProperty({
     format: 'date-time',
-    example: '2026-12-12T10:00:02.000Z',
-    description: 'Última marca temporal conocida de transición de estado.',
+    example: SyncnotesSwaggerExample.COMPLETED_AT,
+    description: 'Last known state transition timestamp.',
   })
   updatedAt!: string;
 
@@ -77,9 +77,8 @@ export class OperationStatusDto {
     type: String,
     format: 'date-time',
     nullable: true,
-    example: '2026-12-12T10:00:01.000Z',
-    description:
-      'Fecha en que inició el procesamiento asíncrono, o null si aún está en cola.',
+    example: SyncnotesSwaggerExample.STARTED_AT,
+    description: 'Timestamp when asynchronous processing started, or null.',
   })
   startedAt!: string | null;
 
@@ -87,9 +86,9 @@ export class OperationStatusDto {
     type: String,
     format: 'date-time',
     nullable: true,
-    example: '2026-12-12T10:00:02.000Z',
+    example: SyncnotesSwaggerExample.COMPLETED_AT,
     description:
-      'Fecha de finalización (succeeded o failed), o null si aún no termina.',
+      'Completion timestamp (succeeded or failed), or null while running.',
   })
   completedAt!: string | null;
 
@@ -97,16 +96,16 @@ export class OperationStatusDto {
     type: String,
     format: 'date-time',
     nullable: true,
-    example: '2026-12-19T10:00:00.000Z',
-    description:
-      'Fecha de expiración de retención de la operación en formato ISO 8601.',
+    example: SyncnotesSwaggerExample.EXPIRES_AT,
+    description: 'Operation retention expiration timestamp in ISO 8601 format.',
   })
   expiresAt!: string | null;
 
   @ApiProperty({
     type: () => [OperationResultRefDto],
     description:
-      'Referencias a los materiales resultantes cuando la operación finaliza en succeeded; vacío mientras está en curso o si falla.',
+      'References to resulting materials when status is succeeded; empty ' +
+      'otherwise.',
   })
   resultRefs!: OperationResultRefDto[];
 
@@ -115,7 +114,7 @@ export class OperationStatusDto {
     nullable: true,
     example: null,
     description:
-      'Detalle estructurado del fallo cuando status es failed; null en el resto de estados.',
+      'Structured failure detail when status is failed; null in other states.',
   })
   error!: SyncnotesErrorDto | null;
 }
