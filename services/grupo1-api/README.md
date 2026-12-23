@@ -1,132 +1,300 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Grupo 1 API — Guía de arranque, límites y entrega (SyncNotes)
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+Aplicación NestJS que aloja los servicios de Grupo 1 en módulos, rutas y tablas Prisma separados:
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+- **SyncNotes** (`/api/v1/syncnotes`): incorporación privada, extracción, normalización, listado paginado, contenido autorizado, consultas extractivas con citas o abstención, retiro lógico, idempotencia/retención y eventos lógicos de dominio.
+- **SyncAcademia** (`/api/v1/syncacademia`): coexiste dentro de `grupo1-api` sin compartir tablas ni acceder a datos de SyncNotes.
+- **Swagger / OpenAPI**: publicado en `GET /docs` al iniciar el servidor (ver [src/main.ts](src/main.ts)).
 
-## Description
+> Esta guía se centra en **SyncNotes** (`SN-20`) y no documenta ChronoStudy ni otros grupos.
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+---
 
-## Project setup
+## 1. Requisitos y arranque local / Docker
 
-```bash
-$ npm install
+### Requisitos
+
+- Node.js 22 o superior
+- npm 10 o superior
+- Docker Desktop con Docker Compose
+
+### Paso 1 — Levantar PostgreSQL con Docker Compose
+
+Desde la raíz del repositorio:
+
+```powershell
+docker compose -f infra/docker/compose.yaml up -d --wait postgres
 ```
 
-## Compile and run the project
+> **Nota para Windows:** si el puerto `5432` está reservado o bloqueado por permisos de red en Windows, levanta PostgreSQL en otro puerto usando `POSTGRES_PORT`:
+> ```powershell
+> $env:POSTGRES_PORT="55432"
+> docker compose -f infra/docker/compose.yaml up -d --wait postgres
+> ```
 
-```bash
-# development
-$ npm run start
+### Paso 2 — Configurar variables de entorno
 
-# watch mode
-$ npm run start:dev
+Copia `.env.example` a `.env` (nunca versiones `.env` ni credenciales reales) o exporta las variables en tu sesión:
 
-# production mode
-$ npm run start:prod
+```powershell
+Set-Location services/grupo1-api
+Copy-Item .env.example .env
 ```
 
-## Run tests
+Ajusta `DATABASE_URL` al puerto real (por ejemplo `127.0.0.1:5432` o `127.0.0.1:55432`).
 
-```bash
-# unit tests
-$ npm run test
+### Paso 3 — Generar cliente Prisma, migrar y cargar seed sintético
 
-# e2e tests
-$ npm run test:e2e
+Desde `services/grupo1-api`:
 
-# test coverage
-$ npm run test:cov
+```powershell
+npm.cmd run prisma:generate
+npm.cmd run prisma:migrate:deploy
+npm.cmd run prisma:seed
 ```
 
-## Deployment
+Las migraciones de [prisma/migrations](prisma/migrations) se ejecutan sobre una base PostgreSQL limpia y son repetibles. Consulta [prisma/README.md](prisma/README.md) para el detalle de tablas de SyncNotes (`owners`, `study_materials`, `material_versions`, `content_blocks`, `processing_operations`, `material_permissions`, `sources`).
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+### Paso 4 — Arrancar la API y verificar salud
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+```powershell
+# Desarrollo
+npm.cmd run start:dev
 
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+# Producción (requiere npm.cmd run build)
+npm.cmd run build
+npm.cmd run start:prod
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+Endpoints de verificación (sin secretos en la respuesta):
 
-## Observability
+- `GET http://127.0.0.1:3000/` — salud raíz de `grupo1-api`
+- `GET http://127.0.0.1:3000/api/v1/syncnotes` — salud de SyncNotes (`status: "ok"`, `service`, `module`)
+- `GET http://127.0.0.1:3000/api/v1/syncacademia` — salud de SyncAcademia
+- `GET http://127.0.0.1:3000/docs` — documentación interactiva Swagger/OpenAPI
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
+También existe `services/grupo1-api/Dockerfile` y el servicio `grupo1-api` en [infra/docker/compose.yaml](../../infra/docker/compose.yaml) que ejecuta `prisma:migrate:deploy` seguido de `start:prod` cuando PostgreSQL está saludable.
 
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
+---
 
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
+## 2. Variables de entorno y límites configurables
 
-To add it to this project, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
+Plantilla completa en [.env.example](.env.example). Valores por defecto definidos en [src/syncnotes/syncnotes.config.ts](src/syncnotes/syncnotes.config.ts), [src/syncnotes/material-list.utils.ts](src/syncnotes/material-list.utils.ts) y [src/main.ts](src/main.ts):
 
-```bash
-$ npx @nestjs/observe link
+| Variable | Defecto en código | Propósito |
+| --- | --- | --- |
+| `PORT` | `3000` | Puerto HTTP de `grupo1-api`. |
+| `API_VERSION` | `0.0.1` | Versión publicada en el documento Swagger. |
+| `DATABASE_URL` | *(requerida)* | Cadena de conexión PostgreSQL usada por Prisma. |
+| `SYNCNOTES_SERVICE_NAME` | `g1.syncnotes` | Nombre reportado por el endpoint de salud de SyncNotes. |
+| `SYNCNOTES_CURSOR_SECRET` | fallback interno | Secreto HMAC opcional para firmar cursores opacos del listado (configurar valor seguro por entorno; nunca versionar). |
+| `SYNCNOTES_MIN_FILE_SIZE_BYTES` | `1024` | Tamaño mínimo permitido (bytes). |
+| `SYNCNOTES_MAX_FILE_SIZE_BYTES` | `26214400` (25 MiB) | Tamaño máximo general por defecto (bytes). |
+| `SYNCNOTES_MAX_PDF_SIZE_BYTES` | `SYNCNOTES_MAX_FILE_SIZE_BYTES` | Tamaño máximo específico para PDF (bytes). |
+| `SYNCNOTES_MAX_XLSX_SIZE_BYTES` | `SYNCNOTES_MAX_FILE_SIZE_BYTES` | Tamaño máximo específico para `.xlsx` (bytes). |
+| `SYNCNOTES_MAX_PDF_PAGES` | `100` | Límite máximo de páginas declaradas/extraídas para PDF. |
+| `SYNCNOTES_MAX_XLSX_SHEETS` | `50` | Límite máximo de hojas para `.xlsx`. |
+| `SYNCNOTES_IDEMPOTENCY_WINDOW_HOURS` | `24` | Ventana de deduplicación de `Idempotency-Key` (también acepta `SYNCNOTES_IDEMPOTENCY_WINDOW_MS`). |
+| `SYNCNOTES_IDEMPOTENCY_KEY_MAX_LENGTH` | `128` | Longitud máxima de `Idempotency-Key`. |
+| `SYNCNOTES_REQUIRE_IDEMPOTENCY_KEY` | `false` | Si es `true`, exige `Idempotency-Key` en escrituras. |
+| `SYNCNOTES_OPERATION_RETENTION_DAYS` | `7` | Retención de operaciones exitosas (también acepta `SYNCNOTES_OPERATION_RETENTION_HOURS` / `_MS`). |
+| `SYNCNOTES_FAILED_OPERATION_RETENTION_HOURS` | `24` | Retención de operaciones fallidas (también acepta `_MS`). |
+| `SYNCNOTES_RETIRED_MATERIAL_RETENTION_HOURS` | `24` | Retención previa a purga de material retirado (también acepta `_MS`). |
+| `SYNCNOTES_PROCESSING_TIMEOUT_MS` | `120000` | Plazo máximo de procesamiento por trabajo asíncrono (ms). |
+| `SYNCNOTES_MAX_CONCURRENT_OPERATIONS` | `4` | Concurrencia máxima del worker local. |
+| `SYNCNOTES_CLEANUP_BATCH_SIZE` | `100` | Tamaño de lote para limpieza de temporales/artefactos vencidos. |
+| `SYNCNOTES_CLEANUP_INTERVAL_MS` | `0` | Intervalo de limpieza periódica (`0` desactiva el timer automático). |
+
+### Decisiones pendientes (no ratificadas aún)
+
+- **Soporte `.xls` legado:** **NO certificado** mientras siga pendiente de ratificación; las peticiones `.xls` se rechazan de forma explícita.
+- **Tamaño máximo definitivo:** el código aplica `25 MiB` (`26214400` bytes) por defecto configurable; la ficha contractual [SYNCNOTES.md](../../contracts/grupo1/SYNCNOTES.md) propone `20 MiB` para PDF. El valor definitivo requiere ratificación del equipo.
+- **OCR avanzado:** detección de PDF sin texto suficiente implementada (`requiresReview`/`ocrRequired`), pero OCR completo fuera de esta fase.
+- **Transporte físico de eventos:** eventos lógicos AsyncAPI 3.0.0 definidos, sin broker ni bindings elegidos.
+- **Identidad y pertenencias definitivas:** la autorización actual usa `Owner` y `MaterialPermission` (`USER + VIEWER`); el proveedor definitivo de pertenencias de curso/sección/grupo está pendiente.
+
+---
+
+## 3. Rutas reales y dependencias de SyncNotes
+
+Definidas en [src/syncnotes/syncnotes.controller.ts](src/syncnotes/syncnotes.controller.ts) bajo `/api/v1/syncnotes`:
+
+| Método y ruta | `operationId` | Agente (`x-agent.exposed`) | Descripción y autorización |
+| --- | --- | --- | --- |
+| `GET /api/v1/syncnotes` | `syncnotes_salud` | `false` (interna) | Salud del módulo SyncNotes sin secretos. |
+| `POST /api/v1/syncnotes/materials/import` | `syncnotes_incorporar_material` | `true` | Valida referencia `documentId` (PDF o `.xlsx`), registra material `PRIVATE`, crea operación `queued` y responde `202`. Soporta `Idempotency-Key` y `x-correlation-id`/`x-request-id`. |
+| `GET /api/v1/syncnotes/operations/:operationId` | `syncnotes_consultar_operacion` | `false` (interna) | Estado (`queued`, `processing`, `succeeded`, `failed`) y `resultRefs`. Solo propietario autorizado. |
+| `GET /api/v1/syncnotes/materials` | `syncnotes_listar_materiales` | `true` | Listado paginado con filtros combinables `AND`, `limit` (`1..100`, defecto `20`) y cursor opaco vinculado a actor, filtros y orden. |
+| `GET /api/v1/syncnotes/materials/:materialId` | `syncnotes_consultar_material` | `true` | Ficha del material (metadatos, ámbito, versión y fuente). Solo propietario o permiso `USER + VIEWER` sobre material `ACTIVE`. |
+| `GET /api/v1/syncnotes/materials/:materialId/content` | `syncnotes_consultar_contenido` | `false` (protegida) | Bloques estructurados y `sourceLocator` (destino protegido de las citas). Aplica la misma autorización que la ficha. |
+| `POST /api/v1/syncnotes/consultas` | `syncnotes_consultar_apuntes` | `true` | Consulta extractiva determinística (`1..2000` caracteres). Devuelve `answered` con citas trazables o `insufficient_evidence` con `citations: []` y `limitations`. |
+| `DELETE /api/v1/syncnotes/materials/:materialId` | `syncnotes_retirar_material` | `true` | Retiro lógico (`REVOKED`) con `expectedVersion` y confirmación; bloquea de inmediato listados, ficha, contenido y consultas. |
+
+### Dependencias reales y puertos desacoplados
+
+- **Persistencia:** PostgreSQL a través de Prisma (`src/syncnotes/prisma.service.ts` + `prisma/schema.prisma`). Sin SQL disperso en controladores y sin acceso a tablas de SyncAcademia.
+- **Puertos DI inyectables (sin acoplar todavía a servicios externos):**
+  - `SYNCNOTES_PDF_DOCUMENT_READER` y `SYNCNOTES_XLSX_DOCUMENT_READER`: lectura binaria autorizada por `documentId` (sin descargas desde URLs arbitrarias). Cuando están presentes, `SyncnotesImportPipelineExecutor` encadena extracción + normalización automáticamente dentro del worker.
+  - `SYNCNOTES_ACTOR_IDENTITY_RESOLVER`: resolución externa de identidad de plataforma.
+  - `SYNCNOTES_DOMAIN_EVENT_TRANSPORT`: transporte físico para eventos lógicos AsyncAPI.
+
+---
+
+## 4. Privacidad por defecto, formatos, rechazos y ejemplos
+
+### Privacidad por defecto
+
+- Todo material incorporado nace con `visibility: "PRIVATE"`.
+- Conocer un `materialId` o `operationId` **no concede acceso**; otro usuario recibe `403` y no ve el material en listados ni en consultas.
+- Un scope de cliente (`x-syncnotes-scope`) por sí solo **no sustituye** la autorización por propietario o permiso explícito `USER + VIEWER`.
+
+### Formatos aprobados vs. rechazados
+
+- **Aprobados:** PDF (`application/pdf`, `.pdf`) y Excel OOXML sin macros (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `.xlsx`).
+- **Rechazados:** `.xls` legado (no certificado), `.xlsm` o libros con macros, archivos corruptos, protegidos/cifrados, fuera de tamaño/páginas/hojas configurados, inconsistencia MIME/extensión y URLs arbitrarias en `documentId`.
+
+### Errores HTTP (`application/problem+json`)
+
+| Estado | Códigos representativos | Cuándo ocurre |
+| --- | --- | --- |
+| `401` | `MATERIAL_NOT_AUTHORIZED` | Identidad del solicitante ausente o inválida. |
+| `403` | `DOCUMENT_NOT_AUTHORIZED`, `MATERIAL_NOT_AUTHORIZED` | Acceso cruzado, material ajeno/archivado/revocado o cursor de otro usuario. |
+| `404` | `MATERIAL_NOT_FOUND` | Material u operación inexistente. |
+| `409` | `IDEMPOTENCY_KEY_CONFLICT`, `VERSION_CONFLICT` | Reuso de `Idempotency-Key` con payload distinto o `expectedVersion` obsoleta. |
+| `413` | `FILE_TOO_LARGE` | `fileSize` supera el límite máximo configurado. |
+| `415` | `UNSUPPORTED_FORMAT` | Formato no soportado (incluye `.xls` legado y `.xlsm`). |
+| `422` | `FILE_TOO_SMALL`, `CORRUPTED_DOCUMENT`, `DOCUMENT_PROTECTED`, `MACROS_NOT_ALLOWED`, `INVALID_DOCUMENT_REFERENCE`, `LEGACY_XLS_NOT_SUPPORTED` | Metadatos/archivo inválidos, regla de seguridad o extracción de `.xls`. |
+| `503` | `SOURCE_UNAVAILABLE`, `DEPENDENCY_UNAVAILABLE` | Fuente o dependencia de persistencia temporalmente no disponible. |
+
+### Ejemplos rápidos (PowerShell)
+
+**Incorporar PDF privado (`202 Accepted`):**
+
+```powershell
+$body = @{
+  documentId = "doc-ejemplo-001"
+  ownerId    = "student-example-01"
+  subjectId  = "subject-calculo-1"
+  periodId   = "period-2026-2"
+  purpose    = "study"
+  fileName   = "apuntes-calculo.pdf"
+  fileSize   = 24576
+  mediaType  = "application/pdf"
+  extension  = ".pdf"
+  metadata   = @{ title = "Apuntes de Cálculo I"; pageCount = 2 }
+} | ConvertTo-Json -Depth 4
+
+Invoke-RestMethod -Method Post `
+  -Uri "http://127.0.0.1:3000/api/v1/syncnotes/materials/import" `
+  -Headers @{ "Idempotency-Key" = "idem-ejemplo-001" } `
+  -ContentType "application/json" `
+  -Body $body
 ```
 
-It installs `@nestjs/observe`, wires it into `AppModule` and `main.ts`, and writes the app key and secret into `.env`, which every `nest start` script (`start`, `start:dev`, `start:debug`) then loads. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
+**Consultar apuntes con citas o abstención (`200 OK`):**
 
-Or do it by hand:
+```powershell
+$query = @{
+  question  = "¿Qué relaciona el teorema fundamental del cálculo?"
+  subjectId = "subject-calculo-1"
+} | ConvertTo-Json
 
-```bash
-$ npm install @nestjs/observe
+Invoke-RestMethod -Method Post `
+  -Uri "http://127.0.0.1:3000/api/v1/syncnotes/consultas" `
+  -Headers @{ "x-owner-id" = "student-example-01" } `
+  -ContentType "application/json" `
+  -Body $query
 ```
 
-Then follow the [setup guide](https://docs.nestjs.com/observability/sdk) - it takes a single import and an app key.
+Cuando no existe respaldo en el material autorizado, la API responde HTTP `200` con `answerStatus: "insufficient_evidence"`, `citations: []` y `limitations` no vacío.
 
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
+**Ejemplo de rechazo de `.xls` legado (`415 Unsupported Media Type`):**
 
-## Resources
+Enviar `extension: ".xls"` y `mediaType: "application/vnd.ms-excel"` devuelve `application/problem+json` con `status: 415` y `code: "UNSUPPORTED_FORMAT"`.
 
-Check out a few resources that may come in handy when working with NestJS:
+---
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+## 5. Matriz de capacidades (Implementado vs. Simulado vs. Reservado)
 
-## Support
+| Capacidad | Estado | Evidencia / detalle |
+| --- | --- | --- |
+| Módulo aislado `/api/v1/syncnotes`, salud y Swagger | **Implementado** | `syncnotes.module.ts`, `syncnotes.controller.ts`, `GET /docs`. |
+| Modelo Prisma y migraciones repetibles | **Implementado** | `prisma/schema.prisma`, 4 migraciones aplicadas sobre PostgreSQL 17 limpio + seed sintético. |
+| Validación de entrada PDF y `.xlsx` (rechazo de `.xls`, macros, límites, URLs) | **Implementado** | `import-validation.ts` + pruebas unitarias y E2E SN-19. |
+| Worker asíncrono (`202` + `statusUrl`) y pipeline extracción/normalización | **Implementado** | `import-worker.service.ts` + `import-pipeline-executor.service.ts`. |
+| Extractores PDF (páginas) y `.xlsx` (hojas/celdas/rangos, sin recálculo de fórmulas ni macros) | **Implementado** | `pdf-parser.ts`, `pdf-extraction.service.ts`, `xlsx-parser.ts`, `xlsx-extraction.service.ts`. |
+| Normalización versionada sin sobrescribir versiones previas | **Implementado** | `content-normalization.service.ts`. |
+| Privacidad por defecto (`PRIVATE`) y control de acceso por propietario/`VIEWER` | **Implementado** | `material-access.service.ts` + pruebas SN-10 y SN-19. |
+| Listado con filtros AND y cursor opaco vinculado a actor/filtros | **Implementado** | `material-list.utils.ts` + `GET /materials`. |
+| Consulta de contenido autorizado y consultas con citas / `insufficient_evidence` | **Implementado** | `consultation.utils.ts` + `GET /materials/:id/content` + `POST /consultas`. |
+| Retiro lógico inmediato (`REVOKED`) con `expectedVersion` | **Implementado** | `DELETE /materials/:id` + `syncnotes.retirement.e2e-spec.ts`. |
+| Idempotencia (`Idempotency-Key`, `409` en conflicto) y retención/limpieza | **Implementado** | `syncnotes-idempotency.utils.ts` + `syncnotes-retention-cleanup.service.ts`. |
+| Cliente contractual del chat (solo operaciones aprobadas `x-agent.exposed`) | **Implementado** | `chat-catalog.ts`, `chat-client.service.ts`, `syncnotes.chat-integration.e2e-spec.ts`. |
+| Lectura de bytes desde almacenamiento de plataforma | **Simulado / Puerto DI** | Detrás de `SYNCNOTES_PDF_DOCUMENT_READER` y `SYNCNOTES_XLSX_DOCUMENT_READER`; en pruebas SN-19 se inyectan lectores sintéticos en memoria. |
+| Resolución de identidad de plataforma | **Simulado / Puerto DI** | Detrás de `SYNCNOTES_ACTOR_IDENTITY_RESOLVER`; actualmente resuelve por `Owner` y cabeceras/parámetros de identidad. |
+| Transporte físico de eventos AsyncAPI 3.0.0 | **Simulado / Puerto DI** | Sobre lógico implementado (`domain-event-publisher.service.ts`), sin broker configurado (`SYNCNOTES_DOMAIN_EVENT_TRANSPORT` es `undefined` por defecto). |
+| Formato Excel `.xls` legado | **Reservado (no certificado)** | Rechazado explícitamente (`415 UNSUPPORTED_FORMAT` / `422 LEGACY_XLS_NOT_SUPPORTED`). |
+| Compartición por curso/sección/grupo (`PUT /materiales/{id}/audiencia`) | **Reservado** | Depende de proveedor de pertenencias verificables. |
+| Generación de guías (`POST /guias`) | **Reservado** | Fuera del alcance actual de la primera fase. |
+| Transcripción de audio (`POST /transcripciones`) | **Reservado** | Fuera del alcance actual de la primera fase. |
+| Publicación externa en Google Docs / Notion (`POST /publicaciones`) | **Reservado** | Sin conectores ni autorización externa ratificada. |
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
+---
 
-## Stay in touch
+## 6. Pruebas y evidencia registrada de SN-19
 
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+### Comandos de validación (desde `services/grupo1-api`)
 
-## License
+```powershell
+# Validación de esquema y generación de cliente Prisma
+npx.cmd prisma validate
+npm.cmd run prisma:generate
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+# Compilación y lint
+npm.cmd run build
+npm.cmd run lint
+
+# Pruebas unitarias y E2E locales (sin requerir PostgreSQL)
+npm.cmd test
+npm.cmd run test:e2e
+npm.cmd run test:sn19:local
+
+# Prueba de plataforma SN-19 contra PostgreSQL real
+$env:DATABASE_URL="postgresql://<usuario>:<password>@127.0.0.1:<puerto>/aura_platform?schema=public"
+npm.cmd run prisma:migrate:deploy
+npm.cmd run prisma:seed
+npm.cmd run test:sn19:platform
+```
+
+### Evidencia SN-19 (ejecutada el 2026-12-23)
+
+Fixtures sintéticos reproducibles en [src/syncnotes/testing/sn19-fixtures.ts](src/syncnotes/testing/sn19-fixtures.ts).
+
+| Caso SN-19 | Local (`test:sn19:local`) | Plataforma (`test:sn19:platform`, PostgreSQL 17) | Resultado verificado |
+| --- | --- | --- | --- |
+| PDF privado incorporado y consultado con citas | **PASS** | **PASS** | `202` → `succeeded` → listado `PRIVATE` → `/content` (`page: 1`, `page: 2`) → `POST /consultas` `answered` con citas trazables (`materialId`, `fragmentId`, `versionNumber`, `locator`, `url`). |
+| Excel `.xlsx` ratificado conserva hoja y celda | **PASS** | **PASS** | Conserva `sheetName` (`Notas`, `Ejercicios`), `row`, `range` y `sheetRange`; la fila vacía 4 no genera texto falso; cita conserva `format: 'xlsx'` y `sheetName: 'Notas'`. |
+| `.xls` legado (no certificado) | **PASS** | **PASS** | Rechazo `415 UNSUPPORTED_FORMAT` (`application/problem+json`) sin persistir material. |
+| Archivo inválido o fuera de límite | **PASS** | **PASS** | `413 FILE_TOO_LARGE`, `422 FILE_TOO_SMALL`, `422 CORRUPTED_DOCUMENT`, `422 DOCUMENT_PROTECTED`, `422 MACROS_NOT_ALLOWED`, `415` `.xlsm`, `422 INVALID_DOCUMENT_REFERENCE`. |
+| Privacidad por defecto / otro usuario | **PASS** | **PASS** | `ownerB` obtiene lista vacía, `403` en ficha/`/content`/`POST /consultas` con `materialId` ajeno y sin filtraciones en consulta general. |
+| Reintento idempotente | **PASS** | **PASS** | Misma `Idempotency-Key` + mismo payload reutiliza `operationId`/`materialId` (`1` `StudyMaterial`, `1` `INGEST`); payload distinto devuelve `409 IDEMPOTENCY_KEY_CONFLICT`. |
+| Consulta sin respaldo | **PASS** | **PASS** | HTTP `200` con `answerStatus: 'insufficient_evidence'`, `citations: []` y `limitations` no vacío. |
+| Coexistencia con SyncAcademia | N/A | **PASS** | `/`, `/api/v1/syncacademia` y `/api/v1/syncnotes` responden `200`. |
+
+**Resumen de ejecución:**
+- `test:sn19:local`: **6/6 passed** (`796 ms`)
+- `test:sn19:platform`: **7/7 passed** (`2.50 s`, tras `4` migraciones aplicadas sobre PostgreSQL 17 limpio y seed)
+- `import-pipeline-executor.service.spec.ts`: **6/6 passed**
+- `test:e2e`: **7 passed | 1 skipped** (`23 passed | 10 skipped` cuando `DATABASE_URL` no está definida)
+- `build` y `lint`: exit `0` (`0` errores; `3` warnings preexistentes en `domain-events.utils.ts` y `syncnotes.events.spec.ts`)
+- **Nota conocida en `npm.cmd test`:** `262 passed | 41 skipped | 1 failed`. El único fallo es preexistente y ajeno a SN-19/SN-20: [src/syncnotes/syncnotes.events.spec.ts](src/syncnotes/syncnotes.events.spec.ts#L341-L343) busca `docs/contratos/grupo1/grupo1.asyncapi.json`, mientras que en el repositorio el archivo reside en `contracts/grupo1/grupo1.asyncapi.json`.
+
+---
+
+## 7. Relación con el contrato de integración
+
+- Ficha del servicio: [contracts/grupo1/SYNCNOTES.md](../../contracts/grupo1/SYNCNOTES.md)
+- OpenAPI contractual: [contracts/grupo1/syncnotes.openapi.json](../../contracts/grupo1/syncnotes.openapi.json)
+- AsyncAPI lógico: [contracts/grupo1/grupo1.asyncapi.json](../../contracts/grupo1/grupo1.asyncapi.json)
+
+**Aclaración contractual:** la ficha v0.1.3 propone paths en español (`/materiales`, `/operaciones/{operationId}`), mientras que la implementación actual de `grupo1-api` expone `/materials` y `/operations` (documentados en Swagger `/docs` y en el catálogo `chat-catalog.ts`). Cualquier alineación de nombres de ruta o activación de capacidades reservadas requiere actualización coordinada del contrato.
