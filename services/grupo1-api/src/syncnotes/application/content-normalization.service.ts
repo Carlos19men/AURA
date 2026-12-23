@@ -22,6 +22,7 @@ import {
   UNKNOWN_ERROR_MESSAGE,
 } from '../syncnotes.constants.js';
 import { NormalizationRepository } from '../infrastructure/persistence/normalization.repository.js';
+import { MaterialAccessRepository } from '../infrastructure/persistence/material-access.repository.js';
 import { MaterialAccessService } from './material-access.service.js';
 import {
   normalizeExtractedBlocks,
@@ -110,7 +111,10 @@ export class ContentNormalizationService {
     clock?: SyncnotesClock,
   ) {
     this.access =
-      materialAccess ?? new MaterialAccessService(this.repository.prismaService);
+      materialAccess ??
+      new MaterialAccessService(
+        new MaterialAccessRepository(this.repository.prismaService),
+      );
     this.clock = clock ?? SYSTEM_SYNCNOTES_CLOCK;
     this.eventPublisher =
       eventPublisher ??

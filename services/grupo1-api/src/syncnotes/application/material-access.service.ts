@@ -4,7 +4,6 @@ import {
   Injectable,
   NotFoundException,
   Optional,
-  UnauthorizedException,
 } from '@nestjs/common';
 import {
   AudienceType,
@@ -13,64 +12,44 @@ import {
   PermissionRole,
   Prisma,
 } from '@prisma/client';
-import { UUID_V1_TO_V5_PATTERN } from '../../common/constants/http.constants.js';
 import {
   SyncnotesAccessRole,
   SyncnotesErrorCode,
   SyncnotesErrorMessage,
 } from '../syncnotes.constants.js';
-import { PrismaService } from '../infrastructure/prisma.service.js';
+import { MaterialAccessRepository } from '../infrastructure/persistence/material-access.repository.js';
 import { SYNCNOTES_ACTOR_IDENTITY_RESOLVER } from '../domain/material-access.types.js';
 import type {
   AuthorizeMaterialVersionReadInput,
   AuthorizedContentBlockAccess,
   AuthorizedContentBlocksAccess,
   AuthorizedMaterialAccess,
-  AuthorizedMaterialPermissionGrant,
   AuthorizedMaterialRetirementAccess,
   AuthorizedMaterialVersionAccess,
   AuthorizedOperationAccess,
-  AuthorizedStudyMaterialSummary,
   SyncnotesActorIdentityInput,
   SyncnotesActorIdentityResolver,
-  SyncnotesMaterialAccessRole,
   SyncnotesResolvedActor,
 } from '../domain/material-access.types.js';
+import {
+  createAuthenticationRequiredException,
+  createUnauthorizedResourceException,
+  createVersionNotFoundException,
+  evaluateMaterialReadPolicy,
+  extractCandidateActorId,
+  isUuid,
+  mapAuthorizedMaterialSummary,
+  normalizeClientScopes,
+  type EvaluatableMaterialRecord,
+  type UnauthorizedResourceCode,
+} from './access/material-access.helpers.js';
 
-type UnauthorizedResourceCode =
-  | typeof SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED
-  | typeof SyncnotesErrorCode.OPERATION_NOT_AUTHORIZED;
-
-interface EvaluatableMaterialPermission {
-  id: string;
-  granteeId: string;
-  audience: AudienceType;
-  role: PermissionRole;
-}
-
-interface EvaluatableMaterialRecord {
-  id: string;
-  ownerId: string;
-  subjectId: string;
-  periodId: string;
-  title: string;
-  visibility: MaterialVisibility;
-  status: MaterialStatus;
-  retentionUntil: Date | null;
-  createdAt: Date;
-  updatedAt: Date;
-  owner: {
-    id: string;
-    externalId: string;
-    displayName?: string | null;
-  };
-  permissions?: EvaluatableMaterialPermission[];
-}
+export { normalizeClientScopes };
 
 @Injectable()
 export class MaterialAccessService {
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly repository: MaterialAccessRepository,
     @Optional()
     @Inject(SYNCNOTES_ACTOR_IDENTITY_RESOLVER)
     private readonly actorIdentityResolver?: SyncnotesActorIdentityResolver,
@@ -151,9 +130,7 @@ export class MaterialAccessService {
     }
 
     if (isUuid(normalized)) {
-      const byId = await this.prisma.owner.findUnique({
-        where: { id: normalized },
-      });
+      const byId = await this.repository.findOwnerById(normalized);
       if (byId) {
         return {
           id: byId.id,
@@ -163,9 +140,8 @@ export class MaterialAccessService {
       }
     }
 
-    const byExternalId = await this.prisma.owner.findUnique({
-      where: { externalId: normalized },
-    });
+    const byExternalId =
+      await this.repository.findOwnerByExternalId(normalized);
     if (!byExternalId) {
       return null;
     }
@@ -204,13 +180,6 @@ export class MaterialAccessService {
 
   /**
    * Authorizes read access to a `StudyMaterial` for the requesting actor.
-   *
-   * Policy:
-   * - Requires a resolved actor identity (client scopes alone are rejected).
-   * - Rejects unknown/invalid `materialId` with 404.
-   * - Allows ONLY the owner or an explicit `MaterialPermission` (`USER`, `VIEWER`).
-   * - Rejects cross-owner access with 403 (even if `visibility === SHARED`).
-   * - Rejects `ARCHIVED` and `REVOKED` materials with 403.
    */
   async authorizeMaterialRead(
     materialIdRaw: string,
@@ -226,18 +195,6 @@ export class MaterialAccessService {
   /**
    * Authorizes logical retirement (`REVOKED`) of a `StudyMaterial` for the
    * requesting actor.
-   *
-   * Policy:
-   * - Requires a resolved actor identity (client scopes or confirmation headers
-   *   alone NEVER grant identity or administrative privileges).
-   * - Rejects unknown/invalid `materialId` with 404.
-   * - Allows ONLY the material owner (`material.ownerId === actor.ownerId`).
-   *   SyncNotes currently has no persisted administrative permission model
-   *   (`PermissionRole` only supports `VIEWER`), so viewers, cross-users, and
-   *   client-declared admin scopes are strictly rejected with 403.
-   * - Allows already-`REVOKED` materials for the owner so repeated authorized
-   *   retirement can be handled idempotently without ever restoring access,
-   *   while still denying non-owners with 403 without leaking revoked state.
    */
   async authorizeMaterialRetirement(
     materialIdRaw: string,
@@ -255,18 +212,9 @@ export class MaterialAccessService {
       });
     }
 
-    const material = (await this.prisma.studyMaterial.findUnique({
-      where: { id: materialId },
-      include: {
-        owner: {
-          select: {
-            id: true,
-            externalId: true,
-            displayName: true,
-          },
-        },
-      },
-    })) as EvaluatableMaterialRecord | null;
+    const material = (await this.repository.findMaterialWithOwner(
+      materialId,
+    )) as EvaluatableMaterialRecord | null;
 
     if (!material) {
       throw new NotFoundException({
@@ -282,28 +230,10 @@ export class MaterialAccessService {
       });
     }
 
-    const summary: AuthorizedStudyMaterialSummary = {
-      id: material.id,
-      ownerId: material.ownerId,
-      subjectId: material.subjectId,
-      periodId: material.periodId,
-      title: material.title,
-      visibility: material.visibility ?? MaterialVisibility.PRIVATE,
-      status: material.status,
-      retentionUntil: material.retentionUntil ?? null,
-      createdAt: material.createdAt,
-      updatedAt: material.updatedAt,
-      owner: {
-        id: material.owner.id,
-        externalId: material.owner.externalId,
-        displayName: material.owner.displayName ?? null,
-      },
-    };
-
     return {
       actor,
       accessRole: SyncnotesAccessRole.OWNER,
-      material: summary,
+      material: mapAuthorizedMaterialSummary(material),
     };
   }
 
@@ -319,31 +249,10 @@ export class MaterialAccessService {
       });
     }
 
-    const material = (await this.prisma.studyMaterial.findUnique({
-      where: { id: materialId },
-      include: {
-        owner: {
-          select: {
-            id: true,
-            externalId: true,
-            displayName: true,
-          },
-        },
-        permissions: {
-          where: {
-            granteeId: actor.ownerId,
-            audience: AudienceType.USER,
-            role: PermissionRole.VIEWER,
-          },
-          select: {
-            id: true,
-            granteeId: true,
-            audience: true,
-            role: true,
-          },
-        },
-      },
-    })) as EvaluatableMaterialRecord | null;
+    const material = (await this.repository.findMaterialWithOwnerAndPermissions(
+      materialId,
+      actor.ownerId,
+    )) as EvaluatableMaterialRecord | null;
 
     if (!material) {
       throw new NotFoundException({
@@ -352,7 +261,7 @@ export class MaterialAccessService {
       });
     }
 
-    return this.evaluateMaterialReadPolicy(
+    return evaluateMaterialReadPolicy(
       material,
       actor,
       SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
@@ -376,53 +285,10 @@ export class MaterialAccessService {
         input.materialId,
         actor,
       );
-
-      let version: {
-        id: string;
-        materialId: string;
-        versionNumber: number;
-        status: AuthorizedMaterialVersionAccess['version']['status'];
-        checksum: string | null;
-        createdAt: Date;
-      } | null = null;
-
-      if (input.versionId !== undefined) {
-        const versionId = input.versionId.trim();
-        if (!isUuid(versionId)) {
-          throw createVersionNotFoundException();
-        }
-        const candidate = await this.prisma.materialVersion.findUnique({
-          where: { id: versionId },
-        });
-        if (candidate && candidate.materialId === materialAccess.material.id) {
-          version = candidate;
-        }
-      } else if (input.versionNumber !== undefined) {
-        if (
-          !Number.isInteger(input.versionNumber) ||
-          input.versionNumber <= 0
-        ) {
-          throw createVersionNotFoundException();
-        }
-        version = await this.prisma.materialVersion.findFirst({
-          where: {
-            materialId: materialAccess.material.id,
-            versionNumber: input.versionNumber,
-          },
-        });
-      } else {
-        version = await this.prisma.materialVersion.findFirst({
-          where: {
-            materialId: materialAccess.material.id,
-            status: 'READY',
-          },
-          orderBy: { versionNumber: 'desc' },
-        });
-      }
-
-      if (!version) {
-        throw createVersionNotFoundException();
-      }
+      const version = await this.resolveVersionForMaterial(
+        input,
+        materialAccess.material.id,
+      );
 
       return {
         ...materialAccess,
@@ -442,41 +308,16 @@ export class MaterialAccessService {
       throw createVersionNotFoundException();
     }
 
-    const loadedVersion = await this.prisma.materialVersion.findUnique({
-      where: { id: versionId },
-      include: {
-        material: {
-          include: {
-            owner: {
-              select: {
-                id: true,
-                externalId: true,
-                displayName: true,
-              },
-            },
-            permissions: {
-              where: {
-                granteeId: actor.ownerId,
-                audience: AudienceType.USER,
-                role: PermissionRole.VIEWER,
-              },
-              select: {
-                id: true,
-                granteeId: true,
-                audience: true,
-                role: true,
-              },
-            },
-          },
-        },
-      },
-    });
+    const loadedVersion = await this.repository.findVersionWithMaterialAccess(
+      versionId,
+      actor.ownerId,
+    );
 
     if (!loadedVersion || !loadedVersion.material) {
       throw createVersionNotFoundException();
     }
 
-    const materialAccess = this.evaluateMaterialReadPolicy(
+    const materialAccess = evaluateMaterialReadPolicy(
       loadedVersion.material as EvaluatableMaterialRecord,
       actor,
       'MATERIAL_NOT_AUTHORIZED',
@@ -495,6 +336,40 @@ export class MaterialAccessService {
     };
   }
 
+  private async resolveVersionForMaterial(
+    input: AuthorizeMaterialVersionReadInput,
+    materialId: string,
+  ) {
+    let version = null;
+
+    if (input.versionId !== undefined) {
+      const versionId = input.versionId.trim();
+      if (!isUuid(versionId)) {
+        throw createVersionNotFoundException();
+      }
+      const candidate = await this.repository.findVersionById(versionId);
+      if (candidate && candidate.materialId === materialId) {
+        version = candidate;
+      }
+    } else if (input.versionNumber !== undefined) {
+      if (!Number.isInteger(input.versionNumber) || input.versionNumber <= 0) {
+        throw createVersionNotFoundException();
+      }
+      version = await this.repository.findVersionByMaterialAndNumber(
+        materialId,
+        input.versionNumber,
+      );
+    } else {
+      version = await this.repository.findLatestReadyVersion(materialId);
+    }
+
+    if (!version) {
+      throw createVersionNotFoundException();
+    }
+
+    return version;
+  }
+
   /**
    * Authorizes read access to all `ContentBlock` records of a material version.
    */
@@ -507,10 +382,9 @@ export class MaterialAccessService {
       actorInput,
     );
 
-    const blocks = await this.prisma.contentBlock.findMany({
-      where: { versionId: versionAccess.version.id },
-      orderBy: { ordinal: 'asc' },
-    });
+    const blocks = await this.repository.findContentBlocksByVersion(
+      versionAccess.version.id,
+    );
 
     return {
       ...versionAccess,
@@ -546,39 +420,10 @@ export class MaterialAccessService {
       });
     }
 
-    const block = await this.prisma.contentBlock.findUnique({
-      where: { id: blockId },
-      include: {
-        version: {
-          include: {
-            material: {
-              include: {
-                owner: {
-                  select: {
-                    id: true,
-                    externalId: true,
-                    displayName: true,
-                  },
-                },
-                permissions: {
-                  where: {
-                    granteeId: actor.ownerId,
-                    audience: AudienceType.USER,
-                    role: PermissionRole.VIEWER,
-                  },
-                  select: {
-                    id: true,
-                    granteeId: true,
-                    audience: true,
-                    role: true,
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-    });
+    const block = await this.repository.findContentBlockWithMaterialAccess(
+      blockId,
+      actor.ownerId,
+    );
 
     if (!block || !block.version || !block.version.material) {
       throw new NotFoundException({
@@ -587,7 +432,7 @@ export class MaterialAccessService {
       });
     }
 
-    const materialAccess = this.evaluateMaterialReadPolicy(
+    const materialAccess = evaluateMaterialReadPolicy(
       block.version.material as EvaluatableMaterialRecord,
       actor,
       SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
@@ -635,35 +480,10 @@ export class MaterialAccessService {
       });
     }
 
-    const operation = await this.prisma.processingOperation.findUnique({
-      where: { id: operationId },
-      include: {
-        material: {
-          include: {
-            owner: {
-              select: {
-                id: true,
-                externalId: true,
-                displayName: true,
-              },
-            },
-            permissions: {
-              where: {
-                granteeId: actor.ownerId,
-                audience: AudienceType.USER,
-                role: PermissionRole.VIEWER,
-              },
-              select: {
-                id: true,
-                granteeId: true,
-                audience: true,
-                role: true,
-              },
-            },
-          },
-        },
-      },
-    });
+    const operation = await this.repository.findOperationWithMaterialAccess(
+      operationId,
+      actor.ownerId,
+    );
 
     if (!operation || !operation.material) {
       throw new NotFoundException({
@@ -672,7 +492,7 @@ export class MaterialAccessService {
       });
     }
 
-    const materialAccess = this.evaluateMaterialReadPolicy(
+    const materialAccess = evaluateMaterialReadPolicy(
       operation.material as EvaluatableMaterialRecord,
       actor,
       SyncnotesErrorCode.OPERATION_NOT_AUTHORIZED,
@@ -696,164 +516,4 @@ export class MaterialAccessService {
       },
     };
   }
-
-  private evaluateMaterialReadPolicy(
-    material: EvaluatableMaterialRecord,
-    actor: SyncnotesResolvedActor,
-    unauthorizedCode: UnauthorizedResourceCode,
-  ): AuthorizedMaterialAccess {
-    const isOwner = material.ownerId === actor.ownerId;
-    const explicitViewerPermission = isOwner
-      ? null
-      : ((material.permissions ?? []).find(
-          (permission) =>
-            permission.granteeId === actor.ownerId &&
-            permission.audience === AudienceType.USER &&
-            permission.role === PermissionRole.VIEWER,
-        ) ?? null);
-
-    if (!isOwner && !explicitViewerPermission) {
-      throw createUnauthorizedResourceException(unauthorizedCode);
-    }
-
-    if (material.status === MaterialStatus.REVOKED) {
-      throw new ForbiddenException({
-        code: SyncnotesErrorCode.MATERIAL_REVOKED,
-        message: SyncnotesErrorMessage.MATERIAL_REVOKED,
-      });
-    }
-
-    if (material.status === MaterialStatus.ARCHIVED) {
-      throw new ForbiddenException({
-        code: SyncnotesErrorCode.MATERIAL_ARCHIVED,
-        message: SyncnotesErrorMessage.MATERIAL_ARCHIVED,
-      });
-    }
-
-    if (material.status !== MaterialStatus.ACTIVE) {
-      throw createUnauthorizedResourceException(unauthorizedCode);
-    }
-
-    const accessRole: SyncnotesMaterialAccessRole = isOwner
-      ? SyncnotesAccessRole.OWNER
-      : PermissionRole.VIEWER;
-
-    const grantedPermission: AuthorizedMaterialPermissionGrant | null =
-      explicitViewerPermission
-        ? {
-            id: explicitViewerPermission.id,
-            audience: explicitViewerPermission.audience,
-            role: explicitViewerPermission.role,
-          }
-        : null;
-
-    const summary: AuthorizedStudyMaterialSummary = {
-      id: material.id,
-      ownerId: material.ownerId,
-      subjectId: material.subjectId,
-      periodId: material.periodId,
-      title: material.title,
-      visibility: material.visibility ?? MaterialVisibility.PRIVATE,
-      status: material.status,
-      retentionUntil: material.retentionUntil ?? null,
-      createdAt: material.createdAt,
-      updatedAt: material.updatedAt,
-      owner: {
-        id: material.owner.id,
-        externalId: material.owner.externalId,
-        displayName: material.owner.displayName ?? null,
-      },
-    };
-
-    return {
-      actor,
-      accessRole,
-      grantedPermission,
-      material: summary,
-    };
-  }
-}
-
-export function normalizeClientScopes(
-  raw?: readonly string[] | string | null,
-): string[] {
-  if (!raw) {
-    return [];
-  }
-
-  const parts = Array.isArray(raw) ? raw : [raw];
-  const unique = new Set<string>();
-  for (const entry of parts) {
-    if (typeof entry !== 'string') {
-      continue;
-    }
-    for (const token of entry.split(/[\s,]+/)) {
-      const normalized = token.trim();
-      if (normalized.length > 0) {
-        unique.add(normalized);
-      }
-    }
-  }
-  return [...unique];
-}
-
-function extractCandidateActorId(
-  input: SyncnotesActorIdentityInput,
-  conflictCode: UnauthorizedResourceCode,
-): string | null {
-  const provided: string[] = [];
-
-  for (const value of [
-    input.actorId,
-    input.ownerId,
-    input.queryActorId,
-    input.headerActorId,
-  ]) {
-    if (value !== undefined && value !== null) {
-      provided.push(value.trim());
-    }
-  }
-
-  if (provided.length === 0) {
-    return null;
-  }
-
-  const first = provided[0]!;
-  for (let i = 1; i < provided.length; i += 1) {
-    if (provided[i] !== first) {
-      throw createUnauthorizedResourceException(conflictCode);
-    }
-  }
-
-  return first.length > 0 ? first : null;
-}
-
-function createAuthenticationRequiredException(): UnauthorizedException {
-  return new UnauthorizedException({
-    code: SyncnotesErrorCode.AUTHENTICATION_REQUIRED,
-    message: SyncnotesErrorMessage.ACTOR_IDENTITY_REQUIRED,
-  });
-}
-
-function createUnauthorizedResourceException(
-  code: UnauthorizedResourceCode,
-): ForbiddenException {
-  return new ForbiddenException({
-    code,
-    message:
-      code === SyncnotesErrorCode.OPERATION_NOT_AUTHORIZED
-        ? SyncnotesErrorMessage.OPERATION_NOT_OWNED
-        : SyncnotesErrorMessage.MATERIAL_NOT_AUTHORIZED_ACCESS,
-  });
-}
-
-function createVersionNotFoundException(): NotFoundException {
-  return new NotFoundException({
-    code: SyncnotesErrorCode.MATERIAL_VERSION_NOT_FOUND,
-    message: SyncnotesErrorMessage.MATERIAL_VERSION_NOT_FOUND,
-  });
-}
-
-function isUuid(value: string): boolean {
-  return UUID_V1_TO_V5_PATTERN.test(value);
 }

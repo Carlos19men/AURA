@@ -13,6 +13,7 @@ import { SyncnotesService } from './syncnotes.service.js';
 import { DEFAULT_MAX_FILE_SIZE_BYTES } from '../domain/import-validation.js';
 import { SyncnotesImportWorker } from '../infrastructure/import-worker.service.js';
 import { MaterialAccessService } from './material-access.service.js';
+import { MaterialAccessRepository } from '../infrastructure/persistence/material-access.repository.js';
 
 const OWNER_UUID = '00000000-0000-4000-8000-000000000001';
 const MATERIAL_UUID = '00000000-0000-4000-8000-000000000010';
@@ -37,6 +38,7 @@ describe('SyncnotesService', () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       providers: [
         SyncnotesService,
+        MaterialAccessRepository,
         MaterialAccessService,
         { provide: PrismaService, useValue: prismaMock },
         { provide: SyncnotesImportWorker, useValue: workerMock },

@@ -30,6 +30,7 @@ import {
   SyncnotesImportWorker,
 } from './infrastructure/import-worker.service.js';
 import { MaterialAccessService } from './application/material-access.service.js';
+import { MaterialAccessRepository } from './infrastructure/persistence/material-access.repository.js';
 import { PrismaService } from './infrastructure/prisma.service.js';
 import {
   DEFAULT_CLEANUP_BATCH_SIZE,
@@ -852,7 +853,7 @@ databaseSuite('SyncNotes SN-16 PostgreSQL integration', () => {
     const freshService = new SyncnotesService(
       prisma,
       worker,
-      new MaterialAccessService(prisma),
+      new MaterialAccessService(new MaterialAccessRepository(prisma)),
       clock,
     );
     const restartReplay = await freshService.importMaterial(firstPayload, {

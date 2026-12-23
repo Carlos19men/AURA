@@ -15,6 +15,7 @@ import { SYNCNOTES_XLSX_DOCUMENT_READER } from './domain/xlsx-extraction.types.j
 import { ContentNormalizationService } from './application/content-normalization.service.js';
 import { NormalizationRepository } from './infrastructure/persistence/normalization.repository.js';
 import { MaterialAccessService } from './application/material-access.service.js';
+import { MaterialAccessRepository } from './infrastructure/persistence/material-access.repository.js';
 import { SYNCNOTES_ACTOR_IDENTITY_RESOLVER } from './domain/material-access.types.js';
 import { SYNCNOTES_CLOCK, SYSTEM_SYNCNOTES_CLOCK } from './infrastructure/syncnotes.config.js';
 import { SyncnotesProblemDetailsFilter } from './presentation/syncnotes-problem-details.js';
@@ -49,6 +50,7 @@ import {
       provide: SYNCNOTES_ACTOR_IDENTITY_RESOLVER,
       useValue: undefined,
     },
+    MaterialAccessRepository,
     MaterialAccessService,
     {
       provide: SYNCNOTES_IMPORT_JOB_EXECUTOR,
@@ -77,6 +79,7 @@ import {
     SYNCNOTES_DOMAIN_EVENT_PUBLISHER,
     SyncnotesProblemDetailsFilter,
     SyncnotesRetentionCleanupService,
+    MaterialAccessRepository,
     MaterialAccessService,
     SyncnotesImportWorker,
     PdfExtractionService,

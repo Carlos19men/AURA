@@ -68,6 +68,7 @@ import {
   SyncnotesImportWorker,
 } from '../infrastructure/import-worker.service.js';
 import { MaterialAccessService } from './material-access.service.js';
+import { MaterialAccessRepository } from '../infrastructure/persistence/material-access.repository.js';
 import type { SyncnotesActorIdentityInput } from '../domain/material-access.types.js';
 import {
   buildMaterialContentBlock,
@@ -168,7 +169,9 @@ export class SyncnotesService {
     @Inject(SYNCNOTES_DOMAIN_EVENT_PUBLISHER)
     eventPublisher?: SyncnotesDomainEventPublisher,
   ) {
-    this.access = materialAccess ?? new MaterialAccessService(this.prisma);
+    this.access =
+      materialAccess ??
+      new MaterialAccessService(new MaterialAccessRepository(this.prisma));
     this.clock = clock ?? SYSTEM_SYNCNOTES_CLOCK;
     this.retentionCleanup =
       retentionCleanup ??

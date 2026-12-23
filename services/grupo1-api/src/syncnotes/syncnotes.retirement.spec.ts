@@ -17,6 +17,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { SyncnotesImportWorker } from './infrastructure/import-worker.service.js';
 import { MaterialAccessService } from './application/material-access.service.js';
+import { MaterialAccessRepository } from './infrastructure/persistence/material-access.repository.js';
 import { PrismaService } from './infrastructure/prisma.service.js';
 import { SyncnotesModule } from './syncnotes.module.js';
 import { SyncnotesService } from './application/syncnotes.service.js';
@@ -1457,7 +1458,7 @@ databaseSuite(
       const freshService = new SyncnotesService(
         prisma,
         importWorker,
-        new MaterialAccessService(prisma),
+        new MaterialAccessService(new MaterialAccessRepository(prisma)),
       );
       const afterRestartRetry = await freshService.retireMaterial(
         material.id,
