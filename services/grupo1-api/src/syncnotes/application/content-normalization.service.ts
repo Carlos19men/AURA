@@ -7,19 +7,12 @@ import {
   Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { MaterialStatus, MaterialVersionStatus } from '@prisma/client';
 import {
-  MaterialStatus,
-  MaterialVersionStatus,
-  OperationStatus,
-  OperationType,
-} from '@prisma/client';
-import {
-  SyncnotesCorrelationPrefix,
   SyncnotesErrorCode,
   SyncnotesErrorMessage,
   SyncnotesFormat,
   SyncnotesPipelineStatus,
-  UNKNOWN_ERROR_MESSAGE,
 } from '../syncnotes.constants.js';
 import { NormalizationRepository } from '../infrastructure/persistence/normalization.repository.js';
 import { MaterialAccessRepository } from '../infrastructure/persistence/material-access.repository.js';
@@ -35,21 +28,16 @@ import type {
   NormalizationOptions,
   NormalizeBlocksInput,
   NormalizedFragmentsView,
-  NormalizedSourceFormat,
   NormalizeExtractionResultInput,
   NormalizeMaterialVersionInput,
   RawContentNormalizationResult,
   SupportedExtractionResult,
 } from '../domain/content-normalization.types.js';
-import {
-  SyncnotesDomainEventPublisherService,
-  safePublishSyncnotesEvent,
-} from '../infrastructure/domain-event-publisher.service.js';
+import { SyncnotesDomainEventPublisherService } from '../infrastructure/domain-event-publisher.service.js';
 import {
   SYNCNOTES_DOMAIN_EVENT_PUBLISHER,
   type SyncnotesDomainEventPublisher,
 } from '../domain/domain-events.types.js';
-import { resolveSyncnotesCorrelationId } from '../domain/domain-events.utils.js';
 import {
   SYNCNOTES_CLOCK,
   SYSTEM_SYNCNOTES_CLOCK,
@@ -58,20 +46,13 @@ import {
 import {
   assertMaterialOwnership,
   assertValidMaterialId,
-  isUuid,
 } from './extraction/extraction-common.helpers.js';
-import type {
-  LoadedMaterialRecord,
-  LoadedVersionSummary,
-} from './normalization/normalization-types.js';
+import type { LoadedMaterialRecord } from './normalization/normalization-types.js';
 import {
-  asRecord,
   assertMaterialMatchesExtraction,
   buildAutoNormalizationKey,
   buildNormalizationOptions,
   isNormalizeBlocksInput,
-  isUniqueConstraintError,
-  isVersionMarkedNormalized,
   resolveExtractionSourceVersion,
   resolveMaterialSourceFormat,
   resolveTargetNormalizedVersion,
@@ -80,17 +61,22 @@ import {
   validateOptionalIdempotencyKey,
 } from './normalization/normalization-validation.helpers.js';
 import {
-  buildExistingNormalizationResult,
   buildFailedNormalizationResult,
-  enrichNormalizedFragments,
   hydratePersistedFragment,
-  mapPersistedNormalizedFragments,
 } from './normalization/normalization-mapping.helpers.js';
 import {
   buildNormalizedFragmentsView,
-  buildSucceededNormalizationResult,
   normalizeSourceVersionBlocks,
 } from './normalization/normalization-orchestration.helpers.js';
+import {
+  buildResultFromExistingNormalizedVersion,
+  createNormalizeOperationOrDeduplicate,
+  markNormalizationFailed,
+  persistNormalizedFragments,
+  resolveNormalizationSourceVersion,
+  tryDeduplicateByChecksumOrKey,
+  tryDeduplicateByExplicitKey,
+} from './normalization/normalization-persistence.helpers.js';
 
 @Injectable()
 export class ContentNormalizationService {
@@ -154,9 +140,13 @@ export class ContentNormalizationService {
       input.idempotencyKey,
     );
 
-    const resolvedSource = await this.resolveSourceVersion(material, input);
+    const resolvedSource = await resolveNormalizationSourceVersion(
+      this.repository,
+      material,
+      input,
+    );
     if (resolvedSource.alreadyNormalized) {
-      return this.buildResultFromExistingNormalizedVersion({
+      return buildResultFromExistingNormalizedVersion(this.repository, {
         material,
         version: resolvedSource.version,
         deduplicated: true,
@@ -339,26 +329,28 @@ export class ContentNormalizationService {
       explicitIdempotencyKey ?? (forceNewVersion ? null : autoIdempotencyKey);
 
     if (explicitIdempotencyKey !== null) {
-      const existing = await this.tryDeduplicateByExplicitKey(
+      const existing = await tryDeduplicateByExplicitKey({
+        repository: this.repository,
         material,
         rawNorm,
         explicitIdempotencyKey,
         sourceVersionId,
         sourceVersionNumber,
-      );
+      });
       if (existing) {
         return existing;
       }
     }
 
     if (!forceNewVersion) {
-      const existing = await this.tryDeduplicateByChecksumOrKey(
+      const existing = await tryDeduplicateByChecksumOrKey({
+        repository: this.repository,
         material,
         rawNorm,
         effectiveIdempotencyKey,
         sourceVersionId,
         sourceVersionNumber,
-      );
+      });
       if (existing) {
         return existing;
       }
@@ -371,7 +363,8 @@ export class ContentNormalizationService {
       checksum: rawNorm.normalizationChecksum,
     });
 
-    const createdOpOrResult = await this.createNormalizeOperationOrDeduplicate({
+    const createdOpOrResult = await createNormalizeOperationOrDeduplicate({
+      repository: this.repository,
       material,
       newVersionId: newVersion.id,
       effectiveIdempotencyKey,
@@ -394,13 +387,15 @@ export class ContentNormalizationService {
         rawNorm.error?.message ?? SyncnotesErrorMessage.NORMALIZATION_FAILED,
       );
 
-      await this.markNormalizationFailed(
-        newVersion.id,
-        operation.id,
+      await markNormalizationFailed({
+        repository: this.repository,
+        logger: this.logger,
+        versionId: newVersion.id,
+        operationId: operation.id,
         errorCode,
         errorMessage,
-        false,
-      );
+        clearIdempotencyKey: false,
+      });
 
       return buildFailedNormalizationResult({
         status: rawNorm.status,
@@ -419,7 +414,11 @@ export class ContentNormalizationService {
       });
     }
 
-    return this.persistNormalizedFragments({
+    return persistNormalizedFragments({
+      repository: this.repository,
+      eventPublisher: this.eventPublisher,
+      clock: this.clock,
+      logger: this.logger,
       material,
       rawNorm,
       newVersionId: newVersion.id,
@@ -431,301 +430,6 @@ export class ContentNormalizationService {
       explicitIdempotencyKey,
       correlationId,
     });
-  }
-
-  private async tryDeduplicateByExplicitKey(
-    material: LoadedMaterialRecord,
-    rawNorm: RawContentNormalizationResult,
-    explicitIdempotencyKey: string,
-    sourceVersionId: string | null,
-    sourceVersionNumber: number | null,
-  ): Promise<MaterialNormalizationResult | null> {
-    const existingByKey =
-      await this.repository.findOperationByIdempotencyKey(
-        explicitIdempotencyKey,
-      );
-    if (!existingByKey) {
-      return null;
-    }
-
-    const existingVersion =
-      existingByKey.versionId !== null
-        ? material.versions.find((v) => v.id === existingByKey.versionId)
-        : undefined;
-
-    const samePayload =
-      existingByKey.materialId === material.id &&
-      existingByKey.operationType === OperationType.NORMALIZE &&
-      existingVersion !== undefined &&
-      existingVersion.checksum === rawNorm.normalizationChecksum;
-
-    if (!samePayload) {
-      throw new ConflictException({
-        code: SyncnotesErrorCode.NORMALIZATION_IDEMPOTENCY_CONFLICT,
-        message: SyncnotesErrorMessage.NORMALIZATION_IDEMPOTENCY_CONFLICT,
-      });
-    }
-
-    return this.buildResultFromExistingNormalizedVersion({
-      material,
-      version: existingVersion,
-      existingOperation: existingByKey,
-      deduplicated: true,
-      fallbackFormat: rawNorm.format,
-      fallbackSourceVersionId: sourceVersionId,
-      fallbackSourceVersionNumber: sourceVersionNumber,
-      fallbackWarnings: rawNorm.warnings,
-      fallbackDocumentLanguage: rawNorm.documentLanguage,
-      fallbackSourceBlockCount: rawNorm.sourceBlockCount,
-    });
-  }
-
-  private async tryDeduplicateByChecksumOrKey(
-    material: LoadedMaterialRecord,
-    rawNorm: RawContentNormalizationResult,
-    effectiveIdempotencyKey: string | null,
-    sourceVersionId: string | null,
-    sourceVersionNumber: number | null,
-  ): Promise<MaterialNormalizationResult | null> {
-    const expectedVersionStatus: MaterialVersionStatus =
-      rawNorm.status === SyncnotesPipelineStatus.NORMALIZED
-        ? MaterialVersionStatus.READY
-        : MaterialVersionStatus.FAILED;
-
-    const existingNormalized = material.versions.find(
-      (version) =>
-        version.checksum === rawNorm.normalizationChecksum &&
-        version.status === expectedVersionStatus &&
-        isVersionMarkedNormalized(version),
-    );
-    if (existingNormalized) {
-      return this.buildResultFromExistingNormalizedVersion({
-        material,
-        version: existingNormalized,
-        deduplicated: true,
-        fallbackFormat: rawNorm.format,
-        fallbackSourceVersionId: sourceVersionId,
-        fallbackSourceVersionNumber: sourceVersionNumber,
-        fallbackWarnings: rawNorm.warnings,
-        fallbackDocumentLanguage: rawNorm.documentLanguage,
-        fallbackSourceBlockCount: rawNorm.sourceBlockCount,
-      });
-    }
-
-    if (effectiveIdempotencyKey === null) {
-      return null;
-    }
-
-    const existingAutoOp =
-      await this.repository.findOperationByIdempotencyKey(
-        effectiveIdempotencyKey,
-      );
-    if (
-      !existingAutoOp ||
-      existingAutoOp.materialId !== material.id ||
-      existingAutoOp.versionId === null
-    ) {
-      return null;
-    }
-
-    const existingVersion = await this.repository.findVersionWithOperations(
-      existingAutoOp.versionId,
-    );
-    if (!existingVersion) {
-      return null;
-    }
-
-    return this.buildResultFromExistingNormalizedVersion({
-      material,
-      version: existingVersion,
-      existingOperation: existingAutoOp,
-      deduplicated: true,
-      fallbackFormat: rawNorm.format,
-      fallbackSourceVersionId: sourceVersionId,
-      fallbackSourceVersionNumber: sourceVersionNumber,
-      fallbackWarnings: rawNorm.warnings,
-      fallbackDocumentLanguage: rawNorm.documentLanguage,
-      fallbackSourceBlockCount: rawNorm.sourceBlockCount,
-    });
-  }
-
-  private async createNormalizeOperationOrDeduplicate(params: {
-    material: LoadedMaterialRecord;
-    newVersionId: string;
-    effectiveIdempotencyKey: string | null;
-    rawNorm: RawContentNormalizationResult;
-    sourceVersionId: string | null;
-    sourceVersionNumber: number | null;
-  }): Promise<
-    { id: string; status: OperationStatus } | MaterialNormalizationResult
-  > {
-    try {
-      return await this.repository.createNormalizeOperation({
-        materialId: params.material.id,
-        versionId: params.newVersionId,
-        idempotencyKey: params.effectiveIdempotencyKey,
-      });
-    } catch (createOpError) {
-      await this.safeDeleteEmptyVersion(params.newVersionId);
-      if (
-        !isUniqueConstraintError(createOpError) ||
-        params.effectiveIdempotencyKey === null
-      ) {
-        throw createOpError;
-      }
-
-      const winningOp =
-        await this.repository.findOperationByIdempotencyKey(
-          params.effectiveIdempotencyKey,
-        );
-      if (winningOp && winningOp.versionId) {
-        const winningVersion = await this.repository.findVersionWithOperations(
-          winningOp.versionId,
-        );
-        if (
-          winningVersion &&
-          winningOp.materialId === params.material.id &&
-          winningVersion.checksum === params.rawNorm.normalizationChecksum
-        ) {
-          return this.buildResultFromExistingNormalizedVersion({
-            material: params.material,
-            version: winningVersion,
-            existingOperation: winningOp,
-            deduplicated: true,
-            fallbackFormat: params.rawNorm.format,
-            fallbackSourceVersionId: params.sourceVersionId,
-            fallbackSourceVersionNumber: params.sourceVersionNumber,
-            fallbackWarnings: params.rawNorm.warnings,
-            fallbackDocumentLanguage: params.rawNorm.documentLanguage,
-            fallbackSourceBlockCount: params.rawNorm.sourceBlockCount,
-          });
-        }
-      }
-
-      throw new ConflictException({
-        code: SyncnotesErrorCode.NORMALIZATION_IDEMPOTENCY_CONFLICT,
-        message: SyncnotesErrorMessage.NORMALIZATION_IDEMPOTENCY_CONFLICT,
-      });
-    }
-  }
-
-  private async persistNormalizedFragments(params: {
-    material: LoadedMaterialRecord;
-    rawNorm: RawContentNormalizationResult;
-    newVersionId: string;
-    newVersionNumber: number;
-    operationId: string;
-    sourceVersionId: string | null;
-    sourceVersionNumber: number | null;
-    documentId: string | null;
-    explicitIdempotencyKey: string | null;
-    correlationId?: string;
-  }): Promise<MaterialNormalizationResult> {
-    const {
-      material,
-      rawNorm,
-      newVersionId,
-      newVersionNumber,
-      operationId,
-      sourceVersionId,
-      sourceVersionNumber,
-      documentId,
-      explicitIdempotencyKey,
-      correlationId,
-    } = params;
-
-    try {
-      const enrichedFragments = enrichNormalizedFragments(rawNorm.fragments, {
-        material,
-        versionId: newVersionId,
-        versionNumber: newVersionNumber,
-        sourceVersionId,
-        sourceVersionNumber,
-        documentId,
-      });
-
-      const updatedVersion = await this.repository.markVersionReadyWithBlocks(
-        newVersionId,
-        enrichedFragments.map((fragment) => ({
-          ordinal: fragment.ordinal,
-          blockType: fragment.blockType,
-          text: fragment.text,
-          sourceLocator: fragment.sourceLocator,
-        })),
-      );
-
-      const completedAt = this.clock.now();
-      await this.repository.markOperationSucceeded(operationId, completedAt);
-
-      await safePublishSyncnotesEvent(
-        () =>
-          this.eventPublisher.publishMaterialIndexed({
-            materialId: material.id,
-            resourceVersion: updatedVersion.versionNumber,
-            ownerId: material.ownerId,
-            operationId,
-            correlationId: resolveSyncnotesCorrelationId(
-              correlationId,
-              `${SyncnotesCorrelationPrefix.DEFAULT}${operationId}`,
-            ),
-            occurredAt: completedAt,
-          }),
-        this.logger,
-        `content normalization completion for material ${material.id} v${updatedVersion.versionNumber}`,
-      );
-
-      const persistedFragments = mapPersistedNormalizedFragments(
-        updatedVersion.blocks,
-        enrichedFragments,
-        {
-          materialId: material.id,
-          versionNumber: updatedVersion.versionNumber,
-          sourceVersionId,
-          sourceVersionNumber,
-        },
-      );
-
-      return buildSucceededNormalizationResult({
-        material,
-        rawNorm,
-        versionId: updatedVersion.id,
-        versionNumber: updatedVersion.versionNumber,
-        sourceVersionId,
-        sourceVersionNumber,
-        operationId,
-        documentId,
-        persistedFragments,
-      });
-    } catch (persistError) {
-      const errorMessage = sanitizeNormalizationErrorMessage(
-        persistError instanceof Error && persistError.message.trim().length > 0
-          ? persistError.message
-          : SyncnotesErrorMessage.NORMALIZATION_PERSIST_FAILED,
-      );
-      await this.markNormalizationFailed(
-        newVersionId,
-        operationId,
-        SyncnotesErrorCode.NORMALIZATION_FAILED,
-        errorMessage,
-        explicitIdempotencyKey === null,
-      );
-
-      return buildFailedNormalizationResult({
-        status: SyncnotesPipelineStatus.FAILED,
-        material,
-        rawNorm,
-        versionId: newVersionId,
-        versionNumber: newVersionNumber,
-        sourceVersionId,
-        sourceVersionNumber,
-        operationId,
-        documentId,
-        errorCode: SyncnotesErrorCode.NORMALIZATION_FAILED,
-        errorMessage,
-        normalizedCharCount: 0,
-        requiresReview: false,
-      });
-    }
   }
 
   private async findMaterialAggregate(
@@ -761,144 +465,5 @@ export class ContentNormalizationService {
     }
 
     return material;
-  }
-
-  private async resolveSourceVersion(
-    material: LoadedMaterialRecord,
-    input: NormalizeMaterialVersionInput,
-  ): Promise<{ version: LoadedVersionSummary; alreadyNormalized: boolean }> {
-    if (input.sourceVersionId !== undefined) {
-      const trimmedId = input.sourceVersionId.trim();
-      if (!isUuid(trimmedId)) {
-        throw new NotFoundException({
-          code: SyncnotesErrorCode.SOURCE_VERSION_NOT_FOUND,
-          message: SyncnotesErrorMessage.SOURCE_VERSION_NOT_FOUND,
-        });
-      }
-      const matched = material.versions.find(
-        (version) => version.id === trimmedId,
-      );
-      if (!matched) {
-        throw new NotFoundException({
-          code: SyncnotesErrorCode.SOURCE_VERSION_NOT_FOUND,
-          message: SyncnotesErrorMessage.SOURCE_VERSION_NOT_FOUND,
-        });
-      }
-      const alreadyNormalized = await this.isVersionNormalized(matched);
-      return { version: matched, alreadyNormalized };
-    }
-
-    if (input.sourceVersionNumber !== undefined) {
-      if (
-        !Number.isInteger(input.sourceVersionNumber) ||
-        input.sourceVersionNumber <= 0
-      ) {
-        throw new NotFoundException({
-          code: SyncnotesErrorCode.SOURCE_VERSION_NOT_FOUND,
-          message: SyncnotesErrorMessage.SOURCE_VERSION_NOT_FOUND,
-        });
-      }
-      const matched = material.versions.find(
-        (version) => version.versionNumber === input.sourceVersionNumber,
-      );
-      if (!matched) {
-        throw new NotFoundException({
-          code: SyncnotesErrorCode.SOURCE_VERSION_NOT_FOUND,
-          message: SyncnotesErrorMessage.SOURCE_VERSION_NOT_FOUND,
-        });
-      }
-      const alreadyNormalized = await this.isVersionNormalized(matched);
-      return { version: matched, alreadyNormalized };
-    }
-
-    for (const version of material.versions) {
-      if (!(await this.isVersionNormalized(version))) {
-        return { version, alreadyNormalized: false };
-      }
-    }
-
-    if (!input.forceNewVersion && material.versions.length > 0) {
-      return { version: material.versions[0]!, alreadyNormalized: true };
-    }
-
-    throw new UnprocessableEntityException({
-      code: SyncnotesErrorCode.SOURCE_VERSION_NOT_FOUND,
-      message: SyncnotesErrorMessage.NO_EXTRACTED_VERSION_AVAILABLE,
-    });
-  }
-
-  private async isVersionNormalized(
-    version: LoadedVersionSummary,
-  ): Promise<boolean> {
-    if (isVersionMarkedNormalized(version)) {
-      return true;
-    }
-    if (version.status !== MaterialVersionStatus.READY) {
-      return false;
-    }
-    const sampleBlocks =
-      await this.repository.findFirstContentBlockByVersion(version.id);
-    const first = sampleBlocks[0];
-    if (!first) {
-      return false;
-    }
-    return asRecord(first.sourceLocator).normalized === true;
-  }
-
-  private async buildResultFromExistingNormalizedVersion(params: {
-    material: LoadedMaterialRecord;
-    version: LoadedVersionSummary;
-    existingOperation?: {
-      id: string;
-      status: OperationStatus;
-      errorCode: string | null;
-      errorMessage: string | null;
-    };
-    deduplicated: boolean;
-    fallbackFormat: NormalizedSourceFormat | null;
-    fallbackSourceVersionId?: string | null;
-    fallbackSourceVersionNumber?: number | null;
-    fallbackWarnings?: RawContentNormalizationResult['warnings'];
-    fallbackDocumentLanguage?: string | null;
-    fallbackSourceBlockCount?: number;
-  }): Promise<MaterialNormalizationResult> {
-    const blocks = await this.repository.findContentBlocksByVersion(
-      params.version.id,
-    );
-    return buildExistingNormalizationResult({ ...params, blocks });
-  }
-
-  private async markNormalizationFailed(
-    versionId: string,
-    operationId: string,
-    errorCode: ContentNormalizationErrorCode,
-    errorMessage: string,
-    clearIdempotencyKey: boolean,
-  ): Promise<void> {
-    try {
-      await this.repository.markVersionFailed(versionId);
-      await this.repository.markOperationFailed({
-        operationId,
-        errorCode,
-        errorMessage,
-        clearIdempotencyKey,
-      });
-    } catch (persistError) {
-      this.logger.error(
-        `Failed to persist FAILED normalization state for operation ${operationId}: ${
-          persistError instanceof Error
-            ? persistError.message
-            : UNKNOWN_ERROR_MESSAGE
-        }`,
-      );
-    }
-  }
-
-  private async safeDeleteEmptyVersion(versionId: string): Promise<void> {
-    try {
-      await this.repository.deleteVersion(versionId);
-    } catch {
-      // Best-effort cleanup after concurrent race
-    }
   }
 }

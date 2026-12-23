@@ -1,6 +1,5 @@
 import {
   ConflictException,
-  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -12,7 +11,6 @@ import {
   SyncnotesCorrelationPrefix,
   SyncnotesErrorCode,
   SyncnotesErrorMessage,
-  SyncnotesMaterialState,
 } from '../syncnotes.constants.js';
 import {
   RetireMaterialQueryDto,
@@ -21,18 +19,14 @@ import {
 import { MaterialAccessService } from './material-access.service.js';
 import type { SyncnotesActorIdentityInput } from '../domain/material-access.types.js';
 import {
-  buildMaterialPurgePolicy,
-  buildRetirementAffectedResources,
   resolveMaterialConcurrencyVersion,
   validateRetireMaterialInput,
 } from '../domain/material-retirement.utils.js';
 import {
   SYNCNOTES_CLOCK,
   SYSTEM_SYNCNOTES_CLOCK,
-  calculateIdempotencyExpiresAt,
   type SyncnotesClock,
 } from '../infrastructure/syncnotes.config.js';
-import { isOperationIdempotencyWindowActive } from '../domain/syncnotes-idempotency.utils.js';
 import { rethrowSyncnotesDependencyError } from '../presentation/syncnotes-problem-details.js';
 import {
   SyncnotesDomainEventPublisherService,
@@ -44,14 +38,15 @@ import {
 } from '../domain/domain-events.types.js';
 import { resolveSyncnotesCorrelationId } from '../domain/domain-events.utils.js';
 import { SyncnotesRepository } from '../infrastructure/persistence/syncnotes.repository.js';
-
-interface RetirementIdempotencyRecord {
-  actorId: string;
-  materialId: string;
-  expectedVersion: number;
-  createdAt: Date;
-  expiresAt: Date;
-}
+import {
+  type RetirementIdempotencyRecord,
+  assertRetirementIdempotencyKey,
+  buildRetirementResponse,
+  computeRetirementAffectedResources,
+  pruneExpiredRetirementRecords,
+  recordRetirementIdempotencyKey,
+  resolveRetireActorInput,
+} from './retirement/retirement-flow.helpers.js';
 
 /**
  * Handles logical material retirement, optimistic concurrency, and retirement idempotency.
@@ -84,16 +79,11 @@ export class SyncnotesRetirementService {
 
   /** Prunes expired in-memory retirement idempotency records and returns the expired count. */
   pruneExpiredIdempotencyRecords(now: Date, dryRun: boolean): number {
-    let expiredCount = 0;
-    for (const [key, record] of this.retirementIdempotencyRecords.entries()) {
-      if (now.getTime() >= record.expiresAt.getTime()) {
-        expiredCount += 1;
-        if (!dryRun) {
-          this.retirementIdempotencyRecords.delete(key);
-        }
-      }
-    }
-    return expiredCount;
+    return pruneExpiredRetirementRecords(
+      this.retirementIdempotencyRecords,
+      now,
+      dryRun,
+    );
   }
 
   /** Prunes expired records and returns whether the given idempotency key is active. */
@@ -129,13 +119,15 @@ export class SyncnotesRetirementService {
       const now = this.clock.now();
 
       if (validated.idempotencyKey !== null) {
-        await this.assertRetirementIdempotencyKey(
-          validated.idempotencyKey,
-          authorized.actor.ownerId,
-          authorized.material.id,
-          validated.expectedVersion,
+        await assertRetirementIdempotencyKey({
+          repository: this.repository,
+          records: this.retirementIdempotencyRecords,
+          idempotencyKey: validated.idempotencyKey,
+          actorId: authorized.actor.ownerId,
+          materialId: authorized.material.id,
+          expectedVersion: validated.expectedVersion,
           now,
-        );
+        });
       }
 
       const [
@@ -144,7 +136,9 @@ export class SyncnotesRetirementService {
         viewerPermissionsBlocked,
         operationsBlocked,
       ] = await Promise.all([
-        this.repository.findVersionSummariesForRetirement(authorized.material.id),
+        this.repository.findVersionSummariesForRetirement(
+          authorized.material.id,
+        ),
         this.repository.findSourceReferencesByMaterial(authorized.material.id),
         this.repository.countPermissionsByMaterial(authorized.material.id),
         this.repository.countOperationsByMaterial(authorized.material.id),
@@ -158,50 +152,35 @@ export class SyncnotesRetirementService {
         });
       }
 
-      const contentBlocksBlocked = versionRows.reduce(
-        (total, version) =>
-          total +
-          (typeof version._count?.blocks === 'number'
-            ? version._count.blocks
-            : 0),
-        0,
-      );
-
-      const affectedResources = buildRetirementAffectedResources({
-        versionsBlocked: versionRows.length,
-        contentBlocksBlocked,
+      const affectedResources = computeRetirementAffectedResources({
+        versionRows,
+        sourceRows,
         viewerPermissionsBlocked,
         operationsBlocked,
-        sourceReferences: sourceRows.map((source) => source.reference),
       });
 
       if (authorized.material.status === MaterialStatus.REVOKED) {
-        this.recordIdempotencyKey(
-          validated.idempotencyKey,
-          authorized.actor.ownerId,
-          authorized.material.id,
-          currentVersion,
+        recordRetirementIdempotencyKey(this.retirementIdempotencyRecords, {
+          idempotencyKey: validated.idempotencyKey,
+          actorId: authorized.actor.ownerId,
+          materialId: authorized.material.id,
+          expectedVersion: currentVersion,
           now,
-        );
+        });
 
-        return {
+        return buildRetirementResponse({
           materialId: authorized.material.id,
           ownerId: authorized.material.ownerId,
           ownerExternalId: authorized.material.owner.externalId,
-          status: 'REVOKED',
-          state: 'revoked',
-          previousStatus: 'REVOKED',
+          previousStatus: MaterialStatus.REVOKED,
           version: currentVersion,
           alreadyRevoked: true,
-          idempotentReplay: true,
           confirmationId: validated.confirmationId,
           idempotencyKey: validated.idempotencyKey,
-          retiredAt: authorized.material.updatedAt.toISOString(),
+          retiredAt: authorized.material.updatedAt,
           affectedResources,
-          purgePolicy: buildMaterialPurgePolicy(
-            authorized.material.retentionUntil,
-          ),
-        };
+          retentionUntil: authorized.material.retentionUntil,
+        });
       }
 
       const updateResult = await this.repository.retireMaterialAtomically({
@@ -233,30 +212,27 @@ export class SyncnotesRetirementService {
         }
 
         if (persisted.status === MaterialStatus.REVOKED) {
-          this.recordIdempotencyKey(
-            validated.idempotencyKey,
-            authorized.actor.ownerId,
-            authorized.material.id,
-            persistedVersion,
+          recordRetirementIdempotencyKey(this.retirementIdempotencyRecords, {
+            idempotencyKey: validated.idempotencyKey,
+            actorId: authorized.actor.ownerId,
+            materialId: authorized.material.id,
+            expectedVersion: persistedVersion,
             now,
-          );
+          });
 
-          return {
+          return buildRetirementResponse({
             materialId: authorized.material.id,
             ownerId: authorized.material.ownerId,
             ownerExternalId: authorized.material.owner.externalId,
-            status: MaterialStatus.REVOKED,
-            state: SyncnotesMaterialState.REVOKED,
             previousStatus: MaterialStatus.REVOKED,
             version: persistedVersion,
             alreadyRevoked: true,
-            idempotentReplay: true,
             confirmationId: validated.confirmationId,
             idempotencyKey: validated.idempotencyKey,
-            retiredAt: persisted.updatedAt.toISOString(),
+            retiredAt: persisted.updatedAt,
             affectedResources,
-            purgePolicy: buildMaterialPurgePolicy(persisted.retentionUntil),
-          };
+            retentionUntil: persisted.retentionUntil,
+          });
         }
 
         throw new ConflictException({
@@ -265,13 +241,13 @@ export class SyncnotesRetirementService {
         });
       }
 
-      this.recordIdempotencyKey(
-        validated.idempotencyKey,
-        authorized.actor.ownerId,
-        authorized.material.id,
-        currentVersion,
+      recordRetirementIdempotencyKey(this.retirementIdempotencyRecords, {
+        idempotencyKey: validated.idempotencyKey,
+        actorId: authorized.actor.ownerId,
+        materialId: authorized.material.id,
+        expectedVersion: currentVersion,
         now,
-      );
+      });
 
       await safePublishSyncnotesEvent(
         () =>
@@ -290,119 +266,21 @@ export class SyncnotesRetirementService {
         `logical retirement for material ${authorized.material.id}`,
       );
 
-      return {
+      return buildRetirementResponse({
         materialId: authorized.material.id,
         ownerId: authorized.material.ownerId,
         ownerExternalId: authorized.material.owner.externalId,
-        status: MaterialStatus.REVOKED,
-        state: SyncnotesMaterialState.REVOKED,
         previousStatus: authorized.material.status,
         version: currentVersion,
         alreadyRevoked: false,
-        idempotentReplay: false,
         confirmationId: validated.confirmationId,
         idempotencyKey: validated.idempotencyKey,
-        retiredAt: persisted.updatedAt.toISOString(),
+        retiredAt: persisted.updatedAt,
         affectedResources,
-        purgePolicy: buildMaterialPurgePolicy(persisted.retentionUntil),
-      };
+        retentionUntil: persisted.retentionUntil,
+      });
     } catch (error) {
       rethrowSyncnotesDependencyError(error);
     }
   }
-
-  private async assertRetirementIdempotencyKey(
-    idempotencyKey: string,
-    actorId: string,
-    materialId: string,
-    expectedVersion: number,
-    now: Date,
-  ): Promise<void> {
-    this.pruneExpiredIdempotencyRecords(now, false);
-    const existingRecord = this.retirementIdempotencyRecords.get(idempotencyKey);
-    if (
-      existingRecord &&
-      (existingRecord.actorId !== actorId ||
-        existingRecord.materialId !== materialId ||
-        existingRecord.expectedVersion !== expectedVersion)
-    ) {
-      throw new ConflictException({
-        code: SyncnotesErrorCode.IDEMPOTENCY_KEY_CONFLICT,
-        message: SyncnotesErrorMessage.IDEMPOTENCY_DIFFERENT_RETIRE,
-      });
-    }
-
-    if (!this.repository.canFindOperationByIdempotencyKey()) {
-      return;
-    }
-
-    const existingOperation =
-      await this.repository.findOperationSummaryByIdempotencyKey(idempotencyKey);
-    if (!existingOperation) {
-      return;
-    }
-
-    if (isOperationIdempotencyWindowActive(existingOperation, now)) {
-      throw new ConflictException({
-        code: SyncnotesErrorCode.IDEMPOTENCY_KEY_CONFLICT,
-        message: SyncnotesErrorMessage.IDEMPOTENCY_USED_BY_OPERATION,
-      });
-    }
-
-    if (this.repository.canReleaseOperationIdempotencyKey()) {
-      await this.repository.releaseOperationIdempotencyKey(
-        existingOperation.id,
-        idempotencyKey,
-      );
-    }
-  }
-
-  private recordIdempotencyKey(
-    idempotencyKey: string | null,
-    actorId: string,
-    materialId: string,
-    expectedVersion: number,
-    now: Date,
-  ): void {
-    if (idempotencyKey === null) {
-      return;
-    }
-    const existing = this.retirementIdempotencyRecords.get(idempotencyKey);
-    if (existing && now.getTime() < existing.expiresAt.getTime()) {
-      return;
-    }
-    this.retirementIdempotencyRecords.set(idempotencyKey, {
-      actorId,
-      materialId,
-      expectedVersion,
-      createdAt: now,
-      expiresAt: calculateIdempotencyExpiresAt(now),
-    });
-  }
-}
-
-function resolveRetireActorInput(
-  query: RetireMaterialQueryDto | undefined,
-  requester?: string | SyncnotesActorIdentityInput,
-): SyncnotesActorIdentityInput {
-  const rawOwnerId = (
-    query as unknown as Record<string, unknown> | undefined
-  )?.ownerId;
-  if (Array.isArray(rawOwnerId)) {
-    throw new ForbiddenException({
-      code: SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
-      message: SyncnotesErrorMessage.CONFLICTING_ACTOR_IDENTIFIERS,
-    });
-  }
-
-  if (typeof requester === 'string') {
-    return { actorId: requester };
-  }
-  if (requester !== undefined) {
-    return requester;
-  }
-  if (typeof rawOwnerId === 'string') {
-    return { queryActorId: rawOwnerId };
-  }
-  return {};
 }
