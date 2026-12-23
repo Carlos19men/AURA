@@ -1,6 +1,12 @@
 /** Dependency injection token for the Google identity provider port. */
 export const GOOGLE_IDENTITY_PROVIDER = Symbol('GOOGLE_IDENTITY_PROVIDER');
 
+/** Dependency injection token for the session repository port. */
+export const SESSION_REPOSITORY = Symbol('SESSION_REPOSITORY');
+
+/** Metadata key used by the @Public() decorator to opt out of session authentication. */
+export const IS_PUBLIC_KEY = 'isPublic';
+
 /** Base route segment for authentication endpoints. */
 export const AUTH_ROUTE_PREFIX = 'auth';
 
@@ -9,6 +15,36 @@ export const GOOGLE_AUTH_ROUTE = 'google';
 
 /** Route segment that handles the Google OAuth callback. */
 export const GOOGLE_CALLBACK_ROUTE = 'google/callback';
+
+/** Route segment that returns the current authenticated session. */
+export const SESSION_ROUTE = 'session';
+
+/** Route segment that revokes the current authenticated session. */
+export const LOGOUT_ROUTE = 'logout';
+
+/** Cookie name storing the opaque AURA session token. */
+export const SESSION_COOKIE_NAME = 'aura_session';
+
+/** Cookie path scoping the AURA session cookie to the entire API. */
+export const SESSION_COOKIE_PATH = '/';
+
+/** SameSite policy applied to the AURA session cookie. */
+export const SESSION_COOKIE_SAME_SITE = 'lax';
+
+/** Byte length used when generating opaque AURA session tokens. */
+export const SESSION_TOKEN_BYTES_LENGTH = 32;
+
+/** Hash algorithm used to digest session tokens before persistence. */
+export const SESSION_TOKEN_HASH_ALGORITHM = 'sha256';
+
+/** Session lifetime in hours. */
+export const SESSION_LIFETIME_HOURS = 8;
+
+/** Session lifetime in milliseconds (8 hours). */
+export const SESSION_LIFETIME_MS = SESSION_LIFETIME_HOURS * 60 * 60 * 1000;
+
+/** Session lifetime in seconds (8 hours). */
+export const SESSION_LIFETIME_SECONDS = SESSION_LIFETIME_HOURS * 60 * 60;
 
 /** Cookie path scoping temporary OAuth state and nonce cookies. */
 export const GOOGLE_AUTH_COOKIE_PATH = '/auth/google';
@@ -58,6 +94,10 @@ export const ErrorCode = {
   GOOGLE_AUTH_EMAIL_UNVERIFIED: 'GOOGLE_AUTH_EMAIL_UNVERIFIED',
   GOOGLE_AUTH_ALLOWED_HD_UNSET: 'GOOGLE_AUTH_ALLOWED_HD_UNSET',
   GOOGLE_AUTH_DOMAIN_NOT_ALLOWED: 'GOOGLE_AUTH_DOMAIN_NOT_ALLOWED',
+  SESSION_REQUIRED: 'SESSION_REQUIRED',
+  SESSION_INVALID: 'SESSION_INVALID',
+  SESSION_EXPIRED: 'SESSION_EXPIRED',
+  SESSION_REVOKED: 'SESSION_REVOKED',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
@@ -74,6 +114,10 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   [ErrorCode.GOOGLE_AUTH_EMAIL_UNVERIFIED]: 'The Google account email is not verified.',
   [ErrorCode.GOOGLE_AUTH_ALLOWED_HD_UNSET]: 'Allowed hosted domain is not configured.',
   [ErrorCode.GOOGLE_AUTH_DOMAIN_NOT_ALLOWED]: 'The Google account domain is not allowed.',
+  [ErrorCode.SESSION_REQUIRED]: 'Authentication session cookie is required.',
+  [ErrorCode.SESSION_INVALID]: 'Authentication session is invalid.',
+  [ErrorCode.SESSION_EXPIRED]: 'Authentication session has expired.',
+  [ErrorCode.SESSION_REVOKED]: 'Authentication session has been revoked.',
 };
 
 /** Standardized error response payload for auth failures. */

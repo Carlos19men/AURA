@@ -59,8 +59,28 @@ comparación es exacta, así que las cuentas de otros dominios (incluido `ucab.e
 Para volver a comprobarlo, deja `GOOGLE_ALLOWED_HD` vacío: el callback responderá `403` con
 `GOOGLE_AUTH_ALLOWED_HD_UNSET` e incluirá únicamente `details.receivedHd`.
 
-> **Nota:** Esta tarea no emite cookies de sesión ni tokens de usuario; la gestión de sesiones se
-> implementa en **CHAT-05**. Una cuenta UCAB nunca recibe rol `ADMIN` ni demuestra inscripción.
+## Sesiones AURA y cierre de sesión (CHAT-05)
+
+Tras completar `GET /auth/google/callback`, el servicio emite una sesión opaca propia:
+
+- **Token y almacenamiento**: 32 bytes aleatorios en `base64url`. Solo se persiste su hash SHA-256
+  en la tabla `sessions`; el token nunca se incluye en el cuerpo JSON ni se envían tokens de Google
+  al cliente ni a Grupo 1.
+- **Duración**: 8 horas (`SESSION_LIFETIME_HOURS`).
+- **Cookie `aura_session`**:
+  - Local (`NODE_ENV !== 'production'`): `HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age=28800`.
+  - Despliegue (`NODE_ENV === 'production'`): los mismos atributos más `Secure`.
+- **Rotación en login**: si la petición del callback ya trae una cookie de sesión previa, esa
+  sesión se revoca antes de emitir la nueva.
+- **Endpoints**:
+  - `GET /auth/session`: devuelve `{ userId, email, displayName }` de la sesión activa.
+  - `POST /auth/logout`: revoca la sesión en el servidor, limpia la cookie con los mismos atributos
+    y responde `204 No Content`. Después del logout, el token anterior recibe `401`.
+- **Protección de rutas**: `SessionGuard` está registrado como `APP_GUARD`, por lo que todas las
+  rutas requieren una sesión válida por defecto (`401` con `SESSION_REQUIRED`, `SESSION_INVALID`,
+  `SESSION_EXPIRED` o `SESSION_REVOKED`). Para abrir una ruta explícitamente se usa el decorador
+  `@Public()` (actualmente aplicado a `/health`, `/auth/google` y `/auth/google/callback`). Los
+  controladores protegidos obtienen el usuario autenticado con `@CurrentUser()`.
 
 ## ORM y persistencia
 

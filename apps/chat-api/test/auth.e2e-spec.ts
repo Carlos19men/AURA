@@ -10,13 +10,16 @@ import {
   GOOGLE_NONCE_COOKIE_NAME,
   GOOGLE_OAUTH_SCOPES,
   GOOGLE_STATE_COOKIE_NAME,
+  SESSION_REPOSITORY,
 } from '../src/auth/auth.constants.js';
 import { AuthModule } from '../src/auth/auth.module.js';
 import {
   GoogleAuthUrlParams,
   GoogleIdentityProviderPort,
 } from '../src/auth/application/google-identity-provider.port.js';
+import { SessionRepositoryPort } from '../src/auth/application/session.repository.port.js';
 import { GoogleIdTokenClaims } from '../src/auth/domain/google-claims.types.js';
+import { CreateSessionInput, StoredSessionWithUser } from '../src/auth/domain/session.types.js';
 import { EnvKey } from '../src/common/constants/app.constants.js';
 import { ConversationsRepositoryPort } from '../src/conversations/application/conversations.repository.port.js';
 import {
@@ -66,6 +69,42 @@ function createInMemoryRepository(): ConversationsRepositoryPort {
     listConversationsByOwner: vi.fn(),
     addMessage: vi.fn(),
     getConversationWithMessages: vi.fn(),
+  };
+}
+
+function createInMemorySessionRepository(): SessionRepositoryPort {
+  const sessions = new Map<string, StoredSessionWithUser>();
+  let sequence = 0;
+
+  return {
+    async createSession(input: CreateSessionInput): Promise<StoredSessionWithUser> {
+      sequence += 1;
+      const record: StoredSessionWithUser = {
+        id: `session-${sequence}`,
+        userId: input.userId,
+        tokenHash: input.tokenHash,
+        expiresAt: input.expiresAt,
+        revokedAt: null,
+        createdAt: new Date(),
+        user: {
+          id: input.userId,
+          email: 'student@ucab.edu.ve',
+          displayName: 'UCAB Student',
+          role: ChatUserRole.USER,
+        },
+      };
+      sessions.set(input.tokenHash, record);
+      return record;
+    },
+    async findByTokenHash(tokenHash: string): Promise<StoredSessionWithUser | null> {
+      return sessions.get(tokenHash) ?? null;
+    },
+    async revokeByTokenHash(tokenHash: string, revokedAt: Date): Promise<void> {
+      const existing = sessions.get(tokenHash);
+      if (existing && existing.revokedAt === null) {
+        sessions.set(tokenHash, { ...existing, revokedAt });
+      }
+    },
   };
 }
 
@@ -124,6 +163,8 @@ describe('AuthController (e2e)', () => {
       .useValue(fakeProvider)
       .overrideProvider(CONVERSATIONS_REPOSITORY)
       .useValue(fakeRepository)
+      .overrideProvider(SESSION_REPOSITORY)
+      .useValue(createInMemorySessionRepository())
       .overrideProvider(PrismaService)
       .useValue({})
       .overrideProvider(ConfigService)

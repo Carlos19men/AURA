@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, HttpStatus, Query, Req, Res } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Post, Query, Req, Res } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { CookieOptions, Request, Response } from 'express';
 import { EnvKey, NODE_ENV_PRODUCTION } from '../../common/constants/app.constants.js';
@@ -9,14 +9,24 @@ import {
   GOOGLE_CALLBACK_ROUTE,
   GOOGLE_NONCE_COOKIE_NAME,
   GOOGLE_STATE_COOKIE_NAME,
+  LOGOUT_ROUTE,
   OAUTH_COOKIE_MAX_AGE_MS,
   OAUTH_COOKIE_SAME_SITE,
+  SESSION_COOKIE_NAME,
+  SESSION_COOKIE_PATH,
+  SESSION_COOKIE_SAME_SITE,
+  SESSION_LIFETIME_MS,
+  SESSION_ROUTE,
 } from '../auth.constants.js';
 import {
   GoogleAuthCallbackResponse,
   GoogleAuthUseCase,
 } from '../application/google-auth.use-case.js';
+import { SessionUseCase } from '../application/session.use-case.js';
+import type { AuthenticatedUser, SessionSummary } from '../domain/session.types.js';
 import { parseCookieHeader } from './cookie.helper.js';
+import { CurrentUser } from './current-user.decorator.js';
+import { Public } from './public.decorator.js';
 
 interface GoogleCallbackQuery {
   code?: string;
@@ -31,12 +41,14 @@ export class AuthController {
 
   constructor(
     private readonly googleAuthUseCase: GoogleAuthUseCase,
+    private readonly sessionUseCase: SessionUseCase,
     configService: ConfigService,
   ) {
     this.isProduction = configService.get<string>(EnvKey.NODE_ENV) === NODE_ENV_PRODUCTION;
   }
 
   /** Initiates Google sign-in with transient HttpOnly state and nonce cookies. */
+  @Public()
   @Get(GOOGLE_AUTH_ROUTE)
   startGoogleLogin(@Res() response: Response): void {
     const { authorizationUrl, state, nonce } = this.googleAuthUseCase.startLogin();
@@ -47,7 +59,8 @@ export class AuthController {
     response.redirect(HttpStatus.FOUND, authorizationUrl);
   }
 
-  /** Handles the Google OAuth callback, validates claims, and returns the AURA user summary. */
+  /** Handles the Google OAuth callback, validates claims, issues a session cookie, and returns the user summary. */
+  @Public()
   @Get(GOOGLE_CALLBACK_ROUTE)
   @HttpCode(HttpStatus.OK)
   async handleGoogleCallback(
@@ -58,18 +71,69 @@ export class AuthController {
     const cookies = parseCookieHeader(request.headers.cookie);
 
     try {
-      return await this.googleAuthUseCase.handleCallback({
+      const user = await this.googleAuthUseCase.handleCallback({
         code: query.code,
         state: query.state,
         error: query.error,
         cookieState: cookies[GOOGLE_STATE_COOKIE_NAME],
         cookieNonce: cookies[GOOGLE_NONCE_COOKIE_NAME],
       });
+
+      const previousSessionToken = cookies[SESSION_COOKIE_NAME];
+      if (previousSessionToken) {
+        await this.sessionUseCase.revokeSession(previousSessionToken);
+      }
+
+      const issuedSession = await this.sessionUseCase.createSession(user.userId);
+      response.cookie(SESSION_COOKIE_NAME, issuedSession.token, this.buildSessionCookieOptions());
+
+      return user;
     } finally {
       const clearOptions = this.buildClearCookieOptions();
       response.clearCookie(GOOGLE_STATE_COOKIE_NAME, clearOptions);
       response.clearCookie(GOOGLE_NONCE_COOKIE_NAME, clearOptions);
     }
+  }
+
+  /** Returns the public user summary associated with the active session cookie. */
+  @Get(SESSION_ROUTE)
+  getCurrentSession(@CurrentUser() user: AuthenticatedUser): SessionSummary {
+    return {
+      userId: user.userId,
+      email: user.email,
+      displayName: user.displayName,
+    };
+  }
+
+  /** Revokes the current session server-side and clears the session cookie. */
+  @Post(LOGOUT_ROUTE)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async logout(
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<void> {
+    const cookies = parseCookieHeader(request.headers.cookie);
+    await this.sessionUseCase.revokeSession(cookies[SESSION_COOKIE_NAME]);
+    response.clearCookie(SESSION_COOKIE_NAME, this.buildClearSessionCookieOptions());
+  }
+
+  private buildSessionCookieOptions(): CookieOptions {
+    return {
+      httpOnly: true,
+      sameSite: SESSION_COOKIE_SAME_SITE,
+      secure: this.isProduction,
+      path: SESSION_COOKIE_PATH,
+      maxAge: SESSION_LIFETIME_MS,
+    };
+  }
+
+  private buildClearSessionCookieOptions(): CookieOptions {
+    return {
+      httpOnly: true,
+      sameSite: SESSION_COOKIE_SAME_SITE,
+      secure: this.isProduction,
+      path: SESSION_COOKIE_PATH,
+    };
   }
 
   private buildTransientCookieOptions(): CookieOptions {
