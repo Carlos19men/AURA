@@ -5,6 +5,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { validateEnvironment } from './config/env.validation.js';
 import { ConversationsModule } from './conversations/conversations.module.js';
 import { HealthModule } from './health/health.module.js';
+import { PrismaModule } from './prisma/prisma.module.js';
 import { ProvidersModule } from './providers/providers.module.js';
 
 @Module({
@@ -13,6 +14,7 @@ import { ProvidersModule } from './providers/providers.module.js';
       isGlobal: true,
       validate: validateEnvironment,
     }),
+    PrismaModule,
     HealthModule,
     AuthModule,
     ConversationsModule,

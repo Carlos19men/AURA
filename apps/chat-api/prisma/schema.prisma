@@ -1,0 +1,153 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("CHAT_DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+  TOOL
+}
+
+enum AgentRunStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum ConfirmationStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+  EXPIRED
+}
+
+enum DocumentProvider {
+  SYNCACADEMIA
+  STUDY_HUB
+  EXTERNAL
+}
+
+model User {
+  id                 String              @id @default(uuid()) @db.Uuid
+  googleSub          String              @unique @map("google_sub")
+  email              String
+  displayName        String?             @map("display_name")
+  role               UserRole            @default(USER)
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+  sessions           Session[]
+  conversations      Conversation[]
+  documentReferences DocumentReference[]
+  confirmations      Confirmation[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model Conversation {
+  id                 String              @id @default(uuid()) @db.Uuid
+  ownerId            String              @map("owner_id") @db.Uuid
+  title              String?
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+  owner              User                @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  messages           Message[]
+  agentRuns          AgentRun[]
+  documentReferences DocumentReference[]
+
+  @@index([ownerId, updatedAt])
+  @@map("conversations")
+}
+
+model Message {
+  id             String       @id @default(uuid()) @db.Uuid
+  conversationId String       @map("conversation_id") @db.Uuid
+  role           MessageRole
+  content        String
+  sequence       Int
+  createdAt      DateTime     @default(now()) @map("created_at")
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([conversationId, sequence])
+  @@index([conversationId, sequence])
+  @@map("messages")
+}
+
+model AgentRun {
+  id             String         @id @default(uuid()) @db.Uuid
+  conversationId String         @map("conversation_id") @db.Uuid
+  status         AgentRunStatus @default(QUEUED)
+  startedAt      DateTime?      @map("started_at")
+  finishedAt     DateTime?      @map("finished_at")
+  errorCode      String?        @map("error_code")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  conversation   Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  confirmations  Confirmation[]
+
+  @@index([conversationId, status])
+  @@map("agent_runs")
+}
+
+model DocumentReference {
+  id                 String           @id @default(uuid()) @db.Uuid
+  ownerId            String           @map("owner_id") @db.Uuid
+  conversationId     String?          @map("conversation_id") @db.Uuid
+  externalDocumentId String           @map("external_document_id")
+  provider           DocumentProvider
+  purpose            String
+  createdAt          DateTime         @default(now()) @map("created_at")
+  owner              User             @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  conversation       Conversation?    @relation(fields: [conversationId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([ownerId])
+  @@index([conversationId])
+  @@index([provider, externalDocumentId])
+  @@map("document_references")
+}
+
+model Confirmation {
+  id                String             @id @default(uuid()) @db.Uuid
+  userId            String             @map("user_id") @db.Uuid
+  agentRunId        String?            @map("agent_run_id") @db.Uuid
+  operation         String
+  parametersHash    String             @map("parameters_hash")
+  parametersVersion String             @map("parameters_version")
+  status            ConfirmationStatus @default(PENDING)
+  expiresAt         DateTime           @map("expires_at")
+  resolvedAt        DateTime?          @map("resolved_at")
+  createdAt         DateTime           @default(now()) @map("created_at")
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  agentRun          AgentRun?          @relation(fields: [agentRunId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([userId, status])
+  @@index([agentRunId])
+  @@index([expiresAt])
+  @@map("confirmations")
+}

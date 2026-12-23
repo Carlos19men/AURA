@@ -23,6 +23,10 @@ export class EnvironmentVariables {
 
   @IsOptional()
   @IsString()
+  CHAT_DATABASE_URL?: string;
+
+  @IsOptional()
+  @IsString()
   GOOGLE_CLIENT_ID?: string;
 
   @IsOptional()

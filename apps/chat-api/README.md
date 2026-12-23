@@ -6,6 +6,8 @@ Base del servicio de chat de AURA construida con NestJS 12 (ESM).
 
 - Node.js 22 o superior
 - npm (workspaces desde la raíz del monorepo)
+- PostgreSQL (solo para migraciones y pruebas `test:db`; el servicio y `GET /health` arrancan sin
+  base de datos)
 
 ## Instalación
 
@@ -21,9 +23,89 @@ No se requiere ningún archivo `.env` ni credenciales para arrancar en desarroll
 `.env.example` a `.env` si necesitas personalizar alguna variable:
 
 - `PORT`: puerto HTTP (opcional, entero entre `1` y `65535`, por defecto `3001`).
+- `CHAT_DATABASE_URL`: cadena de conexión PostgreSQL exclusiva de `chat-api` (opcional para
+  arranque y `GET /health`, nunca usar `DATABASE_URL` que pertenece a Grupo 1).
 - `GOOGLE_CLIENT_ID`: opcional, sin uso por ahora.
 - `GOOGLE_CLIENT_SECRET`: opcional, sin uso por ahora.
 - `GEMINI_API_KEY`: opcional, sin uso por ahora.
+
+## ORM y persistencia
+
+`chat-api` usa **Prisma 6** (`prisma` y `@prisma/client` `6.19.1`), la misma versión que
+`services/grupo1-api`, por consistencia en el monorepo, tipado estricto y migraciones SQL
+versionadas.
+
+Como el monorepo eleva (`hoist`) `node_modules` en la raíz, el cliente de Prisma de `chat-api` se
+genera en `apps/chat-api/generated/client` (ignorado en `.gitignore`) en lugar de la ruta por
+defecto, evitando sobrescribir el cliente generado por `services/grupo1-api`.
+
+## Configuración de base de datos
+
+La base de datos de chat (`aura_chat`) está separada de la base de datos de plataforma y pertenece
+a un rol propio (`aura_chat`) sin privilegios de superusuario, con `CONNECT` revocado para `PUBLIC`.
+Se otorga `CREATEDB` únicamente para soportar la shadow database de `prisma migrate dev`.
+
+Ejecuta el script idempotente desde la raíz del repositorio en PowerShell pasando la contraseña
+por variable de `psql` (sin guardarla en el repositorio):
+
+```powershell
+Get-Content apps/chat-api/prisma/setup-database.sql | docker compose -f infra/docker/compose.yaml exec -T postgres psql -U aura_platform -d aura_platform -v chat_password="TU_PASSWORD"
+```
+
+## Migraciones
+
+Desde `apps/chat-api` (con `CHAT_DATABASE_URL` configurado en el entorno o en `.env`):
+
+```powershell
+# Generar el cliente en generated/client
+npm run prisma:generate
+
+# Desarrollo: crear o aplicar migraciones
+npm run prisma:migrate:dev
+
+# Despliegue / CI: aplicar migraciones existentes
+npm run prisma:migrate:deploy
+```
+
+Los scripts `build` y `test` ejecutan `prisma generate` automáticamente mediante `prebuild` y
+`pretest`.
+
+## Modelo de datos
+
+Todas las tablas pertenecen exclusivamente a `chat-api` (`aura_chat`):
+
+- **`users`**: identidad interna (`id` UUID), `google_sub` único, `email` informativo (no único ni
+  llave), `display_name`, `role` (`USER` | `ADMIN`) y marcas de tiempo.
+- **`sessions`**: sesiones por usuario con `token_hash` único, `expires_at` y `revoked_at`.
+- **`conversations`**: conversaciones por propietario (`owner_id`) con `title` opcional.
+- **`messages`**: mensajes ordenados por `sequence` único dentro de cada conversación y `role`
+  (`USER` | `ASSISTANT` | `SYSTEM` | `TOOL`).
+- **`agent_runs`**: ejecuciones del agente asociadas a una conversación con estado (`QUEUED`,
+  `RUNNING`, `SUCCEEDED`, `FAILED`, `CANCELLED`), marcas de inicio/fin y `error_code`.
+- **`confirmations`**: confirmaciones de operaciones sensibles con `parameters_hash`,
+  `parameters_version`, estado (`PENDING`, `CONFIRMED`, `REJECTED`, `EXPIRED`), expiración y
+  resolución.
+- **`document_references`**: referencias ligeras a documentos externos (`external_document_id`,
+  `provider`: `SYNCACADEMIA` | `STUDY_HUB` | `EXTERNAL`, `purpose`).
+
+### Datos propios vs. referencias a Grupo 1
+
+- **Propios de `chat-api`**: usuarios de chat, sesiones, conversaciones, mensajes, ejecuciones del
+  agente y confirmaciones.
+- **Referencias externas**: `document_references` guarda únicamente identificadores, proveedor y
+  propósito de documentos gestionados por los servicios de Grupo 1. Nunca almacena el contenido de
+  los documentos ni consulta tablas de Grupo 1.
+
+## Política inicial de retención
+
+> Esta política es **inicial** y todavía **no está automatizada**.
+
+- **`sessions`**: eliminar sesiones expiradas o revocadas después de 30 días.
+- **`confirmations`**: conservar registros resueltos o expirados durante 90 días para auditoría.
+- **`agent_runs`**: conservar historial de ejecuciones durante 180 días.
+- **`conversations`, `messages` y `document_references`**: se conservan mientras la cuenta del
+  usuario esté activa o hasta que el usuario solicite su eliminación (borrado en cascada desde
+  `users`).
 
 ## Ejecución
 
@@ -49,4 +131,7 @@ npm run build
 npm run lint
 npm test
 npm run test:e2e
+
+# Pruebas de persistencia contra PostgreSQL real (requiere CHAT_DATABASE_URL)
+npm run test:db
 ```

@@ -10,6 +10,7 @@ export const MAX_PORT = 65535;
 /** Environment variable names used by the application. */
 export const EnvKey = {
   PORT: 'PORT',
+  CHAT_DATABASE_URL: 'CHAT_DATABASE_URL',
   GOOGLE_CLIENT_ID: 'GOOGLE_CLIENT_ID',
   GOOGLE_CLIENT_SECRET: 'GOOGLE_CLIENT_SECRET',
   GEMINI_API_KEY: 'GEMINI_API_KEY',

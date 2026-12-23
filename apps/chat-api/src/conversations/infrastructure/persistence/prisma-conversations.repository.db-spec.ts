@@ -1,0 +1,166 @@
+import { randomUUID } from 'node:crypto';
+import { EnvKey } from '../../../common/constants/app.constants.js';
+import { PrismaService } from '../../../prisma/prisma.service.js';
+import { ChatMessageRole } from '../../conversations.constants.js';
+import { PrismaConversationsRepository } from './prisma-conversations.repository.js';
+
+if (!process.env[EnvKey.CHAT_DATABASE_URL]) {
+  throw new Error(`${EnvKey.CHAT_DATABASE_URL} must be set to run db-spec tests.`);
+}
+
+describe('PrismaConversationsRepository persistence', () => {
+  let prisma: PrismaService;
+  let repository: PrismaConversationsRepository;
+  let createdUserIds: string[] = [];
+
+  beforeAll(async () => {
+    prisma = new PrismaService();
+    await prisma.$connect();
+    repository = new PrismaConversationsRepository(prisma);
+  });
+
+  afterEach(async () => {
+    if (createdUserIds.length > 0) {
+      await prisma.user.deleteMany({
+        where: { id: { in: createdUserIds } },
+      });
+      createdUserIds = [];
+    }
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  it('should persist ordered messages across a new client instance when owned by the user', async () => {
+    const user = await repository.getOrCreateUserByGoogleSub({
+      googleSub: `google-sub-${randomUUID()}`,
+      email: 'student@example.com',
+      displayName: 'Test Student',
+    });
+    createdUserIds.push(user.id);
+
+    const conversation = await repository.createConversation({
+      ownerId: user.id,
+      title: 'Persistence test',
+    });
+
+    await repository.addMessage({
+      conversationId: conversation.id,
+      ownerId: user.id,
+      role: ChatMessageRole.USER,
+      content: 'First message',
+    });
+    await repository.addMessage({
+      conversationId: conversation.id,
+      ownerId: user.id,
+      role: ChatMessageRole.ASSISTANT,
+      content: 'Second message',
+    });
+
+    const freshPrisma = new PrismaService();
+    await freshPrisma.$connect();
+    const freshRepository = new PrismaConversationsRepository(freshPrisma);
+
+    try {
+      const persisted = await freshRepository.getConversationWithMessages(conversation.id, user.id);
+
+      expect(persisted).not.toBeNull();
+      expect(persisted?.messages.map((message) => message.sequence)).toEqual([1, 2]);
+      expect(persisted?.messages.map((message) => message.content)).toEqual([
+        'First message',
+        'Second message',
+      ]);
+      expect(persisted?.messages.map((message) => message.role)).toEqual([
+        ChatMessageRole.USER,
+        ChatMessageRole.ASSISTANT,
+      ]);
+    } finally {
+      await freshPrisma.$disconnect();
+    }
+  });
+
+  it('should isolate conversations between users when reading or writing messages', async () => {
+    const owner = await repository.getOrCreateUserByGoogleSub({
+      googleSub: `google-sub-${randomUUID()}`,
+      email: 'owner@example.com',
+    });
+    const otherUser = await repository.getOrCreateUserByGoogleSub({
+      googleSub: `google-sub-${randomUUID()}`,
+      email: 'other@example.com',
+    });
+    createdUserIds.push(owner.id, otherUser.id);
+
+    const conversation = await repository.createConversation({
+      ownerId: owner.id,
+      title: 'Private conversation',
+    });
+
+    const unauthorizedRead = await repository.getConversationWithMessages(
+      conversation.id,
+      otherUser.id,
+    );
+    const unauthorizedWrite = await repository.addMessage({
+      conversationId: conversation.id,
+      ownerId: otherUser.id,
+      role: ChatMessageRole.USER,
+      content: 'Unauthorized write',
+    });
+    const otherUserConversations = await repository.listConversationsByOwner(otherUser.id);
+
+    expect(owner.id).not.toBe(otherUser.id);
+    expect(unauthorizedRead).toBeNull();
+    expect(unauthorizedWrite).toBeNull();
+    expect(otherUserConversations).toEqual([]);
+  });
+
+  it('should allow two distinct users to share the same email when googleSub differs', async () => {
+    const sharedEmail = 'shared@example.com';
+
+    const firstUser = await repository.getOrCreateUserByGoogleSub({
+      googleSub: `google-sub-${randomUUID()}`,
+      email: sharedEmail,
+    });
+    const secondUser = await repository.getOrCreateUserByGoogleSub({
+      googleSub: `google-sub-${randomUUID()}`,
+      email: sharedEmail,
+    });
+    createdUserIds.push(firstUser.id, secondUser.id);
+
+    expect(firstUser.id).not.toBe(secondUser.id);
+    expect(firstUser.email).toBe(sharedEmail);
+    expect(secondUser.email).toBe(sharedEmail);
+  });
+
+  it('should assign unique sequential numbers when adding 10 messages concurrently', async () => {
+    const user = await repository.getOrCreateUserByGoogleSub({
+      googleSub: `google-sub-${randomUUID()}`,
+      email: 'concurrent@example.com',
+    });
+    createdUserIds.push(user.id);
+
+    const conversation = await repository.createConversation({
+      ownerId: user.id,
+      title: 'Concurrency test',
+    });
+
+    const totalMessages = 10;
+    const results = await Promise.all(
+      Array.from({ length: totalMessages }, (_, index) =>
+        repository.addMessage({
+          conversationId: conversation.id,
+          ownerId: user.id,
+          role: ChatMessageRole.USER,
+          content: `Concurrent message ${index + 1}`,
+        }),
+      ),
+    );
+
+    expect(results).toHaveLength(totalMessages);
+    expect(results.every((message) => message !== null)).toBe(true);
+
+    const sequences = results.map((message) => message!.sequence).sort((a, b) => a - b);
+
+    expect(sequences).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+});
