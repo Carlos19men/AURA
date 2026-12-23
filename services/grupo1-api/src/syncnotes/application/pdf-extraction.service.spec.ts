@@ -16,6 +16,7 @@ import {
 } from '@prisma/client';
 import { vi } from 'vitest';
 import { PrismaService } from '../infrastructure/prisma.service.js';
+import { ExtractionRepository } from '../infrastructure/persistence/extraction.repository.js';
 import { SyncnotesModule } from '../syncnotes.module.js';
 import { PdfExtractionService } from './pdf-extraction.service.js';
 import {
@@ -432,7 +433,7 @@ describe('PdfExtractionService (SN-07)', () => {
       documentId: 'doc-pdf-valid-01',
     });
     const service = new PdfExtractionService(
-      store.prisma as unknown as PrismaService,
+      new ExtractionRepository(store.prisma as unknown as PrismaService),
     );
 
     const pdfBuffer = buildTestPdf(
@@ -516,7 +517,7 @@ describe('PdfExtractionService (SN-07)', () => {
     const store = createInMemoryExtractionStore();
     const { owner, material } = store.seedPdfMaterial();
     const service = new PdfExtractionService(
-      store.prisma as unknown as PrismaService,
+      new ExtractionRepository(store.prisma as unknown as PrismaService),
     );
 
     const v1 = await service.extractMaterialPdf({
@@ -567,7 +568,7 @@ describe('PdfExtractionService (SN-07)', () => {
     };
 
     const service = new PdfExtractionService(
-      store.prisma as unknown as PrismaService,
+      new ExtractionRepository(store.prisma as unknown as PrismaService),
       readerMock,
     );
 
@@ -595,7 +596,7 @@ describe('PdfExtractionService (SN-07)', () => {
       declaredMetadata: { requiresOcr: true },
     });
     const service = new PdfExtractionService(
-      store.prisma as unknown as PrismaService,
+      new ExtractionRepository(store.prisma as unknown as PrismaService),
     );
 
     const scannedPdf = buildTestPdf([
@@ -631,7 +632,7 @@ describe('PdfExtractionService (SN-07)', () => {
       documentId: 'doc-edge-01',
     });
     const service = new PdfExtractionService(
-      store.prisma as unknown as PrismaService,
+      new ExtractionRepository(store.prisma as unknown as PrismaService),
     );
 
     const blankResult = await service.extractMaterialPdf({
@@ -667,7 +668,7 @@ describe('PdfExtractionService (SN-07)', () => {
     const store = createInMemoryExtractionStore();
     const { owner, material } = store.seedPdfMaterial();
     const service = new PdfExtractionService(
-      store.prisma as unknown as PrismaService,
+      new ExtractionRepository(store.prisma as unknown as PrismaService),
     );
 
     const result = await service.extractMaterialPdf({
@@ -684,7 +685,7 @@ describe('PdfExtractionService (SN-07)', () => {
   it('enforces material validation preconditions (404, 403, revoked, non-PDF XLSX)', async () => {
     const store = createInMemoryExtractionStore();
     const service = new PdfExtractionService(
-      store.prisma as unknown as PrismaService,
+      new ExtractionRepository(store.prisma as unknown as PrismaService),
     );
 
     await expect(

@@ -47,6 +47,7 @@ import { PdfExtractionService } from './application/pdf-extraction.service.js';
 import { XlsxExtractionService } from './application/xlsx-extraction.service.js';
 import { ContentNormalizationService } from './application/content-normalization.service.js';
 import { PrismaService } from './infrastructure/prisma.service.js';
+import { ExtractionRepository } from './infrastructure/persistence/extraction.repository.js';
 import {
   MILLISECONDS_PER_HOUR,
   SYNCNOTES_CLOCK,
@@ -1176,7 +1177,7 @@ describe('SyncNotes SN-17 Domain Event Contract, Privacy, Deduplication & Publis
     };
 
     const pdfService = new PdfExtractionService(
-      pdfPrismaMock as unknown as PrismaService,
+      new ExtractionRepository(pdfPrismaMock as unknown as PrismaService),
       undefined,
       publisher,
       clock,
@@ -1288,7 +1289,7 @@ describe('SyncNotes SN-17 Domain Event Contract, Privacy, Deduplication & Publis
     };
 
     const xlsxService = new XlsxExtractionService(
-      xlsxPrismaMock as unknown as PrismaService,
+      new ExtractionRepository(xlsxPrismaMock as unknown as PrismaService),
       undefined,
       publisher,
       clock,

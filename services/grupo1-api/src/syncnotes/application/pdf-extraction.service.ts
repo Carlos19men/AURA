@@ -6,22 +6,15 @@ import {
   Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import {
-  MaterialStatus,
-  MaterialVersionStatus,
-  OperationStatus,
-  OperationType,
-} from '@prisma/client';
+import { MaterialStatus } from '@prisma/client';
 import {
   SyncnotesCorrelationPrefix,
   SyncnotesErrorCode,
   SyncnotesErrorMessage,
   SyncnotesPipelineStatus,
-  SyncnotesSortOrder,
   UNKNOWN_ERROR_MESSAGE,
 } from '../syncnotes.constants.js';
-import { PrismaService } from '../infrastructure/prisma.service.js';
-import { calculateOperationRetentionUntil } from '../infrastructure/import-worker.service.js';
+import { ExtractionRepository } from '../infrastructure/persistence/extraction.repository.js';
 import { extractPdfContent } from '../domain/pdf-parser.js';
 import { SYNCNOTES_PDF_DOCUMENT_READER } from '../domain/pdf-extraction.types.js';
 import {
@@ -52,7 +45,6 @@ import {
   computeSha256Checksum,
   sanitizeExtractionErrorMessage,
   toBuffer,
-  toInputJson,
 } from './extraction/extraction-common.helpers.js';
 import {
   buildPdfBlocksToPersist,
@@ -70,7 +62,7 @@ export class PdfExtractionService {
   private readonly eventPublisher: SyncnotesDomainEventPublisher;
 
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly extractionRepository: ExtractionRepository,
     @Optional()
     @Inject(SYNCNOTES_PDF_DOCUMENT_READER)
     private readonly documentReader?: PdfDocumentReader,
@@ -107,18 +99,8 @@ export class PdfExtractionService {
   ): Promise<PdfMaterialExtractionResult> {
     const materialId = assertValidMaterialId(input.materialId);
 
-    const material = await this.prisma.studyMaterial.findUnique({
-      where: { id: materialId },
-      include: {
-        owner: { select: { id: true, externalId: true } },
-        sources: { orderBy: { createdAt: SyncnotesSortOrder.ASC }, take: 1 },
-        versions: {
-          orderBy: { versionNumber: SyncnotesSortOrder.DESC },
-          take: 1,
-          select: { versionNumber: true },
-        },
-      },
-    });
+    const material =
+      await this.extractionRepository.findMaterialForExtraction(materialId);
 
     if (!material) {
       throw new NotFoundException({
@@ -146,24 +128,15 @@ export class PdfExtractionService {
     );
     const checksum = computeSha256Checksum(resolvedBinary.buffer);
 
-    const version = await this.prisma.materialVersion.create({
-      data: {
-        materialId: material.id,
-        versionNumber: nextVersionNumber,
-        status: MaterialVersionStatus.PROCESSING,
-        checksum,
-      },
+    const version = await this.extractionRepository.createProcessingVersion({
+      materialId: material.id,
+      versionNumber: nextVersionNumber,
+      checksum,
     });
 
-    const operation = await this.prisma.processingOperation.create({
-      data: {
-        materialId: material.id,
-        versionId: version.id,
-        operationType: OperationType.EXTRACT,
-        status: OperationStatus.PROCESSING,
-        startedAt: new Date(),
-        retentionUntil: calculateOperationRetentionUntil(),
-      },
+    const operation = await this.extractionRepository.createExtractOperation({
+      materialId: material.id,
+      versionId: version.id,
     });
 
     if (!resolvedBinary.buffer) {
@@ -246,34 +219,17 @@ export class PdfExtractionService {
         version.versionNumber,
       );
 
-      const updatedVersion = await this.prisma.materialVersion.update({
-        where: { id: version.id },
-        data: {
-          status: MaterialVersionStatus.READY,
-          blocks: {
-            create: blocksToPersist.map((block) => ({
-              ordinal: block.ordinal,
-              blockType: block.blockType,
-              text: block.text,
-              sourceLocator: toInputJson(block.sourceLocator),
-            })),
-          },
-        },
-        include: {
-          blocks: { orderBy: { ordinal: SyncnotesSortOrder.ASC } },
-        },
-      });
+      const updatedVersion =
+        await this.extractionRepository.markVersionReadyWithBlocks(
+          version.id,
+          blocksToPersist,
+        );
 
       const completedAt = this.clock.now();
-      await this.prisma.processingOperation.update({
-        where: { id: operation.id },
-        data: {
-          status: OperationStatus.SUCCEEDED,
-          completedAt,
-          errorCode: null,
-          errorMessage: null,
-        },
-      });
+      await this.extractionRepository.markOperationSucceeded(
+        operation.id,
+        completedAt,
+      );
 
       await safePublishSyncnotesEvent(
         () =>
@@ -384,19 +340,12 @@ export class PdfExtractionService {
     errorMessage: string,
   ): Promise<void> {
     try {
-      await this.prisma.materialVersion.update({
-        where: { id: versionId },
-        data: { status: MaterialVersionStatus.FAILED },
-      });
-      await this.prisma.processingOperation.update({
-        where: { id: operationId },
-        data: {
-          status: OperationStatus.FAILED,
-          completedAt: new Date(),
-          errorCode,
-          errorMessage,
-        },
-      });
+      await this.extractionRepository.markVersionFailed(versionId);
+      await this.extractionRepository.markOperationFailed(
+        operationId,
+        errorCode,
+        errorMessage,
+      );
     } catch (persistError) {
       const detail =
         persistError instanceof Error

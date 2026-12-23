@@ -8,6 +8,7 @@ import {
   defaultExecuteImportJob,
 } from './infrastructure/import-worker.service.js';
 import { PdfExtractionService } from './application/pdf-extraction.service.js';
+import { ExtractionRepository } from './infrastructure/persistence/extraction.repository.js';
 import { SYNCNOTES_PDF_DOCUMENT_READER } from './domain/pdf-extraction.types.js';
 import { XlsxExtractionService } from './application/xlsx-extraction.service.js';
 import { SYNCNOTES_XLSX_DOCUMENT_READER } from './domain/xlsx-extraction.types.js';
@@ -57,6 +58,7 @@ import {
       provide: SYNCNOTES_PDF_DOCUMENT_READER,
       useValue: undefined,
     },
+    ExtractionRepository,
     PdfExtractionService,
     {
       provide: SYNCNOTES_XLSX_DOCUMENT_READER,

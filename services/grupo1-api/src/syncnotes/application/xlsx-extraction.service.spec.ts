@@ -16,6 +16,7 @@ import {
 } from '@prisma/client';
 import { vi } from 'vitest';
 import { PrismaService } from '../infrastructure/prisma.service.js';
+import { ExtractionRepository } from '../infrastructure/persistence/extraction.repository.js';
 import { SyncnotesModule } from '../syncnotes.module.js';
 import { XlsxExtractionService } from './xlsx-extraction.service.js';
 import {
@@ -465,7 +466,7 @@ describe('XlsxExtractionService (SN-08)', () => {
       title: 'Laboratorio Matrices',
     });
     const service = new XlsxExtractionService(
-      store.prisma as unknown as PrismaService,
+      new ExtractionRepository(store.prisma as unknown as PrismaService),
     );
 
     const workbook = buildTestXlsx({
@@ -592,7 +593,7 @@ describe('XlsxExtractionService (SN-08)', () => {
     const store = createInMemoryXlsxStore();
     const { owner, material } = store.seedXlsxMaterial();
     const service = new XlsxExtractionService(
-      store.prisma as unknown as PrismaService,
+      new ExtractionRepository(store.prisma as unknown as PrismaService),
     );
 
     const v1 = await service.extractMaterialXlsx({
@@ -689,7 +690,7 @@ describe('XlsxExtractionService (SN-08)', () => {
       periodId: 'period-2026-1',
     });
     const service = new XlsxExtractionService(
-      store.prisma as unknown as PrismaService,
+      new ExtractionRepository(store.prisma as unknown as PrismaService),
     );
 
     const macroResult = await service.extractMaterialXlsx({
@@ -783,7 +784,7 @@ describe('XlsxExtractionService (SN-08)', () => {
   it('enforces material preconditions (404, 403, revoked, PDF, legacy .xls metadata, .xlsm/hasMacros, missing subject/period)', async () => {
     const store = createInMemoryXlsxStore();
     const service = new XlsxExtractionService(
-      store.prisma as unknown as PrismaService,
+      new ExtractionRepository(store.prisma as unknown as PrismaService),
     );
 
     await expect(
