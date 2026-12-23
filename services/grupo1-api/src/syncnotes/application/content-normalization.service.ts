@@ -1,6 +1,5 @@
 import {
   ConflictException,
-  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -9,63 +8,41 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
-  ContentBlockType,
   MaterialStatus,
   MaterialVersionStatus,
   OperationStatus,
   OperationType,
-  Prisma,
 } from '@prisma/client';
 import {
-  MAX_HEADER_ID_LENGTH,
-  UUID_V1_TO_V5_PATTERN,
-} from '../../common/constants/http.constants.js';
-import {
-  DEFAULT_XLSX_SHEET_NAME,
-  MAX_ERROR_MESSAGE_LENGTH,
-  NORMALIZATION_IDEMPOTENCY_KEY_PREFIX,
-  PRISMA_UNIQUE_CONSTRAINT_ERROR_CODE,
   SyncnotesCorrelationPrefix,
   SyncnotesErrorCode,
   SyncnotesErrorMessage,
-  SyncnotesFieldBounds,
   SyncnotesFormat,
-  SyncnotesNormalizedKind,
   SyncnotesPipelineStatus,
   SyncnotesSortOrder,
+  UNKNOWN_ERROR_MESSAGE,
 } from '../syncnotes.constants.js';
 import { PrismaService } from '../infrastructure/prisma.service.js';
 import { MaterialAccessService } from './material-access.service.js';
 import { calculateOperationRetentionUntil } from '../infrastructure/import-worker.service.js';
 import {
-  countMeaningfulChars,
   normalizeExtractedBlocks,
   normalizeExtractionOutput,
 } from '../domain/content-normalizer.js';
-import {
-  INSUFFICIENT_CONTENT_ERROR_CODES,
-  NORMALIZATION_SCHEMA_VERSION,
-} from '../domain/content-normalization.types.js';
+import { INSUFFICIENT_CONTENT_ERROR_CODES } from '../domain/content-normalization.types.js';
 import type {
   ContentNormalizationErrorCode,
-  ContentNormalizationStatus,
   GetNormalizedFragmentsInput,
   MaterialNormalizationResult,
   NormalizationOptions,
   NormalizeBlocksInput,
-  NormalizedBlockKind,
   NormalizedFragmentsView,
-  NormalizedPdfSourceLocator,
   NormalizedSourceFormat,
-  NormalizedSourceLocator,
-  NormalizedXlsxSourceLocator,
   NormalizeExtractionResultInput,
   NormalizeMaterialVersionInput,
-  PersistedNormalizedFragment,
   RawContentNormalizationResult,
   SupportedExtractionResult,
 } from '../domain/content-normalization.types.js';
-import type { XlsxFormulaPolicy } from '../domain/xlsx-extraction.types.js';
 import {
   SyncnotesDomainEventPublisherService,
   safePublishSyncnotesEvent,
@@ -80,56 +57,39 @@ import {
   SYSTEM_SYNCNOTES_CLOCK,
   type SyncnotesClock,
 } from '../infrastructure/syncnotes.config.js';
-
-interface LoadedOperationSummary {
-  id: string;
-  materialId: string;
-  versionId: string | null;
-  operationType: OperationType;
-  status: OperationStatus;
-  idempotencyKey: string | null;
-  errorCode: string | null;
-  errorMessage: string | null;
-  createdAt: Date;
-}
-
-interface LoadedVersionSummary {
-  id: string;
-  materialId: string;
-  versionNumber: number;
-  status: MaterialVersionStatus;
-  checksum: string | null;
-  operations: LoadedOperationSummary[];
-}
-
-interface LoadedBlockRow {
-  id: string;
-  versionId: string;
-  ordinal: number;
-  blockType: ContentBlockType;
-  text: string;
-  sourceLocator: Prisma.JsonValue;
-}
-
-interface LoadedMaterialRecord {
-  id: string;
-  ownerId: string;
-  subjectId: string;
-  periodId: string;
-  title: string;
-  status: MaterialStatus;
-  owner: {
-    id: string;
-    externalId: string;
-  };
-  sources: Array<{
-    id: string;
-    reference: string | null;
-    label: string | null;
-    metadata: Prisma.JsonValue | null;
-  }>;
-  versions: LoadedVersionSummary[];
-}
+import {
+  assertMaterialOwnership,
+  assertValidMaterialId,
+  isUuid,
+  toInputJson,
+} from './extraction/extraction-common.helpers.js';
+import type {
+  LoadedMaterialRecord,
+  LoadedVersionSummary,
+} from './normalization/normalization-types.js';
+import {
+  asRecord,
+  assertMaterialMatchesExtraction,
+  buildAutoNormalizationKey,
+  buildNormalizationOptions,
+  findLatestOperationByType,
+  isNormalizeBlocksInput,
+  isUniqueConstraintError,
+  isVersionMarkedNormalized,
+  resolveExtractionSourceVersion,
+  resolveMaterialSourceFormat,
+  resolveTargetNormalizedVersion,
+  resolveVersionFormat,
+  sanitizeNormalizationErrorMessage,
+  validateOptionalIdempotencyKey,
+} from './normalization/normalization-validation.helpers.js';
+import {
+  buildExistingNormalizationResult,
+  buildFailedNormalizationResult,
+  enrichNormalizedFragments,
+  hydratePersistedFragment,
+  mapPersistedNormalizedFragments,
+} from './normalization/normalization-mapping.helpers.js';
 
 @Injectable()
 export class ContentNormalizationService {
@@ -190,10 +150,6 @@ export class ContentNormalizationService {
     );
 
     const resolvedSource = await this.resolveSourceVersion(material, input);
-
-    // If the caller targeted an already-normalized version (or the material
-    // only has a normalized version and forceNewVersion is not set), return it
-    // directly without creating duplicates.
     if (resolvedSource.alreadyNormalized) {
       return this.buildResultFromExistingNormalizedVersion({
         material,
@@ -228,20 +184,11 @@ export class ContentNormalizationService {
       input.options?.documentId !== undefined
         ? input.options.documentId
         : (material.sources[0]?.reference?.trim() ?? null);
-    const declaredLanguage = extractDeclaredLanguage(
-      material.sources[0]?.metadata,
-    );
-
-    const normalizationOptions: NormalizationOptions = {
-      ...input.options,
+    const normalizationOptions = buildNormalizationOptions(
+      material,
+      input.options,
       documentId,
-      subjectId: input.options?.subjectId ?? material.subjectId,
-      periodId: input.options?.periodId ?? material.periodId,
-      defaultLanguage:
-        input.options?.defaultLanguage !== undefined
-          ? input.options.defaultLanguage
-          : declaredLanguage,
-    };
+    );
 
     let rawNorm: RawContentNormalizationResult;
     if (sourceVersion.status === MaterialVersionStatus.FAILED) {
@@ -309,41 +256,10 @@ export class ContentNormalizationService {
     );
 
     const extraction = input.extractionResult;
-    if (
-      'materialId' in extraction &&
-      typeof extraction.materialId === 'string' &&
-      extraction.materialId !== material.id
-    ) {
-      throw new UnprocessableEntityException({
-        code: SyncnotesErrorCode.MATERIAL_MISMATCH,
-        message: SyncnotesErrorMessage.MATERIAL_MISMATCH,
-      });
-    }
+    assertMaterialMatchesExtraction(extraction, material.id);
 
-    const sourceVersionId =
-      input.sourceVersionId ??
-      ('versionId' in extraction ? extraction.versionId : null);
-    const sourceVersionNumber =
-      input.sourceVersionNumber ??
-      ('versionNumber' in extraction ? extraction.versionNumber : null);
-
-    if (sourceVersionId !== null) {
-      if (!isUuid(sourceVersionId)) {
-        throw new NotFoundException({
-          code: SyncnotesErrorCode.SOURCE_VERSION_NOT_FOUND,
-          message: SyncnotesErrorMessage.SOURCE_VERSION_NOT_FOUND,
-        });
-      }
-      const matched = material.versions.find(
-        (version) => version.id === sourceVersionId,
-      );
-      if (!matched) {
-        throw new NotFoundException({
-          code: SyncnotesErrorCode.SOURCE_VERSION_NOT_FOUND,
-          message: SyncnotesErrorMessage.SOURCE_VERSION_WRONG_MATERIAL,
-        });
-      }
-    }
+    const { sourceVersionId, sourceVersionNumber } =
+      resolveExtractionSourceVersion(material, input);
 
     const documentId =
       input.options?.documentId !== undefined
@@ -351,20 +267,11 @@ export class ContentNormalizationService {
         : 'documentId' in extraction && typeof extraction.documentId === 'string'
           ? extraction.documentId
           : (material.sources[0]?.reference?.trim() ?? null);
-    const declaredLanguage = extractDeclaredLanguage(
-      material.sources[0]?.metadata,
-    );
-
-    const normalizationOptions: NormalizationOptions = {
-      ...input.options,
+    const normalizationOptions = buildNormalizationOptions(
+      material,
+      input.options,
       documentId,
-      subjectId: input.options?.subjectId ?? material.subjectId,
-      periodId: input.options?.periodId ?? material.periodId,
-      defaultLanguage:
-        input.options?.defaultLanguage !== undefined
-          ? input.options.defaultLanguage
-          : declaredLanguage,
-    };
+    );
 
     const rawNorm = normalizeExtractionOutput(extraction, normalizationOptions);
 
@@ -397,30 +304,7 @@ export class ContentNormalizationService {
       },
     );
 
-    const material = (await this.prisma.studyMaterial.findUnique({
-      where: { id: authorized.material.id },
-      include: {
-        owner: {
-          select: {
-            id: true,
-            externalId: true,
-          },
-        },
-        sources: {
-          orderBy: { createdAt: 'asc' },
-          take: 1,
-        },
-        versions: {
-          orderBy: { versionNumber: 'desc' },
-          include: {
-            operations: {
-              orderBy: { createdAt: 'desc' },
-            },
-          },
-        },
-      },
-    })) as LoadedMaterialRecord | null;
-
+    const material = await this.findMaterialAggregate(authorized.material.id);
     if (!material) {
       throw new NotFoundException({
         code: SyncnotesErrorCode.MATERIAL_NOT_FOUND,
@@ -428,47 +312,7 @@ export class ContentNormalizationService {
       });
     }
 
-    let targetVersion: LoadedVersionSummary | undefined;
-
-    if (input.versionId !== undefined) {
-      const normalizedVersionId = input.versionId.trim();
-      if (!isUuid(normalizedVersionId)) {
-        throw new NotFoundException({
-          code: SyncnotesErrorCode.NORMALIZED_VERSION_NOT_FOUND,
-          message: SyncnotesErrorMessage.NORMALIZED_VERSION_NOT_FOUND,
-        });
-      }
-      targetVersion = material.versions.find(
-        (version) => version.id === normalizedVersionId,
-      );
-    } else if (input.versionNumber !== undefined) {
-      if (
-        !Number.isInteger(input.versionNumber) ||
-        input.versionNumber <= 0
-      ) {
-        throw new NotFoundException({
-          code: SyncnotesErrorCode.NORMALIZED_VERSION_NOT_FOUND,
-          message: SyncnotesErrorMessage.NORMALIZED_VERSION_NOT_FOUND,
-        });
-      }
-      targetVersion = material.versions.find(
-        (version) => version.versionNumber === input.versionNumber,
-      );
-    } else {
-      targetVersion = material.versions.find(
-        (version) =>
-          version.status === MaterialVersionStatus.READY &&
-          isVersionMarkedNormalized(version),
-      );
-    }
-
-    if (!targetVersion) {
-      throw new NotFoundException({
-        code: SyncnotesErrorCode.NORMALIZED_VERSION_NOT_FOUND,
-        message: SyncnotesErrorMessage.NO_NORMALIZED_VERSION_FOR_MATERIAL,
-      });
-    }
-
+    const targetVersion = resolveTargetNormalizedVersion(material, input);
     const blocks = await this.prisma.contentBlock.findMany({
       where: { versionId: targetVersion.id },
       orderBy: { ordinal: SyncnotesSortOrder.ASC },
@@ -528,117 +372,33 @@ export class ContentNormalizationService {
     const effectiveIdempotencyKey =
       explicitIdempotencyKey ?? (forceNewVersion ? null : autoIdempotencyKey);
 
-    // 1. Check explicit idempotency key first (deduplicate or reject conflict).
     if (explicitIdempotencyKey !== null) {
-      const existingByKey = await this.prisma.processingOperation.findUnique({
-        where: { idempotencyKey: explicitIdempotencyKey },
-      });
-
-      if (existingByKey) {
-        const existingVersion =
-          existingByKey.versionId !== null
-            ? material.versions.find((v) => v.id === existingByKey.versionId)
-            : undefined;
-
-        const samePayload =
-          existingByKey.materialId === material.id &&
-          existingByKey.operationType === OperationType.NORMALIZE &&
-          existingVersion !== undefined &&
-          existingVersion.checksum === rawNorm.normalizationChecksum;
-
-        if (!samePayload) {
-          throw new ConflictException({
-            code: SyncnotesErrorCode.NORMALIZATION_IDEMPOTENCY_CONFLICT,
-            message: SyncnotesErrorMessage.NORMALIZATION_IDEMPOTENCY_CONFLICT,
-          });
-        }
-
-        return this.buildResultFromExistingNormalizedVersion({
-          material,
-          version: existingVersion,
-          existingOperation: existingByKey,
-          deduplicated: true,
-          fallbackFormat: rawNorm.format,
-          fallbackSourceVersionId: sourceVersionId,
-          fallbackSourceVersionNumber: sourceVersionNumber,
-          fallbackWarnings: rawNorm.warnings,
-          fallbackDocumentLanguage: rawNorm.documentLanguage,
-          fallbackSourceBlockCount: rawNorm.sourceBlockCount,
-        });
-      }
-    }
-
-    // 2. Check existing normalized version by deterministic checksum to avoid
-    // duplicate normalization of identical extracted content.
-    if (!forceNewVersion) {
-      const expectedVersionStatus: MaterialVersionStatus =
-        rawNorm.status === SyncnotesPipelineStatus.NORMALIZED
-          ? MaterialVersionStatus.READY
-          : MaterialVersionStatus.FAILED;
-
-      const existingNormalized = material.versions.find(
-        (version) =>
-          version.checksum === rawNorm.normalizationChecksum &&
-          version.status === expectedVersionStatus &&
-          isVersionMarkedNormalized(version),
+      const existing = await this.tryDeduplicateByExplicitKey(
+        material,
+        rawNorm,
+        explicitIdempotencyKey,
+        sourceVersionId,
+        sourceVersionNumber,
       );
-
-      if (existingNormalized) {
-        return this.buildResultFromExistingNormalizedVersion({
-          material,
-          version: existingNormalized,
-          deduplicated: true,
-          fallbackFormat: rawNorm.format,
-          fallbackSourceVersionId: sourceVersionId,
-          fallbackSourceVersionNumber: sourceVersionNumber,
-          fallbackWarnings: rawNorm.warnings,
-          fallbackDocumentLanguage: rawNorm.documentLanguage,
-          fallbackSourceBlockCount: rawNorm.sourceBlockCount,
-        });
-      }
-
-      if (effectiveIdempotencyKey !== null) {
-        const existingAutoOp = await this.prisma.processingOperation.findUnique(
-          {
-            where: { idempotencyKey: effectiveIdempotencyKey },
-          },
-        );
-        if (
-          existingAutoOp &&
-          existingAutoOp.materialId === material.id &&
-          existingAutoOp.versionId !== null
-        ) {
-          const existingVersion = await this.prisma.materialVersion.findUnique({
-            where: { id: existingAutoOp.versionId },
-            include: {
-              operations: {
-                orderBy: { createdAt: 'desc' },
-              },
-            },
-          });
-          if (existingVersion) {
-            return this.buildResultFromExistingNormalizedVersion({
-              material,
-              version: existingVersion,
-              existingOperation: existingAutoOp,
-              deduplicated: true,
-              fallbackFormat: rawNorm.format,
-              fallbackSourceVersionId: sourceVersionId,
-              fallbackSourceVersionNumber: sourceVersionNumber,
-              fallbackWarnings: rawNorm.warnings,
-              fallbackDocumentLanguage: rawNorm.documentLanguage,
-              fallbackSourceBlockCount: rawNorm.sourceBlockCount,
-            });
-          }
-        }
+      if (existing) {
+        return existing;
       }
     }
 
-    // 3. Create a brand new MaterialVersion (never overwriting previous ones)
-    // and linked NORMALIZE ProcessingOperation.
-    const nextVersionNumber = (material.versions[0]?.versionNumber ?? 0) + 1;
-    const retentionUntil = calculateOperationRetentionUntil();
+    if (!forceNewVersion) {
+      const existing = await this.tryDeduplicateByChecksumOrKey(
+        material,
+        rawNorm,
+        effectiveIdempotencyKey,
+        sourceVersionId,
+        sourceVersionNumber,
+      );
+      if (existing) {
+        return existing;
+      }
+    }
 
+    const nextVersionNumber = (material.versions[0]?.versionNumber ?? 0) + 1;
     const newVersion = await this.prisma.materialVersion.create({
       data: {
         materialId: material.id,
@@ -648,77 +408,26 @@ export class ContentNormalizationService {
       },
     });
 
-    let operation: {
-      id: string;
-      status: OperationStatus;
-    };
-
-    try {
-      operation = await this.prisma.processingOperation.create({
-        data: {
-          materialId: material.id,
-          versionId: newVersion.id,
-          operationType: OperationType.NORMALIZE,
-          status: OperationStatus.PROCESSING,
-          idempotencyKey: effectiveIdempotencyKey,
-          startedAt: new Date(),
-          retentionUntil,
-        },
-      });
-    } catch (createOpError) {
-      if (
-        isUniqueConstraintError(createOpError) &&
-        effectiveIdempotencyKey !== null
-      ) {
-        // Concurrent normalization won the unique idempotency key race; clean up
-        // the empty PROCESSING version and return the winning result.
-        await this.safeDeleteEmptyVersion(newVersion.id);
-        const winningOp = await this.prisma.processingOperation.findUnique({
-          where: { idempotencyKey: effectiveIdempotencyKey },
-        });
-        if (winningOp && winningOp.versionId) {
-          const winningVersion = await this.prisma.materialVersion.findUnique({
-            where: { id: winningOp.versionId },
-            include: { operations: { orderBy: { createdAt: 'desc' } } },
-          });
-          if (
-            winningVersion &&
-            winningOp.materialId === material.id &&
-            winningVersion.checksum === rawNorm.normalizationChecksum
-          ) {
-            return this.buildResultFromExistingNormalizedVersion({
-              material,
-              version: winningVersion,
-              existingOperation: winningOp,
-              deduplicated: true,
-              fallbackFormat: rawNorm.format,
-              fallbackSourceVersionId: sourceVersionId,
-              fallbackSourceVersionNumber: sourceVersionNumber,
-              fallbackWarnings: rawNorm.warnings,
-              fallbackDocumentLanguage: rawNorm.documentLanguage,
-              fallbackSourceBlockCount: rawNorm.sourceBlockCount,
-            });
-          }
-        }
-        throw new ConflictException({
-          code: SyncnotesErrorCode.NORMALIZATION_IDEMPOTENCY_CONFLICT,
-          message: SyncnotesErrorMessage.NORMALIZATION_IDEMPOTENCY_CONFLICT,
-        });
-      }
-
-      await this.safeDeleteEmptyVersion(newVersion.id);
-      throw createOpError;
+    const createdOpOrResult = await this.createNormalizeOperationOrDeduplicate({
+      material,
+      newVersionId: newVersion.id,
+      effectiveIdempotencyKey,
+      rawNorm,
+      sourceVersionId,
+      sourceVersionNumber,
+    });
+    if ('deduplicated' in createdOpOrResult) {
+      return createdOpOrResult;
     }
+    const operation = createdOpOrResult;
 
-    // 4. Traceable insufficient content or upstream failure: persist FAILED
-    // version (0 blocks) and FAILED NORMALIZE operation.
     if (rawNorm.status !== SyncnotesPipelineStatus.NORMALIZED) {
       const errorCode: ContentNormalizationErrorCode =
         rawNorm.error?.code ??
         (rawNorm.status === SyncnotesPipelineStatus.INSUFFICIENT_CONTENT
           ? SyncnotesErrorCode.NORMALIZATION_INSUFFICIENT_CONTENT
           : SyncnotesErrorCode.NORMALIZATION_FAILED);
-      const errorMessage = sanitizeErrorMessage(
+      const errorMessage = sanitizeNormalizationErrorMessage(
         rawNorm.error?.message ?? SyncnotesErrorMessage.NORMALIZATION_FAILED,
       );
 
@@ -730,59 +439,256 @@ export class ContentNormalizationService {
         false,
       );
 
-      return {
+      return buildFailedNormalizationResult({
         status: rawNorm.status,
-        deduplicated: false,
-        format: rawNorm.format,
-        materialId: material.id,
-        subjectId: material.subjectId,
-        periodId: material.periodId,
+        material,
+        rawNorm,
         versionId: newVersion.id,
         versionNumber: newVersion.versionNumber,
-        versionStatus: MaterialVersionStatus.FAILED,
         sourceVersionId,
         sourceVersionNumber,
         operationId: operation.id,
-        operationStatus: OperationStatus.FAILED,
         documentId,
-        checksum: rawNorm.normalizationChecksum,
-        documentLanguage: rawNorm.documentLanguage,
-        fragments: [],
+        errorCode,
+        errorMessage,
         normalizedCharCount: rawNorm.normalizedCharCount,
-        sourceBlockCount: rawNorm.sourceBlockCount,
-        fragmentCount: 0,
         requiresReview: rawNorm.requiresReview,
-        warnings: rawNorm.warnings,
-        error: {
-          code: errorCode,
-          message: errorMessage,
-        },
-      };
+      });
     }
 
-    // 5. Persist normalized fragments linked to materialId, newVersion.id,
-    // versionNumber, and sourceVersionId/sourceVersionNumber.
+    return this.persistNormalizedFragments({
+      material,
+      rawNorm,
+      newVersionId: newVersion.id,
+      newVersionNumber: newVersion.versionNumber,
+      operationId: operation.id,
+      sourceVersionId,
+      sourceVersionNumber,
+      documentId,
+      explicitIdempotencyKey,
+      correlationId,
+    });
+  }
+
+  private async tryDeduplicateByExplicitKey(
+    material: LoadedMaterialRecord,
+    rawNorm: RawContentNormalizationResult,
+    explicitIdempotencyKey: string,
+    sourceVersionId: string | null,
+    sourceVersionNumber: number | null,
+  ): Promise<MaterialNormalizationResult | null> {
+    const existingByKey = await this.prisma.processingOperation.findUnique({
+      where: { idempotencyKey: explicitIdempotencyKey },
+    });
+    if (!existingByKey) {
+      return null;
+    }
+
+    const existingVersion =
+      existingByKey.versionId !== null
+        ? material.versions.find((v) => v.id === existingByKey.versionId)
+        : undefined;
+
+    const samePayload =
+      existingByKey.materialId === material.id &&
+      existingByKey.operationType === OperationType.NORMALIZE &&
+      existingVersion !== undefined &&
+      existingVersion.checksum === rawNorm.normalizationChecksum;
+
+    if (!samePayload) {
+      throw new ConflictException({
+        code: SyncnotesErrorCode.NORMALIZATION_IDEMPOTENCY_CONFLICT,
+        message: SyncnotesErrorMessage.NORMALIZATION_IDEMPOTENCY_CONFLICT,
+      });
+    }
+
+    return this.buildResultFromExistingNormalizedVersion({
+      material,
+      version: existingVersion,
+      existingOperation: existingByKey,
+      deduplicated: true,
+      fallbackFormat: rawNorm.format,
+      fallbackSourceVersionId: sourceVersionId,
+      fallbackSourceVersionNumber: sourceVersionNumber,
+      fallbackWarnings: rawNorm.warnings,
+      fallbackDocumentLanguage: rawNorm.documentLanguage,
+      fallbackSourceBlockCount: rawNorm.sourceBlockCount,
+    });
+  }
+
+  private async tryDeduplicateByChecksumOrKey(
+    material: LoadedMaterialRecord,
+    rawNorm: RawContentNormalizationResult,
+    effectiveIdempotencyKey: string | null,
+    sourceVersionId: string | null,
+    sourceVersionNumber: number | null,
+  ): Promise<MaterialNormalizationResult | null> {
+    const expectedVersionStatus: MaterialVersionStatus =
+      rawNorm.status === SyncnotesPipelineStatus.NORMALIZED
+        ? MaterialVersionStatus.READY
+        : MaterialVersionStatus.FAILED;
+
+    const existingNormalized = material.versions.find(
+      (version) =>
+        version.checksum === rawNorm.normalizationChecksum &&
+        version.status === expectedVersionStatus &&
+        isVersionMarkedNormalized(version),
+    );
+    if (existingNormalized) {
+      return this.buildResultFromExistingNormalizedVersion({
+        material,
+        version: existingNormalized,
+        deduplicated: true,
+        fallbackFormat: rawNorm.format,
+        fallbackSourceVersionId: sourceVersionId,
+        fallbackSourceVersionNumber: sourceVersionNumber,
+        fallbackWarnings: rawNorm.warnings,
+        fallbackDocumentLanguage: rawNorm.documentLanguage,
+        fallbackSourceBlockCount: rawNorm.sourceBlockCount,
+      });
+    }
+
+    if (effectiveIdempotencyKey === null) {
+      return null;
+    }
+
+    const existingAutoOp = await this.prisma.processingOperation.findUnique({
+      where: { idempotencyKey: effectiveIdempotencyKey },
+    });
+    if (
+      !existingAutoOp ||
+      existingAutoOp.materialId !== material.id ||
+      existingAutoOp.versionId === null
+    ) {
+      return null;
+    }
+
+    const existingVersion = await this.prisma.materialVersion.findUnique({
+      where: { id: existingAutoOp.versionId },
+      include: { operations: { orderBy: { createdAt: SyncnotesSortOrder.DESC } } },
+    });
+    if (!existingVersion) {
+      return null;
+    }
+
+    return this.buildResultFromExistingNormalizedVersion({
+      material,
+      version: existingVersion,
+      existingOperation: existingAutoOp,
+      deduplicated: true,
+      fallbackFormat: rawNorm.format,
+      fallbackSourceVersionId: sourceVersionId,
+      fallbackSourceVersionNumber: sourceVersionNumber,
+      fallbackWarnings: rawNorm.warnings,
+      fallbackDocumentLanguage: rawNorm.documentLanguage,
+      fallbackSourceBlockCount: rawNorm.sourceBlockCount,
+    });
+  }
+
+  private async createNormalizeOperationOrDeduplicate(params: {
+    material: LoadedMaterialRecord;
+    newVersionId: string;
+    effectiveIdempotencyKey: string | null;
+    rawNorm: RawContentNormalizationResult;
+    sourceVersionId: string | null;
+    sourceVersionNumber: number | null;
+  }): Promise<{ id: string; status: OperationStatus } | MaterialNormalizationResult> {
+    const retentionUntil = calculateOperationRetentionUntil();
     try {
-      const enrichedFragments = rawNorm.fragments.map((fragment) => {
-        const enrichedLocator: NormalizedSourceLocator = {
-          ...fragment.sourceLocator,
-          materialId: material.id,
-          versionId: newVersion.id,
-          versionNumber: newVersion.versionNumber,
-          sourceVersionId,
-          sourceVersionNumber,
-          subjectId: material.subjectId,
-          periodId: material.periodId,
-          documentId: fragment.sourceLocator.documentId ?? documentId,
-        };
-        return {
-          ...fragment,
-          sourceLocator: enrichedLocator,
-        };
+      return await this.prisma.processingOperation.create({
+        data: {
+          materialId: params.material.id,
+          versionId: params.newVersionId,
+          operationType: OperationType.NORMALIZE,
+          status: OperationStatus.PROCESSING,
+          idempotencyKey: params.effectiveIdempotencyKey,
+          startedAt: new Date(),
+          retentionUntil,
+        },
+      });
+    } catch (createOpError) {
+      await this.safeDeleteEmptyVersion(params.newVersionId);
+      if (
+        !isUniqueConstraintError(createOpError) ||
+        params.effectiveIdempotencyKey === null
+      ) {
+        throw createOpError;
+      }
+
+      const winningOp = await this.prisma.processingOperation.findUnique({
+        where: { idempotencyKey: params.effectiveIdempotencyKey },
+      });
+      if (winningOp && winningOp.versionId) {
+        const winningVersion = await this.prisma.materialVersion.findUnique({
+          where: { id: winningOp.versionId },
+          include: {
+            operations: { orderBy: { createdAt: SyncnotesSortOrder.DESC } },
+          },
+        });
+        if (
+          winningVersion &&
+          winningOp.materialId === params.material.id &&
+          winningVersion.checksum === params.rawNorm.normalizationChecksum
+        ) {
+          return this.buildResultFromExistingNormalizedVersion({
+            material: params.material,
+            version: winningVersion,
+            existingOperation: winningOp,
+            deduplicated: true,
+            fallbackFormat: params.rawNorm.format,
+            fallbackSourceVersionId: params.sourceVersionId,
+            fallbackSourceVersionNumber: params.sourceVersionNumber,
+            fallbackWarnings: params.rawNorm.warnings,
+            fallbackDocumentLanguage: params.rawNorm.documentLanguage,
+            fallbackSourceBlockCount: params.rawNorm.sourceBlockCount,
+          });
+        }
+      }
+
+      throw new ConflictException({
+        code: SyncnotesErrorCode.NORMALIZATION_IDEMPOTENCY_CONFLICT,
+        message: SyncnotesErrorMessage.NORMALIZATION_IDEMPOTENCY_CONFLICT,
+      });
+    }
+  }
+
+  private async persistNormalizedFragments(params: {
+    material: LoadedMaterialRecord;
+    rawNorm: RawContentNormalizationResult;
+    newVersionId: string;
+    newVersionNumber: number;
+    operationId: string;
+    sourceVersionId: string | null;
+    sourceVersionNumber: number | null;
+    documentId: string | null;
+    explicitIdempotencyKey: string | null;
+    correlationId?: string;
+  }): Promise<MaterialNormalizationResult> {
+    const {
+      material,
+      rawNorm,
+      newVersionId,
+      newVersionNumber,
+      operationId,
+      sourceVersionId,
+      sourceVersionNumber,
+      documentId,
+      explicitIdempotencyKey,
+      correlationId,
+    } = params;
+
+    try {
+      const enrichedFragments = enrichNormalizedFragments(rawNorm.fragments, {
+        material,
+        versionId: newVersionId,
+        versionNumber: newVersionNumber,
+        sourceVersionId,
+        sourceVersionNumber,
+        documentId,
       });
 
       const updatedVersion = await this.prisma.materialVersion.update({
-        where: { id: newVersion.id },
+        where: { id: newVersionId },
         data: {
           status: MaterialVersionStatus.READY,
           blocks: {
@@ -803,7 +709,7 @@ export class ContentNormalizationService {
 
       const completedAt = this.clock.now();
       await this.prisma.processingOperation.update({
-        where: { id: operation.id },
+        where: { id: operationId },
         data: {
           status: OperationStatus.SUCCEEDED,
           completedAt,
@@ -818,10 +724,10 @@ export class ContentNormalizationService {
             materialId: material.id,
             resourceVersion: updatedVersion.versionNumber,
             ownerId: material.ownerId,
-            operationId: operation.id,
+            operationId,
             correlationId: resolveSyncnotesCorrelationId(
               correlationId,
-              `${SyncnotesCorrelationPrefix.DEFAULT}${operation.id}`,
+              `${SyncnotesCorrelationPrefix.DEFAULT}${operationId}`,
             ),
             occurredAt: completedAt,
           }),
@@ -829,26 +735,16 @@ export class ContentNormalizationService {
         `content normalization completion for material ${material.id} v${updatedVersion.versionNumber}`,
       );
 
-      const persistedFragments: PersistedNormalizedFragment[] =
-        updatedVersion.blocks.map((persisted, index) => {
-          const enriched = enrichedFragments[index]!;
-          return {
-            id: persisted.id,
-            materialId: material.id,
-            versionId: persisted.versionId,
-            versionNumber: updatedVersion.versionNumber,
-            sourceVersionId,
-            sourceVersionNumber,
-            ordinal: persisted.ordinal,
-            blockType: persisted.blockType,
-            kind: enriched.kind,
-            text: persisted.text,
-            language: enriched.language,
-            level: enriched.level,
-            locator: enriched.locator,
-            sourceLocator: enriched.sourceLocator,
-          };
-        });
+      const persistedFragments = mapPersistedNormalizedFragments(
+        updatedVersion.blocks,
+        enrichedFragments,
+        {
+          materialId: material.id,
+          versionNumber: updatedVersion.versionNumber,
+          sourceVersionId,
+          sourceVersionNumber,
+        },
+      );
 
       return {
         status: SyncnotesPipelineStatus.NORMALIZED,
@@ -862,7 +758,7 @@ export class ContentNormalizationService {
         versionStatus: MaterialVersionStatus.READY,
         sourceVersionId,
         sourceVersionNumber,
-        operationId: operation.id,
+        operationId,
         operationStatus: OperationStatus.SUCCEEDED,
         documentId,
         checksum: rawNorm.normalizationChecksum,
@@ -876,48 +772,53 @@ export class ContentNormalizationService {
         error: null,
       };
     } catch (persistError) {
-      const errorMessage = sanitizeErrorMessage(
+      const errorMessage = sanitizeNormalizationErrorMessage(
         persistError instanceof Error && persistError.message.trim().length > 0
           ? persistError.message
           : SyncnotesErrorMessage.NORMALIZATION_PERSIST_FAILED,
       );
       await this.markNormalizationFailed(
-        newVersion.id,
-        operation.id,
+        newVersionId,
+        operationId,
         SyncnotesErrorCode.NORMALIZATION_FAILED,
         errorMessage,
         explicitIdempotencyKey === null,
       );
 
-      return {
+      return buildFailedNormalizationResult({
         status: SyncnotesPipelineStatus.FAILED,
-        deduplicated: false,
-        format: rawNorm.format,
-        materialId: material.id,
-        subjectId: material.subjectId,
-        periodId: material.periodId,
-        versionId: newVersion.id,
-        versionNumber: newVersion.versionNumber,
-        versionStatus: MaterialVersionStatus.FAILED,
+        material,
+        rawNorm,
+        versionId: newVersionId,
+        versionNumber: newVersionNumber,
         sourceVersionId,
         sourceVersionNumber,
-        operationId: operation.id,
-        operationStatus: OperationStatus.FAILED,
+        operationId,
         documentId,
-        checksum: rawNorm.normalizationChecksum,
-        documentLanguage: rawNorm.documentLanguage,
-        fragments: [],
+        errorCode: SyncnotesErrorCode.NORMALIZATION_FAILED,
+        errorMessage,
         normalizedCharCount: 0,
-        sourceBlockCount: rawNorm.sourceBlockCount,
-        fragmentCount: 0,
         requiresReview: false,
-        warnings: rawNorm.warnings,
-        error: {
-          code: SyncnotesErrorCode.NORMALIZATION_FAILED,
-          message: errorMessage,
-        },
-      };
+      });
     }
+  }
+
+  private async findMaterialAggregate(
+    materialId: string,
+  ): Promise<LoadedMaterialRecord | null> {
+    return (await this.prisma.studyMaterial.findUnique({
+      where: { id: materialId },
+      include: {
+        owner: { select: { id: true, externalId: true } },
+        sources: { orderBy: { createdAt: SyncnotesSortOrder.ASC }, take: 1 },
+        versions: {
+          orderBy: { versionNumber: SyncnotesSortOrder.DESC },
+          include: {
+            operations: { orderBy: { createdAt: SyncnotesSortOrder.DESC } },
+          },
+        },
+      },
+    })) as LoadedMaterialRecord | null;
   }
 
   private async loadValidatedMaterial(
@@ -925,59 +826,17 @@ export class ContentNormalizationService {
     ownerId: string | undefined,
     requireActive: boolean,
   ): Promise<LoadedMaterialRecord> {
-    const materialId = materialIdRaw?.trim();
-    if (!materialId || !isUuid(materialId)) {
+    const materialId = assertValidMaterialId(materialIdRaw);
+    const material = await this.findMaterialAggregate(materialId);
+
+    if (!material) {
       throw new NotFoundException({
         code: SyncnotesErrorCode.MATERIAL_NOT_FOUND,
         message: SyncnotesErrorMessage.MATERIAL_NOT_FOUND,
       });
     }
 
-    const material = (await this.prisma.studyMaterial.findUnique({
-      where: { id: materialId },
-      include: {
-        owner: {
-          select: {
-            id: true,
-            externalId: true,
-          },
-        },
-        sources: {
-          orderBy: { createdAt: 'asc' },
-          take: 1,
-        },
-        versions: {
-          orderBy: { versionNumber: 'desc' },
-          include: {
-            operations: {
-              orderBy: { createdAt: 'desc' },
-            },
-          },
-        },
-      },
-    })) as LoadedMaterialRecord | null;
-
-    if (!material) {
-      throw new NotFoundException({
-        code: 'MATERIAL_NOT_FOUND',
-        message: 'Study material was not found',
-      });
-    }
-
-    if (ownerId !== undefined) {
-      const normalizedOwner = ownerId.trim();
-      const matchesOwner =
-        normalizedOwner.length > 0 &&
-        (material.owner.id === normalizedOwner ||
-          material.owner.externalId === normalizedOwner);
-
-      if (!matchesOwner) {
-        throw new ForbiddenException({
-          code: SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
-          message: SyncnotesErrorMessage.MATERIAL_NOT_OWNED,
-        });
-      }
-    }
+    assertMaterialOwnership(material.owner, ownerId);
 
     if (requireActive && material.status !== MaterialStatus.ACTIVE) {
       throw new UnprocessableEntityException({
@@ -1037,15 +896,12 @@ export class ContentNormalizationService {
       return { version: matched, alreadyNormalized };
     }
 
-    // Default: pick the latest non-normalized extraction version.
     for (const version of material.versions) {
       if (!(await this.isVersionNormalized(version))) {
         return { version, alreadyNormalized: false };
       }
     }
 
-    // If only normalized versions exist and caller did not request forceNewVersion,
-    // return the latest normalized version as deduplicated.
     if (!input.forceNewVersion && material.versions.length > 0) {
       return { version: material.versions[0]!, alreadyNormalized: true };
     }
@@ -1062,20 +918,19 @@ export class ContentNormalizationService {
     if (isVersionMarkedNormalized(version)) {
       return true;
     }
-    if (version.status !== 'READY') {
+    if (version.status !== MaterialVersionStatus.READY) {
       return false;
     }
     const sampleBlocks = await this.prisma.contentBlock.findMany({
       where: { versionId: version.id },
-      orderBy: { ordinal: 'asc' },
+      orderBy: { ordinal: SyncnotesSortOrder.ASC },
       take: 1,
     });
     const first = sampleBlocks[0];
     if (!first) {
       return false;
     }
-    const locator = asRecord(first.sourceLocator);
-    return locator.normalized === true;
+    return asRecord(first.sourceLocator).normalized === true;
   }
 
   private async buildResultFromExistingNormalizedVersion(params: {
@@ -1095,104 +950,11 @@ export class ContentNormalizationService {
     fallbackDocumentLanguage?: string | null;
     fallbackSourceBlockCount?: number;
   }): Promise<MaterialNormalizationResult> {
-    const { material, version } = params;
     const blocks = await this.prisma.contentBlock.findMany({
-      where: { versionId: version.id },
-      orderBy: { ordinal: 'asc' },
+      where: { versionId: params.version.id },
+      orderBy: { ordinal: SyncnotesSortOrder.ASC },
     });
-
-    const format =
-      resolveVersionFormat(blocks, material.sources[0]) ??
-      params.fallbackFormat ??
-      SyncnotesFormat.PDF;
-    const fragments = blocks.map((block) =>
-      hydratePersistedFragment(block, material, version.versionNumber, format),
-    );
-
-    const normalizeOp =
-      params.existingOperation ??
-      findLatestOperationByType(version.operations, OperationType.NORMALIZE);
-
-    const errorCode =
-      (normalizeOp?.errorCode as ContentNormalizationErrorCode | null) ?? null;
-    const errorMessage = normalizeOp?.errorMessage ?? null;
-
-    let status: ContentNormalizationStatus;
-    let requiresReview = false;
-    if (version.status === MaterialVersionStatus.READY) {
-      status = SyncnotesPipelineStatus.NORMALIZED;
-    } else if (
-      errorCode !== null &&
-      INSUFFICIENT_CONTENT_ERROR_CODES.has(errorCode)
-    ) {
-      status = SyncnotesPipelineStatus.INSUFFICIENT_CONTENT;
-      requiresReview = true;
-    } else {
-      status = SyncnotesPipelineStatus.FAILED;
-    }
-
-    const firstLocator = fragments[0]?.sourceLocator;
-    const sourceVersionId =
-      firstLocator?.sourceVersionId ?? params.fallbackSourceVersionId ?? null;
-    const sourceVersionNumber =
-      firstLocator?.sourceVersionNumber ??
-      params.fallbackSourceVersionNumber ??
-      null;
-    const documentId =
-      firstLocator?.documentId ?? material.sources[0]?.reference?.trim() ?? null;
-    const documentLanguage =
-      params.fallbackDocumentLanguage ??
-      fragments.find(
-        (fragment) =>
-          (fragment.kind === 'paragraph' || fragment.kind === 'heading') &&
-          fragment.language !== null,
-      )?.language ??
-      null;
-    const normalizedCharCount = countMeaningfulChars(
-      fragments.map((fragment) => fragment.text).join(' '),
-    );
-
-    const distinctSourceBlocks = new Set(
-      fragments.map((fragment) => fragment.sourceLocator.sourceBlockOrdinal),
-    ).size;
-
-    return {
-      status,
-      deduplicated: params.deduplicated,
-      format,
-      materialId: material.id,
-      subjectId: material.subjectId,
-      periodId: material.periodId,
-      versionId: version.id,
-      versionNumber: version.versionNumber,
-      versionStatus: version.status,
-      sourceVersionId,
-      sourceVersionNumber,
-      operationId: normalizeOp?.id ?? version.id,
-      operationStatus:
-        normalizeOp?.status ??
-        (version.status === MaterialVersionStatus.READY
-          ? OperationStatus.SUCCEEDED
-          : OperationStatus.FAILED),
-      documentId,
-      checksum: version.checksum ?? '',
-      documentLanguage,
-      fragments,
-      normalizedCharCount,
-      sourceBlockCount:
-        params.fallbackSourceBlockCount ?? distinctSourceBlocks,
-      fragmentCount: fragments.length,
-      requiresReview,
-      warnings: params.fallbackWarnings ?? [],
-      error:
-        status === SyncnotesPipelineStatus.NORMALIZED
-          ? null
-          : {
-              code: errorCode ?? SyncnotesErrorCode.NORMALIZATION_FAILED,
-              message:
-                errorMessage ?? SyncnotesErrorMessage.NORMALIZATION_FAILED,
-            },
-    };
+    return buildExistingNormalizationResult({ ...params, blocks });
   }
 
   private async markNormalizationFailed(
@@ -1220,7 +982,9 @@ export class ContentNormalizationService {
     } catch (persistError) {
       this.logger.error(
         `Failed to persist FAILED normalization state for operation ${operationId}: ${
-          persistError instanceof Error ? persistError.message : 'unknown error'
+          persistError instanceof Error
+            ? persistError.message
+            : UNKNOWN_ERROR_MESSAGE
         }`,
       );
     }
@@ -1235,349 +999,4 @@ export class ContentNormalizationService {
       // Best-effort cleanup after concurrent race
     }
   }
-}
-
-function hydratePersistedFragment(
-  block: LoadedBlockRow,
-  material: LoadedMaterialRecord,
-  versionNumber: number,
-  fallbackFormat: NormalizedSourceFormat,
-): PersistedNormalizedFragment {
-  const raw = asRecord(block.sourceLocator);
-  const format: NormalizedSourceFormat =
-    raw.format === 'xlsx' || raw.format === 'pdf' ? raw.format : fallbackFormat;
-
-  const kind = resolveKindFromPersisted(raw.kind, block.blockType);
-  const language =
-    typeof raw.language === 'string' && raw.language.trim().length > 0
-      ? raw.language.trim()
-      : null;
-  const level =
-    kind === SyncnotesNormalizedKind.HEADING &&
-    typeof raw.level === 'number' &&
-    Number.isInteger(raw.level) &&
-    raw.level >= SyncnotesFieldBounds.MIN_HEADING_LEVEL &&
-    raw.level <= SyncnotesFieldBounds.MAX_HEADING_LEVEL
-      ? raw.level
-      : null;
-
-  const sourceVersionId =
-    typeof raw.sourceVersionId === 'string' ? raw.sourceVersionId : null;
-  const sourceVersionNumber =
-    typeof raw.sourceVersionNumber === 'number' &&
-    Number.isInteger(raw.sourceVersionNumber)
-      ? raw.sourceVersionNumber
-      : null;
-  const sourceBlockOrdinal =
-    typeof raw.sourceBlockOrdinal === 'number' &&
-    Number.isInteger(raw.sourceBlockOrdinal)
-      ? raw.sourceBlockOrdinal
-      : block.ordinal;
-  const sourceBlockId =
-    typeof raw.sourceBlockId === 'string' ? raw.sourceBlockId : null;
-  const fragmentIndex =
-    typeof raw.fragmentIndex === 'number' && Number.isInteger(raw.fragmentIndex)
-      ? raw.fragmentIndex
-      : 1;
-  const fragmentCount =
-    typeof raw.fragmentCount === 'number' && Number.isInteger(raw.fragmentCount)
-      ? raw.fragmentCount
-      : 1;
-  const documentId =
-    typeof raw.documentId === 'string'
-      ? raw.documentId
-      : (material.sources[0]?.reference?.trim() ?? null);
-
-  let sourceLocator: NormalizedSourceLocator;
-
-  if (format === 'pdf') {
-    const page =
-      typeof raw.page === 'number' && Number.isInteger(raw.page) ? raw.page : 1;
-    const pageCount =
-      typeof raw.pageCount === 'number' && Number.isInteger(raw.pageCount)
-        ? raw.pageCount
-        : null;
-    const blockIndexOnPage =
-      typeof raw.blockIndexOnPage === 'number' &&
-      Number.isInteger(raw.blockIndexOnPage)
-        ? raw.blockIndexOnPage
-        : block.ordinal + 1;
-    const localizer =
-      typeof raw.localizer === 'string' && raw.localizer.trim().length > 0
-        ? raw.localizer.trim()
-        : `page:${page}#block:${blockIndexOnPage}`;
-    const locator =
-      typeof raw.locator === 'string' && raw.locator.trim().length > 0
-        ? raw.locator.trim()
-        : `page ${page}, block ${blockIndexOnPage}`;
-
-    const pdfLocator: NormalizedPdfSourceLocator = {
-      normalized: true,
-      schemaVersion: NORMALIZATION_SCHEMA_VERSION,
-      format: 'pdf',
-      page,
-      pageCount,
-      blockIndexOnPage,
-      heading: typeof raw.heading === 'string' ? raw.heading : null,
-      kind,
-      language,
-      level,
-      localizer,
-      locator,
-      sourceBlockOrdinal,
-      ...(sourceBlockId ? { sourceBlockId } : {}),
-      fragmentIndex,
-      fragmentCount,
-      documentId,
-      materialId: material.id,
-      versionId: block.versionId,
-      versionNumber,
-      sourceVersionId,
-      sourceVersionNumber,
-      subjectId: material.subjectId,
-      periodId: material.periodId,
-    };
-    sourceLocator = pdfLocator;
-  } else {
-    const sheetName =
-      typeof raw.sheetName === 'string' && raw.sheetName.trim().length > 0
-        ? raw.sheetName.trim()
-        : DEFAULT_XLSX_SHEET_NAME;
-    const cell = typeof raw.cell === 'string' ? raw.cell : null;
-    const range = typeof raw.range === 'string' ? raw.range : cell;
-    const sheetRange =
-      typeof raw.sheetRange === 'string' ? raw.sheetRange : null;
-    const localizer =
-      typeof raw.localizer === 'string' && raw.localizer.trim().length > 0
-        ? raw.localizer.trim()
-        : sheetRange
-          ? `sheet:${sheetRange}`
-          : `sheet:${sheetName}`;
-    const locator =
-      typeof raw.locator === 'string' && raw.locator.trim().length > 0
-        ? raw.locator.trim()
-        : `sheet "${sheetName}"`;
-
-    const xlsxLocator: NormalizedXlsxSourceLocator = {
-      normalized: true,
-      schemaVersion: NORMALIZATION_SCHEMA_VERSION,
-      format: 'xlsx',
-      sheetName,
-      sheetIndex: typeof raw.sheetIndex === 'number' ? raw.sheetIndex : null,
-      sheetCount: typeof raw.sheetCount === 'number' ? raw.sheetCount : null,
-      row: typeof raw.row === 'number' ? raw.row : null,
-      rowStart: typeof raw.rowStart === 'number' ? raw.rowStart : null,
-      rowEnd: typeof raw.rowEnd === 'number' ? raw.rowEnd : null,
-      columnStart: typeof raw.columnStart === 'string' ? raw.columnStart : null,
-      columnEnd: typeof raw.columnEnd === 'string' ? raw.columnEnd : null,
-      cell,
-      cells: Array.isArray(raw.cells)
-        ? raw.cells.filter((entry): entry is string => typeof entry === 'string')
-        : [],
-      range,
-      sheetRange,
-      kind,
-      language,
-      level,
-      localizer,
-      locator,
-      sourceBlockOrdinal,
-      ...(sourceBlockId ? { sourceBlockId } : {}),
-      fragmentIndex,
-      fragmentCount,
-      ...(raw.formulaPolicy === 'stored_value_no_recalculation'
-        ? { formulaPolicy: raw.formulaPolicy as XlsxFormulaPolicy }
-        : {}),
-      ...(typeof raw.hasCachedValue === 'boolean'
-        ? { hasCachedValue: raw.hasCachedValue }
-        : {}),
-      ...(raw.recalculated === false ? { recalculated: false as const } : {}),
-      ...(typeof raw.flaggedFormula === 'boolean'
-        ? { flaggedFormula: raw.flaggedFormula }
-        : {}),
-      documentId,
-      materialId: material.id,
-      versionId: block.versionId,
-      versionNumber,
-      sourceVersionId,
-      sourceVersionNumber,
-      subjectId: material.subjectId,
-      periodId: material.periodId,
-    };
-    sourceLocator = xlsxLocator;
-  }
-
-  return {
-    id: block.id,
-    materialId: material.id,
-    versionId: block.versionId,
-    versionNumber,
-    sourceVersionId,
-    sourceVersionNumber,
-    ordinal: block.ordinal,
-    blockType: block.blockType,
-    kind,
-    text: block.text,
-    language,
-    level,
-    locator: sourceLocator.localizer,
-    sourceLocator,
-  };
-}
-
-function resolveKindFromPersisted(
-  rawKind: unknown,
-  blockType: ContentBlockType,
-): NormalizedBlockKind {
-  if (
-    rawKind === SyncnotesNormalizedKind.HEADING ||
-    rawKind === SyncnotesNormalizedKind.PARAGRAPH ||
-    rawKind === SyncnotesNormalizedKind.CODE ||
-    rawKind === SyncnotesNormalizedKind.MATH ||
-    rawKind === SyncnotesNormalizedKind.TABLE
-  ) {
-    return rawKind;
-  }
-  switch (blockType) {
-    case ContentBlockType.CODE:
-      return SyncnotesNormalizedKind.CODE;
-    case ContentBlockType.FORMULA:
-      return SyncnotesNormalizedKind.MATH;
-    case ContentBlockType.TABLE:
-      return SyncnotesNormalizedKind.TABLE;
-    default:
-      return SyncnotesNormalizedKind.PARAGRAPH;
-  }
-}
-
-function isVersionMarkedNormalized(version: LoadedVersionSummary): boolean {
-  return version.operations.some(
-    (op) => op.operationType === OperationType.NORMALIZE,
-  );
-}
-
-function findLatestOperationByType(
-  operations: LoadedOperationSummary[],
-  type: OperationType,
-): LoadedOperationSummary | undefined {
-  return operations.find((op) => op.operationType === type);
-}
-
-function resolveVersionFormat(
-  blocks: LoadedBlockRow[],
-  source: LoadedMaterialRecord['sources'][number] | undefined,
-): NormalizedSourceFormat | null {
-  for (const block of blocks) {
-    const locator = asRecord(block.sourceLocator);
-    if (locator.format === 'pdf' || locator.format === 'xlsx') {
-      return locator.format;
-    }
-    if (typeof locator.sheetName === 'string') {
-      return 'xlsx';
-    }
-    if (typeof locator.page === 'number') {
-      return 'pdf';
-    }
-  }
-  return resolveMaterialSourceFormat(source);
-}
-
-function resolveMaterialSourceFormat(
-  source: LoadedMaterialRecord['sources'][number] | undefined,
-): NormalizedSourceFormat | null {
-  if (!source) {
-    return null;
-  }
-  const metadata = asRecord(source.metadata);
-  if (typeof metadata.format === 'string') {
-    const lowered = metadata.format.trim().toLowerCase();
-    if (lowered === 'pdf' || lowered === 'xlsx') {
-      return lowered;
-    }
-  }
-  if (typeof source.label === 'string') {
-    const lowered = source.label.trim().toLowerCase();
-    if (lowered === 'pdf' || lowered === 'xlsx') {
-      return lowered;
-    }
-  }
-  return null;
-}
-
-function extractDeclaredLanguage(metadata: Prisma.JsonValue | null): string | null {
-  const meta = asRecord(metadata);
-  const declared = asRecord(meta.declaredMetadata);
-  const rawLang =
-    typeof declared.language === 'string'
-      ? declared.language
-      : typeof meta.language === 'string'
-        ? meta.language
-        : null;
-  if (!rawLang || rawLang.trim().length === 0) {
-    return null;
-  }
-  return rawLang.trim().toLowerCase();
-}
-
-function validateOptionalIdempotencyKey(raw?: string): string | null {
-  if (raw === undefined) {
-    return null;
-  }
-  const trimmed = raw.trim();
-  if (trimmed.length === 0 || trimmed.length > MAX_HEADER_ID_LENGTH) {
-    throw new UnprocessableEntityException({
-      code: SyncnotesErrorCode.INVALID_IDEMPOTENCY_KEY,
-      message: SyncnotesErrorMessage.INVALID_IDEMPOTENCY_KEY,
-    });
-  }
-  return trimmed;
-}
-
-function buildAutoNormalizationKey(
-  materialId: string,
-  normalizationChecksum: string,
-): string {
-  return `${NORMALIZATION_IDEMPOTENCY_KEY_PREFIX}${materialId}:${normalizationChecksum}`;
-}
-
-function isNormalizeBlocksInput(
-  input: SupportedExtractionResult | NormalizeBlocksInput,
-): input is NormalizeBlocksInput {
-  return (
-    'format' in input &&
-    (input.format === SyncnotesFormat.PDF ||
-      input.format === SyncnotesFormat.XLSX)
-  );
-}
-
-function isUniqueConstraintError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: unknown }).code === PRISMA_UNIQUE_CONSTRAINT_ERROR_CODE
-  );
-}
-
-function isUuid(value: string): boolean {
-  return UUID_V1_TO_V5_PATTERN.test(value);
-}
-
-function sanitizeErrorMessage(message: string): string {
-  const normalized = message.trim();
-  if (normalized.length === 0) {
-    return SyncnotesErrorMessage.NORMALIZATION_DEFAULT_FAILED;
-  }
-  return normalized.slice(0, MAX_ERROR_MESSAGE_LENGTH);
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
-  return {};
-}
-
-function toInputJson(value: NormalizedSourceLocator): Prisma.InputJsonValue {
-  return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 }
