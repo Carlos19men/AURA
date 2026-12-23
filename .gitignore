@@ -44,6 +44,7 @@ docs/politicas/*
 !docs/BACKLOG_SYNCACADEMIA_LINEAR_V0_1.md
 !docs/BACKLOG_SYNCNOTES_LINEAR_V0_1.md
 !docs/PLAN_BACKLOG_CHAT_G1_MVP_COMPLETO.md
+!docs/COBERTURA_COMPUTACION_EN_LA_NUBE.md
 .grapify/*
 
 # Flujo personal de implementación con OpenCode
