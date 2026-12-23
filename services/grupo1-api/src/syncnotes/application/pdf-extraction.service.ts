@@ -1,6 +1,4 @@
-import { createHash } from 'node:crypto';
 import {
-  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -13,21 +11,16 @@ import {
   MaterialVersionStatus,
   OperationStatus,
   OperationType,
-  Prisma,
 } from '@prisma/client';
-import { UUID_V1_TO_V5_PATTERN } from '../../common/constants/http.constants.js';
 import {
-  MAX_ERROR_MESSAGE_LENGTH,
   SyncnotesCorrelationPrefix,
   SyncnotesErrorCode,
   SyncnotesErrorMessage,
-  SyncnotesExtension,
-  SyncnotesFormat,
   SyncnotesPipelineStatus,
   SyncnotesSortOrder,
+  UNKNOWN_ERROR_MESSAGE,
 } from '../syncnotes.constants.js';
 import { PrismaService } from '../infrastructure/prisma.service.js';
-import { PDF_MEDIA_TYPE } from '../domain/import-validation.js';
 import { calculateOperationRetentionUntil } from '../infrastructure/import-worker.service.js';
 import { extractPdfContent } from '../domain/pdf-parser.js';
 import { SYNCNOTES_PDF_DOCUMENT_READER } from '../domain/pdf-extraction.types.js';
@@ -46,16 +39,29 @@ import {
   type SyncnotesClock,
 } from '../infrastructure/syncnotes.config.js';
 import type {
-  ExtractedPdfPage,
   ExtractMaterialPdfInput,
   PdfDocumentReader,
   PdfExtractionErrorCode,
   PdfExtractionOptions,
   PdfMaterialExtractionResult,
-  PdfSourceLocator,
-  PersistedPdfBlock,
   RawPdfExtractionResult,
 } from '../domain/pdf-extraction.types.js';
+import {
+  assertMaterialOwnership,
+  assertValidMaterialId,
+  computeSha256Checksum,
+  sanitizeExtractionErrorMessage,
+  toBuffer,
+  toInputJson,
+} from './extraction/extraction-common.helpers.js';
+import {
+  buildPdfBlocksToPersist,
+  buildPdfFailureResult,
+  buildPdfSuccessResult,
+  enrichPdfPages,
+  mapPersistedPdfBlocks,
+  validatePersistedPdfSource,
+} from './extraction/pdf-extraction.helpers.js';
 
 @Injectable()
 export class PdfExtractionService {
@@ -99,27 +105,13 @@ export class PdfExtractionService {
   async extractMaterialPdf(
     input: ExtractMaterialPdfInput,
   ): Promise<PdfMaterialExtractionResult> {
-    const materialId = input.materialId?.trim();
-    if (!materialId || !isUuid(materialId)) {
-      throw new NotFoundException({
-        code: SyncnotesErrorCode.MATERIAL_NOT_FOUND,
-        message: SyncnotesErrorMessage.MATERIAL_NOT_FOUND,
-      });
-    }
+    const materialId = assertValidMaterialId(input.materialId);
 
     const material = await this.prisma.studyMaterial.findUnique({
       where: { id: materialId },
       include: {
-        owner: {
-          select: {
-            id: true,
-            externalId: true,
-          },
-        },
-        sources: {
-          orderBy: { createdAt: SyncnotesSortOrder.ASC },
-          take: 1,
-        },
+        owner: { select: { id: true, externalId: true } },
+        sources: { orderBy: { createdAt: SyncnotesSortOrder.ASC }, take: 1 },
         versions: {
           orderBy: { versionNumber: SyncnotesSortOrder.DESC },
           take: 1,
@@ -135,20 +127,7 @@ export class PdfExtractionService {
       });
     }
 
-    if (input.ownerId !== undefined) {
-      const normalizedOwner = input.ownerId.trim();
-      const matchesOwner =
-        normalizedOwner.length > 0 &&
-        (material.owner.id === normalizedOwner ||
-          material.owner.externalId === normalizedOwner);
-
-      if (!matchesOwner) {
-        throw new ForbiddenException({
-          code: SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
-          message: SyncnotesErrorMessage.MATERIAL_NOT_OWNED,
-        });
-      }
-    }
+    assertMaterialOwnership(material.owner, input.ownerId);
 
     if (material.status !== MaterialStatus.ACTIVE) {
       throw new UnprocessableEntityException({
@@ -159,19 +138,14 @@ export class PdfExtractionService {
 
     const validatedSource = validatePersistedPdfSource(material.sources[0]);
     const nextVersionNumber = (material.versions[0]?.versionNumber ?? 0) + 1;
-
     const resolvedBinary = await this.resolvePdfBinary(
       input,
       material.id,
       material.ownerId,
       validatedSource.documentId,
     );
+    const checksum = computeSha256Checksum(resolvedBinary.buffer);
 
-    const checksum = resolvedBinary.buffer
-      ? createHash('sha256').update(resolvedBinary.buffer).digest('hex')
-      : null;
-
-    const retentionUntil = calculateOperationRetentionUntil();
     const version = await this.prisma.materialVersion.create({
       data: {
         materialId: material.id,
@@ -188,16 +162,17 @@ export class PdfExtractionService {
         operationType: OperationType.EXTRACT,
         status: OperationStatus.PROCESSING,
         startedAt: new Date(),
-        retentionUntil,
+        retentionUntil: calculateOperationRetentionUntil(),
       },
     });
 
     if (!resolvedBinary.buffer) {
       const errorCode: PdfExtractionErrorCode =
         SyncnotesErrorCode.PDF_DOCUMENT_UNAVAILABLE;
-      const errorMessage = sanitizeErrorMessage(
+      const errorMessage = sanitizeExtractionErrorMessage(
         resolvedBinary.unavailableReason ??
           SyncnotesErrorMessage.PDF_BINARY_UNAVAILABLE,
+        SyncnotesErrorMessage.PDF_EXTRACTION_FAILED,
       );
       await this.markExtractionFailed(
         version.id,
@@ -206,31 +181,18 @@ export class PdfExtractionService {
         errorMessage,
       );
 
-      return {
+      return buildPdfFailureResult({
         status: SyncnotesPipelineStatus.FAILED,
         materialId: material.id,
         versionId: version.id,
         versionNumber: version.versionNumber,
-        versionStatus: MaterialVersionStatus.FAILED,
         operationId: operation.id,
-        operationStatus: OperationStatus.FAILED,
         documentId: validatedSource.documentId,
         checksum: null,
         title: material.title,
-        pageCount: 0,
-        pages: [],
-        blocks: [],
-        pagesWithoutText: [],
-        extractedCharCount: 0,
-        ocrMarked: false,
-        ocrRequired: false,
-        requiresReview: false,
-        warnings: [],
-        error: {
-          code: errorCode,
-          message: errorMessage,
-        },
-      };
+        errorCode,
+        errorMessage,
+      });
     }
 
     try {
@@ -246,11 +208,11 @@ export class PdfExtractionService {
       if (rawResult.status !== SyncnotesPipelineStatus.EXTRACTED) {
         const errorCode: PdfExtractionErrorCode =
           rawResult.error?.code ?? SyncnotesErrorCode.PDF_EXTRACTION_FAILED;
-        const errorMessage = sanitizeErrorMessage(
+        const errorMessage = sanitizeExtractionErrorMessage(
           rawResult.error?.message ??
             SyncnotesErrorMessage.PDF_EXTRACTION_FAILED,
+          SyncnotesErrorMessage.PDF_EXTRACTION_FAILED,
         );
-
         await this.markExtractionFailed(
           version.id,
           operation.id,
@@ -258,58 +220,31 @@ export class PdfExtractionService {
           errorMessage,
         );
 
-        return {
+        return buildPdfFailureResult({
           status: rawResult.status,
           materialId: material.id,
           versionId: version.id,
           versionNumber: version.versionNumber,
-          versionStatus: MaterialVersionStatus.FAILED,
           operationId: operation.id,
-          operationStatus: OperationStatus.FAILED,
           documentId: validatedSource.documentId,
           checksum,
           title: rawResult.title,
-          pageCount: rawResult.pageCount,
-          pages: rawResult.pages,
-          blocks: [],
-          pagesWithoutText: rawResult.pagesWithoutText,
-          extractedCharCount: rawResult.extractedCharCount,
-          ocrMarked: rawResult.ocrMarked,
-          ocrRequired: rawResult.ocrRequired,
-          requiresReview: rawResult.requiresReview,
-          warnings: rawResult.warnings,
-          error: {
-            code: errorCode,
-            message: errorMessage,
-          },
-        };
+          errorCode,
+          errorMessage,
+          raw: rawResult,
+        });
       }
 
-      const enrichedPages: ExtractedPdfPage[] = rawResult.pages.map((page) => ({
-        ...page,
-        blocks: page.blocks.map((block) => ({
-          ...block,
-          sourceLocator: {
-            ...block.sourceLocator,
-            materialId: material.id,
-            versionNumber: version.versionNumber,
-          },
-        })),
-      }));
-
-      const blocksToPersist = rawResult.blocks.map((block, ordinal) => {
-        const sourceLocator: PdfSourceLocator = {
-          ...block.sourceLocator,
-          materialId: material.id,
-          versionNumber: version.versionNumber,
-        };
-        return {
-          ordinal,
-          blockType: block.blockType,
-          text: block.text,
-          sourceLocator,
-        };
-      });
+      const enrichedPages = enrichPdfPages(
+        rawResult.pages,
+        material.id,
+        version.versionNumber,
+      );
+      const blocksToPersist = buildPdfBlocksToPersist(
+        rawResult.blocks,
+        material.id,
+        version.versionNumber,
+      );
 
       const updatedVersion = await this.prisma.materialVersion.update({
         where: { id: version.id },
@@ -325,9 +260,7 @@ export class PdfExtractionService {
           },
         },
         include: {
-          blocks: {
-            orderBy: { ordinal: SyncnotesSortOrder.ASC },
-          },
+          blocks: { orderBy: { ordinal: SyncnotesSortOrder.ASC } },
         },
       });
 
@@ -359,44 +292,23 @@ export class PdfExtractionService {
         `PDF extraction completion for material ${material.id} v${updatedVersion.versionNumber}`,
       );
 
-      const persistedBlocks: PersistedPdfBlock[] = updatedVersion.blocks.map(
-        (persisted, index) => ({
-          id: persisted.id,
-          versionId: persisted.versionId,
-          ordinal: persisted.ordinal,
-          blockType: persisted.blockType,
-          text: persisted.text,
-          sourceLocator: blocksToPersist[index]!.sourceLocator,
-        }),
-      );
-
-      return {
-        status: SyncnotesPipelineStatus.EXTRACTED,
+      return buildPdfSuccessResult({
         materialId: material.id,
         versionId: updatedVersion.id,
         versionNumber: updatedVersion.versionNumber,
-        versionStatus: MaterialVersionStatus.READY,
         operationId: operation.id,
-        operationStatus: OperationStatus.SUCCEEDED,
         documentId: validatedSource.documentId,
         checksum,
-        title: rawResult.title,
-        pageCount: rawResult.pageCount,
+        rawResult,
         pages: enrichedPages,
-        blocks: persistedBlocks,
-        pagesWithoutText: rawResult.pagesWithoutText,
-        extractedCharCount: rawResult.extractedCharCount,
-        ocrMarked: rawResult.ocrMarked,
-        ocrRequired: rawResult.ocrRequired,
-        requiresReview: rawResult.requiresReview,
-        warnings: rawResult.warnings,
-        error: null,
-      };
+        blocks: mapPersistedPdfBlocks(updatedVersion.blocks, blocksToPersist),
+      });
     } catch (error) {
-      const errorMessage = sanitizeErrorMessage(
+      const errorMessage = sanitizeExtractionErrorMessage(
         error instanceof Error && error.message.trim().length > 0
           ? error.message
           : SyncnotesErrorMessage.PDF_PERSIST_FAILED,
+        SyncnotesErrorMessage.PDF_EXTRACTION_FAILED,
       );
       await this.markExtractionFailed(
         version.id,
@@ -405,31 +317,18 @@ export class PdfExtractionService {
         errorMessage,
       );
 
-      return {
+      return buildPdfFailureResult({
         status: SyncnotesPipelineStatus.FAILED,
         materialId: material.id,
         versionId: version.id,
         versionNumber: version.versionNumber,
-        versionStatus: MaterialVersionStatus.FAILED,
         operationId: operation.id,
-        operationStatus: OperationStatus.FAILED,
         documentId: validatedSource.documentId,
         checksum,
         title: material.title,
-        pageCount: 0,
-        pages: [],
-        blocks: [],
-        pagesWithoutText: [],
-        extractedCharCount: 0,
-        ocrMarked: false,
-        ocrRequired: false,
-        requiresReview: false,
-        warnings: [],
-        error: {
-          code: SyncnotesErrorCode.PDF_EXTRACTION_FAILED,
-          message: errorMessage,
-        },
-      };
+        errorCode: SyncnotesErrorCode.PDF_EXTRACTION_FAILED,
+        errorMessage,
+      });
     }
   }
 
@@ -445,9 +344,7 @@ export class PdfExtractionService {
   }> {
     if (input.content !== undefined) {
       return {
-        buffer: Buffer.isBuffer(input.content)
-          ? input.content
-          : Buffer.from(input.content),
+        buffer: toBuffer(input.content),
         requiresOcr: input.requiresOcr,
       };
     }
@@ -466,9 +363,7 @@ export class PdfExtractionService {
         materialId,
       });
       return {
-        buffer: Buffer.isBuffer(loaded.content)
-          ? loaded.content
-          : Buffer.from(loaded.content),
+        buffer: toBuffer(loaded.content),
         requiresOcr: loaded.requiresOcr,
       };
     } catch (error) {
@@ -503,116 +398,13 @@ export class PdfExtractionService {
         },
       });
     } catch (persistError) {
+      const detail =
+        persistError instanceof Error
+          ? persistError.message
+          : UNKNOWN_ERROR_MESSAGE;
       this.logger.error(
-        `Failed to persist FAILED PDF extraction state for operation ${operationId}: ${
-          persistError instanceof Error ? persistError.message : 'unknown error'
-        }`,
+        `Failed to persist FAILED PDF extraction state for operation ${operationId}: ${detail}`,
       );
     }
   }
-}
-
-interface ValidatedPersistedPdfSource {
-  documentId: string;
-  declaredMetadata: Record<string, unknown> | null;
-}
-
-function validatePersistedPdfSource(
-  source:
-    | {
-        reference: string | null;
-        label: string | null;
-        metadata: Prisma.JsonValue | null;
-      }
-    | undefined,
-): ValidatedPersistedPdfSource {
-  if (!source) {
-    throw new UnprocessableEntityException({
-      code: SyncnotesErrorCode.INVALID_IMPORT_SOURCE,
-      message: SyncnotesErrorMessage.INVALID_IMPORT_SOURCE_MISSING,
-    });
-  }
-
-  const documentId = source.reference?.trim();
-  if (!documentId) {
-    throw new UnprocessableEntityException({
-      code: SyncnotesErrorCode.INVALID_IMPORT_SOURCE,
-      message: SyncnotesErrorMessage.INVALID_IMPORT_SOURCE_REF_MISSING,
-    });
-  }
-
-  if (!isPlainObject(source.metadata)) {
-    throw new UnprocessableEntityException({
-      code: SyncnotesErrorCode.INVALID_IMPORT_METADATA,
-      message: SyncnotesErrorMessage.INVALID_IMPORT_METADATA,
-    });
-  }
-
-  const { format, mediaType, extension, declaredMetadata } = source.metadata;
-  const labelIsPdf =
-    typeof source.label === 'string' &&
-    source.label.trim().toLowerCase() === SyncnotesFormat.PDF;
-  const formatIsPdf = format === SyncnotesFormat.PDF;
-  const mediaTypeMatches =
-    mediaType === undefined || mediaType === PDF_MEDIA_TYPE;
-  const extensionMatches =
-    extension === undefined || extension === SyncnotesExtension.PDF;
-
-  if (
-    !formatIsPdf ||
-    !mediaTypeMatches ||
-    !extensionMatches ||
-    (source.label !== null && !labelIsPdf)
-  ) {
-    throw new UnprocessableEntityException({
-      code: SyncnotesErrorCode.MATERIAL_NOT_PDF,
-      message: SyncnotesErrorMessage.MATERIAL_NOT_PDF,
-    });
-  }
-
-  const normalizedDeclared = isPlainObject(declaredMetadata)
-    ? declaredMetadata
-    : null;
-
-  if (normalizedDeclared?.corrupted === true) {
-    throw new UnprocessableEntityException({
-      code: SyncnotesErrorCode.CORRUPTED_DOCUMENT,
-      message: SyncnotesErrorMessage.CORRUPTED_DOCUMENT,
-    });
-  }
-
-  if (
-    normalizedDeclared?.encrypted === true ||
-    normalizedDeclared?.passwordProtected === true
-  ) {
-    throw new UnprocessableEntityException({
-      code: SyncnotesErrorCode.DOCUMENT_PROTECTED,
-      message: SyncnotesErrorMessage.DOCUMENT_PROTECTED,
-    });
-  }
-
-  return {
-    documentId,
-    declaredMetadata: normalizedDeclared,
-  };
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isUuid(value: string): boolean {
-  return UUID_V1_TO_V5_PATTERN.test(value);
-}
-
-function sanitizeErrorMessage(message: string): string {
-  const normalized = message.trim();
-  if (normalized.length === 0) {
-    return SyncnotesErrorMessage.PDF_EXTRACTION_FAILED;
-  }
-  return normalized.slice(0, MAX_ERROR_MESSAGE_LENGTH);
-}
-
-function toInputJson(value: PdfSourceLocator): Prisma.InputJsonValue {
-  return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 }

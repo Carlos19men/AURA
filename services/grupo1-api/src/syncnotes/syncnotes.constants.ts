@@ -470,6 +470,15 @@ export const SyncnotesCorrelationPrefix = {
 /** Prefix used to construct automatic normalization idempotency keys. */
 export const NORMALIZATION_IDEMPOTENCY_KEY_PREFIX = 'normalize:';
 
+/** Hash algorithm used for content checksums in SyncNotes extraction. */
+export const SYNCNOTES_CHECKSUM_ALGORITHM = 'sha256';
+
+/** Fallback message when a caught persistence error is not an Error instance. */
+export const UNKNOWN_ERROR_MESSAGE = 'unknown error';
+
+/** Substring identifying macro-enabled Office spreadsheet MIME types. */
+export const XLSX_MACRO_ENABLED_MEDIA_TOKEN = 'macroenabled';
+
 /** Legacy XLS MIME types explicitly rejected by SyncNotes XLSX extraction. */
 export const LEGACY_XLS_MEDIA_TYPES: ReadonlySet<string> = new Set([
   'application/vnd.ms-excel',
