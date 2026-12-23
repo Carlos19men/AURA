@@ -16,7 +16,7 @@ import {
 
 describe('material-retirement.utils (SN-15)', () => {
   describe('validateRetireMaterialInput', () => {
-    it('accepts valid expectedVersion, X-Confirmation-Id, confirm=true, and Idempotency-Key', () => {
+    it('should return parsed input when expectedVersion, X-Confirmation-Id, confirm=true, and Idempotency-Key are valid', () => {
       const result = validateRetireMaterialInput({
         query: {
           expectedVersion: '3',
@@ -33,7 +33,7 @@ describe('material-retirement.utils (SN-15)', () => {
       });
     });
 
-    it('accepts numeric expectedVersion without optional confirm or Idempotency-Key', () => {
+    it('should accept numeric expectedVersion when optional confirm and Idempotency-Key are omitted', () => {
       const result = validateRetireMaterialInput({
         query: { expectedVersion: 1 },
         confirmationIdHeader: 'confirm-xyz',
@@ -46,7 +46,7 @@ describe('material-retirement.utils (SN-15)', () => {
       });
     });
 
-    it('rejects missing or blank X-Confirmation-Id with 422 CONFIRMATION_REQUIRED', () => {
+    it('should reject with 422 CONFIRMATION_REQUIRED when X-Confirmation-Id is missing or blank', () => {
       for (const header of [undefined, '', '   ']) {
         try {
           validateRetireMaterialInput({
@@ -63,7 +63,7 @@ describe('material-retirement.utils (SN-15)', () => {
       }
     });
 
-    it('rejects explicit confirm=false or non-true confirm even when X-Confirmation-Id is present', () => {
+    it('should reject with 422 CONFIRMATION_REQUIRED when confirm is false or non-true', () => {
       for (const confirm of [false, 'false', '0', 'no', ['true', 'true']]) {
         try {
           validateRetireMaterialInput({
@@ -83,7 +83,7 @@ describe('material-retirement.utils (SN-15)', () => {
       }
     });
 
-    it('rejects overly long, array, or control-character X-Confirmation-Id with 422 INVALID_CONFIRMATION_ID', () => {
+    it('should reject with 422 INVALID_CONFIRMATION_ID when X-Confirmation-Id is too long, array, or has control chars', () => {
       for (const header of [
         'a'.repeat(MAX_RETIREMENT_CONFIRMATION_ID_LENGTH + 1),
         'confirm\n001',
@@ -104,7 +104,7 @@ describe('material-retirement.utils (SN-15)', () => {
       }
     });
 
-    it('rejects missing expectedVersion with 422 EXPECTED_VERSION_REQUIRED', () => {
+    it('should reject with 422 EXPECTED_VERSION_REQUIRED when expectedVersion is missing', () => {
       for (const query of [undefined, {}, { expectedVersion: '' }]) {
         try {
           validateRetireMaterialInput({
@@ -121,7 +121,7 @@ describe('material-retirement.utils (SN-15)', () => {
       }
     });
 
-    it('rejects non-positive, fractional, non-numeric, or array expectedVersion with 422 INVALID_EXPECTED_VERSION', () => {
+    it('should reject with 422 INVALID_EXPECTED_VERSION when expectedVersion is not a positive integer', () => {
       for (const badVersion of [0, -1, 1.5, '0', '-2', '1.5', 'abc', ['1', '2']]) {
         try {
           validateRetireMaterialInput({
@@ -138,7 +138,7 @@ describe('material-retirement.utils (SN-15)', () => {
       }
     });
 
-    it('rejects blank, overly long, control-char, or array Idempotency-Key with 422 INVALID_IDEMPOTENCY_KEY', () => {
+    it('should reject with 422 INVALID_IDEMPOTENCY_KEY when Idempotency-Key is blank, too long, array, or has control chars', () => {
       for (const badKey of [
         '',
         '   ',
@@ -164,11 +164,11 @@ describe('material-retirement.utils (SN-15)', () => {
   });
 
   describe('resolveMaterialConcurrencyVersion', () => {
-    it('returns baseline version 1 when no MaterialVersion rows exist', () => {
+    it('should return baseline version 1 when no MaterialVersion rows exist', () => {
       expect(resolveMaterialConcurrencyVersion([])).toBe(1);
     });
 
-    it('returns the highest versionNumber across versions', () => {
+    it('should return the highest versionNumber when multiple versions exist', () => {
       expect(
         resolveMaterialConcurrencyVersion([
           { versionNumber: 1 },
@@ -180,7 +180,7 @@ describe('material-retirement.utils (SN-15)', () => {
   });
 
   describe('buildMaterialPurgePolicy', () => {
-    it('exposes logical-retirement-only purge policy without promising physical purge', () => {
+    it('should expose logical-retirement-only purge policy when retentionUntil is null', () => {
       const policy = buildMaterialPurgePolicy(null);
       expect(policy).toEqual({
         mode: SYNCNOTES_RETIREMENT_PURGE_POLICY_MODE,
@@ -192,7 +192,7 @@ describe('material-retirement.utils (SN-15)', () => {
       });
     });
 
-    it('preserves existing retentionUntil ISO string when present without claiming physical purge', () => {
+    it('should preserve retentionUntil ISO string without claiming physical purge when date is present', () => {
       const retentionDate = new Date('2027-01-01T00:00:00.000Z');
       const policy = buildMaterialPurgePolicy(retentionDate);
       expect(policy.retentionUntil).toBe('2027-01-01T00:00:00.000Z');
@@ -203,7 +203,7 @@ describe('material-retirement.utils (SN-15)', () => {
   });
 
   describe('buildRetirementAffectedResources', () => {
-    it('deduplicates non-empty external source document references and clamps negative counts', () => {
+    it('should deduplicate non-empty references and clamp negative counts when building affected resources', () => {
       const affected = buildRetirementAffectedResources({
         versionsBlocked: 2,
         contentBlocksBlocked: 5,

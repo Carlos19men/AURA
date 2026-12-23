@@ -453,7 +453,7 @@ function createInMemoryAccessStore() {
 }
 
 describe('MaterialAccessService unit tests (SN-10)', () => {
-  it('defaults material visibility to PRIVATE and allows owner read access across material, version, content, and operation paths', async () => {
+  it('should default material visibility to PRIVATE and allow owner read access across material, version, content, and operation paths when actor is owner', async () => {
     const store = createInMemoryAccessStore();
     const owner = store.seedOwner('owner-sn10-unit');
     const material = store.seedMaterial({ ownerId: owner.id });
@@ -514,7 +514,7 @@ describe('MaterialAccessService unit tests (SN-10)', () => {
     expect(fragments.fragments).toHaveLength(1);
   });
 
-  it('allows explicit MaterialPermission USER/VIEWER access on ACTIVE material across all read paths', async () => {
+  it('should allow explicit MaterialPermission USER/VIEWER access across all read paths when material is ACTIVE', async () => {
     const store = createInMemoryAccessStore();
     const owner = store.seedOwner('owner-unit-viewer-test');
     const viewer = store.seedOwner('viewer-unit-test');
@@ -576,7 +576,7 @@ describe('MaterialAccessService unit tests (SN-10)', () => {
     expect(fragments.fragments).toHaveLength(1);
   });
 
-  it('rejects cross-owner access with 403 across all read paths even when visibility is SHARED or client scopes are provided', async () => {
+  it('should reject cross-owner access with 403 across all read paths when visibility is SHARED or client scopes are provided', async () => {
     const store = createInMemoryAccessStore();
     const owner = store.seedOwner('owner-cross-test');
     const intruder = store.seedOwner('intruder-cross-test');
@@ -653,7 +653,7 @@ describe('MaterialAccessService unit tests (SN-10)', () => {
     }
   });
 
-  it('never trusts a client scope alone and rejects missing identity with 401 across all read paths', async () => {
+  it('should never trust a client scope alone and reject access with 401 across all read paths when identity is missing', async () => {
     const store = createInMemoryAccessStore();
     const owner = store.seedOwner('owner-scope-only');
     const material = store.seedMaterial({ ownerId: owner.id });
@@ -706,7 +706,7 @@ describe('MaterialAccessService unit tests (SN-10)', () => {
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
-  it('rejects ARCHIVED and REVOKED materials with 403 for owner, explicit viewer, and cross-user', async () => {
+  it('should reject access with 403 for owner, explicit viewer, and cross-user when material is ARCHIVED or REVOKED', async () => {
     const store = createInMemoryAccessStore();
     const owner = store.seedOwner('owner-inactive-test');
     const viewer = store.seedOwner('viewer-inactive-test');
@@ -800,7 +800,7 @@ describe('MaterialAccessService unit tests (SN-10)', () => {
     }
   });
 
-  it('rejects unknown or malformed material, version, block, and operation IDs with 404 for authenticated actors', async () => {
+  it('should reject material, version, block, and operation reads with 404 for authenticated actors when IDs are unknown or malformed', async () => {
     const store = createInMemoryAccessStore();
     const owner = store.seedOwner('owner-unknown-test');
     const ownedMaterial = store.seedMaterial({ ownerId: owner.id });
@@ -845,7 +845,7 @@ describe('MaterialAccessService unit tests (SN-10)', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it('supports overriding SYNCNOTES_ACTOR_IDENTITY_RESOLVER via NestJS DI without external auth coupling', async () => {
+  it('should support overriding SYNCNOTES_ACTOR_IDENTITY_RESOLVER via NestJS DI when resolving actor identity without external auth coupling', async () => {
     const store = createInMemoryAccessStore();
     const owner = store.seedOwner('owner-injectable-boundary');
     const material = store.seedMaterial({ ownerId: owner.id });
@@ -902,7 +902,7 @@ const databaseSuite = process.env.DATABASE_URL ? describe : describe.skip;
 
 databaseSuite('SyncNotes MaterialAccessService PostgreSQL integration (SN-10)', () => {
   it(
-    'keeps imported materials PRIVATE by default and enforces owner, viewer, cross-user, scope-only, archived/revoked, and unknown access across material, version, content, and operation read paths',
+    'should keep imported materials PRIVATE by default and enforce owner, viewer, cross-user, scope-only, archived/revoked, and unknown access across all read paths when integrated with PostgreSQL',
     async () => {
       const moduleFixture = await Test.createTestingModule({
         imports: [SyncnotesModule],

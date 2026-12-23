@@ -21,7 +21,7 @@ import {
 
 describe('material-list.utils (SN-11)', () => {
   describe('validateListMaterialsQuery', () => {
-    it('uses default limit=20 and default stable ordering createdAt desc', () => {
+    it('should use default limit=20 and createdAt desc ordering when query is empty', () => {
       const validated = validateListMaterialsQuery({});
 
       expect(validated).toEqual({
@@ -40,7 +40,7 @@ describe('material-list.utils (SN-11)', () => {
       });
     });
 
-    it('accepts boundary limits 1 and 100 as numbers or numeric strings', () => {
+    it('should accept boundary limits 1 and 100 when passed as numbers or numeric strings', () => {
       expect(
         validateListMaterialsQuery({ limit: MIN_LIST_MATERIALS_LIMIT }).limit,
       ).toBe(1);
@@ -52,7 +52,7 @@ describe('material-list.utils (SN-11)', () => {
     });
 
     it.each([0, -1, 101, 1.5, '0', '-5', '101', '1.5', 'abc', '', '  ', NaN])(
-      'rejects invalid limit %p with 422 INVALID_LIMIT',
+      'should reject with 422 INVALID_LIMIT when limit is %p',
       (invalidLimit) => {
         expect(() =>
           validateListMaterialsQuery({
@@ -73,7 +73,7 @@ describe('material-list.utils (SN-11)', () => {
       },
     );
 
-    it('normalizes valid combinable filters and sort parameters', () => {
+    it('should normalize combinable filters and sort parameters when query values are valid', () => {
       const validated = validateListMaterialsQuery({
         subjectId: '  subject-calculo-1  ',
         periodId: ' period-2026-1 ',
@@ -104,7 +104,7 @@ describe('material-list.utils (SN-11)', () => {
       });
     });
 
-    it('rejects empty, overly long, array, or unknown enum filters with 422 INVALID_FILTER', () => {
+    it('should reject with 422 INVALID_FILTER when filters are empty, overly long, arrays, or unknown enums', () => {
       expect(() => validateListMaterialsQuery({ subjectId: '   ' })).toThrow(
         UnprocessableEntityException,
       );
@@ -142,7 +142,7 @@ describe('material-list.utils (SN-11)', () => {
     const actorB = randomUUID();
     const lastId = randomUUID();
 
-    it('produces an opaque token that does not leak actorId, lastId, or title in plaintext', () => {
+    it('should produce an opaque token without leaking actorId, lastId, or title when encoding cursor', () => {
       const query = validateListMaterialsQuery({
         subjectId: 'subject-calculo-1',
         sortBy: 'title',
@@ -179,7 +179,7 @@ describe('material-list.utils (SN-11)', () => {
       });
     });
 
-    it('rejects tampered, truncated, forged, or wrong-secret cursors with 422 INVALID_CURSOR', () => {
+    it('should reject with 422 INVALID_CURSOR when cursor is tampered, truncated, forged, or signed with wrong secret', () => {
       const query = validateListMaterialsQuery({});
       const filterHash = computeMaterialListFilterHash(query);
 
@@ -231,7 +231,7 @@ describe('material-list.utils (SN-11)', () => {
       ).toThrow(UnprocessableEntityException);
     });
 
-    it('rejects actor mismatch with 403 CURSOR_ACTOR_MISMATCH and filter/order change with 422 CURSOR_STATE_MISMATCH', () => {
+    it('should reject with 403 CURSOR_ACTOR_MISMATCH or 422 CURSOR_STATE_MISMATCH when actor, filter, or sort order changes', () => {
       const query = validateListMaterialsQuery({
         subjectId: 'subject-calculo-1',
         periodId: 'period-2026-1',
@@ -295,7 +295,7 @@ describe('material-list.utils (SN-11)', () => {
   });
 
   describe('Prisma clause builders', () => {
-    it('builds stable orderBy with deterministic id tie-breaker', () => {
+    it('should build stable orderBy with deterministic id tie-breaker when sorting by field', () => {
       expect(buildMaterialOrderBy('createdAt', 'desc')).toEqual([
         { createdAt: 'desc' },
         { id: 'desc' },
@@ -310,7 +310,7 @@ describe('material-list.utils (SN-11)', () => {
       ]);
     });
 
-    it('builds keyset cursor where clauses and combinable filter clauses', () => {
+    it('should build keyset cursor and combinable filter clauses when constructing Prisma where', () => {
       const actorId = randomUUID();
       const lastId = randomUUID();
       const query = validateListMaterialsQuery({

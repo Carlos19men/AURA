@@ -63,7 +63,7 @@ describe('SyncnotesImportWorker (SN-06)', () => {
     };
   }
 
-  it('executes queued -> processing -> succeeded asynchronously outside the enqueue call', async () => {
+  it('should transition queued to processing to succeeded asynchronously when enqueued', async () => {
     const prismaMock = createPrismaMock();
     prismaMock.processingOperation.updateMany
       .mockResolvedValueOnce({ count: 1 })
@@ -109,7 +109,7 @@ describe('SyncnotesImportWorker (SN-06)', () => {
     await worker.onModuleDestroy();
   });
 
-  it('transitions to failed and never succeeded when the job executor throws', async () => {
+  it('should transition to failed and never succeeded when job executor throws', async () => {
     const prismaMock = createPrismaMock();
     prismaMock.processingOperation.updateMany.mockResolvedValue({ count: 1 });
     prismaMock.processingOperation.findUnique.mockResolvedValue(
@@ -155,7 +155,7 @@ describe('SyncnotesImportWorker (SN-06)', () => {
     await worker.onModuleDestroy();
   });
 
-  it('marks operation as failed when persisted material is revoked or source metadata is invalid', async () => {
+  it('should mark operation failed with MATERIAL_NOT_ACTIVE when material is revoked', async () => {
     const prismaMock = createPrismaMock();
     prismaMock.processingOperation.updateMany.mockResolvedValue({ count: 1 });
     prismaMock.processingOperation.findUnique.mockResolvedValue(
@@ -185,7 +185,7 @@ describe('SyncnotesImportWorker (SN-06)', () => {
     await worker.onModuleDestroy();
   });
 
-  it('does not reprocess or overwrite an already claimed or terminal operation', async () => {
+  it('should skip reprocessing when operation is already claimed or terminal', async () => {
     const prismaMock = createPrismaMock();
     prismaMock.processingOperation.updateMany.mockResolvedValue({ count: 0 });
     const executeMock = vi.fn();
@@ -204,7 +204,7 @@ describe('SyncnotesImportWorker (SN-06)', () => {
     await worker.onModuleDestroy();
   });
 
-  it('calculates configurable retention expiration date', () => {
+  it('should calculate retention expiration date when default or env days are used', () => {
     const base = new Date('2026-12-12T10:00:00.000Z');
     expect(calculateOperationRetentionUntil(base).toISOString()).toBe(
       '2026-12-19T10:00:00.000Z',
@@ -216,7 +216,7 @@ describe('SyncnotesImportWorker (SN-06)', () => {
     );
   });
 
-  it('cancels pending unstarted timers cleanly on module destroy', async () => {
+  it('should cancel pending unstarted timers when module is destroyed', async () => {
     const prismaMock = createPrismaMock();
     const worker = new SyncnotesImportWorker(
       prismaMock as unknown as PrismaService,

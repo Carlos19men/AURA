@@ -336,7 +336,7 @@ function assertValidAsyncApiMaterialEnvelope(
 }
 
 describe('SyncNotes SN-17 Domain Event Contract, Privacy, Deduplication & Publisher', () => {
-  it('aligns logical channel names and envelope schema with contracts/grupo1/grupo1.asyncapi.json', () => {
+  it('should align channel names and envelope schema with grupo1.asyncapi.json when building events', () => {
     const asyncApiPath = resolve(
       process.cwd(),
       '../../contracts/grupo1/grupo1.asyncapi.json',
@@ -442,7 +442,7 @@ describe('SyncNotes SN-17 Domain Event Contract, Privacy, Deduplication & Publis
     }
   });
 
-  it('rejects document bytes, private text, full content, extra fields, tokens, and credentials', () => {
+  it('should throw SyncnotesDomainEventValidationError when envelope has private content, bytes, extra fields, or tokens', () => {
     const validBase = buildMaterialIndexedEvent(
       {
         materialId: MATERIAL_UUID,
@@ -569,7 +569,7 @@ describe('SyncNotes SN-17 Domain Event Contract, Privacy, Deduplication & Publis
     ).toBe(true);
   });
 
-  it('produces deterministic eventIds for identical transitions and distinct eventIds across transitions', () => {
+  it('should produce deterministic eventIds for identical transitions and distinct ones when transitions differ', () => {
     const first = computeDeterministicSyncnotesEventId({
       type: 'syncnotes.material.indexado.v1',
       resourceId: MATERIAL_UUID,
@@ -618,7 +618,7 @@ describe('SyncNotes SN-17 Domain Event Contract, Privacy, Deduplication & Publis
     expect(new Set([first, nextVersion, differentOp, retired, audienceA, audienceB]).size).toBe(6);
   });
 
-  it('supports publisher-side and consumer-side eventId deduplication and stale version rejection', async () => {
+  it('should deduplicate eventIds and reject stale versions when evaluating on publisher or consumer', async () => {
     const clock = new MutableTestClock(new Date('2026-12-14T16:00:00.000Z'));
     const transport = new RecordingEventTransport();
     const publisher = new SyncnotesDomainEventPublisherService(
@@ -704,7 +704,7 @@ describe('SyncNotes SN-17 Domain Event Contract, Privacy, Deduplication & Publis
     });
   });
 
-  it('does not block when no transport is configured and allows retry with same eventId after a transport failure', async () => {
+  it('should skip without blocking when transport is absent and allow retry when transport fails', async () => {
     const clock = new MutableTestClock(new Date('2026-12-14T16:00:00.000Z'));
 
     // 1. No transport configured (default broker-free behavior)
@@ -779,7 +779,7 @@ describe('SyncNotes SN-17 Domain Event Contract, Privacy, Deduplication & Publis
     expect(flakyPublisher.hasPublishedEventId(retryAttempt.eventId)).toBe(true);
   });
 
-  it('resolves safe correlation IDs and strips sensitive header values', () => {
+  it('should resolve safe correlation IDs and strip values when headers are sensitive', () => {
     expect(
       extractCorrelationIdFromHeaders({
         correlationId: 'corr-header-123',
@@ -804,7 +804,7 @@ describe('SyncNotes SN-17 Domain Event Contract, Privacy, Deduplication & Publis
     ).toBe('corr-safe-fallback');
   });
 
-  it('publishes syncnotes.material.indexado.v1 only after import worker persists SUCCEEDED (never on failure) and propagates correlationId', async () => {
+  it('should publish syncnotes.material.indexado.v1 only when import worker persists SUCCEEDED', async () => {
     const clock = new MutableTestClock(new Date('2026-12-14T17:00:00.000Z'));
     const transport = new RecordingEventTransport();
     const publisher = new SyncnotesDomainEventPublisherService(
@@ -955,7 +955,7 @@ describe('SyncNotes SN-17 Domain Event Contract, Privacy, Deduplication & Publis
     expect(publisher.isTransportConfigured()).toBe(true);
   });
 
-  it('publishes syncnotes.material.retirado.v1 only after effective REVOKED persistence (not on idempotent replay or conflict)', async () => {
+  it('should publish syncnotes.material.retirado.v1 only when REVOKED is persisted effectively', async () => {
     const clock = new MutableTestClock(new Date('2026-12-14T18:00:00.000Z'));
     const transport = new RecordingEventTransport();
     const publisher = new SyncnotesDomainEventPublisherService(
@@ -1102,7 +1102,7 @@ describe('SyncNotes SN-17 Domain Event Contract, Privacy, Deduplication & Publis
     expect(publisher.isTransportConfigured()).toBe(true);
   });
 
-  it('publishes syncnotes.material.indexado.v1 for PDF/XLSX extraction and normalization READY transitions without leaking extracted text or document bytes', async () => {
+  it('should publish syncnotes.material.indexado.v1 without leaking content when PDF/XLSX extraction reaches READY', async () => {
     const clock = new MutableTestClock(new Date('2026-12-14T19:00:00.000Z'));
     const transport = new RecordingEventTransport();
     const publisher = new SyncnotesDomainEventPublisherService(
@@ -1321,7 +1321,7 @@ describe('SyncNotes SN-17 Domain Event Contract, Privacy, Deduplication & Publis
     expect(JSON.stringify(xlsxEvent)).not.toContain('NotasPrivadas');
   });
 
-  it('wires SyncnotesModule with no transport configured by default without blocking operations', async () => {
+  it('should wire SyncnotesModule with unconfigured transport without blocking when default config is used', async () => {
     const moduleFixture = await Test.createTestingModule({
       imports: [SyncnotesModule],
     }).compile();
@@ -1353,7 +1353,7 @@ const databaseSuite = process.env.DATABASE_URL ? describe : describe.skip;
 databaseSuite(
   'SyncNotes SN-17 PostgreSQL Persistence & Lifecycle Event Integration',
   () => {
-    it('publishes valid broker-free domain events after persisted import, extraction, normalization, and retirement transitions in PostgreSQL', async () => {
+    it('should publish domain events after import, extraction, normalization, and retirement when run on PostgreSQL', async () => {
       const clock = new MutableTestClock(new Date('2026-12-14T20:00:00.000Z'));
       const transport = new RecordingEventTransport();
 
@@ -1561,7 +1561,7 @@ databaseSuite(
       }
     });
 
-    it('persists import and retirement cleanly in PostgreSQL when no transport is configured and when a transport throws', async () => {
+    it('should keep PostgreSQL persistence committed when transport is absent or throws', async () => {
       // Case A: Default module (no transport configured)
       const defaultModule = await Test.createTestingModule({
         imports: [SyncnotesModule],
@@ -1697,7 +1697,7 @@ databaseSuite(
       }
     });
 
-    it('never publishes syncnotes.material.indexado.v1 when an async import job fails in PostgreSQL', async () => {
+    it('should not publish syncnotes.material.indexado.v1 when async import job fails in PostgreSQL', async () => {
       const transport = new RecordingEventTransport();
       const failingExecutor: SyncnotesImportJobExecutor = {
         execute: vi

@@ -397,7 +397,7 @@ function createInMemoryContentStore() {
 }
 
 describe('SyncNotes GET /materials/:materialId and /content HTTP & unit tests (SN-12)', () => {
-  it('enforces identical MaterialAccessService authorization on detail and content routes (owner, viewer, denied, scope-only, archived, revoked, missing)', async () => {
+  it('should enforce MaterialAccessService authorization identically on detail and content routes when actors vary', async () => {
     const store = createInMemoryContentStore();
     const ownerA = store.seedOwner('owner-sn12-a', 'Owner A');
     const viewerB = store.seedOwner('viewer-sn12-b', 'Viewer B');
@@ -695,7 +695,7 @@ describe('SyncNotes GET /materials/:materialId and /content HTTP & unit tests (S
     }
   });
 
-  it('supports multiple versions, version selection, block ordering, locator preservation, route coexistence, and custom identity resolver', async () => {
+  it('should support version selection, block ordering, locators, route coexistence, and custom resolver when material has multiple versions', async () => {
     const store = createInMemoryContentStore();
     const owner = store.seedOwner('owner-versions', 'Owner Versions');
 
@@ -999,7 +999,7 @@ databaseSuite(
   'SyncNotes GET /materials/:materialId and /content PostgreSQL integration (SN-12)',
   () => {
     it(
-      'enforces owner, viewer, denied, revoked, archived, missing material, versions, blocks, and locator preservation end-to-end in PostgreSQL',
+      'should enforce access control, version selection, and locator preservation when run on PostgreSQL',
       async () => {
         const moduleFixture = await Test.createTestingModule({
           imports: [SyncnotesModule],

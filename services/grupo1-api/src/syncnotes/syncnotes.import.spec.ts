@@ -52,7 +52,7 @@ databaseSuite('SyncNotes document reference import', () => {
     await app.close();
   });
 
-  it('accepts a PDF reference and queues the private import', async () => {
+  it('should accept a PDF reference and queue a private import when payload is valid', async () => {
     const owner = await createOwner();
     const payload = validPayload(owner.id);
 
@@ -90,7 +90,7 @@ databaseSuite('SyncNotes document reference import', () => {
     expect(material?.versions).toHaveLength(0);
   });
 
-  it('accepts an XLSX reference using its extension', async () => {
+  it('should accept an XLSX reference when using only its extension', async () => {
     const owner = await createOwner();
 
     const response = await request(app.getHttpServer())
@@ -123,7 +123,7 @@ databaseSuite('SyncNotes document reference import', () => {
     ['missing periodId', { periodId: undefined }],
     ['missing fileName', { fileName: undefined }],
     ['missing fileSize', { fileSize: undefined }],
-  ])('rejects %s with 422', async (_label, override) => {
+  ])('should reject with 422 when payload has %s', async (_label, override) => {
     const owner = await createOwner();
 
     await request(app.getHttpServer())
@@ -136,7 +136,7 @@ databaseSuite('SyncNotes document reference import', () => {
   });
 
   it.each(['.xls', '.xlsm', '.docx', 'application/octet-stream'])(
-    'rejects unsupported format %s with 415',
+    'should reject with 415 when format %s is unsupported',
     async (declaration) => {
       const owner = await createOwner();
 
@@ -154,7 +154,7 @@ databaseSuite('SyncNotes document reference import', () => {
     },
   );
 
-  it('rejects MIME and extension mismatch with 422 without creating material', async () => {
+  it('should reject with 422 without creating material when MIME and extension mismatch', async () => {
     const owner = await createOwner();
     const documentId = `mismatch-${randomUUID()}`;
 
@@ -176,7 +176,7 @@ databaseSuite('SyncNotes document reference import', () => {
     expect(persisted).toBeNull();
   });
 
-  it('rejects files exceeding configurable max size with 413 without creating material', async () => {
+  it('should reject with 413 without creating material when file exceeds configurable max size', async () => {
     process.env.SYNCNOTES_MAX_FILE_SIZE_BYTES = '4096';
     const owner = await createOwner();
     const documentId = `oversized-${randomUUID()}`;
@@ -198,7 +198,7 @@ databaseSuite('SyncNotes document reference import', () => {
     expect(persisted).toBeNull();
   });
 
-  it('rejects files below minimum size with 422 FILE_TOO_SMALL', async () => {
+  it('should reject with 422 FILE_TOO_SMALL when file is below minimum size', async () => {
     const owner = await createOwner();
 
     await request(app.getHttpServer())
@@ -213,7 +213,7 @@ databaseSuite('SyncNotes document reference import', () => {
       });
   });
 
-  it('rejects an arbitrary URL with 422', async () => {
+  it('should reject with 422 when documentId is an arbitrary URL', async () => {
     const owner = await createOwner();
 
     await request(app.getHttpServer())
@@ -225,7 +225,7 @@ databaseSuite('SyncNotes document reference import', () => {
       });
   });
 
-  it('rejects corrupted, protected, or macro-bearing metadata with 422', async () => {
+  it('should reject with 422 when metadata is corrupted, protected, or has macros', async () => {
     const owner = await createOwner();
 
     await request(app.getHttpServer())
@@ -266,7 +266,7 @@ databaseSuite('SyncNotes document reference import', () => {
       });
   });
 
-  it('rejects a document already associated with another owner', async () => {
+  it('should reject with 403 when document is already associated with another owner', async () => {
     const documentId = `owned-by-other-${randomUUID()}`;
     const otherOwner = await createOwner();
     await prisma.studyMaterial.create({

@@ -427,7 +427,7 @@ function createInMemoryExtractionStore() {
 }
 
 describe('PdfExtractionService (SN-07)', () => {
-  it('extracts synthetic textual PDF, persists version, blocks with sourceLocator, and EXTRACT operation', async () => {
+  it('should persist version, sourceLocator blocks, and EXTRACT operation when PDF is textual', async () => {
     const store = createInMemoryExtractionStore();
     const { owner, material } = store.seedPdfMaterial({
       documentId: 'doc-pdf-valid-01',
@@ -513,7 +513,7 @@ describe('PdfExtractionService (SN-07)', () => {
     });
   });
 
-  it('creates sequential versions without overwriting previous version blocks', async () => {
+  it('should create sequential versions without overwriting previous blocks when extracted again', async () => {
     const store = createInMemoryExtractionStore();
     const { owner, material } = store.seedPdfMaterial();
     const service = new PdfExtractionService(
@@ -550,7 +550,7 @@ describe('PdfExtractionService (SN-07)', () => {
     expect(store.blocks.size).toBe(2);
   });
 
-  it('reads PDF content from an injected decoupled PdfDocumentReader when content is not passed directly', async () => {
+  it('should read PDF via injected PdfDocumentReader when content is not passed directly', async () => {
     const store = createInMemoryExtractionStore();
     const { owner, material } = store.seedPdfMaterial({
       documentId: 'doc-via-reader-01',
@@ -589,7 +589,7 @@ describe('PdfExtractionService (SN-07)', () => {
     );
   });
 
-  it('records FAILED version and EXTRACT operation without inventing text for OCR-marked PDFs', async () => {
+  it('should record FAILED version and EXTRACT operation without inventing text when PDF requires OCR', async () => {
     const store = createInMemoryExtractionStore();
     const { owner, material } = store.seedPdfMaterial({
       documentId: 'doc-ocr-01',
@@ -626,7 +626,7 @@ describe('PdfExtractionService (SN-07)', () => {
     });
   });
 
-  it('records FAILED version and EXTRACT operation for pages without text and corrupt PDFs', async () => {
+  it('should record FAILED version and EXTRACT operation when PDF has blank pages or is corrupt', async () => {
     const store = createInMemoryExtractionStore();
     const { owner, material } = store.seedPdfMaterial({
       documentId: 'doc-edge-01',
@@ -664,7 +664,7 @@ describe('PdfExtractionService (SN-07)', () => {
     expect(store.blocks.size).toBe(0);
   });
 
-  it('records PDF_DOCUMENT_UNAVAILABLE when neither content nor documentReader is provided', async () => {
+  it('should record PDF_DOCUMENT_UNAVAILABLE when neither content nor documentReader is provided', async () => {
     const store = createInMemoryExtractionStore();
     const { owner, material } = store.seedPdfMaterial();
     const service = new PdfExtractionService(
@@ -682,7 +682,7 @@ describe('PdfExtractionService (SN-07)', () => {
     expect(result.error).toMatchObject({ code: 'PDF_DOCUMENT_UNAVAILABLE' });
   });
 
-  it('enforces material validation preconditions (404, 403, revoked, non-PDF XLSX)', async () => {
+  it('should reject with 404, 403, or 422 when material validation preconditions fail', async () => {
     const store = createInMemoryExtractionStore();
     const service = new PdfExtractionService(
       new ExtractionRepository(store.prisma as unknown as PrismaService),
@@ -721,7 +721,7 @@ describe('PdfExtractionService (SN-07)', () => {
     ).rejects.toBeInstanceOf(UnprocessableEntityException);
   });
 
-  it('wires PdfExtractionService cleanly through SyncnotesModule with optional reader override', async () => {
+  it('should wire PdfExtractionService through SyncnotesModule when reader override is provided', async () => {
     const store = createInMemoryExtractionStore();
     const { owner, material } = store.seedPdfMaterial({
       documentId: 'doc-module-01',
@@ -765,7 +765,7 @@ const databaseSuite = process.env.DATABASE_URL ? describe : describe.skip;
 
 databaseSuite('PdfExtractionService PostgreSQL integration (SN-07)', () => {
   it(
-    'persists READY versions with sourceLocator blocks and FAILED versions for OCR/blank/corrupt PDFs',
+    'should persist READY and FAILED versions for valid, OCR, and corrupt PDFs when run on PostgreSQL',
     async () => {
       const moduleFixture = await Test.createTestingModule({
         imports: [SyncnotesModule],

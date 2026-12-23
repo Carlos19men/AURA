@@ -140,7 +140,7 @@ describe('SyncNotes SN-16 configuration, idempotency, Problem Details, limits, a
   });
 
   describe('environment-driven retention, 24h idempotency window, and processing limits', () => {
-    it('exposes proposed defaults including a 24h idempotency window without hardcoding immutable values', () => {
+    it('should expose default config including 24h idempotency window when env vars are unset', () => {
       const defaults = getSyncnotesRuntimeConfig();
       expect(defaults).toEqual({
         idempotencyWindowMs: DEFAULT_IDEMPOTENCY_WINDOW_MS,
@@ -165,7 +165,7 @@ describe('SyncNotes SN-16 configuration, idempotency, Problem Details, limits, a
       expect(DEFAULT_IDEMPOTENCY_WINDOW_HOURS).toBe(24);
     });
 
-    it('dynamically applies environment overrides and safely falls back on malformed values', () => {
+    it('should apply env overrides and fall back to defaults when env values are malformed', () => {
       process.env.SYNCNOTES_IDEMPOTENCY_WINDOW_HOURS = '12';
       process.env.SYNCNOTES_IDEMPOTENCY_KEY_MAX_LENGTH = '64';
       process.env.SYNCNOTES_REQUIRE_IDEMPOTENCY_KEY = 'true';
@@ -232,7 +232,7 @@ describe('SyncNotes SN-16 configuration, idempotency, Problem Details, limits, a
   describe('canonical request fingerprinting and idempotency window checks', () => {
     const ownerUuid = '00000000-0000-4000-8000-000000000001';
 
-    it('produces identical fingerprints for canonically equivalent requests and persisted operations', () => {
+    it('should produce identical fingerprints when requests are canonically equivalent', () => {
       const reqA = validateImportMaterialInput({
         documentId: '  doc-canonical-01  ',
         ownerId: ownerUuid,
@@ -329,7 +329,7 @@ describe('SyncNotes SN-16 configuration, idempotency, Problem Details, limits, a
       );
     });
 
-    it('validates Idempotency-Key constraints and configurable requirement flag', () => {
+    it('should validate Idempotency-Key constraints when header is missing or malformed', () => {
       expect(parseWriteIdempotencyKey(undefined)).toBeNull();
       expect(parseWriteIdempotencyKey('  key-abc-01  ')).toBe('key-abc-01');
 
@@ -353,7 +353,7 @@ describe('SyncNotes SN-16 configuration, idempotency, Problem Details, limits, a
       );
     });
 
-    it('keeps in-flight operations active and expires terminal operations after the configured window', () => {
+    it('should keep in-flight operations active and expire terminal ones when window elapses', () => {
       const createdAt = new Date('2026-12-14T10:00:00.000Z');
       const after25Hours = new Date('2026-12-15T11:00:00.000Z');
 
@@ -385,7 +385,7 @@ describe('SyncNotes SN-16 configuration, idempotency, Problem Details, limits, a
   });
 
   describe('structured Problem Details error distinctions', () => {
-    it('distinguishes validation, auth, authorization, conflict, dependency, timeout, and internal failures', () => {
+    it('should map validation, auth, conflict, dependency, timeout, and internal errors when building Problem Details', () => {
       const validation = buildSyncnotesProblemDetails({
         exception: new UnprocessableEntityException({
           code: 'INVALID_INPUT',
@@ -547,7 +547,9 @@ describe('SyncNotes SN-16 configuration, idempotency, Problem Details, limits, a
   });
 
   describe('worker processing timeout, concurrency limits, and cleanup lifecycle hook', () => {
-    it('fails slow import jobs with PROCESSING_DEADLINE_EXCEEDED and sets failed retention via injected clock', async () => {
+      it(
+        'should fail with PROCESSING_DEADLINE_EXCEEDED and set failed retention when import job times out',
+        async () => {
       process.env.SYNCNOTES_PROCESSING_TIMEOUT_MS = '30';
       process.env.SYNCNOTES_FAILED_OPERATION_RETENTION_HOURS = '6';
 
@@ -611,7 +613,7 @@ describe('SyncNotes SN-16 configuration, idempotency, Problem Details, limits, a
       await worker.onModuleDestroy();
     });
 
-    it('caps concurrent in-process worker execution using SYNCNOTES_MAX_CONCURRENT_OPERATIONS', async () => {
+    it('should cap concurrent worker execution when SYNCNOTES_MAX_CONCURRENT_OPERATIONS is set', async () => {
       process.env.SYNCNOTES_MAX_CONCURRENT_OPERATIONS = '1';
 
       let activeCount = 0;
@@ -671,7 +673,7 @@ describe('SyncNotes SN-16 configuration, idempotency, Problem Details, limits, a
       await worker.onModuleDestroy();
     });
 
-    it('supports dry-run cleanup, clock injection, lifecycle scheduling, and maps DB outage to 503', async () => {
+    it('should support dry-run cleanup and map DB outage to 503 when running retention cleanup', async () => {
       const clock = new MutableClock(new Date('2026-12-16T12:00:00.000Z'));
       const prismaMock = {
         processingOperation: {
@@ -796,7 +798,7 @@ databaseSuite('SyncNotes SN-16 PostgreSQL integration', () => {
     return owner;
   };
 
-  it('replays identical canonical imports without duplication across restarts, rejects conflicting payloads with 409 Problem Details, and honors configurable idempotency window expiry', async () => {
+  it('should replay canonical imports, reject conflicts with 409, and expire idempotency keys when run on PostgreSQL', async () => {
     const ownerA = await createOwner('owner-a');
     const ownerB = await createOwner('owner-b');
     const server = app.getHttpServer() as App;
@@ -960,7 +962,7 @@ databaseSuite('SyncNotes SN-16 PostgreSQL integration', () => {
     expect(oldOpAfterRelease?.idempotencyKey).toBeNull();
   });
 
-  it('does not require Idempotency-Key for read-only queries even when write idempotency is strictly required, and enforces retirement key replay & conflicts', async () => {
+  it('should allow reads without Idempotency-Key and enforce retirement key replay and 409 conflicts when strict mode is enabled', async () => {
     const owner = await createOwner('reads');
     const server = app.getHttpServer() as App;
 
@@ -1134,7 +1136,7 @@ databaseSuite('SyncNotes SN-16 PostgreSQL integration', () => {
       });
   });
 
-  it('cleans up expired temporary/failed operation artifacts in PostgreSQL without deleting active materials, READY versions, or external originals', async () => {
+  it('should clean up expired failed artifacts without deleting active materials or READY versions when run on PostgreSQL', async () => {
     const owner = await createOwner('cleanup');
     const server = app.getHttpServer() as App;
     const t0 = new Date('2026-12-10T10:00:00.000Z');
@@ -1327,7 +1329,7 @@ databaseSuite('SyncNotes SN-16 PostgreSQL integration', () => {
       });
   });
 
-  it('distinguishes validation (422/413/415), authorization (403), conflict (409), and dependency unavailability (503) in Problem Details format', async () => {
+  it('should return 422, 403, and 503 Problem Details when validation, auth, or DB dependency fails', async () => {
     const owner = await createOwner('errors');
     const server = app.getHttpServer() as App;
 

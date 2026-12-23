@@ -21,7 +21,7 @@ describe('SyncnotesModule', () => {
     await moduleFixture.close();
   });
 
-  it('loads the controller and service', () => {
+  it('should load the controller and services when module compiles', () => {
     expect(controller).toBeInstanceOf(SyncnotesController);
     expect(moduleFixture.get(SyncnotesService)).toBeInstanceOf(
       SyncnotesService,
@@ -31,14 +31,14 @@ describe('SyncnotesModule', () => {
     );
   });
 
-  it('returns an operational health response', () => {
+  it('should return an operational health response when calling getHealth', () => {
     expect(controller.getHealth()).toMatchObject({
       status: 'ok',
       module: 'syncnotes',
     });
   });
 
-  it('documents 202 accepted fields, operation status states, and errors in Swagger', async () => {
+  it('should document 202 accepted fields, operation status states, and errors in Swagger when generating OpenAPI spec', async () => {
     const app = moduleFixture.createNestApplication();
     const swaggerConfig = new DocumentBuilder()
       .setTitle('Grupo 1 API')

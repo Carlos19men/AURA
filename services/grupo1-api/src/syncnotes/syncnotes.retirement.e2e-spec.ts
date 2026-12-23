@@ -517,7 +517,7 @@ describe('DELETE /api/v1/syncnotes/materials/:materialId (e2e - SN-15)', () => {
     await app.close();
   });
 
-  it('executes full end-to-end logical retirement lifecycle: authorization, confirmation, expectedVersion conflict, idempotent retry, immediate revocation across list/detail/content/consultation, and purge policy', async () => {
+  it('should execute full logical retirement lifecycle with auth, confirmation, version conflict, idempotent retry, revocation, and purge policy when deleting material', async () => {
     const server = app.getHttpServer() as App;
     const { ownerA, viewerB, outsiderC, matA, opA } = stub;
 
@@ -710,7 +710,7 @@ describe('DELETE /api/v1/syncnotes/materials/:materialId (e2e - SN-15)', () => {
     }
   });
 
-  it('exposes DELETE /api/v1/syncnotes/materials/{materialId} with explicit confirmation, conflict, and purge policy in Swagger', () => {
+  it('should expose DELETE /materials/{materialId} with confirmation, conflict, and purge policy in Swagger when generating OpenAPI spec', () => {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('Grupo 1 API')
       .setVersion('0.0.1')

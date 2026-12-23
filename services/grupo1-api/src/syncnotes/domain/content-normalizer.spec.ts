@@ -47,7 +47,7 @@ function createXlsxExtractionFixture(
 }
 
 describe('content-normalizer (SN-09)', () => {
-  it('normalizes PDF headings, paragraphs, code with preserved indentation, and math formulas with locators', () => {
+  it('should normalize headings, paragraphs, indented code, and math formulas when input is PDF', () => {
     const rawPdf = createPdfExtractionFixture([
       {
         ordinal: 0,
@@ -220,7 +220,7 @@ describe('content-normalizer (SN-09)', () => {
     });
   });
 
-  it('splits mixed prose, fenced code with preserved indentation, and display math while preserving unique locators', () => {
+  it('should split prose, fenced code, and display math with unique locators when block is mixed', () => {
     const result = normalizeExtractedBlocks({
       format: 'pdf',
       blocks: [
@@ -292,7 +292,7 @@ describe('content-normalizer (SN-09)', () => {
     expect(result.warnings.some((w) => w.code === 'FRAGMENT_SPLIT')).toBe(true);
   });
 
-  it('preserves indented nested list lines in multi-line text blocks', () => {
+  it('should preserve indented nested list lines when block is multi-line text', () => {
     const result = normalizeExtractedBlocks({
       format: 'pdf',
       blocks: [
@@ -322,7 +322,7 @@ describe('content-normalizer (SN-09)', () => {
     );
   });
 
-  it('fragments long prose and long code deterministically without corrupting indentation or locators', () => {
+  it('should fragment long code deterministically preserving indentation when maxFragmentChars is set', () => {
     const longCodeLines = [
       'def procesar(items):',
       '    resultados = []',
@@ -375,7 +375,7 @@ describe('content-normalizer (SN-09)', () => {
     );
   });
 
-  it('normalizes XLSX TABLE and FORMULA blocks preserving sheet, range, cell, and formula policy metadata', () => {
+  it('should preserve sheet, range, cell, and formula policy metadata when input is XLSX', () => {
     const rawXlsx = createXlsxExtractionFixture([
       {
         ordinal: 0,
@@ -494,7 +494,7 @@ describe('content-normalizer (SN-09)', () => {
     });
   });
 
-  it('keeps insufficient content and failed upstream extraction results traceable without inventing fragments', () => {
+  it('should keep insufficient_content traceable without inventing fragments when upstream fails or blocks are blank', () => {
     const ocrPdf: RawPdfExtractionResult = {
       status: 'insufficient_content',
       title: 'Escaneo',
@@ -571,7 +571,7 @@ describe('content-normalizer (SN-09)', () => {
     );
   });
 
-  it('produces identical normalization checksums for identical inputs and distinct checksums when content changes', () => {
+  it('should return identical checksums for identical inputs and distinct checksums when content changes', () => {
     const first = normalizeExtractedBlocks({
       format: 'pdf',
       blocks: [
@@ -612,7 +612,7 @@ describe('content-normalizer (SN-09)', () => {
     );
   });
 
-  it('detects Spanish and English natural language and returns null for purely numeric or ambiguous short text', () => {
+  it('should detect Spanish and English and return null when text is purely numeric', () => {
     expect(
       detectNaturalLanguage('Los apuntes de cálculo para la materia actual.'),
     ).toBe('es');

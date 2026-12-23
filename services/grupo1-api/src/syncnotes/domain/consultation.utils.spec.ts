@@ -98,7 +98,7 @@ function makeCandidateMaterial(
 
 describe('consultation.utils', () => {
   describe('validateConsultationInput', () => {
-    it('accepts valid 1-char and 2000-char boundary questions', () => {
+    it('should accept valid boundary questions when length is 1 or 2000 characters', () => {
       const minResult = validateConsultationInput({ question: 'x' });
       expect(minResult).toEqual({
         question: 'x',
@@ -126,7 +126,7 @@ describe('consultation.utils', () => {
       expect(maxResult.ownerId).toBe('owner-ext-1');
     });
 
-    it('rejects empty, whitespace-only, missing, non-string, and >2000-char questions with 422', () => {
+    it('should reject questions with 422 when empty, whitespace-only, missing, non-string, or >2000 chars', () => {
       const invalidPayloads: unknown[] = [
         null,
         undefined,
@@ -147,7 +147,7 @@ describe('consultation.utils', () => {
       }
     });
 
-    it('rejects invalid optional filters and maxCitations with 422', () => {
+    it('should reject optional filters and maxCitations with 422 when invalid', () => {
       expect(() =>
         validateConsultationInput({ question: 'teorema', subjectId: '   ' }),
       ).toThrowError(UnprocessableEntityException);
@@ -176,7 +176,7 @@ describe('consultation.utils', () => {
   });
 
   describe('normalizeConsultationText and extractMeaningfulTerms', () => {
-    it('strips Spanish diacritics, lowercases, and filters stopwords deterministically', () => {
+    it('should strip Spanish diacritics, lowercase, and filter stopwords deterministically when normalizing consultation text', () => {
       expect(normalizeConsultationText('¿Qué es la Derivación y Cálculo?')).toBe(
         '¿que es la derivacion y calculo?',
       );
@@ -190,7 +190,7 @@ describe('consultation.utils', () => {
   });
 
   describe('evaluateExtractiveConsultation', () => {
-    it('returns answered with full citation traceability and extractive text for supported questions', () => {
+    it('should return answered with full citation traceability and extractive text when question is supported', () => {
       const blockId = randomUUID();
       const versionId = randomUUID();
       const materialId = randomUUID();
@@ -278,7 +278,7 @@ describe('consultation.utils', () => {
       expect(result.answer).not.toContain('matrices ortogonales');
     });
 
-    it('matches code indentation and XLSX formula/sheet metadata accurately', () => {
+    it('should match code indentation and XLSX formula/sheet metadata accurately when consulting CODE or FORMULA blocks', () => {
       const codeText =
         'def trapecio(f, a, b):\n    return (b - a) * (f(a) + f(b)) / 2';
       const pdfMat = makeCandidateMaterial({
@@ -347,7 +347,7 @@ describe('consultation.utils', () => {
       );
     });
 
-    it('returns insufficient_evidence with empty citations and limitations when evidence is absent or irrelevant', () => {
+    it('should return insufficient_evidence with empty citations and limitations when evidence is absent or irrelevant', () => {
       const material = makeCandidateMaterial({
         blocks: [
           {
@@ -390,7 +390,7 @@ describe('consultation.utils', () => {
       expect(stopwordOnly.limitations.length).toBeGreaterThanOrEqual(1);
     });
 
-    it('ignores non-ACTIVE materials, non-READY versions, and superseded READY versions', () => {
+    it('should ignore non-ACTIVE materials, non-READY versions, and superseded READY versions when evaluating consultation', () => {
       const materialId = randomUUID();
       const v1Id = randomUUID();
       const v2Id = randomUUID();
@@ -480,7 +480,7 @@ describe('consultation.utils', () => {
       expect(result.citations[0]?.excerpt).toContain('versión dos');
     });
 
-    it('produces identical deterministic ranking regardless of input order and provides fallback locator', () => {
+    it('should produce identical deterministic ranking and fallback locator when input order varies', () => {
       const matA = makeCandidateMaterial({
         id: '00000000-0000-4000-8000-00000000000a',
         title: 'Algoritmos A',
@@ -530,7 +530,7 @@ describe('consultation.utils', () => {
       expect(res1.citations[1]?.locator).toBe('page:4#block:2');
     });
 
-    it('declares explicit missing-term limitations, empty citations, and no fabricated answer when unsupported or weakly overlapping (SN-14)', () => {
+    it('should declare explicit missing-term limitations, empty citations, and no fabricated answer when unsupported or weakly overlapping (SN-14)', () => {
       const material = makeCandidateMaterial({
         title: 'Apuntes de Cálculo I',
         blocks: [
@@ -618,7 +618,7 @@ describe('consultation.utils', () => {
       expect(blankResult.limitations[0]).toContain('bloques de texto');
     });
 
-    it('throws 503 SOURCE_UNAVAILABLE when all authorized sources in scope or targeted materialId are unavailable (SN-14)', () => {
+    it('should throw 503 SOURCE_UNAVAILABLE when all authorized sources in scope or targeted materialId are unavailable (SN-14)', () => {
       const failedMaterial = makeCandidateMaterial({
         id: '00000000-0000-4000-8000-0000000000f1',
         title: 'Guía con Extracción Fallida',
@@ -682,7 +682,7 @@ describe('consultation.utils', () => {
       }
     });
 
-    it('supports partial coverage with citations and explicit limitations when some authorized sources are unavailable or only part of the question is covered (SN-14)', () => {
+    it('should support partial coverage with citations and explicit limitations when some authorized sources are unavailable or only part of the question is covered (SN-14)', () => {
       const readyMat = makeCandidateMaterial({
         id: '00000000-0000-4000-8000-0000000000a1',
         title: 'Apuntes de Cálculo I',
@@ -780,7 +780,7 @@ describe('consultation.utils', () => {
   });
 
   describe('rethrowConsultationDependencyError (SN-14)', () => {
-    it('preserves HttpException, maps Prisma unavailability errors to 503 DEPENDENCY_UNAVAILABLE, and propagates unexpected Errors', () => {
+    it('should preserve HttpException, map Prisma unavailability errors to 503 DEPENDENCY_UNAVAILABLE, and propagate unexpected Errors when rethrowing dependency errors', () => {
       const forbidden = new ForbiddenException({
         code: 'MATERIAL_NOT_AUTHORIZED',
         message: 'Forbidden',

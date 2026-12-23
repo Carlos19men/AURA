@@ -229,7 +229,7 @@ function buildSyntheticXlsx(spec: SyntheticWorkbookSpec): Buffer {
 }
 
 describe('xlsx-parser (SN-08)', () => {
-  it('extracts multi-sheet workbooks preserving sheet names, rows, cells, ranges, dates, rich text, and subject/period traceability', () => {
+  it('should extract sheet names, rows, cells, ranges, dates, rich text, and traceability when workbook is multi-sheet', () => {
     const workbook = buildSyntheticXlsx({
       coreTitle: 'Planilla Calculo I',
       sharedStringsRawXml: `<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="4" uniqueCount="4"><si><t>Estudiante</t></si><si><t>Parcial 1</t></si><si><r><t>Ana </t></r><r><t>Perez</t></r><rPh sb="0" eb="3"><t>ignored</t></rPh></si><si><t>Fecha</t></si></sst>`,
@@ -329,7 +329,7 @@ describe('xlsx-parser (SN-08)', () => {
     });
   });
 
-  it('never invents text for empty cells, empty rows, or empty sheets, and flags completely empty workbooks', () => {
+  it('should omit empty cells/rows/sheets without inventing text and flag XLSX_NO_CONTENT when workbook is empty', () => {
     const sparseWorkbook = buildSyntheticXlsx({
       sharedStrings: ['Tema', '   ', 'Derivadas'],
       sheets: [
@@ -404,7 +404,7 @@ describe('xlsx-parser (SN-08)', () => {
     expect(emptyResult.error).toMatchObject({ code: 'XLSX_NO_CONTENT' });
   });
 
-  it('applies stored_value_no_recalculation policy for formulas: preserves stored values without recalculating and never invents missing cached values', () => {
+  it('should preserve stored values without recalculating or inventing missing cached values when extracting formulas', () => {
     const formulaWorkbook = buildSyntheticXlsx({
       sharedStrings: ['Suma', 'SinCache', 'ErrorDiv', 'Peligrosa'],
       sheets: [
@@ -510,7 +510,7 @@ describe('xlsx-parser (SN-08)', () => {
     );
   });
 
-  it('rejects macro-enabled workbooks (vbaProject.bin, macro Content_Types, XLM macrosheets, declared hasMacros)', () => {
+  it('should reject with XLSX_MACROS_NOT_ALLOWED when workbook contains macros or declares hasMacros', () => {
     const withVbaBin = buildSyntheticXlsx({
       sheets: [{ name: 'Sheet1', sheetDataXml: '<row r="1"><c r="A1"><v>1</v></c></row>' }],
       extraEntries: [
@@ -557,7 +557,7 @@ describe('xlsx-parser (SN-08)', () => {
     });
   });
 
-  it('explicitly rejects legacy .xls OLE2 binaries and encrypted OOXML workbooks', () => {
+  it('should reject legacy .xls OLE2 binaries and encrypted OOXML workbooks when parsing XLSX', () => {
     const legacyXls = Buffer.concat([
       Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
       Buffer.from('Workbook BIFF8 legacy content', 'utf8'),
@@ -588,7 +588,7 @@ describe('xlsx-parser (SN-08)', () => {
     });
   });
 
-  it('rejects corrupt, truncated, bad-CRC, XXE, traversal, oversized, and sheet-limit-exceeded workbooks', () => {
+  it('should reject with XLSX_CORRUPT or XLSX_SHEET_LIMIT_EXCEEDED when workbook is corrupt, unsafe, or exceeds limits', () => {
     expect(extractXlsxContent(Buffer.alloc(0))).toMatchObject({
       status: 'failed',
       error: { code: 'XLSX_CORRUPT' },

@@ -193,7 +193,7 @@ function buildSyntheticPdf(options: SyntheticPdfOptions): Buffer {
 }
 
 describe('extractPdfContent (SN-07)', () => {
-  it('extracts structured headings, paragraphs, title, and sourceLocators from multi-page synthetic textual PDFs', () => {
+  it('should extract structured headings, paragraphs, title, and sourceLocators when PDF is multi-page textual', () => {
     const pdf = buildSyntheticPdf({
       title: 'Apuntes de Calculo I',
       pages: [
@@ -297,7 +297,7 @@ describe('extractPdfContent (SN-07)', () => {
     });
   });
 
-  it('handles pages without text in a mixed PDF without inventing text and marks requiresReview', () => {
+  it('should skip pages without text without inventing content and mark requiresReview when PDF is mixed', () => {
     const pdf = buildSyntheticPdf({
       pages: [
         {
@@ -343,7 +343,7 @@ describe('extractPdfContent (SN-07)', () => {
     expect(result.blocks[1]?.sourceLocator.localizer).toBe('page:3#block:1');
   });
 
-  it('returns explicit insufficient-content error when all pages have no text', () => {
+  it('should return PDF_NO_TEXT_CONTENT error when all pages have no text', () => {
     const blankPdf = buildSyntheticPdf({
       pages: [{ omitContents: true }, { contentStream: '   ' }],
     });
@@ -361,7 +361,7 @@ describe('extractPdfContent (SN-07)', () => {
     });
   });
 
-  it('returns explicit insufficient-content error when extracted text is below threshold', () => {
+  it('should return PDF_INSUFFICIENT_CONTENT error when extracted text is below threshold', () => {
     const tinyTextPdf = buildSyntheticPdf({
       pages: [
         {
@@ -381,7 +381,7 @@ describe('extractPdfContent (SN-07)', () => {
     });
   });
 
-  it('flags declared OCR-marked PDFs as PDF_OCR_REQUIRED without inventing text', () => {
+  it('should flag PDF_OCR_REQUIRED without inventing text when PDF is declared OCR-marked', () => {
     const pdf = buildSyntheticPdf({
       title: 'Escaneo de pizarra',
       pages: [
@@ -409,7 +409,7 @@ describe('extractPdfContent (SN-07)', () => {
     });
   });
 
-  it('detects image-only scanned PDFs structurally as PDF_OCR_REQUIRED without inventing text', () => {
+  it('should detect PDF_OCR_REQUIRED without inventing text when PDF is image-only scanned', () => {
     const scannedPdf = buildSyntheticPdf({
       pages: [
         {
@@ -444,7 +444,7 @@ describe('extractPdfContent (SN-07)', () => {
       'header and EOF with no objects',
       Buffer.from('%PDF-1.4\n%%EOF\n', 'latin1'),
     ],
-  ])('returns explicit PDF_CORRUPT error for %s', (_label, buffer) => {
+  ])('should return explicit PDF_CORRUPT error when input is %s', (_label, buffer) => {
     const result = extractPdfContent(buffer);
 
     expect(result.status).toBe('failed');
@@ -454,7 +454,7 @@ describe('extractPdfContent (SN-07)', () => {
     });
   });
 
-  it('returns explicit PDF_CORRUPT error for a corrupt FlateDecode stream', () => {
+  it('should return explicit PDF_CORRUPT error when FlateDecode stream is corrupt', () => {
     const corruptStreamPdf = buildSyntheticPdf({
       pages: [{ corruptFlate: true }],
     });
@@ -468,7 +468,7 @@ describe('extractPdfContent (SN-07)', () => {
     });
   });
 
-  it('returns explicit PDF_ENCRYPTED error for encrypted PDFs', () => {
+  it('should return explicit PDF_ENCRYPTED error when PDF is encrypted', () => {
     const encryptedPdf = buildSyntheticPdf({
       encrypted: true,
       pages: [
@@ -488,7 +488,7 @@ describe('extractPdfContent (SN-07)', () => {
     });
   });
 
-  it('returns explicit PDF_PAGE_LIMIT_EXCEEDED error when page count exceeds configured limit', () => {
+  it('should return explicit PDF_PAGE_LIMIT_EXCEEDED error when page count exceeds configured limit', () => {
     const threePagePdf = buildSyntheticPdf({
       pages: [
         { contentStream: 'BT /F1 12 Tf 72 720 Td (Pagina uno con texto suficiente.) Tj ET' },

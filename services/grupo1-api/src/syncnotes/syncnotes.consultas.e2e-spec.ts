@@ -448,7 +448,7 @@ describe('SyncNotes Consultations E2E (SN-14)', () => {
     await app.close();
   });
 
-  it('publishes 200 answered/partial_coverage/insufficient_evidence and 503 responses in /docs-json', async () => {
+  it('should publish 200 answered/partial_coverage/insufficient_evidence and 503 when GET /docs-json is requested', async () => {
     const res = await request(app.getHttpServer())
       .get('/docs-json')
       .expect(200);
@@ -475,7 +475,7 @@ describe('SyncNotes Consultations E2E (SN-14)', () => {
     );
   });
 
-  it('executes full HTTP e2e flows for answered, no support, partial coverage, unavailable source, unauthorized access, and technical failures', async () => {
+  it('should handle answered, unsupported, partial, unavailable, unauthorized, and DB failure flows when consulting over HTTP', async () => {
     // 1. Complete answered path preserved with traceable citation link
     const answeredRes = await request(app.getHttpServer())
       .post('/api/v1/syncnotes/consultas')
@@ -637,7 +637,7 @@ const databaseSuite = process.env.DATABASE_URL ? describe : describe.skip;
 
 databaseSuite('SyncNotes Consultations PostgreSQL E2E (SN-14)', () => {
   it(
-    'validates end-to-end SN-14 consultation outcomes against real PostgreSQL through AppModule',
+    'should handle SN-14 consultation outcomes and 503 DB failure when run against PostgreSQL',
     async () => {
       const moduleFixture = await Test.createTestingModule({
         imports: [AppModule],

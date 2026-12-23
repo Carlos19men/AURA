@@ -21,7 +21,7 @@ const BLOCK_ID = '00000000-0000-4000-8000-000000000301';
 
 describe('material-content.utils (SN-12)', () => {
   describe('parseMaterialContentVersionQuery', () => {
-    it('returns empty selector when no version parameters are sent', () => {
+    it('should return empty selector when no version parameters are sent', () => {
       expect(parseMaterialContentVersionQuery(undefined)).toEqual({
         versionId: undefined,
         versionNumber: undefined,
@@ -32,7 +32,7 @@ describe('material-content.utils (SN-12)', () => {
       });
     });
 
-    it('parses valid versionId or positive integer versionNumber', () => {
+    it('should parse selector when versionId or positive integer versionNumber is valid', () => {
       expect(
         parseMaterialContentVersionQuery({ versionId: `  ${VERSION_ID}  ` }),
       ).toEqual({
@@ -51,7 +51,7 @@ describe('material-content.utils (SN-12)', () => {
       });
     });
 
-    it('rejects invalid versionNumber, empty versionId, arrays, or specifying both', () => {
+    it('should reject with UnprocessableEntityException when versionNumber, versionId, or combination is invalid', () => {
       for (const bad of ['0', '-1', '1.5', 'abc', '', '   ']) {
         expect(() =>
           parseMaterialContentVersionQuery({ versionNumber: bad }),
@@ -78,7 +78,7 @@ describe('material-content.utils (SN-12)', () => {
   });
 
   describe('selectCurrentVersion', () => {
-    it('prefers the highest READY version over newer PROCESSING or FAILED versions', () => {
+    it('should prefer highest READY version when newer PROCESSING or FAILED versions exist', () => {
       const now = new Date('2026-12-12T10:00:00.000Z');
       const v1 = buildMaterialVersionSummary({
         id: '00000000-0000-4000-8000-000000000101',
@@ -113,7 +113,7 @@ describe('material-content.utils (SN-12)', () => {
       expect(v2.blockCount).toBe(5);
     });
 
-    it('falls back to latest non-READY version when no READY version exists, and null when empty', () => {
+    it('should fall back to latest non-READY version or null when no READY version exists', () => {
       const now = new Date('2026-12-12T10:00:00.000Z');
       const v1 = buildMaterialVersionSummary({
         id: VERSION_ID,
@@ -130,7 +130,7 @@ describe('material-content.utils (SN-12)', () => {
   });
 
   describe('buildMaterialSourceDetail & buildMaterialContentBlock', () => {
-    it('preserves full source metadata and PDF/XLSX/code/formula locators verbatim with traceability', () => {
+    it('should preserve source metadata and PDF/XLSX/code/formula locators when building details and blocks', () => {
       const createdAt = new Date('2026-12-12T10:00:00.000Z');
       const source = buildMaterialSourceDetail({
         id: SOURCE_ID,
@@ -251,7 +251,7 @@ describe('material-content.utils (SN-12)', () => {
       expect(xlsxBlock.versionNumber).toBe(2);
     });
 
-    it('derives fallback canonical locators from page or sheet metadata when localizer/locator keys are absent', () => {
+    it('should derive canonical locators from page or sheet metadata when localizer keys are absent', () => {
       expect(deriveCanonicalLocator({ page: 4, blockIndexOnPage: 3 })).toBe(
         'page:4#block:3',
       );

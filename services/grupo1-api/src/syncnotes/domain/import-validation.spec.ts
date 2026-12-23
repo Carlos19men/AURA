@@ -98,7 +98,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
   });
 
   describe('valid PDF and XLSX references', () => {
-    it('accepts a valid PDF reference with consistent MIME, extension and fileName', () => {
+    it('should accept a valid PDF reference when MIME, extension, and fileName are consistent', () => {
       const result = validateImportMaterialInput(
         basePdfInput({
           documentId: '  document-001  ',
@@ -120,7 +120,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
       });
     });
 
-    it('accepts a valid XLSX reference using extension only and defaults title to fileName', () => {
+    it('should accept a valid XLSX reference and default title to fileName when using extension only', () => {
       const result = validateImportMaterialInput(
         baseXlsxInput({
           mediaType: undefined,
@@ -139,7 +139,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
       });
     });
 
-    it('accepts a fileName without extension when mediaType is valid', () => {
+    it('should accept a fileName without extension when mediaType is valid', () => {
       const result = validateImportMaterialInput(
         basePdfInput({
           fileName: 'apuntes-sin-extension',
@@ -153,7 +153,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
   });
 
   describe('required metadata and reference validation (422)', () => {
-    it('rejects missing body with 422 INVALID_INPUT', () => {
+    it('should reject with 422 INVALID_INPUT when body is missing', () => {
       expectHttpError(
         () => validateImportMaterialInput(undefined),
         HttpStatus.UNPROCESSABLE_ENTITY,
@@ -169,7 +169,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
       ['purpose', { purpose: ' ' }],
       ['fileName', { fileName: '' }],
       ['fileSize', { fileSize: undefined }],
-    ])('rejects missing or blank %s with 422 INVALID_INPUT', (_field, override) => {
+    ])('should reject with 422 INVALID_INPUT when %s is missing or blank', (_field, override) => {
       expectHttpError(
         () => validateImportMaterialInput(basePdfInput(override)),
         HttpStatus.UNPROCESSABLE_ENTITY,
@@ -187,7 +187,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
       '../escaped-doc',
       'a'.repeat(129),
     ])(
-      'rejects invalid documentId reference %s with 422 INVALID_DOCUMENT_REFERENCE',
+      'should reject with 422 INVALID_DOCUMENT_REFERENCE when documentId reference is %s',
       (documentId) => {
         expectHttpError(
           () => validateImportMaterialInput(basePdfInput({ documentId })),
@@ -197,7 +197,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
       },
     );
 
-    it('rejects unsupported purpose with 422 INVALID_PURPOSE', () => {
+    it('should reject with 422 INVALID_PURPOSE when purpose is unsupported', () => {
       expectHttpError(
         () => validateImportMaterialInput(basePdfInput({ purpose: 'schedule' })),
         HttpStatus.UNPROCESSABLE_ENTITY,
@@ -214,7 +214,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
       'apuntes\u0000.pdf',
       `${'a'.repeat(252)}.pdf`,
     ])(
-      'rejects invalid fileName %s with 422 INVALID_FILE_NAME',
+      'should reject with 422 INVALID_FILE_NAME when fileName is %s',
       (fileName) => {
         expectHttpError(
           () => validateImportMaterialInput(basePdfInput({ fileName })),
@@ -226,7 +226,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
   });
 
   describe('unsupported format validation (415)', () => {
-    it('rejects when neither mediaType nor extension is provided', () => {
+    it('should reject with 415 UNSUPPORTED_FORMAT when neither mediaType nor extension is provided', () => {
       expectHttpError(
         () =>
           validateImportMaterialInput(
@@ -247,7 +247,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
       ['unsupported extension with valid MIME', { mediaType: PDF_MEDIA_TYPE, extension: '.docx' }],
       ['unsupported extension in fileName', { mediaType: XLSX_MEDIA_TYPE, extension: '.xlsx', fileName: 'macros.xlsm' }],
       ['double extension executable in fileName', { mediaType: PDF_MEDIA_TYPE, extension: '.pdf', fileName: 'apuntes.pdf.exe' }],
-    ])('rejects %s with 415 UNSUPPORTED_FORMAT', (_label, override) => {
+    ])('should reject with 415 UNSUPPORTED_FORMAT when input has %s', (_label, override) => {
       expectHttpError(
         () => validateImportMaterialInput(basePdfInput(override)),
         HttpStatus.UNSUPPORTED_MEDIA_TYPE,
@@ -290,7 +290,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
           fileName: 'apuntes.pdf',
         }),
       ],
-    ])('rejects %s with 422 MEDIA_TYPE_EXTENSION_MISMATCH', (_label, payload) => {
+    ])('should reject with 422 MEDIA_TYPE_EXTENSION_MISMATCH when input has %s', (_label, payload) => {
       expectHttpError(
         () => validateImportMaterialInput(payload),
         HttpStatus.UNPROCESSABLE_ENTITY,
@@ -301,7 +301,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
 
   describe('configurable size validation (413 and 422)', () => {
     it.each([0, -1, 1024.5, Number.NaN, Number.POSITIVE_INFINITY, '2048' as never])(
-      'rejects non-positive or non-integer fileSize %s with 422 INVALID_FILE_SIZE',
+      'should reject with 422 INVALID_FILE_SIZE when fileSize is %s',
       (fileSize) => {
         expectHttpError(
           () => validateImportMaterialInput(basePdfInput({ fileSize })),
@@ -311,7 +311,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
       },
     );
 
-    it('rejects fileSize below default minimum (1024 bytes) with 422 FILE_TOO_SMALL', () => {
+    it('should reject with 422 FILE_TOO_SMALL when fileSize is below default minimum (1024 bytes)', () => {
       expectHttpError(
         () => validateImportMaterialInput(basePdfInput({ fileSize: 1023 })),
         HttpStatus.UNPROCESSABLE_ENTITY,
@@ -319,7 +319,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
       );
     });
 
-    it('rejects fileSize above default maximum (25 MiB) with 413 FILE_TOO_LARGE', () => {
+    it('should reject with 413 FILE_TOO_LARGE when fileSize is above default maximum (25 MiB)', () => {
       expectHttpError(
         () =>
           validateImportMaterialInput(
@@ -330,7 +330,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
       );
     });
 
-    it('enforces configurable SYNCNOTES_MAX_FILE_SIZE_BYTES and SYNCNOTES_MIN_FILE_SIZE_BYTES', () => {
+    it('should enforce size limits when SYNCNOTES_MAX_FILE_SIZE_BYTES and SYNCNOTES_MIN_FILE_SIZE_BYTES are configured', () => {
       process.env.SYNCNOTES_MIN_FILE_SIZE_BYTES = '2048';
       process.env.SYNCNOTES_MAX_FILE_SIZE_BYTES = '4096';
 
@@ -350,7 +350,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
       ).toBe(3000);
     });
 
-    it('enforces format-specific size limits for PDF and XLSX', () => {
+    it('should enforce format-specific size limits when PDF and XLSX max size env vars are configured', () => {
       process.env.SYNCNOTES_MAX_PDF_SIZE_BYTES = '5000';
       process.env.SYNCNOTES_MAX_XLSX_SIZE_BYTES = '3000';
 
@@ -371,7 +371,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
   });
 
   describe('optional declared metadata validation (422)', () => {
-    it('rejects non-object metadata with 422 INVALID_METADATA', () => {
+    it('should reject with 422 INVALID_METADATA when metadata is not an object', () => {
       expectHttpError(
         () =>
           validateImportMaterialInput(
@@ -382,7 +382,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
       );
     });
 
-    it('rejects non-private visibility declaration with 422 INVALID_METADATA', () => {
+    it('should reject with 422 INVALID_METADATA when visibility declaration is not private', () => {
       expectHttpError(
         () =>
           validateImportMaterialInput(
@@ -393,7 +393,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
       );
     });
 
-    it('rejects corrupted document metadata with 422 CORRUPTED_DOCUMENT', () => {
+    it('should reject with 422 CORRUPTED_DOCUMENT when metadata indicates corrupted document', () => {
       expectHttpError(
         () =>
           validateImportMaterialInput(
@@ -408,7 +408,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
       { encrypted: true },
       { passwordProtected: true },
     ])(
-      'rejects protected document metadata %j with 422 DOCUMENT_PROTECTED',
+      'should reject with 422 DOCUMENT_PROTECTED when metadata is %j',
       (metadata) => {
         expectHttpError(
           () => validateImportMaterialInput(basePdfInput({ metadata })),
@@ -418,7 +418,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
       },
     );
 
-    it('rejects workbook declaring macros with 422 MACROS_NOT_ALLOWED', () => {
+    it('should reject with 422 MACROS_NOT_ALLOWED when workbook declares macros', () => {
       expectHttpError(
         () =>
           validateImportMaterialInput(
@@ -435,7 +435,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
       { sheetCount: 2, sheetNames: ['SoloUna'] },
       { sheetNames: ['   '] },
     ])(
-      'rejects invalid Excel sheet metadata %j with 422 INVALID_METADATA',
+      'should reject with 422 INVALID_METADATA when Excel sheet metadata is %j',
       (metadata) => {
         expectHttpError(
           () => validateImportMaterialInput(baseXlsxInput({ metadata })),
@@ -445,7 +445,7 @@ describe('validateImportMaterialInput (SN-05)', () => {
       },
     );
 
-    it('rejects PDF pageCount exceeding configurable SYNCNOTES_MAX_PDF_PAGES', () => {
+    it('should reject with 422 INVALID_METADATA when PDF pageCount exceeds SYNCNOTES_MAX_PDF_PAGES', () => {
       process.env.SYNCNOTES_MAX_PDF_PAGES = '10';
 
       expectHttpError(

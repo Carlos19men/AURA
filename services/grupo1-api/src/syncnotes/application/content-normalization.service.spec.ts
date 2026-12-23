@@ -450,7 +450,7 @@ function createInMemoryNormalizationStore() {
 }
 
 describe('ContentNormalizationService (SN-09)', () => {
-  it('normalizes a persisted PDF extraction version into a new MaterialVersion without overwriting the extraction version', async () => {
+  it('should normalize into a new MaterialVersion without overwriting source when PDF extraction is persisted', async () => {
     const store = createInMemoryNormalizationStore();
     const { owner, material, documentId } = store.seedMaterial({
       format: 'pdf',
@@ -612,7 +612,7 @@ describe('ContentNormalizationService (SN-09)', () => {
     expect(view.fragments[2]?.language).toBe('python');
   });
 
-  it('normalizes persisted XLSX extraction versions preserving TABLE/FORMULA types, sheet/range/cell locators, and non-recalculation policy', async () => {
+  it('should preserve TABLE/FORMULA types, locators, and non-recalculation policy when XLSX extraction is normalized', async () => {
     const store = createInMemoryNormalizationStore();
     const { owner, material, documentId } = store.seedMaterial({
       format: 'xlsx',
@@ -731,7 +731,7 @@ describe('ContentNormalizationService (SN-09)', () => {
     });
   });
 
-  it('prevents duplicate normalization across repeated calls, default latest lookup, already-normalized targets, and explicit idempotency keys', async () => {
+  it('should prevent duplicate versions and reject conflicting keys with 409 when normalizing repeatedly', async () => {
     const store = createInMemoryNormalizationStore();
     const { owner, material, documentId } = store.seedMaterial({
       format: 'pdf',
@@ -860,7 +860,7 @@ describe('ContentNormalizationService (SN-09)', () => {
     expect(viewV4.fragments[0]?.text).toContain('UDP y QUIC');
   });
 
-  it('keeps insufficient content traceable in FAILED versions and operations without overwriting prior READY versions', async () => {
+  it('should record FAILED version without overwriting prior READY version when content is insufficient', async () => {
     const store = createInMemoryNormalizationStore();
     const { owner, material, documentId } = store.seedMaterial({
       format: 'pdf',
@@ -972,7 +972,7 @@ describe('ContentNormalizationService (SN-09)', () => {
     expect(directInsufficient.fragments).toEqual([]);
   });
 
-  it('enforces preconditions (404, 403, 422, 409) strictly', async () => {
+  it('should reject with 404, 403, 422, or 409 when normalization preconditions are not met', async () => {
     const store = createInMemoryNormalizationStore();
     const service = new ContentNormalizationService(
       new NormalizationRepository(store.prisma as unknown as PrismaService),
@@ -1296,7 +1296,7 @@ databaseSuite(
   'ContentNormalizationService PostgreSQL integration (SN-09)',
   () => {
     it(
-      'normalizes real PDF extraction versions with non-overwriting versioning, deduplication, and traceable insufficient content',
+      'should normalize PDF extractions with non-overwriting versioning and deduplication when run on PostgreSQL',
       async () => {
         const moduleFixture = await Test.createTestingModule({
           imports: [SyncnotesModule],
@@ -1529,7 +1529,7 @@ databaseSuite(
     );
 
     it(
-      'normalizes real XLSX extraction versions preserving TABLE/FORMULA types, sheet/range/cell locators, deduplication, and empty workbook traceability',
+      'should normalize XLSX extractions preserving TABLE/FORMULA types and locators when run on PostgreSQL',
       async () => {
         const moduleFixture = await Test.createTestingModule({
           imports: [SyncnotesModule],

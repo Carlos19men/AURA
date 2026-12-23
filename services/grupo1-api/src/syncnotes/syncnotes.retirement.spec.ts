@@ -676,7 +676,7 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
     await app.close();
   });
 
-  it('allows owner to logically retire material, preserves records, exposes purge policy, and immediately denies list/detail/content/consultation/operation for owner and viewer', async () => {
+  it('should retire material logically, preserve records, and deny subsequent access when owner confirms', async () => {
     const owner = store.seedOwner('owner-sn15-01', 'Ana Propietaria');
     const viewer = store.seedOwner('viewer-sn15-01', 'Luis Lector');
     const material = store.seedMaterial({
@@ -854,7 +854,7 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
     }
   });
 
-  it('denies cross-user, explicit VIEWER, unauthenticated, and fake admin-scope retirement attempts without modifying material status', async () => {
+  it('should reject retirement with 401, 403, or 404 without modifying status when actor is unauthorized or material is missing', async () => {
     const owner = store.seedOwner('owner-auth-01');
     const viewer = store.seedOwner('viewer-auth-01');
     const outsider = store.seedOwner('outsider-auth-01');
@@ -930,7 +930,7 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .expect(200);
   });
 
-  it('enforces explicit confirmation and expectedVersion concurrency conflict checks', async () => {
+  it('should reject with 422 or 409 when confirmation or expectedVersion is missing, invalid, or stale', async () => {
     const owner = store.seedOwner('owner-version-01');
     const material = store.seedMaterial({ ownerId: owner.id });
     store.seedVersion({ materialId: material.id, versionNumber: 1 });
@@ -1035,7 +1035,7 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       });
   });
 
-  it('makes repeated authorized retirement idempotent, detects idempotency-key conflicts, never restores access, and blocks queued worker retry', async () => {
+  it('should be idempotent on retry, reject key conflicts with 409, and fail queued workers when material is retired', async () => {
     const owner = store.seedOwner('owner-idem-01');
     const outsider = store.seedOwner('outsider-idem-01');
     const material1 = store.seedMaterial({ ownerId: owner.id });
@@ -1158,7 +1158,7 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       });
   });
 
-  it('supports baseline expectedVersion=1 for materials without MaterialVersion rows and allows retiring ARCHIVED materials', async () => {
+  it('should accept expectedVersion=1 without versions and allow retiring when material is ARCHIVED', async () => {
     const owner = store.seedOwner('owner-baseline-01');
     const freshMaterial = store.seedMaterial({
       ownerId: owner.id,
@@ -1241,7 +1241,7 @@ databaseSuite(
       await app.close();
     });
 
-    it('persists REVOKED retirement in PostgreSQL, enforces authorization/confirmation/expectedVersion/idempotency across restarts, and immediately blocks list/detail/content/consultation', async () => {
+    it('should persist REVOKED retirement and block access across restarts when run on PostgreSQL', async () => {
       const ownerA = await prisma.owner.create({
         data: {
           externalId: 'pg-sn15-owner-a',

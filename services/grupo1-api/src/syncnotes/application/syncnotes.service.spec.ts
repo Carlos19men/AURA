@@ -56,7 +56,7 @@ describe('SyncnotesService', () => {
     }
   });
 
-  it('returns the default operational health payload', () => {
+  it('should return the default operational health payload when SYNCNOTES_SERVICE_NAME is unset', () => {
     expect(service.getHealth()).toEqual({
       status: 'ok',
       service: 'g1.syncnotes',
@@ -64,7 +64,7 @@ describe('SyncnotesService', () => {
     });
   });
 
-  it('uses SYNCNOTES_SERVICE_NAME when configured', () => {
+  it('should return the configured service name when SYNCNOTES_SERVICE_NAME is set', () => {
     process.env.SYNCNOTES_SERVICE_NAME = 'custom.syncnotes';
 
     expect(service.getHealth()).toEqual({
@@ -74,7 +74,7 @@ describe('SyncnotesService', () => {
     });
   });
 
-  it('blocks persistence before DB access when validation fails with 413, 415, or 422', async () => {
+  it('should block persistence before DB access when validation fails with 413, 415, or 422', async () => {
     const basePayload = {
       documentId: 'document-001',
       ownerId: OWNER_UUID,
@@ -117,7 +117,7 @@ describe('SyncnotesService', () => {
     expect(workerMock.enqueue).not.toHaveBeenCalled();
   });
 
-  it('registers queued operation, returns operationId/statusUrl/expiresAt, and enqueues async processing', async () => {
+  it('should register queued operation, return operationId/statusUrl/expiresAt, and enqueue async processing when import payload is valid', async () => {
     const retentionUntil = new Date('2026-12-19T10:00:00.000Z');
     prismaMock.owner.findUnique.mockResolvedValue({
       id: OWNER_UUID,
@@ -236,7 +236,7 @@ describe('SyncnotesService', () => {
       );
     });
 
-    it('returns queued status without resultRefs or error for the owner', async () => {
+    it('should return queued status without resultRefs or error when requester is the owner', async () => {
       prismaMock.processingOperation.findUnique.mockResolvedValue(
         baseOperation,
       );
@@ -261,7 +261,7 @@ describe('SyncnotesService', () => {
       });
     });
 
-    it('returns processing status with startedAt and empty resultRefs', async () => {
+    it('should return processing status with startedAt and empty resultRefs when operation is PROCESSING', async () => {
       prismaMock.processingOperation.findUnique.mockResolvedValue({
         ...baseOperation,
         status: 'PROCESSING',
@@ -283,7 +283,7 @@ describe('SyncnotesService', () => {
       });
     });
 
-    it('returns succeeded status with material resultRefs and expiresAt', async () => {
+    it('should return succeeded status with material resultRefs and expiresAt when operation is SUCCEEDED', async () => {
       prismaMock.processingOperation.findUnique.mockResolvedValue({
         ...baseOperation,
         status: 'SUCCEEDED',
@@ -317,7 +317,7 @@ describe('SyncnotesService', () => {
       });
     });
 
-    it('returns failed status with structured error and empty resultRefs', async () => {
+    it('should return failed status with structured error and empty resultRefs when operation is FAILED', async () => {
       prismaMock.processingOperation.findUnique.mockResolvedValue({
         ...baseOperation,
         status: 'FAILED',
@@ -342,7 +342,7 @@ describe('SyncnotesService', () => {
       });
     });
 
-    it('never reports an operation with persisted error fields as succeeded', async () => {
+    it('should never report an operation as succeeded when persisted error fields are present', async () => {
       prismaMock.processingOperation.findUnique.mockResolvedValue({
         ...baseOperation,
         status: 'SUCCEEDED',
@@ -365,7 +365,7 @@ describe('SyncnotesService', () => {
       });
     });
 
-    it('allows an explicit VIEWER permission grantee to read operation status on ACTIVE material', async () => {
+    it('should allow an explicit VIEWER permission grantee to read operation status when material is ACTIVE', async () => {
       prismaMock.processingOperation.findUnique.mockResolvedValue({
         ...baseOperation,
         status: 'SUCCEEDED',
@@ -391,7 +391,7 @@ describe('SyncnotesService', () => {
       expect(status.status).toBe('succeeded');
     });
 
-    it('throws 401 when requester identity is missing or only a client scope is provided', async () => {
+    it('should throw 401 when requester identity is missing or only a client scope is provided', async () => {
       await expect(
         service.getOperationStatus(OPERATION_UUID),
       ).rejects.toBeInstanceOf(UnauthorizedException);
@@ -405,7 +405,7 @@ describe('SyncnotesService', () => {
       expect(prismaMock.processingOperation.findUnique).not.toHaveBeenCalled();
     });
 
-    it('throws 404 when operationId is not a valid UUID or does not exist for an authenticated actor', async () => {
+    it('should throw 404 when operationId is not a valid UUID or does not exist for an authenticated actor', async () => {
       await expect(
         service.getOperationStatus('not-a-uuid', OWNER_UUID),
       ).rejects.toBeInstanceOf(NotFoundException);
@@ -417,7 +417,7 @@ describe('SyncnotesService', () => {
       ).rejects.toBeInstanceOf(NotFoundException);
     });
 
-    it('throws 403 when requester does not match owner or VIEWER permission, even with client scopes', async () => {
+    it('should throw 403 when requester does not match owner or VIEWER permission even with client scopes', async () => {
       prismaMock.processingOperation.findUnique.mockResolvedValue(
         baseOperation,
       );
@@ -430,7 +430,7 @@ describe('SyncnotesService', () => {
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
 
-    it('throws 403 when the operation material is ARCHIVED or REVOKED', async () => {
+    it('should throw 403 when the operation material is ARCHIVED or REVOKED', async () => {
       prismaMock.processingOperation.findUnique.mockResolvedValue({
         ...baseOperation,
         material: {

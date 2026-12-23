@@ -457,7 +457,7 @@ function createInMemoryXlsxStore() {
 }
 
 describe('XlsxExtractionService (SN-08)', () => {
-  it('extracts multi-sheet XLSX, persists version, TABLE/FORMULA blocks with sourceLocator, and preserves subject/period association', async () => {
+  it('should persist TABLE/FORMULA blocks with sourceLocator and subject/period when XLSX is multi-sheet', async () => {
     const store = createInMemoryXlsxStore();
     const { owner, material } = store.seedXlsxMaterial({
       documentId: 'doc-xlsx-multi-01',
@@ -589,7 +589,7 @@ describe('XlsxExtractionService (SN-08)', () => {
     });
   });
 
-  it('creates sequential versions without overwriting previous version blocks', async () => {
+  it('should create sequential versions without overwriting previous blocks when extracted again', async () => {
     const store = createInMemoryXlsxStore();
     const { owner, material } = store.seedXlsxMaterial();
     const service = new XlsxExtractionService(
@@ -630,7 +630,7 @@ describe('XlsxExtractionService (SN-08)', () => {
     expect(store.blocks.size).toBe(2);
   });
 
-  it('reads XLSX content from an injected decoupled XlsxDocumentReader and wires cleanly via SyncnotesModule', async () => {
+  it('should read XLSX via injected XlsxDocumentReader wired in SyncnotesModule when content is omitted', async () => {
     const store = createInMemoryXlsxStore();
     const { owner, material } = store.seedXlsxMaterial({
       documentId: 'doc-xlsx-reader-01',
@@ -682,7 +682,7 @@ describe('XlsxExtractionService (SN-08)', () => {
     }
   });
 
-  it('records FAILED version and EXTRACT operation for macros, legacy .xls binary, empty workbooks, corrupt bytes, and unavailable reader', async () => {
+  it('should record FAILED version and EXTRACT operation when XLSX has macros, legacy .xls, no content, corruption, or no reader', async () => {
     const store = createInMemoryXlsxStore();
     const { owner, material } = store.seedXlsxMaterial({
       documentId: 'doc-xlsx-failures',
@@ -781,7 +781,7 @@ describe('XlsxExtractionService (SN-08)', () => {
     expect(store.operations.size).toBe(5);
   });
 
-  it('enforces material preconditions (404, 403, revoked, PDF, legacy .xls metadata, .xlsm/hasMacros, missing subject/period)', async () => {
+  it('should reject with 404, 403, or 422 when XLSX material preconditions fail', async () => {
     const store = createInMemoryXlsxStore();
     const service = new XlsxExtractionService(
       new ExtractionRepository(store.prisma as unknown as PrismaService),
@@ -856,7 +856,7 @@ const databaseSuite = process.env.DATABASE_URL ? describe : describe.skip;
 
 databaseSuite('XlsxExtractionService PostgreSQL integration (SN-08)', () => {
   it(
-    'persists READY XLSX versions with TABLE/FORMULA blocks, sourceLocator, subject/period traceability, and FAILED versions for macros/corrupt/empty',
+    'should persist READY and FAILED XLSX versions with traceability when run on PostgreSQL',
     async () => {
       const moduleFixture = await Test.createTestingModule({
         imports: [SyncnotesModule],
