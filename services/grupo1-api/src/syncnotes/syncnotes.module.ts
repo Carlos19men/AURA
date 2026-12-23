@@ -1,6 +1,10 @@
 import { Module } from '@nestjs/common';
 import { SyncnotesController } from './presentation/syncnotes.controller.js';
 import { SyncnotesService } from './application/syncnotes.service.js';
+import { SyncnotesImportService } from './application/syncnotes-import.service.js';
+import { SyncnotesQueryService } from './application/syncnotes-query.service.js';
+import { SyncnotesRetirementService } from './application/syncnotes-retirement.service.js';
+import { SyncnotesRepository } from './infrastructure/persistence/syncnotes.repository.js';
 import { PrismaService } from './infrastructure/prisma.service.js';
 import {
   SYNCNOTES_IMPORT_JOB_EXECUTOR,
@@ -29,6 +33,10 @@ import {
 @Module({
   controllers: [SyncnotesController],
   providers: [
+    SyncnotesRepository,
+    SyncnotesRetirementService,
+    SyncnotesImportService,
+    SyncnotesQueryService,
     SyncnotesService,
     PrismaService,
     {
@@ -72,6 +80,10 @@ import {
     ContentNormalizationService,
   ],
   exports: [
+    SyncnotesRepository,
+    SyncnotesRetirementService,
+    SyncnotesImportService,
+    SyncnotesQueryService,
     SyncnotesService,
     PrismaService,
     SYNCNOTES_CLOCK,
