@@ -8,7 +8,25 @@ import {
   Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import {
+  MaterialStatus,
+  MaterialVersionStatus,
+  OperationStatus,
+  OperationType,
+  Prisma,
+} from '@prisma/client';
+import { UUID_V1_TO_V5_PATTERN } from '../../common/constants/http.constants.js';
+import {
+  LEGACY_XLS_MEDIA_TYPES,
+  MAX_ERROR_MESSAGE_LENGTH,
+  SyncnotesCorrelationPrefix,
+  SyncnotesErrorCode,
+  SyncnotesErrorMessage,
+  SyncnotesExtension,
+  SyncnotesFormat,
+  SyncnotesPipelineStatus,
+  SyncnotesSortOrder,
+} from '../syncnotes.constants.js';
 import { PrismaService } from '../infrastructure/prisma.service.js';
 import { XLSX_MEDIA_TYPE } from '../domain/import-validation.js';
 import { calculateOperationRetentionUntil } from '../infrastructure/import-worker.service.js';
@@ -42,13 +60,6 @@ import type {
   XlsxMaterialExtractionResult,
   XlsxSourceLocator,
 } from '../domain/xlsx-extraction.types.js';
-
-const MAX_ERROR_MESSAGE_LENGTH = 500;
-const LEGACY_XLS_MEDIA_TYPES = new Set([
-  'application/vnd.ms-excel',
-  'application/msexcel',
-  'application/x-msexcel',
-]);
 
 @Injectable()
 export class XlsxExtractionService {
@@ -96,8 +107,8 @@ export class XlsxExtractionService {
     const materialId = input.materialId?.trim();
     if (!materialId || !isUuid(materialId)) {
       throw new NotFoundException({
-        code: 'MATERIAL_NOT_FOUND',
-        message: 'Study material was not found',
+        code: SyncnotesErrorCode.MATERIAL_NOT_FOUND,
+        message: SyncnotesErrorMessage.MATERIAL_NOT_FOUND,
       });
     }
 
@@ -111,11 +122,11 @@ export class XlsxExtractionService {
           },
         },
         sources: {
-          orderBy: { createdAt: 'asc' },
+          orderBy: { createdAt: SyncnotesSortOrder.ASC },
           take: 1,
         },
         versions: {
-          orderBy: { versionNumber: 'desc' },
+          orderBy: { versionNumber: SyncnotesSortOrder.DESC },
           take: 1,
           select: { versionNumber: true },
         },
@@ -124,8 +135,8 @@ export class XlsxExtractionService {
 
     if (!material) {
       throw new NotFoundException({
-        code: 'MATERIAL_NOT_FOUND',
-        message: 'Study material was not found',
+        code: SyncnotesErrorCode.MATERIAL_NOT_FOUND,
+        message: SyncnotesErrorMessage.MATERIAL_NOT_FOUND,
       });
     }
 
@@ -138,16 +149,16 @@ export class XlsxExtractionService {
 
       if (!matchesOwner) {
         throw new ForbiddenException({
-          code: 'MATERIAL_NOT_AUTHORIZED',
-          message: 'The material does not belong to the requesting user',
+          code: SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
+          message: SyncnotesErrorMessage.MATERIAL_NOT_OWNED,
         });
       }
     }
 
-    if (material.status !== 'ACTIVE') {
+    if (material.status !== MaterialStatus.ACTIVE) {
       throw new UnprocessableEntityException({
-        code: 'MATERIAL_NOT_ACTIVE',
-        message: 'Material is not active for XLSX extraction',
+        code: SyncnotesErrorCode.MATERIAL_NOT_ACTIVE,
+        message: SyncnotesErrorMessage.MATERIAL_NOT_ACTIVE_XLSX,
       });
     }
 
@@ -155,9 +166,8 @@ export class XlsxExtractionService {
     const periodId = material.periodId?.trim();
     if (!subjectId || !periodId) {
       throw new UnprocessableEntityException({
-        code: 'MISSING_ACADEMIC_ASSOCIATION',
-        message:
-          'Study material must preserve subjectId and periodId association before XLSX extraction',
+        code: SyncnotesErrorCode.MISSING_ACADEMIC_ASSOCIATION,
+        message: SyncnotesErrorMessage.MISSING_ACADEMIC_ASSOCIATION,
       });
     }
 
@@ -180,7 +190,7 @@ export class XlsxExtractionService {
       data: {
         materialId: material.id,
         versionNumber: nextVersionNumber,
-        status: 'PROCESSING',
+        status: MaterialVersionStatus.PROCESSING,
         checksum,
       },
     });
@@ -189,18 +199,19 @@ export class XlsxExtractionService {
       data: {
         materialId: material.id,
         versionId: version.id,
-        operationType: 'EXTRACT',
-        status: 'PROCESSING',
+        operationType: OperationType.EXTRACT,
+        status: OperationStatus.PROCESSING,
         startedAt: new Date(),
         retentionUntil,
       },
     });
 
     if (!resolvedBinary.buffer) {
-      const errorCode: XlsxExtractionErrorCode = 'XLSX_DOCUMENT_UNAVAILABLE';
+      const errorCode: XlsxExtractionErrorCode =
+        SyncnotesErrorCode.XLSX_DOCUMENT_UNAVAILABLE;
       const errorMessage = sanitizeErrorMessage(
         resolvedBinary.unavailableReason ??
-          'No XLSX binary content or authorized document reader was provided',
+          SyncnotesErrorMessage.XLSX_BINARY_UNAVAILABLE,
       );
       await this.markExtractionFailed(
         version.id,
@@ -210,15 +221,15 @@ export class XlsxExtractionService {
       );
 
       return {
-        status: 'failed',
+        status: SyncnotesPipelineStatus.FAILED,
         materialId: material.id,
         subjectId,
         periodId,
         versionId: version.id,
         versionNumber: version.versionNumber,
-        versionStatus: 'FAILED',
+        versionStatus: MaterialVersionStatus.FAILED,
         operationId: operation.id,
-        operationStatus: 'FAILED',
+        operationStatus: OperationStatus.FAILED,
         documentId: validatedSource.documentId,
         checksum: null,
         title: material.title,
@@ -250,11 +261,12 @@ export class XlsxExtractionService {
         declaredMetadata: validatedSource.declaredMetadata,
       });
 
-      if (rawResult.status !== 'extracted') {
+      if (rawResult.status !== SyncnotesPipelineStatus.EXTRACTED) {
         const errorCode: XlsxExtractionErrorCode =
-          rawResult.error?.code ?? 'XLSX_EXTRACTION_FAILED';
+          rawResult.error?.code ?? SyncnotesErrorCode.XLSX_EXTRACTION_FAILED;
         const errorMessage = sanitizeErrorMessage(
-          rawResult.error?.message ?? 'XLSX content extraction failed',
+          rawResult.error?.message ??
+            SyncnotesErrorMessage.XLSX_EXTRACTION_FAILED,
         );
 
         await this.markExtractionFailed(
@@ -271,9 +283,9 @@ export class XlsxExtractionService {
           periodId,
           versionId: version.id,
           versionNumber: version.versionNumber,
-          versionStatus: 'FAILED',
+          versionStatus: MaterialVersionStatus.FAILED,
           operationId: operation.id,
-          operationStatus: 'FAILED',
+          operationStatus: OperationStatus.FAILED,
           documentId: validatedSource.documentId,
           checksum,
           title: rawResult.title,
@@ -329,7 +341,7 @@ export class XlsxExtractionService {
       const updatedVersion = await this.prisma.materialVersion.update({
         where: { id: version.id },
         data: {
-          status: 'READY',
+          status: MaterialVersionStatus.READY,
           blocks: {
             create: blocksToPersist.map((block) => ({
               ordinal: block.ordinal,
@@ -341,7 +353,7 @@ export class XlsxExtractionService {
         },
         include: {
           blocks: {
-            orderBy: { ordinal: 'asc' },
+            orderBy: { ordinal: SyncnotesSortOrder.ASC },
           },
         },
       });
@@ -350,7 +362,7 @@ export class XlsxExtractionService {
       await this.prisma.processingOperation.update({
         where: { id: operation.id },
         data: {
-          status: 'SUCCEEDED',
+          status: OperationStatus.SUCCEEDED,
           completedAt,
           errorCode: null,
           errorMessage: null,
@@ -366,7 +378,7 @@ export class XlsxExtractionService {
             operationId: operation.id,
             correlationId: resolveSyncnotesCorrelationId(
               input.correlationId,
-              `corr-${operation.id}`,
+              `${SyncnotesCorrelationPrefix.DEFAULT}${operation.id}`,
             ),
             occurredAt: completedAt,
           }),
@@ -386,15 +398,15 @@ export class XlsxExtractionService {
       );
 
       return {
-        status: 'extracted',
+        status: SyncnotesPipelineStatus.EXTRACTED,
         materialId: material.id,
         subjectId,
         periodId,
         versionId: updatedVersion.id,
         versionNumber: updatedVersion.versionNumber,
-        versionStatus: 'READY',
+        versionStatus: MaterialVersionStatus.READY,
         operationId: operation.id,
-        operationStatus: 'SUCCEEDED',
+        operationStatus: OperationStatus.SUCCEEDED,
         documentId: validatedSource.documentId,
         checksum,
         title: rawResult.title,
@@ -414,25 +426,25 @@ export class XlsxExtractionService {
       const errorMessage = sanitizeErrorMessage(
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : 'Unexpected error while persisting XLSX extraction',
+          : SyncnotesErrorMessage.XLSX_PERSIST_FAILED,
       );
       await this.markExtractionFailed(
         version.id,
         operation.id,
-        'XLSX_EXTRACTION_FAILED',
+        SyncnotesErrorCode.XLSX_EXTRACTION_FAILED,
         errorMessage,
       );
 
       return {
-        status: 'failed',
+        status: SyncnotesPipelineStatus.FAILED,
         materialId: material.id,
         subjectId,
         periodId,
         versionId: version.id,
         versionNumber: version.versionNumber,
-        versionStatus: 'FAILED',
+        versionStatus: MaterialVersionStatus.FAILED,
         operationId: operation.id,
-        operationStatus: 'FAILED',
+        operationStatus: OperationStatus.FAILED,
         documentId: validatedSource.documentId,
         checksum,
         title: material.title,
@@ -447,7 +459,7 @@ export class XlsxExtractionService {
         requiresReview: false,
         warnings: [],
         error: {
-          code: 'XLSX_EXTRACTION_FAILED',
+          code: SyncnotesErrorCode.XLSX_EXTRACTION_FAILED,
           message: errorMessage,
         },
       };
@@ -474,8 +486,7 @@ export class XlsxExtractionService {
     if (!this.documentReader) {
       return {
         buffer: null,
-        unavailableReason:
-          'No XLSX binary content or authorized document reader was provided',
+        unavailableReason: SyncnotesErrorMessage.XLSX_BINARY_UNAVAILABLE,
       };
     }
 
@@ -496,7 +507,7 @@ export class XlsxExtractionService {
         unavailableReason:
           error instanceof Error && error.message.trim().length > 0
             ? error.message
-            : 'Authorized XLSX content could not be read from document storage',
+            : SyncnotesErrorMessage.XLSX_READ_FAILED,
       };
     }
   }
@@ -510,12 +521,12 @@ export class XlsxExtractionService {
     try {
       await this.prisma.materialVersion.update({
         where: { id: versionId },
-        data: { status: 'FAILED' },
+        data: { status: MaterialVersionStatus.FAILED },
       });
       await this.prisma.processingOperation.update({
         where: { id: operationId },
         data: {
-          status: 'FAILED',
+          status: OperationStatus.FAILED,
           completedAt: new Date(),
           errorCode,
           errorMessage,
@@ -547,23 +558,23 @@ function validatePersistedXlsxSource(
 ): ValidatedPersistedXlsxSource {
   if (!source) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_IMPORT_SOURCE',
-      message: 'Persisted material source is missing',
+      code: SyncnotesErrorCode.INVALID_IMPORT_SOURCE,
+      message: SyncnotesErrorMessage.INVALID_IMPORT_SOURCE_MISSING,
     });
   }
 
   const documentId = source.reference?.trim();
   if (!documentId) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_IMPORT_SOURCE',
-      message: 'Persisted material source reference is missing',
+      code: SyncnotesErrorCode.INVALID_IMPORT_SOURCE,
+      message: SyncnotesErrorMessage.INVALID_IMPORT_SOURCE_REF_MISSING,
     });
   }
 
   if (!isPlainObject(source.metadata)) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_IMPORT_METADATA',
-      message: 'Persisted material source metadata is missing or invalid',
+      code: SyncnotesErrorCode.INVALID_IMPORT_METADATA,
+      message: SyncnotesErrorMessage.INVALID_IMPORT_METADATA,
     });
   }
 
@@ -583,39 +594,42 @@ function validatePersistedXlsxSource(
       : undefined;
 
   if (
-    normalizedFormat === 'xls' ||
-    normalizedExtension === '.xls' ||
-    normalizedExtension === 'xls' ||
-    normalizedLabel === 'xls' ||
+    normalizedFormat === SyncnotesFormat.XLS ||
+    normalizedExtension === SyncnotesExtension.XLS ||
+    normalizedExtension === SyncnotesFormat.XLS ||
+    normalizedLabel === SyncnotesFormat.XLS ||
     (normalizedMediaType !== undefined &&
       LEGACY_XLS_MEDIA_TYPES.has(normalizedMediaType)) ||
-    (normalizedFileName !== undefined && normalizedFileName.endsWith('.xls'))
+    (normalizedFileName !== undefined &&
+      normalizedFileName.endsWith(SyncnotesExtension.XLS))
   ) {
     throw new UnprocessableEntityException({
-      code: 'LEGACY_XLS_NOT_SUPPORTED',
-      message: 'Legacy .xls workbooks are not supported; only .xlsx is allowed',
+      code: SyncnotesErrorCode.LEGACY_XLS_NOT_SUPPORTED,
+      message: SyncnotesErrorMessage.LEGACY_XLS_NOT_SUPPORTED,
     });
   }
 
   if (
-    normalizedExtension === '.xlsm' ||
-    normalizedExtension === 'xlsm' ||
+    normalizedExtension === SyncnotesExtension.XLSM ||
+    normalizedExtension === SyncnotesFormat.XLSM ||
     (normalizedMediaType !== undefined &&
       normalizedMediaType.includes('macroenabled')) ||
-    (normalizedFileName !== undefined && normalizedFileName.endsWith('.xlsm'))
+    (normalizedFileName !== undefined &&
+      normalizedFileName.endsWith(SyncnotesExtension.XLSM))
   ) {
     throw new UnprocessableEntityException({
-      code: 'MACROS_NOT_ALLOWED',
-      message: 'Macro-enabled workbooks are not allowed',
+      code: SyncnotesErrorCode.MACROS_NOT_ALLOWED,
+      message: SyncnotesErrorMessage.MACROS_NOT_ALLOWED,
     });
   }
 
-  const formatIsXlsx = normalizedFormat === 'xlsx';
+  const formatIsXlsx = normalizedFormat === SyncnotesFormat.XLSX;
   const mediaTypeMatches =
     mediaType === undefined || normalizedMediaType === XLSX_MEDIA_TYPE;
   const extensionMatches =
-    extension === undefined || normalizedExtension === '.xlsx';
-  const labelMatches = source.label === null || normalizedLabel === 'xlsx';
+    extension === undefined || normalizedExtension === SyncnotesExtension.XLSX;
+  const labelMatches =
+    source.label === null || normalizedLabel === SyncnotesFormat.XLSX;
 
   if (
     !formatIsXlsx ||
@@ -624,8 +638,8 @@ function validatePersistedXlsxSource(
     !labelMatches
   ) {
     throw new UnprocessableEntityException({
-      code: 'MATERIAL_NOT_XLSX',
-      message: 'Material source is not a validated XLSX workbook',
+      code: SyncnotesErrorCode.MATERIAL_NOT_XLSX,
+      message: SyncnotesErrorMessage.MATERIAL_NOT_XLSX,
     });
   }
 
@@ -635,8 +649,8 @@ function validatePersistedXlsxSource(
 
   if (normalizedDeclared?.corrupted === true) {
     throw new UnprocessableEntityException({
-      code: 'CORRUPTED_DOCUMENT',
-      message: 'Corrupted documents cannot be extracted',
+      code: SyncnotesErrorCode.CORRUPTED_DOCUMENT,
+      message: SyncnotesErrorMessage.CORRUPTED_DOCUMENT,
     });
   }
 
@@ -645,15 +659,15 @@ function validatePersistedXlsxSource(
     normalizedDeclared?.passwordProtected === true
   ) {
     throw new UnprocessableEntityException({
-      code: 'DOCUMENT_PROTECTED',
-      message: 'Encrypted or password-protected documents are not supported',
+      code: SyncnotesErrorCode.DOCUMENT_PROTECTED,
+      message: SyncnotesErrorMessage.DOCUMENT_PROTECTED,
     });
   }
 
   if (normalizedDeclared?.hasMacros === true) {
     throw new UnprocessableEntityException({
-      code: 'MACROS_NOT_ALLOWED',
-      message: 'Workbooks containing macros are not allowed',
+      code: SyncnotesErrorCode.MACROS_NOT_ALLOWED,
+      message: SyncnotesErrorMessage.WORKBOOK_MACROS_NOT_ALLOWED,
     });
   }
 
@@ -668,15 +682,13 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-    value,
-  );
+  return UUID_V1_TO_V5_PATTERN.test(value);
 }
 
 function sanitizeErrorMessage(message: string): string {
   const normalized = message.trim();
   if (normalized.length === 0) {
-    return 'XLSX content extraction failed';
+    return SyncnotesErrorMessage.XLSX_EXTRACTION_FAILED;
   }
   return normalized.slice(0, MAX_ERROR_MESSAGE_LENGTH);
 }

@@ -12,8 +12,21 @@ import {
 import {
   MaterialStatus,
   OperationStatus,
+  OperationType,
   Prisma,
+  SourceType,
 } from '@prisma/client';
+import { HealthStatus } from '../../common/constants/http.constants.js';
+import {
+  SyncnotesAccessRole,
+  SyncnotesCorrelationPrefix,
+  SyncnotesErrorCode,
+  SyncnotesErrorMessage,
+  SyncnotesHealthDefaults,
+  SyncnotesMaterialState,
+  SyncnotesOperationStatusValue,
+  SyncnotesResultRefKind,
+} from '../syncnotes.constants.js';
 import { PrismaService } from '../infrastructure/prisma.service.js';
 import {
   ConsultationRequestDto,
@@ -123,10 +136,10 @@ interface RetirementIdempotencyRecord {
 
 const OPERATION_STATUS_MAP: Record<OperationStatus, SyncnotesOperationStatus> =
   {
-    QUEUED: 'queued',
-    PROCESSING: 'processing',
-    SUCCEEDED: 'succeeded',
-    FAILED: 'failed',
+    [OperationStatus.QUEUED]: SyncnotesOperationStatusValue.QUEUED,
+    [OperationStatus.PROCESSING]: SyncnotesOperationStatusValue.PROCESSING,
+    [OperationStatus.SUCCEEDED]: SyncnotesOperationStatusValue.SUCCEEDED,
+    [OperationStatus.FAILED]: SyncnotesOperationStatusValue.FAILED,
   };
 
 @Injectable()
@@ -176,9 +189,11 @@ export class SyncnotesService {
 
   getHealth() {
     return {
-      status: 'ok',
-      service: process.env.SYNCNOTES_SERVICE_NAME ?? 'g1.syncnotes',
-      module: 'syncnotes',
+      status: HealthStatus.OK,
+      service:
+        process.env.SYNCNOTES_SERVICE_NAME ??
+        SyncnotesHealthDefaults.SERVICE_NAME,
+      module: SyncnotesHealthDefaults.MODULE,
     };
   }
 
@@ -196,8 +211,8 @@ export class SyncnotesService {
       const owner = await this.access.findOwnerByIdentifier(validated.ownerId);
       if (!owner) {
         throw new ForbiddenException({
-          code: 'DOCUMENT_NOT_AUTHORIZED',
-          message: 'The document does not belong to the requesting user',
+          code: SyncnotesErrorCode.DOCUMENT_NOT_AUTHORIZED,
+          message: SyncnotesErrorMessage.DOCUMENT_NOT_OWNED,
         });
       }
 
@@ -207,8 +222,8 @@ export class SyncnotesService {
       });
       if (existingSource && existingSource.material.ownerId !== owner.id) {
         throw new ForbiddenException({
-          code: 'DOCUMENT_NOT_AUTHORIZED',
-          message: 'The document does not belong to the requesting user',
+          code: SyncnotesErrorCode.DOCUMENT_NOT_AUTHORIZED,
+          message: SyncnotesErrorMessage.DOCUMENT_NOT_OWNED,
         });
       }
 
@@ -219,9 +234,8 @@ export class SyncnotesService {
         this.pruneExpiredRetirementIdempotencyRecords(now, false);
         if (this.retirementIdempotencyRecords.has(idempotencyKey)) {
           throw new ConflictException({
-            code: 'IDEMPOTENCY_KEY_CONFLICT',
-            message:
-              'Idempotency-Key was already used for a different write operation',
+            code: SyncnotesErrorCode.IDEMPOTENCY_KEY_CONFLICT,
+            message: SyncnotesErrorMessage.IDEMPOTENCY_DIFFERENT_WRITE,
           });
         }
 
@@ -271,7 +285,7 @@ export class SyncnotesService {
             status: MaterialStatus.ACTIVE,
             sources: {
               create: {
-                sourceType: 'EXTERNAL_REFERENCE',
+                sourceType: SourceType.EXTERNAL_REFERENCE,
                 reference: validated.documentId,
                 label: validated.format,
                 metadata: sourceMetadata,
@@ -279,8 +293,8 @@ export class SyncnotesService {
             },
             operations: {
               create: {
-                operationType: 'INGEST',
-                status: 'QUEUED',
+                operationType: OperationType.INGEST,
+                status: OperationStatus.QUEUED,
                 retentionUntil,
                 ...(idempotencyKey !== null ? { idempotencyKey } : {}),
               },
@@ -303,9 +317,8 @@ export class SyncnotesService {
             return racedReplay;
           }
           throw new ConflictException({
-            code: 'IDEMPOTENCY_KEY_CONFLICT',
-            message:
-              'Idempotency-Key was already used for a different import request',
+            code: SyncnotesErrorCode.IDEMPOTENCY_KEY_CONFLICT,
+            message: SyncnotesErrorMessage.IDEMPOTENCY_DIFFERENT_IMPORT,
           });
         }
         throw createError;
@@ -315,8 +328,8 @@ export class SyncnotesService {
       if (!operation) {
         throw new HttpException(
           {
-            code: 'IMPORT_NOT_REGISTERED',
-            message: 'Import was not registered',
+            code: SyncnotesErrorCode.IMPORT_NOT_REGISTERED,
+            message: SyncnotesErrorMessage.IMPORT_NOT_REGISTERED,
           },
           HttpStatus.INTERNAL_SERVER_ERROR,
         );
@@ -326,7 +339,7 @@ export class SyncnotesService {
         this.importWorker.enqueue(operation.id, {
           correlationId: resolveSyncnotesCorrelationId(
             options.correlationId,
-            `corr-${operation.id}`,
+            `${SyncnotesCorrelationPrefix.DEFAULT}${operation.id}`,
           ),
         });
       } else {
@@ -335,7 +348,7 @@ export class SyncnotesService {
 
       return {
         operationId: operation.id,
-        status: 'queued',
+        status: SyncnotesOperationStatusValue.QUEUED,
         statusUrl: buildOperationStatusUrl(operation.id),
         materialId: created.id,
         expiresAt: (operation.retentionUntil ?? retentionUntil).toISOString(),
@@ -352,8 +365,8 @@ export class SyncnotesService {
     const rawOwnerId = (query as Record<string, unknown> | undefined)?.ownerId;
     if (Array.isArray(rawOwnerId)) {
       throw new ForbiddenException({
-        code: 'MATERIAL_NOT_AUTHORIZED',
-        message: 'Conflicting actor identifiers provided',
+        code: SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
+        message: SyncnotesErrorMessage.CONFLICTING_ACTOR_IDENTIFIERS,
       });
     }
 
@@ -368,7 +381,7 @@ export class SyncnotesService {
 
     try {
       const actor = await this.access.resolveActor(actorInput, {
-        unauthorizedCode: 'MATERIAL_NOT_AUTHORIZED',
+        unauthorizedCode: SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
       });
 
       const validated = validateListMaterialsQuery(query);
@@ -456,8 +469,11 @@ export class SyncnotesService {
           periodId: row.periodId,
           title: row.title,
           visibility: row.visibility,
-          status: 'ACTIVE',
-          accessRole: row.ownerId === actor.ownerId ? 'OWNER' : 'VIEWER',
+          status: MaterialStatus.ACTIVE,
+          accessRole:
+            row.ownerId === actor.ownerId
+              ? SyncnotesAccessRole.OWNER
+              : SyncnotesAccessRole.VIEWER,
           version: latestVersion ? latestVersion.versionNumber : null,
           versionStatus: latestVersion
             ? PRISMA_VERSION_STATUS_TO_DTO[latestVersion.status]
@@ -570,8 +586,8 @@ export class SyncnotesService {
     const rawOwnerId = (query as Record<string, unknown> | undefined)?.ownerId;
     if (Array.isArray(rawOwnerId)) {
       throw new ForbiddenException({
-        code: 'MATERIAL_NOT_AUTHORIZED',
-        message: 'Conflicting actor identifiers provided',
+        code: SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
+        message: SyncnotesErrorMessage.CONFLICTING_ACTOR_IDENTIFIERS,
       });
     }
 
@@ -854,8 +870,8 @@ export class SyncnotesService {
     const hasErrorMetadata =
       Boolean(operation.errorCode) || Boolean(operation.errorMessage);
     const status: SyncnotesOperationStatus =
-      operation.status === 'FAILED' || hasErrorMetadata
-        ? 'failed'
+      operation.status === OperationStatus.FAILED || hasErrorMetadata
+        ? SyncnotesOperationStatusValue.FAILED
         : OPERATION_STATUS_MAP[operation.status];
 
     const updatedAt =
@@ -876,22 +892,24 @@ export class SyncnotesService {
         ? operation.retentionUntil.toISOString()
         : null,
       resultRefs:
-        status === 'succeeded'
+        status === SyncnotesOperationStatusValue.SUCCEEDED
           ? [
               {
-                kind: 'material',
+                kind: SyncnotesResultRefKind.MATERIAL,
                 resourceId: operation.materialId,
                 url: buildMaterialUrl(operation.materialId),
               },
             ]
           : [],
       error:
-        status === 'failed'
+        status === SyncnotesOperationStatusValue.FAILED
           ? {
-              code: operation.errorCode ?? 'IMPORT_PROCESSING_FAILED',
+              code:
+                operation.errorCode ??
+                SyncnotesErrorCode.IMPORT_PROCESSING_FAILED,
               message:
                 operation.errorMessage ??
-                'Asynchronous import processing failed',
+                SyncnotesErrorMessage.ASYNC_IMPORT_FAILED,
             }
           : null,
     };
@@ -912,8 +930,8 @@ export class SyncnotesService {
     )?.ownerId;
     if (Array.isArray(rawOwnerId)) {
       throw new ForbiddenException({
-        code: 'MATERIAL_NOT_AUTHORIZED',
-        message: 'Conflicting actor identifiers provided',
+        code: SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
+        message: SyncnotesErrorMessage.CONFLICTING_ACTOR_IDENTIFIERS,
       });
     }
 
@@ -959,9 +977,8 @@ export class SyncnotesService {
             existingRecord.expectedVersion !== validated.expectedVersion)
         ) {
           throw new ConflictException({
-            code: 'IDEMPOTENCY_KEY_CONFLICT',
-            message:
-              'Idempotency-Key was already used for a different retirement request',
+            code: SyncnotesErrorCode.IDEMPOTENCY_KEY_CONFLICT,
+            message: SyncnotesErrorMessage.IDEMPOTENCY_DIFFERENT_RETIRE,
           });
         }
 
@@ -980,9 +997,8 @@ export class SyncnotesService {
           if (existingOperation) {
             if (isOperationIdempotencyWindowActive(existingOperation, now)) {
               throw new ConflictException({
-                code: 'IDEMPOTENCY_KEY_CONFLICT',
-                message:
-                  'Idempotency-Key was already used by an existing processing operation',
+                code: SyncnotesErrorCode.IDEMPOTENCY_KEY_CONFLICT,
+                message: SyncnotesErrorMessage.IDEMPOTENCY_USED_BY_OPERATION,
               });
             }
 
@@ -1038,7 +1054,7 @@ export class SyncnotesService {
       const currentVersion = resolveMaterialConcurrencyVersion(versionRows);
       if (validated.expectedVersion !== currentVersion) {
         throw new ConflictException({
-          code: 'VERSION_CONFLICT',
+          code: SyncnotesErrorCode.VERSION_CONFLICT,
           message: `Material version mismatch: expected version ${validated.expectedVersion}, current version is ${currentVersion}`,
         });
       }
@@ -1126,8 +1142,8 @@ export class SyncnotesService {
 
       if (!persisted) {
         throw new NotFoundException({
-          code: 'MATERIAL_NOT_FOUND',
-          message: 'Study material was not found',
+          code: SyncnotesErrorCode.MATERIAL_NOT_FOUND,
+          message: SyncnotesErrorMessage.MATERIAL_NOT_FOUND,
         });
       }
 
@@ -1137,7 +1153,7 @@ export class SyncnotesService {
         );
         if (persistedVersion !== validated.expectedVersion) {
           throw new ConflictException({
-            code: 'VERSION_CONFLICT',
+            code: SyncnotesErrorCode.VERSION_CONFLICT,
             message: `Material version mismatch: expected version ${validated.expectedVersion}, current version is ${persistedVersion}`,
           });
         }
@@ -1155,9 +1171,9 @@ export class SyncnotesService {
             materialId: authorized.material.id,
             ownerId: authorized.material.ownerId,
             ownerExternalId: authorized.material.owner.externalId,
-            status: 'REVOKED',
-            state: 'revoked',
-            previousStatus: 'REVOKED',
+            status: MaterialStatus.REVOKED,
+            state: SyncnotesMaterialState.REVOKED,
+            previousStatus: MaterialStatus.REVOKED,
             version: persistedVersion,
             alreadyRevoked: true,
             idempotentReplay: true,
@@ -1170,9 +1186,8 @@ export class SyncnotesService {
         }
 
         throw new ConflictException({
-          code: 'VERSION_CONFLICT',
-          message:
-            'Material could not be retired due to a concurrent state change',
+          code: SyncnotesErrorCode.VERSION_CONFLICT,
+          message: SyncnotesErrorMessage.RETIRE_CONCURRENT_STATE_CHANGE,
         });
       }
 
@@ -1193,7 +1208,7 @@ export class SyncnotesService {
             operationId: null,
             correlationId: resolveSyncnotesCorrelationId(
               options?.correlationId,
-              `corr-retire-${authorized.material.id}-v${currentVersion}`,
+              `${SyncnotesCorrelationPrefix.RETIRE}${authorized.material.id}-v${currentVersion}`,
             ),
             occurredAt: persisted.updatedAt,
           }),
@@ -1205,8 +1220,8 @@ export class SyncnotesService {
         materialId: authorized.material.id,
         ownerId: authorized.material.ownerId,
         ownerExternalId: authorized.material.owner.externalId,
-        status: 'REVOKED',
-        state: 'revoked',
+        status: MaterialStatus.REVOKED,
+        state: SyncnotesMaterialState.REVOKED,
         previousStatus: authorized.material.status,
         version: currentVersion,
         alreadyRevoked: false,
@@ -1273,9 +1288,8 @@ export class SyncnotesService {
       existingFingerprint !== requestFingerprint
     ) {
       throw new ConflictException({
-        code: 'IDEMPOTENCY_KEY_CONFLICT',
-        message:
-          'Idempotency-Key was already used for a different import request',
+        code: SyncnotesErrorCode.IDEMPOTENCY_KEY_CONFLICT,
+        message: SyncnotesErrorMessage.IDEMPOTENCY_DIFFERENT_IMPORT,
       });
     }
 
@@ -1285,7 +1299,7 @@ export class SyncnotesService {
 
     return {
       operationId: existingOperation.id,
-      status: 'queued',
+      status: SyncnotesOperationStatusValue.QUEUED,
       statusUrl: buildOperationStatusUrl(existingOperation.id),
       materialId: existingOperation.materialId,
       expiresAt: expiresAt.toISOString(),

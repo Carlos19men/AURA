@@ -1,6 +1,14 @@
 import { createHash } from 'node:crypto';
 import { UnprocessableEntityException } from '@nestjs/common';
 import { OperationStatus, OperationType, Prisma } from '@prisma/client';
+import {
+  PRISMA_UNIQUE_CONSTRAINT_ERROR_CODE,
+  SyncnotesErrorCode,
+  SyncnotesErrorMessage,
+  SyncnotesErrorMessageBuilder,
+  SyncnotesOperationName,
+  SyncnotesProblemDefaults,
+} from '../syncnotes.constants.js';
 import type { ValidatedImportMaterial } from './import-validation.js';
 import {
   getIdempotencyKeyMaxLength,
@@ -60,8 +68,8 @@ export function parseWriteIdempotencyKey(
   if (rawHeader === undefined) {
     if (isRequired) {
       throw new UnprocessableEntityException({
-        code: 'IDEMPOTENCY_KEY_REQUIRED',
-        message: 'Idempotency-Key header is required for write operations',
+        code: SyncnotesErrorCode.IDEMPOTENCY_KEY_REQUIRED,
+        message: SyncnotesErrorMessage.IDEMPOTENCY_KEY_REQUIRED,
       });
     }
     return null;
@@ -71,8 +79,8 @@ export function parseWriteIdempotencyKey(
 
   if (typeof rawHeader !== 'string') {
     throw new UnprocessableEntityException({
-      code: 'INVALID_IDEMPOTENCY_KEY',
-      message: `Idempotency-Key must be a single non-empty string up to ${maxLength} characters`,
+      code: SyncnotesErrorCode.INVALID_IDEMPOTENCY_KEY,
+      message: SyncnotesErrorMessageBuilder.idempotencyKeyNotString(maxLength),
     });
   }
 
@@ -83,8 +91,8 @@ export function parseWriteIdempotencyKey(
     hasControlCharacters(trimmed)
   ) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_IDEMPOTENCY_KEY',
-      message: `Idempotency-Key must be a non-empty string up to ${maxLength} printable characters`,
+      code: SyncnotesErrorCode.INVALID_IDEMPOTENCY_KEY,
+      message: SyncnotesErrorMessageBuilder.idempotencyKeyInvalid(maxLength),
     });
   }
 
@@ -106,8 +114,8 @@ export function isOperationIdempotencyWindowActive(
 ): boolean {
   if (
     !operation.status ||
-    operation.status === 'QUEUED' ||
-    operation.status === 'PROCESSING'
+    operation.status === OperationStatus.QUEUED ||
+    operation.status === OperationStatus.PROCESSING
   ) {
     return true;
   }
@@ -128,7 +136,7 @@ export function computeCanonicalImportFingerprint(
   validated: ValidatedImportMaterial,
 ): string {
   const canonical: CanonicalImportRequest = {
-    operation: 'import',
+    operation: SyncnotesOperationName.IMPORT,
     ownerId: ownerUuid.trim(),
     documentId: validated.documentId,
     subjectId: validated.subjectId,
@@ -155,7 +163,7 @@ export function computeCanonicalImportFingerprint(
 export function extractCanonicalImportFingerprintFromOperation(
   operation: PersistedImportOperationForIdempotency,
 ): string | null {
-  if (operation.operationType !== 'INGEST') {
+  if (operation.operationType !== OperationType.INGEST) {
     return null;
   }
 
@@ -192,7 +200,7 @@ export function extractCanonicalImportFingerprintFromOperation(
   }
 
   const canonical: CanonicalImportRequest = {
-    operation: 'import',
+    operation: SyncnotesOperationName.IMPORT,
     ownerId: material.ownerId.trim(),
     documentId: source.reference.trim(),
     subjectId: material.subjectId.trim(),
@@ -224,7 +232,7 @@ export function isIdempotencyKeyUniqueViolation(error: unknown): boolean {
     meta?: { target?: unknown };
   };
 
-  if (record.code !== 'P2002') {
+  if (record.code !== PRISMA_UNIQUE_CONSTRAINT_ERROR_CODE) {
     return false;
   }
 
@@ -289,7 +297,10 @@ function asPlainObject(value: unknown): Record<string, unknown> | null {
 function hasControlCharacters(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);
-    if (code < 0x20 || code === 0x7f) {
+    if (
+      code < SyncnotesProblemDefaults.CONTROL_CHAR_MAX ||
+      code === SyncnotesProblemDefaults.DEL_CHAR_CODE
+    ) {
       return true;
     }
   }

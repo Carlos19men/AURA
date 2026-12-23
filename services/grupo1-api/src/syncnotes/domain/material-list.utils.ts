@@ -34,13 +34,26 @@ import {
   SyncnotesMaterialVersionStatus,
 } from '../presentation/dto/list-materials.dto.js';
 
-const CURSOR_VERSION = 1;
-const CURSOR_IV_BYTES = 12;
-const CURSOR_AUTH_TAG_BYTES = 16;
-const MAX_CURSOR_LENGTH = 2048;
-const MAX_IDENTIFIER_FILTER_LENGTH = 128;
-const MAX_SEARCH_FILTER_LENGTH = 200;
-const FALLBACK_CURSOR_SECRET = 'syncnotes-local-opaque-cursor-secret-v1';
+import {
+  SyncnotesErrorCode,
+  SyncnotesErrorMessage,
+  SyncnotesErrorMessageBuilder,
+  SyncnotesMaterialListLimits,
+  SyncnotesParam,
+  SyncnotesSortOrder,
+  SyncnotesVersionStatusValue,
+} from '../syncnotes.constants.js';
+
+const CURSOR_VERSION = SyncnotesMaterialListLimits.CURSOR_VERSION;
+const CURSOR_IV_BYTES = SyncnotesMaterialListLimits.CURSOR_IV_BYTES;
+const CURSOR_AUTH_TAG_BYTES = SyncnotesMaterialListLimits.CURSOR_AUTH_TAG_BYTES;
+const MAX_CURSOR_LENGTH = SyncnotesMaterialListLimits.MAX_CURSOR_LENGTH;
+const MAX_IDENTIFIER_FILTER_LENGTH =
+  SyncnotesMaterialListLimits.MAX_IDENTIFIER_FILTER_LENGTH;
+const MAX_SEARCH_FILTER_LENGTH =
+  SyncnotesMaterialListLimits.MAX_SEARCH_FILTER_LENGTH;
+const FALLBACK_CURSOR_SECRET =
+  SyncnotesMaterialListLimits.FALLBACK_CURSOR_SECRET;
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -58,9 +71,9 @@ export const PRISMA_VERSION_STATUS_TO_DTO: Record<
   MaterialVersionStatus,
   SyncnotesMaterialVersionStatus
 > = {
-  PROCESSING: 'processing',
-  READY: 'ready',
-  FAILED: 'failed',
+  [MaterialVersionStatus.PROCESSING]: SyncnotesVersionStatusValue.PROCESSING,
+  [MaterialVersionStatus.READY]: SyncnotesVersionStatusValue.READY,
+  [MaterialVersionStatus.FAILED]: SyncnotesVersionStatusValue.FAILED,
 };
 
 export interface ValidatedListMaterialsFilters {
@@ -99,46 +112,46 @@ export function validateListMaterialsQuery(
 
   const subjectId = parseOptionalTextFilter(
     input.subjectId,
-    'subjectId',
+    SyncnotesParam.SUBJECT_ID,
     MAX_IDENTIFIER_FILTER_LENGTH,
   );
   const periodId = parseOptionalTextFilter(
     input.periodId,
-    'periodId',
+    SyncnotesParam.PERIOD_ID,
     MAX_IDENTIFIER_FILTER_LENGTH,
   );
   const documentId = parseOptionalTextFilter(
     input.documentId,
-    'documentId',
+    SyncnotesParam.DOCUMENT_ID,
     MAX_IDENTIFIER_FILTER_LENGTH,
   );
   const search = parseOptionalTextFilter(
     input.search,
-    'search',
+    SyncnotesParam.SEARCH,
     MAX_SEARCH_FILTER_LENGTH,
   );
 
   const format = parseOptionalEnumFilter(
     input.format,
-    'format',
+    SyncnotesParam.FORMAT,
     SYNCNOTES_MATERIAL_FORMATS,
     (value) => value.toLowerCase(),
   );
   const sourceType = parseOptionalEnumFilter(
     input.sourceType,
-    'sourceType',
+    SyncnotesParam.SOURCE_TYPE,
     SYNCNOTES_MATERIAL_SOURCE_TYPES,
     (value) => value.toUpperCase(),
   );
   const accessRole = parseOptionalEnumFilter(
     input.accessRole,
-    'accessRole',
+    SyncnotesParam.ACCESS_ROLE,
     SYNCNOTES_MATERIAL_ACCESS_ROLES,
     (value) => value.toLowerCase(),
   );
   const versionStatus = parseOptionalEnumFilter(
     input.versionStatus,
-    'versionStatus',
+    SyncnotesParam.VERSION_STATUS,
     SYNCNOTES_MATERIAL_VERSION_STATUSES,
     (value) => value.toLowerCase(),
   );
@@ -146,17 +159,17 @@ export function validateListMaterialsQuery(
   const sortBy =
     parseOptionalEnumFilter(
       input.sortBy,
-      'sortBy',
+      SyncnotesParam.SORT_BY,
       SYNCNOTES_MATERIAL_SORT_FIELDS,
       (value) => value,
     ) ?? 'createdAt';
   const sortOrder =
     parseOptionalEnumFilter(
       input.sortOrder,
-      'sortOrder',
+      SyncnotesParam.SORT_ORDER,
       SYNCNOTES_MATERIAL_SORT_ORDERS,
       (value) => value.toLowerCase(),
-    ) ?? 'desc';
+    ) ?? SyncnotesSortOrder.DESC;
 
   const limit = parseLimit(input.limit);
   const cursor = parseOptionalCursorInput(input.cursor);
@@ -291,8 +304,8 @@ export function verifyMaterialListCursorBinding(
 ): void {
   if (cursor.actorId !== expected.actorId) {
     throw new ForbiddenException({
-      code: 'CURSOR_ACTOR_MISMATCH',
-      message: 'Cursor is bound to a different user and cannot be reused',
+      code: SyncnotesErrorCode.CURSOR_ACTOR_MISMATCH,
+      message: SyncnotesErrorMessage.CURSOR_ACTOR_MISMATCH,
     });
   }
 
@@ -302,8 +315,8 @@ export function verifyMaterialListCursorBinding(
     cursor.sortOrder !== expected.sortOrder
   ) {
     throw new UnprocessableEntityException({
-      code: 'CURSOR_STATE_MISMATCH',
-      message: 'Cursor does not match the requested filters or sort order',
+      code: SyncnotesErrorCode.CURSOR_STATE_MISMATCH,
+      message: SyncnotesErrorMessage.CURSOR_STATE_MISMATCH,
     });
   }
 }
@@ -399,7 +412,7 @@ export function buildMaterialFilterWhereClauses(
 export function buildMaterialCursorWhereClause(
   cursor: MaterialListCursorPayload,
 ): Prisma.StudyMaterialWhereInput {
-  const comparison = cursor.sortOrder === 'asc' ? 'gt' : 'lt';
+  const comparison = cursor.sortOrder === SyncnotesSortOrder.ASC ? 'gt' : 'lt';
 
   if (cursor.sortBy === 'createdAt') {
     const boundaryDate = new Date(cursor.lastSortValue);
@@ -480,15 +493,15 @@ function parseOptionalTextFilter(
   }
   if (typeof raw !== 'string') {
     throw new UnprocessableEntityException({
-      code: 'INVALID_FILTER',
-      message: `${field} must be a single non-empty string`,
+      code: SyncnotesErrorCode.INVALID_FILTER,
+      message: SyncnotesErrorMessageBuilder.filterNotString(field),
     });
   }
   const trimmed = raw.trim();
   if (trimmed.length === 0 || trimmed.length > maxLength) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_FILTER',
-      message: `${field} must be between 1 and ${maxLength} characters`,
+      code: SyncnotesErrorCode.INVALID_FILTER,
+      message: SyncnotesErrorMessageBuilder.filterLength(field, maxLength),
     });
   }
   return trimmed;
@@ -505,15 +518,15 @@ function parseOptionalEnumFilter<T extends string>(
   }
   if (typeof raw !== 'string') {
     throw new UnprocessableEntityException({
-      code: 'INVALID_FILTER',
-      message: `${field} must be one of: ${allowed.join(', ')}`,
+      code: SyncnotesErrorCode.INVALID_FILTER,
+      message: SyncnotesErrorMessageBuilder.filterAllowedValues(field, allowed),
     });
   }
   const normalized = normalize(raw.trim());
   if (!allowed.includes(normalized as T)) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_FILTER',
-      message: `${field} must be one of: ${allowed.join(', ')}`,
+      code: SyncnotesErrorCode.INVALID_FILTER,
+      message: SyncnotesErrorMessageBuilder.filterAllowedValues(field, allowed),
     });
   }
   return normalized as T;
@@ -569,7 +582,7 @@ function deriveCursorKey(secretOverride?: string): Buffer {
     FALLBACK_CURSOR_SECRET;
 
   return createHash('sha256')
-    .update(`syncnotes-material-list-cursor:${configured}`, 'utf8')
+    .update(`${SyncnotesMaterialListLimits.CURSOR_KEY_PREFIX}${configured}`, 'utf8')
     .digest();
 }
 
@@ -631,14 +644,17 @@ function isValidCursorPayload(
 
 function createInvalidLimitException(): UnprocessableEntityException {
   return new UnprocessableEntityException({
-    code: 'INVALID_LIMIT',
-    message: `limit must be an integer between ${MIN_LIST_MATERIALS_LIMIT} and ${MAX_LIST_MATERIALS_LIMIT}`,
+    code: SyncnotesErrorCode.INVALID_LIMIT,
+    message: SyncnotesErrorMessageBuilder.limitRange(
+      MIN_LIST_MATERIALS_LIMIT,
+      MAX_LIST_MATERIALS_LIMIT,
+    ),
   });
 }
 
 function createInvalidCursorException(): UnprocessableEntityException {
   return new UnprocessableEntityException({
-    code: 'INVALID_CURSOR',
-    message: 'Pagination cursor is invalid or tampered',
+    code: SyncnotesErrorCode.INVALID_CURSOR,
+    message: SyncnotesErrorMessage.INVALID_CURSOR,
   });
 }

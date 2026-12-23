@@ -11,9 +11,18 @@ import {
   MaterialSourceDetailDto,
   MaterialVersionSummaryDto,
 } from '../presentation/dto/material-content.dto.js';
+import {
+  SYNCNOTES_BASE_PATH,
+  SyncnotesErrorCode,
+  SyncnotesErrorMessage,
+  SyncnotesErrorMessageBuilder,
+  SyncnotesFieldBounds,
+  SyncnotesNormalizedKind,
+  SyncnotesVersionStatusValue,
+} from '../syncnotes.constants.js';
 import { PRISMA_VERSION_STATUS_TO_DTO } from './material-list.utils.js';
 
-const MAX_VERSION_ID_LENGTH = 128;
+const MAX_VERSION_ID_LENGTH = SyncnotesFieldBounds.MAX_ID_LENGTH;
 
 export interface ParsedMaterialContentVersionQuery {
   versionId?: string;
@@ -55,7 +64,7 @@ export function buildMaterialContentUrl(
   materialId: string,
   versionNumber?: number,
 ): string {
-  const base = `/api/v1/syncnotes/materials/${materialId}/content`;
+  const base = `/${SYNCNOTES_BASE_PATH}/materials/${materialId}/content`;
   if (
     versionNumber !== undefined &&
     Number.isInteger(versionNumber) &&
@@ -77,13 +86,13 @@ export function parseMaterialContentVersionQuery(
   if (rawVersionId !== undefined) {
     if (typeof rawVersionId !== 'string') {
       throw createInvalidVersionSelectorException(
-        'versionId must be a single non-empty string',
+        SyncnotesErrorMessage.VERSION_ID_NOT_STRING,
       );
     }
     const trimmed = rawVersionId.trim();
     if (trimmed.length === 0 || trimmed.length > MAX_VERSION_ID_LENGTH) {
       throw createInvalidVersionSelectorException(
-        `versionId must be between 1 and ${MAX_VERSION_ID_LENGTH} characters`,
+        SyncnotesErrorMessageBuilder.versionIdLength(MAX_VERSION_ID_LENGTH),
       );
     }
     versionId = trimmed;
@@ -98,19 +107,19 @@ export function parseMaterialContentVersionQuery(
       const trimmed = rawVersionNumber.trim();
       if (!/^\d+$/.test(trimmed)) {
         throw createInvalidVersionSelectorException(
-          'versionNumber must be a positive integer',
+          SyncnotesErrorMessage.VERSION_NUMBER_INVALID,
         );
       }
       parsed = Number(trimmed);
     } else {
       throw createInvalidVersionSelectorException(
-        'versionNumber must be a positive integer',
+        SyncnotesErrorMessage.VERSION_NUMBER_INVALID,
       );
     }
 
     if (!Number.isSafeInteger(parsed) || parsed < 1) {
       throw createInvalidVersionSelectorException(
-        'versionNumber must be a positive integer',
+        SyncnotesErrorMessage.VERSION_NUMBER_INVALID,
       );
     }
     versionNumber = parsed;
@@ -118,7 +127,7 @@ export function parseMaterialContentVersionQuery(
 
   if (versionId !== undefined && versionNumber !== undefined) {
     throw createInvalidVersionSelectorException(
-      'Specify either versionId or versionNumber, not both',
+      SyncnotesErrorMessage.VERSION_SELECTOR_MUTUALLY_EXCLUSIVE,
     );
   }
 
@@ -213,7 +222,9 @@ export function selectCurrentVersion(
   const ordered = [...availableVersions].sort(
     (a, b) => b.versionNumber - a.versionNumber,
   );
-  const latestReady = ordered.find((version) => version.status === 'ready');
+  const latestReady = ordered.find(
+    (version) => version.status === SyncnotesVersionStatusValue.READY,
+  );
   return latestReady ?? ordered[0] ?? null;
 }
 
@@ -240,8 +251,8 @@ export function buildMaterialContentBlock(
     locatorRecord &&
     typeof locatorRecord.level === 'number' &&
     Number.isInteger(locatorRecord.level) &&
-    locatorRecord.level >= 1 &&
-    locatorRecord.level <= 6
+    locatorRecord.level >= SyncnotesFieldBounds.MIN_HEADING_LEVEL &&
+    locatorRecord.level <= SyncnotesFieldBounds.MAX_HEADING_LEVEL
       ? locatorRecord.level
       : null;
 
@@ -357,14 +368,14 @@ function resolveBlockKind(
     return rawKind.trim();
   }
   switch (blockType) {
-    case 'CODE':
-      return 'code';
-    case 'FORMULA':
-      return 'math';
-    case 'TABLE':
-      return 'table';
+    case ContentBlockType.CODE:
+      return SyncnotesNormalizedKind.CODE;
+    case ContentBlockType.FORMULA:
+      return SyncnotesNormalizedKind.MATH;
+    case ContentBlockType.TABLE:
+      return SyncnotesNormalizedKind.TABLE;
     default:
-      return 'paragraph';
+      return SyncnotesNormalizedKind.PARAGRAPH;
   }
 }
 
@@ -385,7 +396,7 @@ function createInvalidVersionSelectorException(
   message: string,
 ): UnprocessableEntityException {
   return new UnprocessableEntityException({
-    code: 'INVALID_VERSION_SELECTOR',
+    code: SyncnotesErrorCode.INVALID_VERSION_SELECTOR,
     message,
   });
 }

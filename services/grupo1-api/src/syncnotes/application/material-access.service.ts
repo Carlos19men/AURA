@@ -13,6 +13,12 @@ import {
   PermissionRole,
   Prisma,
 } from '@prisma/client';
+import { UUID_V1_TO_V5_PATTERN } from '../../common/constants/http.constants.js';
+import {
+  SyncnotesAccessRole,
+  SyncnotesErrorCode,
+  SyncnotesErrorMessage,
+} from '../syncnotes.constants.js';
 import { PrismaService } from '../infrastructure/prisma.service.js';
 import { SYNCNOTES_ACTOR_IDENTITY_RESOLVER } from '../domain/material-access.types.js';
 import type {
@@ -32,8 +38,8 @@ import type {
 } from '../domain/material-access.types.js';
 
 type UnauthorizedResourceCode =
-  | 'MATERIAL_NOT_AUTHORIZED'
-  | 'OPERATION_NOT_AUTHORIZED';
+  | typeof SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED
+  | typeof SyncnotesErrorCode.OPERATION_NOT_AUTHORIZED;
 
 interface EvaluatableMaterialPermission {
   id: string;
@@ -61,9 +67,6 @@ interface EvaluatableMaterialRecord {
   permissions?: EvaluatableMaterialPermission[];
 }
 
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
 @Injectable()
 export class MaterialAccessService {
   constructor(
@@ -89,7 +92,7 @@ export class MaterialAccessService {
     },
   ): Promise<SyncnotesResolvedActor> {
     const unauthorizedCode =
-      options?.unauthorizedCode ?? 'MATERIAL_NOT_AUTHORIZED';
+      options?.unauthorizedCode ?? SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED;
     const candidateId = extractCandidateActorId(input, unauthorizedCode);
     const scopes = normalizeClientScopes(input.scopes);
 
@@ -214,7 +217,7 @@ export class MaterialAccessService {
     actorInput: SyncnotesActorIdentityInput,
   ): Promise<AuthorizedMaterialAccess> {
     const actor = await this.resolveActor(actorInput, {
-      unauthorizedCode: 'MATERIAL_NOT_AUTHORIZED',
+      unauthorizedCode: SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
     });
 
     return this.authorizeMaterialReadForActor(materialIdRaw, actor);
@@ -241,14 +244,14 @@ export class MaterialAccessService {
     actorInput: SyncnotesActorIdentityInput,
   ): Promise<AuthorizedMaterialRetirementAccess> {
     const actor = await this.resolveActor(actorInput, {
-      unauthorizedCode: 'MATERIAL_NOT_AUTHORIZED',
+      unauthorizedCode: SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
     });
 
     const materialId = materialIdRaw?.trim();
     if (!materialId || !isUuid(materialId)) {
       throw new NotFoundException({
-        code: 'MATERIAL_NOT_FOUND',
-        message: 'Study material was not found',
+        code: SyncnotesErrorCode.MATERIAL_NOT_FOUND,
+        message: SyncnotesErrorMessage.MATERIAL_NOT_FOUND,
       });
     }
 
@@ -267,15 +270,15 @@ export class MaterialAccessService {
 
     if (!material) {
       throw new NotFoundException({
-        code: 'MATERIAL_NOT_FOUND',
-        message: 'Study material was not found',
+        code: SyncnotesErrorCode.MATERIAL_NOT_FOUND,
+        message: SyncnotesErrorMessage.MATERIAL_NOT_FOUND,
       });
     }
 
     if (material.ownerId !== actor.ownerId) {
       throw new ForbiddenException({
-        code: 'MATERIAL_NOT_AUTHORIZED',
-        message: 'Only the material owner is authorized to retire this material',
+        code: SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
+        message: SyncnotesErrorMessage.RETIRE_OWNER_ONLY,
       });
     }
 
@@ -299,7 +302,7 @@ export class MaterialAccessService {
 
     return {
       actor,
-      accessRole: 'OWNER',
+      accessRole: SyncnotesAccessRole.OWNER,
       material: summary,
     };
   }
@@ -344,15 +347,15 @@ export class MaterialAccessService {
 
     if (!material) {
       throw new NotFoundException({
-        code: 'MATERIAL_NOT_FOUND',
-        message: 'Study material was not found',
+        code: SyncnotesErrorCode.MATERIAL_NOT_FOUND,
+        message: SyncnotesErrorMessage.MATERIAL_NOT_FOUND,
       });
     }
 
     return this.evaluateMaterialReadPolicy(
       material,
       actor,
-      'MATERIAL_NOT_AUTHORIZED',
+      SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
     );
   }
 
@@ -538,8 +541,8 @@ export class MaterialAccessService {
     const blockId = blockIdRaw?.trim();
     if (!blockId || !isUuid(blockId)) {
       throw new NotFoundException({
-        code: 'CONTENT_BLOCK_NOT_FOUND',
-        message: 'Content block was not found',
+        code: SyncnotesErrorCode.CONTENT_BLOCK_NOT_FOUND,
+        message: SyncnotesErrorMessage.CONTENT_BLOCK_NOT_FOUND,
       });
     }
 
@@ -579,15 +582,15 @@ export class MaterialAccessService {
 
     if (!block || !block.version || !block.version.material) {
       throw new NotFoundException({
-        code: 'CONTENT_BLOCK_NOT_FOUND',
-        message: 'Content block was not found',
+        code: SyncnotesErrorCode.CONTENT_BLOCK_NOT_FOUND,
+        message: SyncnotesErrorMessage.CONTENT_BLOCK_NOT_FOUND,
       });
     }
 
     const materialAccess = this.evaluateMaterialReadPolicy(
       block.version.material as EvaluatableMaterialRecord,
       actor,
-      'MATERIAL_NOT_AUTHORIZED',
+      SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED,
     );
 
     return {
@@ -621,14 +624,14 @@ export class MaterialAccessService {
     actorInput: SyncnotesActorIdentityInput,
   ): Promise<AuthorizedOperationAccess> {
     const actor = await this.resolveActor(actorInput, {
-      unauthorizedCode: 'OPERATION_NOT_AUTHORIZED',
+      unauthorizedCode: SyncnotesErrorCode.OPERATION_NOT_AUTHORIZED,
     });
 
     const operationId = operationIdRaw?.trim();
     if (!operationId || !isUuid(operationId)) {
       throw new NotFoundException({
-        code: 'OPERATION_NOT_FOUND',
-        message: 'Processing operation was not found',
+        code: SyncnotesErrorCode.OPERATION_NOT_FOUND,
+        message: SyncnotesErrorMessage.OPERATION_NOT_FOUND,
       });
     }
 
@@ -664,15 +667,15 @@ export class MaterialAccessService {
 
     if (!operation || !operation.material) {
       throw new NotFoundException({
-        code: 'OPERATION_NOT_FOUND',
-        message: 'Processing operation was not found',
+        code: SyncnotesErrorCode.OPERATION_NOT_FOUND,
+        message: SyncnotesErrorMessage.OPERATION_NOT_FOUND,
       });
     }
 
     const materialAccess = this.evaluateMaterialReadPolicy(
       operation.material as EvaluatableMaterialRecord,
       actor,
-      'OPERATION_NOT_AUTHORIZED',
+      SyncnotesErrorCode.OPERATION_NOT_AUTHORIZED,
     );
 
     return {
@@ -715,16 +718,15 @@ export class MaterialAccessService {
 
     if (material.status === MaterialStatus.REVOKED) {
       throw new ForbiddenException({
-        code: 'MATERIAL_REVOKED',
-        message:
-          'This study material has been revoked and is no longer accessible',
+        code: SyncnotesErrorCode.MATERIAL_REVOKED,
+        message: SyncnotesErrorMessage.MATERIAL_REVOKED,
       });
     }
 
     if (material.status === MaterialStatus.ARCHIVED) {
       throw new ForbiddenException({
-        code: 'MATERIAL_ARCHIVED',
-        message: 'This study material is archived and is no longer accessible',
+        code: SyncnotesErrorCode.MATERIAL_ARCHIVED,
+        message: SyncnotesErrorMessage.MATERIAL_ARCHIVED,
       });
     }
 
@@ -733,7 +735,7 @@ export class MaterialAccessService {
     }
 
     const accessRole: SyncnotesMaterialAccessRole = isOwner
-      ? 'OWNER'
+      ? SyncnotesAccessRole.OWNER
       : PermissionRole.VIEWER;
 
     const grantedPermission: AuthorizedMaterialPermissionGrant | null =
@@ -828,9 +830,8 @@ function extractCandidateActorId(
 
 function createAuthenticationRequiredException(): UnauthorizedException {
   return new UnauthorizedException({
-    code: 'AUTHENTICATION_REQUIRED',
-    message:
-      'A valid requesting user identity is required; client scopes alone do not grant access',
+    code: SyncnotesErrorCode.AUTHENTICATION_REQUIRED,
+    message: SyncnotesErrorMessage.ACTOR_IDENTITY_REQUIRED,
   });
 }
 
@@ -840,19 +841,19 @@ function createUnauthorizedResourceException(
   return new ForbiddenException({
     code,
     message:
-      code === 'OPERATION_NOT_AUTHORIZED'
-        ? 'The operation does not belong to the requesting user'
-        : 'The requesting user is not authorized to access this material',
+      code === SyncnotesErrorCode.OPERATION_NOT_AUTHORIZED
+        ? SyncnotesErrorMessage.OPERATION_NOT_OWNED
+        : SyncnotesErrorMessage.MATERIAL_NOT_AUTHORIZED_ACCESS,
   });
 }
 
 function createVersionNotFoundException(): NotFoundException {
   return new NotFoundException({
-    code: 'MATERIAL_VERSION_NOT_FOUND',
-    message: 'Material version was not found',
+    code: SyncnotesErrorCode.MATERIAL_VERSION_NOT_FOUND,
+    message: SyncnotesErrorMessage.MATERIAL_VERSION_NOT_FOUND,
   });
 }
 
 function isUuid(value: string): boolean {
-  return UUID_REGEX.test(value);
+  return UUID_V1_TO_V5_PATTERN.test(value);
 }

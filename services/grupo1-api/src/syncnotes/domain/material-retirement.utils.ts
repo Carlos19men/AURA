@@ -6,16 +6,26 @@ import {
   SYNCNOTES_RETIREMENT_PURGE_POLICY_MODE,
   SYNCNOTES_RETIREMENT_PURGE_POLICY_STATUS,
 } from '../presentation/dto/retire-material.dto.js';
+import {
+  SyncnotesErrorCode,
+  SyncnotesErrorMessage,
+  SyncnotesErrorMessageBuilder,
+  SyncnotesProblemDefaults,
+  SyncnotesRetirementLimits,
+  SyncnotesRetirementText,
+} from '../syncnotes.constants.js';
 import { parseWriteIdempotencyKey } from './syncnotes-idempotency.utils.js';
 
-export const MAX_RETIREMENT_CONFIRMATION_ID_LENGTH = 128;
-export const MAX_RETIREMENT_IDEMPOTENCY_KEY_LENGTH = 128;
+export const MAX_RETIREMENT_CONFIRMATION_ID_LENGTH =
+  SyncnotesRetirementLimits.MAX_CONFIRMATION_ID_LENGTH;
+export const MAX_RETIREMENT_IDEMPOTENCY_KEY_LENGTH =
+  SyncnotesRetirementLimits.MAX_IDEMPOTENCY_KEY_LENGTH;
 
 export const RETIREMENT_PURGE_POLICY_SUMMARY =
-  'Logical retirement applied immediately (status REVOKED). Physical purge of internal records and external originals is not performed by this endpoint and remains pending platform custody and retention policy.';
+  SyncnotesRetirementText.PURGE_POLICY_SUMMARY;
 
 export const RETIREMENT_DERIVED_PRODUCTS_NOTE =
-  'Derived study products (guides/transcriptions) are not enabled in this phase; any future derived product referencing this material must remain blocked while status is REVOKED.';
+  SyncnotesRetirementText.DERIVED_PRODUCTS_NOTE;
 
 export interface ValidatedRetireMaterialInput {
   expectedVersion: number;
@@ -113,8 +123,8 @@ function parseExplicitConfirmation(
   if (rawConfirm !== undefined) {
     if (Array.isArray(rawConfirm)) {
       throw new UnprocessableEntityException({
-        code: 'CONFIRMATION_REQUIRED',
-        message: 'Explicit retirement confirmation must be a single true value',
+        code: SyncnotesErrorCode.CONFIRMATION_REQUIRED,
+        message: SyncnotesErrorMessage.CONFIRMATION_SINGLE_TRUE,
       });
     }
 
@@ -125,34 +135,31 @@ function parseExplicitConfirmation(
 
     if (!isExplicitTrue) {
       throw new UnprocessableEntityException({
-        code: 'CONFIRMATION_REQUIRED',
-        message:
-          'Explicit retirement confirmation is required (confirm must be true when provided)',
+        code: SyncnotesErrorCode.CONFIRMATION_REQUIRED,
+        message: SyncnotesErrorMessage.CONFIRMATION_MUST_BE_TRUE,
       });
     }
   }
 
   if (rawConfirmationHeader === undefined) {
     throw new UnprocessableEntityException({
-      code: 'CONFIRMATION_REQUIRED',
-      message:
-        'Explicit retirement confirmation header X-Confirmation-Id is required',
+      code: SyncnotesErrorCode.CONFIRMATION_REQUIRED,
+      message: SyncnotesErrorMessage.CONFIRMATION_HEADER_REQUIRED,
     });
   }
 
   if (typeof rawConfirmationHeader !== 'string') {
     throw new UnprocessableEntityException({
-      code: 'INVALID_CONFIRMATION_ID',
-      message: 'X-Confirmation-Id header must be a single non-empty string',
+      code: SyncnotesErrorCode.INVALID_CONFIRMATION_ID,
+      message: SyncnotesErrorMessage.CONFIRMATION_ID_NOT_STRING,
     });
   }
 
   const trimmed = rawConfirmationHeader.trim();
   if (trimmed.length === 0) {
     throw new UnprocessableEntityException({
-      code: 'CONFIRMATION_REQUIRED',
-      message:
-        'Explicit retirement confirmation header X-Confirmation-Id must not be empty',
+      code: SyncnotesErrorCode.CONFIRMATION_REQUIRED,
+      message: SyncnotesErrorMessage.CONFIRMATION_HEADER_EMPTY,
     });
   }
 
@@ -161,8 +168,10 @@ function parseExplicitConfirmation(
     hasControlCharacters(trimmed)
   ) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_CONFIRMATION_ID',
-      message: `X-Confirmation-Id must be between 1 and ${MAX_RETIREMENT_CONFIRMATION_ID_LENGTH} printable characters`,
+      code: SyncnotesErrorCode.INVALID_CONFIRMATION_ID,
+      message: SyncnotesErrorMessageBuilder.confirmationIdLength(
+        MAX_RETIREMENT_CONFIRMATION_ID_LENGTH,
+      ),
     });
   }
 
@@ -180,9 +189,8 @@ function parseExpectedVersion(query?: RetireMaterialQueryDto): number {
       rawExpectedVersion.trim().length === 0)
   ) {
     throw new UnprocessableEntityException({
-      code: 'EXPECTED_VERSION_REQUIRED',
-      message:
-        'expectedVersion query parameter is required and must be a positive integer',
+      code: SyncnotesErrorCode.EXPECTED_VERSION_REQUIRED,
+      message: SyncnotesErrorMessage.EXPECTED_VERSION_REQUIRED,
     });
   }
 
@@ -193,22 +201,22 @@ function parseExpectedVersion(query?: RetireMaterialQueryDto): number {
     const trimmed = rawExpectedVersion.trim();
     if (!/^\d+$/.test(trimmed)) {
       throw new UnprocessableEntityException({
-        code: 'INVALID_EXPECTED_VERSION',
-        message: 'expectedVersion must be a positive integer',
+        code: SyncnotesErrorCode.INVALID_EXPECTED_VERSION,
+        message: SyncnotesErrorMessage.EXPECTED_VERSION_INVALID,
       });
     }
     parsed = Number(trimmed);
   } else {
     throw new UnprocessableEntityException({
-      code: 'INVALID_EXPECTED_VERSION',
-      message: 'expectedVersion must be a positive integer',
+      code: SyncnotesErrorCode.INVALID_EXPECTED_VERSION,
+      message: SyncnotesErrorMessage.EXPECTED_VERSION_INVALID,
     });
   }
 
   if (!Number.isSafeInteger(parsed) || parsed < 1) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_EXPECTED_VERSION',
-      message: 'expectedVersion must be a positive integer (>= 1)',
+      code: SyncnotesErrorCode.INVALID_EXPECTED_VERSION,
+      message: SyncnotesErrorMessage.EXPECTED_VERSION_MIN,
     });
   }
 
@@ -218,7 +226,10 @@ function parseExpectedVersion(query?: RetireMaterialQueryDto): number {
 function hasControlCharacters(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);
-    if (code < 0x20 || code === 0x7f) {
+    if (
+      code < SyncnotesProblemDefaults.CONTROL_CHAR_MAX ||
+      code === SyncnotesProblemDefaults.DEL_CHAR_CODE
+    ) {
       return true;
     }
   }

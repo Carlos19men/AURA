@@ -10,6 +10,7 @@ import {
   SYNCNOTES_IMPORT_PURPOSES,
 } from '../presentation/dto/import-material.dto.js';
 
+import { MimeType } from '../../common/constants/http.constants.js';
 import {
   DEFAULT_MAX_FILE_SIZE_BYTES,
   DEFAULT_MAX_PDF_PAGES,
@@ -17,12 +18,21 @@ import {
   DEFAULT_MIN_FILE_SIZE_BYTES,
   parsePositiveIntEnv,
 } from '../infrastructure/syncnotes.config.js';
+import {
+  SYNCNOTES_XLSX_MIME_TYPE,
+  SyncnotesErrorCode,
+  SyncnotesErrorMessage,
+  SyncnotesExtension,
+  SyncnotesFieldBounds,
+  SyncnotesFormat,
+} from '../syncnotes.constants.js';
 
-export type SyncnotesDocumentFormat = 'pdf' | 'xlsx';
+export type SyncnotesDocumentFormat =
+  | typeof SyncnotesFormat.PDF
+  | typeof SyncnotesFormat.XLSX;
 
-export const PDF_MEDIA_TYPE = 'application/pdf';
-export const XLSX_MEDIA_TYPE =
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const PDF_MEDIA_TYPE = MimeType.APPLICATION_PDF;
+export const XLSX_MEDIA_TYPE = SYNCNOTES_XLSX_MIME_TYPE;
 
 export {
   DEFAULT_MIN_FILE_SIZE_BYTES,
@@ -31,19 +41,19 @@ export {
   DEFAULT_MAX_XLSX_SHEETS,
 };
 
-const MAX_IDENTIFIER_LENGTH = 128;
+const MAX_IDENTIFIER_LENGTH = SyncnotesFieldBounds.MAX_ID_LENGTH;
 const MAX_FILE_NAME_LENGTH = 255;
 
 const MEDIA_TYPE_TO_FORMAT = new Map<string, SyncnotesDocumentFormat>([
-  [PDF_MEDIA_TYPE, 'pdf'],
-  [XLSX_MEDIA_TYPE, 'xlsx'],
+  [PDF_MEDIA_TYPE, SyncnotesFormat.PDF],
+  [XLSX_MEDIA_TYPE, SyncnotesFormat.XLSX],
 ]);
 
 const EXTENSION_TO_FORMAT = new Map<string, SyncnotesDocumentFormat>([
-  ['.pdf', 'pdf'],
-  ['pdf', 'pdf'],
-  ['.xlsx', 'xlsx'],
-  ['xlsx', 'xlsx'],
+  [SyncnotesExtension.PDF, SyncnotesFormat.PDF],
+  [SyncnotesFormat.PDF, SyncnotesFormat.PDF],
+  [SyncnotesExtension.XLSX, SyncnotesFormat.XLSX],
+  [SyncnotesFormat.XLSX, SyncnotesFormat.XLSX],
 ]);
 
 const FORMAT_TO_CANONICAL: Record<
@@ -53,13 +63,13 @@ const FORMAT_TO_CANONICAL: Record<
     extension: (typeof SYNCNOTES_ALLOWED_EXTENSIONS)[number];
   }
 > = {
-  pdf: {
+  [SyncnotesFormat.PDF]: {
     mediaType: PDF_MEDIA_TYPE,
-    extension: '.pdf',
+    extension: SyncnotesExtension.PDF,
   },
-  xlsx: {
+  [SyncnotesFormat.XLSX]: {
     mediaType: XLSX_MEDIA_TYPE,
-    extension: '.xlsx',
+    extension: SyncnotesExtension.XLSX,
   },
 };
 
@@ -95,7 +105,7 @@ export function getSyncnotesSizeLimits(
     DEFAULT_MAX_FILE_SIZE_BYTES,
   );
   const formatEnvName =
-    format === 'pdf'
+    format === SyncnotesFormat.PDF
       ? 'SYNCNOTES_MAX_PDF_SIZE_BYTES'
       : 'SYNCNOTES_MAX_XLSX_SIZE_BYTES';
   const maxBytes = parsePositiveIntEnv(formatEnvName, defaultMaxBytes);
@@ -108,8 +118,8 @@ export function validateImportMaterialInput(
 ): ValidatedImportMaterial {
   if (!isPlainObject(dto)) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_INPUT',
-      message: 'Request body must be a JSON object',
+      code: SyncnotesErrorCode.INVALID_INPUT,
+      message: SyncnotesErrorMessage.REQUEST_BODY_MUST_BE_OBJECT,
     });
   }
 
@@ -122,8 +132,8 @@ export function validateImportMaterialInput(
 
   if (dto.fileSize === undefined || dto.fileSize === null) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_INPUT',
-      message: 'fileSize is required',
+      code: SyncnotesErrorCode.INVALID_INPUT,
+      message: SyncnotesErrorMessage.FILE_SIZE_REQUIRED,
     });
   }
 
@@ -134,8 +144,8 @@ export function validateImportMaterialInput(
 
   if (!SYNCNOTES_IMPORT_PURPOSES.includes(purpose as never)) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_PURPOSE',
-      message: 'The import purpose is not supported',
+      code: SyncnotesErrorCode.INVALID_PURPOSE,
+      message: SyncnotesErrorMessage.INVALID_PURPOSE,
     });
   }
 
@@ -187,7 +197,7 @@ function hasControlChars(value: string): boolean {
 function requireText(value: unknown, field: string): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_INPUT',
+      code: SyncnotesErrorCode.INVALID_INPUT,
       message: `${field} is required`,
     });
   }
@@ -197,7 +207,7 @@ function requireText(value: unknown, field: string): string {
 function validateIdentifierLength(value: string, field: string): void {
   if (value.length > MAX_IDENTIFIER_LENGTH || hasControlChars(value)) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_INPUT',
+      code: SyncnotesErrorCode.INVALID_INPUT,
       message: `${field} must be a valid identifier up to ${MAX_IDENTIFIER_LENGTH} characters`,
     });
   }
@@ -210,8 +220,8 @@ function validateDocumentReference(documentId: string): void {
     documentId.startsWith('//')
   ) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_DOCUMENT_REFERENCE',
-      message: 'documentId must be a document reference, not a URL',
+      code: SyncnotesErrorCode.INVALID_DOCUMENT_REFERENCE,
+      message: SyncnotesErrorMessage.INVALID_DOCUMENT_REFERENCE_URL,
     });
   }
 
@@ -222,8 +232,8 @@ function validateDocumentReference(documentId: string): void {
     documentId.includes('\\')
   ) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_DOCUMENT_REFERENCE',
-      message: 'documentId is not a valid document reference',
+      code: SyncnotesErrorCode.INVALID_DOCUMENT_REFERENCE,
+      message: SyncnotesErrorMessage.INVALID_DOCUMENT_REFERENCE,
     });
   }
 }
@@ -239,8 +249,8 @@ function validateFileName(fileName: string): void {
     fileName.endsWith('.')
   ) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_FILE_NAME',
-      message: 'fileName must be a valid file name without path segments',
+      code: SyncnotesErrorCode.INVALID_FILE_NAME,
+      message: SyncnotesErrorMessage.INVALID_FILE_NAME,
     });
   }
 }
@@ -260,14 +270,14 @@ function resolveAndValidateFormat(
 ): SyncnotesDocumentFormat {
   if (mediaType !== undefined && typeof mediaType !== 'string') {
     throw new UnprocessableEntityException({
-      code: 'INVALID_INPUT',
-      message: 'mediaType must be a string',
+      code: SyncnotesErrorCode.INVALID_INPUT,
+      message: SyncnotesErrorMessage.MEDIA_TYPE_MUST_BE_STRING,
     });
   }
   if (extension !== undefined && typeof extension !== 'string') {
     throw new UnprocessableEntityException({
-      code: 'INVALID_INPUT',
-      message: 'extension must be a string',
+      code: SyncnotesErrorCode.INVALID_INPUT,
+      message: SyncnotesErrorMessage.EXTENSION_MUST_BE_STRING,
     });
   }
 
@@ -286,8 +296,8 @@ function resolveAndValidateFormat(
     normalizedExtension !== undefined
   ) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_INPUT',
-      message: 'mediaType must not be empty when provided',
+      code: SyncnotesErrorCode.INVALID_INPUT,
+      message: SyncnotesErrorMessage.MEDIA_TYPE_NOT_EMPTY,
     });
   }
   if (
@@ -296,15 +306,15 @@ function resolveAndValidateFormat(
     normalizedMediaType !== undefined
   ) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_INPUT',
-      message: 'extension must not be empty when provided',
+      code: SyncnotesErrorCode.INVALID_INPUT,
+      message: SyncnotesErrorMessage.EXTENSION_NOT_EMPTY,
     });
   }
 
   if (!normalizedMediaType && !normalizedExtension) {
     throw new UnsupportedMediaTypeException({
-      code: 'UNSUPPORTED_FORMAT',
-      message: 'Only PDF and XLSX documents are supported',
+      code: SyncnotesErrorCode.UNSUPPORTED_FORMAT,
+      message: SyncnotesErrorMessage.UNSUPPORTED_PDF_XLSX,
     });
   }
 
@@ -313,8 +323,8 @@ function resolveAndValidateFormat(
     : undefined;
   if (normalizedMediaType && !mediaFormat) {
     throw new UnsupportedMediaTypeException({
-      code: 'UNSUPPORTED_FORMAT',
-      message: 'Only PDF and XLSX documents are supported',
+      code: SyncnotesErrorCode.UNSUPPORTED_FORMAT,
+      message: SyncnotesErrorMessage.UNSUPPORTED_PDF_XLSX,
     });
   }
 
@@ -323,8 +333,8 @@ function resolveAndValidateFormat(
     : undefined;
   if (normalizedExtension && !extensionFormat) {
     throw new UnsupportedMediaTypeException({
-      code: 'UNSUPPORTED_FORMAT',
-      message: 'Only PDF and XLSX documents are supported',
+      code: SyncnotesErrorCode.UNSUPPORTED_FORMAT,
+      message: SyncnotesErrorMessage.UNSUPPORTED_PDF_XLSX,
     });
   }
 
@@ -334,15 +344,15 @@ function resolveAndValidateFormat(
     : undefined;
   if (fileNameExt && !fileNameFormat) {
     throw new UnsupportedMediaTypeException({
-      code: 'UNSUPPORTED_FORMAT',
-      message: 'Only PDF and XLSX documents are supported',
+      code: SyncnotesErrorCode.UNSUPPORTED_FORMAT,
+      message: SyncnotesErrorMessage.UNSUPPORTED_PDF_XLSX,
     });
   }
 
   if (mediaFormat && extensionFormat && mediaFormat !== extensionFormat) {
     throw new UnprocessableEntityException({
-      code: 'MEDIA_TYPE_EXTENSION_MISMATCH',
-      message: 'mediaType and extension must refer to the same document format',
+      code: SyncnotesErrorCode.MEDIA_TYPE_EXTENSION_MISMATCH,
+      message: SyncnotesErrorMessage.MEDIA_TYPE_EXTENSION_MISMATCH,
     });
   }
 
@@ -350,9 +360,8 @@ function resolveAndValidateFormat(
 
   if (fileNameFormat && fileNameFormat !== declaredFormat) {
     throw new UnprocessableEntityException({
-      code: 'MEDIA_TYPE_EXTENSION_MISMATCH',
-      message:
-        'fileName extension must match the declared mediaType and extension',
+      code: SyncnotesErrorCode.MEDIA_TYPE_EXTENSION_MISMATCH,
+      message: SyncnotesErrorMessage.FILE_NAME_EXTENSION_MISMATCH,
     });
   }
 
@@ -370,8 +379,8 @@ function validateFileSize(
     fileSize <= 0
   ) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_FILE_SIZE',
-      message: 'fileSize must be a positive integer representing bytes',
+      code: SyncnotesErrorCode.INVALID_FILE_SIZE,
+      message: SyncnotesErrorMessage.INVALID_FILE_SIZE,
     });
   }
 
@@ -379,14 +388,14 @@ function validateFileSize(
 
   if (fileSize > maxBytes) {
     throw new PayloadTooLargeException({
-      code: 'FILE_TOO_LARGE',
+      code: SyncnotesErrorCode.FILE_TOO_LARGE,
       message: `File size exceeds the maximum allowed limit of ${maxBytes} bytes`,
     });
   }
 
   if (fileSize < minBytes) {
     throw new UnprocessableEntityException({
-      code: 'FILE_TOO_SMALL',
+      code: SyncnotesErrorCode.FILE_TOO_SMALL,
       message: `File size is below the minimum allowed limit of ${minBytes} bytes`,
     });
   }
@@ -404,16 +413,16 @@ function validateMetadata(
 
   if (!isPlainObject(metadata)) {
     throw new UnprocessableEntityException({
-      code: 'INVALID_METADATA',
-      message: 'metadata must be a JSON object',
+      code: SyncnotesErrorCode.INVALID_METADATA,
+      message: SyncnotesErrorMessage.METADATA_MUST_BE_OBJECT,
     });
   }
 
   if (metadata.title !== undefined) {
     if (typeof metadata.title !== 'string' || metadata.title.trim().length === 0) {
       throw new UnprocessableEntityException({
-        code: 'INVALID_METADATA',
-        message: 'metadata.title must be a non-empty string when provided',
+        code: SyncnotesErrorCode.INVALID_METADATA,
+        message: SyncnotesErrorMessage.METADATA_TITLE_NON_EMPTY,
       });
     }
   }
@@ -424,8 +433,8 @@ function validateMetadata(
       metadata.visibility.trim().toLowerCase() !== 'private'
     ) {
       throw new UnprocessableEntityException({
-        code: 'INVALID_METADATA',
-        message: 'Imported materials must start with private visibility',
+        code: SyncnotesErrorCode.INVALID_METADATA,
+        message: SyncnotesErrorMessage.METADATA_VISIBILITY_PRIVATE,
       });
     }
   }
@@ -433,14 +442,14 @@ function validateMetadata(
   if (metadata.corrupted !== undefined) {
     if (typeof metadata.corrupted !== 'boolean') {
       throw new UnprocessableEntityException({
-        code: 'INVALID_METADATA',
-        message: 'metadata.corrupted must be a boolean',
+        code: SyncnotesErrorCode.INVALID_METADATA,
+        message: SyncnotesErrorMessage.METADATA_CORRUPTED_BOOLEAN,
       });
     }
     if (metadata.corrupted) {
       throw new UnprocessableEntityException({
-        code: 'CORRUPTED_DOCUMENT',
-        message: 'Corrupted documents cannot be imported',
+        code: SyncnotesErrorCode.CORRUPTED_DOCUMENT,
+        message: SyncnotesErrorMessage.CORRUPTED_DOCUMENT_IMPORT,
       });
     }
   }
@@ -449,14 +458,14 @@ function validateMetadata(
     if (metadata[flag] !== undefined) {
       if (typeof metadata[flag] !== 'boolean') {
         throw new UnprocessableEntityException({
-          code: 'INVALID_METADATA',
+          code: SyncnotesErrorCode.INVALID_METADATA,
           message: `metadata.${flag} must be a boolean`,
         });
       }
       if (metadata[flag]) {
         throw new UnprocessableEntityException({
-          code: 'DOCUMENT_PROTECTED',
-          message: 'Encrypted or password-protected documents are not supported',
+          code: SyncnotesErrorCode.DOCUMENT_PROTECTED,
+          message: SyncnotesErrorMessage.DOCUMENT_PROTECTED,
         });
       }
     }
@@ -465,19 +474,19 @@ function validateMetadata(
   if (metadata.hasMacros !== undefined) {
     if (typeof metadata.hasMacros !== 'boolean') {
       throw new UnprocessableEntityException({
-        code: 'INVALID_METADATA',
-        message: 'metadata.hasMacros must be a boolean',
+        code: SyncnotesErrorCode.INVALID_METADATA,
+        message: SyncnotesErrorMessage.METADATA_HAS_MACROS_BOOLEAN,
       });
     }
     if (metadata.hasMacros) {
       throw new UnprocessableEntityException({
-        code: 'MACROS_NOT_ALLOWED',
-        message: 'Documents containing macros are not allowed',
+        code: SyncnotesErrorCode.MACROS_NOT_ALLOWED,
+        message: SyncnotesErrorMessage.MACROS_NOT_ALLOWED_IMPORT,
       });
     }
   }
 
-  if (format === 'xlsx') {
+  if (format === SyncnotesFormat.XLSX) {
     validateExcelMetadata(metadata);
   } else {
     validatePdfMetadata(metadata);
@@ -500,13 +509,13 @@ function validateExcelMetadata(metadata: Record<string, unknown>): void {
       metadata.sheetCount < 1
     ) {
       throw new UnprocessableEntityException({
-        code: 'INVALID_METADATA',
-        message: 'metadata.sheetCount must be an integer greater than or equal to 1',
+        code: SyncnotesErrorCode.INVALID_METADATA,
+        message: SyncnotesErrorMessage.METADATA_SHEET_COUNT_MIN,
       });
     }
     if (metadata.sheetCount > maxSheets) {
       throw new UnprocessableEntityException({
-        code: 'INVALID_METADATA',
+        code: SyncnotesErrorCode.INVALID_METADATA,
         message: `metadata.sheetCount exceeds the maximum allowed limit of ${maxSheets}`,
       });
     }
@@ -522,13 +531,13 @@ function validateExcelMetadata(metadata: Record<string, unknown>): void {
       )
     ) {
       throw new UnprocessableEntityException({
-        code: 'INVALID_METADATA',
-        message: 'metadata.sheetNames must be a non-empty array of sheet names',
+        code: SyncnotesErrorCode.INVALID_METADATA,
+        message: SyncnotesErrorMessage.METADATA_SHEET_NAMES_NON_EMPTY,
       });
     }
     if (metadata.sheetNames.length > maxSheets) {
       throw new UnprocessableEntityException({
-        code: 'INVALID_METADATA',
+        code: SyncnotesErrorCode.INVALID_METADATA,
         message: `metadata.sheetNames exceeds the maximum allowed limit of ${maxSheets}`,
       });
     }
@@ -537,8 +546,8 @@ function validateExcelMetadata(metadata: Record<string, unknown>): void {
       declaredSheetCount !== metadata.sheetNames.length
     ) {
       throw new UnprocessableEntityException({
-        code: 'INVALID_METADATA',
-        message: 'metadata.sheetCount must match metadata.sheetNames length',
+        code: SyncnotesErrorCode.INVALID_METADATA,
+        message: SyncnotesErrorMessage.METADATA_SHEET_COUNT_MISMATCH,
       });
     }
   }
@@ -557,13 +566,13 @@ function validatePdfMetadata(metadata: Record<string, unknown>): void {
       metadata.pageCount < 1
     ) {
       throw new UnprocessableEntityException({
-        code: 'INVALID_METADATA',
-        message: 'metadata.pageCount must be an integer greater than or equal to 1',
+        code: SyncnotesErrorCode.INVALID_METADATA,
+        message: SyncnotesErrorMessage.METADATA_PAGE_COUNT_MIN,
       });
     }
     if (metadata.pageCount > maxPages) {
       throw new UnprocessableEntityException({
-        code: 'INVALID_METADATA',
+        code: SyncnotesErrorCode.INVALID_METADATA,
         message: `metadata.pageCount exceeds the maximum allowed limit of ${maxPages}`,
       });
     }
