@@ -22,6 +22,7 @@ import {
   SYNCNOTES_DOMAIN_EVENT_PUBLISHER,
   SYNCNOTES_DOMAIN_EVENT_TRANSPORT,
 } from './domain-events.types.js';
+import { SyncnotesChatCatalogService } from './chat-client.service.js';
 
 @Module({
   controllers: [SyncnotesController],
@@ -64,6 +65,7 @@ import {
     },
     XlsxExtractionService,
     ContentNormalizationService,
+    SyncnotesChatCatalogService,
   ],
   exports: [
     SyncnotesService,
@@ -78,6 +80,7 @@ import {
     PdfExtractionService,
     XlsxExtractionService,
     ContentNormalizationService,
+    SyncnotesChatCatalogService,
   ],
 })
 export class SyncnotesModule {}

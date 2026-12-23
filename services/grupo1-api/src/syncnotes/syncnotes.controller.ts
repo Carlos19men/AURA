@@ -118,14 +118,26 @@ export class SyncnotesController {
   constructor(private readonly syncnotesService: SyncnotesService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Comprueba que SyncNotes está cargado' })
+  @ApiExtension('x-agent', {
+    exposed: false,
+  })
+  @ApiOperation({
+    operationId: 'syncnotes_salud',
+    summary: 'Comprueba que SyncNotes está cargado',
+  })
   @ApiOkResponse({ description: 'Estado operativo del módulo SyncNotes' })
   getHealth() {
     return this.syncnotesService.getHealth();
   }
 
   @Get('materials')
+  @ApiExtension('x-agent', {
+    exposed: true,
+    alias: 'syncnotes_listar_materiales',
+  })
+  @ApiExtension('x-confirmation-policy', 'not_required')
   @ApiOperation({
+    operationId: 'syncnotes_listar_materiales',
     summary:
       'Lista materiales académicos autorizados con filtros combinables AND y paginación por cursor opaco',
     description:
@@ -320,7 +332,9 @@ export class SyncnotesController {
     exposed: true,
     alias: 'syncnotes_consultar_apuntes',
   })
+  @ApiExtension('x-confirmation-policy', 'not_required')
   @ApiOperation({
+    operationId: 'syncnotes_consultar_apuntes',
     summary:
       'Responde consultas extractivas con citas verificables sobre bloques autorizados o declara insuficiencia de evidencia',
     description:
@@ -562,7 +576,13 @@ export class SyncnotesController {
 
   @Post('materials/import')
   @HttpCode(HttpStatus.ACCEPTED)
+  @ApiExtension('x-agent', {
+    exposed: true,
+    alias: 'syncnotes_incorporar_material',
+  })
+  @ApiExtension('x-confirmation-policy', 'not_required')
   @ApiOperation({
+    operationId: 'syncnotes_incorporar_material',
     summary:
       'Valida, registra y encola una referencia autorizada para incorporación privada asíncrona',
     description:
@@ -676,6 +696,7 @@ export class SyncnotesController {
     alias: 'syncnotes_consultar_contenido',
   })
   @ApiOperation({
+    operationId: 'syncnotes_consultar_contenido',
     summary:
       'Consulta los bloques y localizadores autorizados de una versión de material de estudio',
     description:
@@ -891,7 +912,13 @@ export class SyncnotesController {
   }
 
   @Get('materials/:materialId')
+  @ApiExtension('x-agent', {
+    exposed: true,
+    alias: 'syncnotes_consultar_material',
+  })
+  @ApiExtension('x-confirmation-policy', 'not_required')
   @ApiOperation({
+    operationId: 'syncnotes_consultar_material',
     summary:
       'Consulta la ficha autorizada de un material con sus versiones y fuentes trazables',
     description:
@@ -1057,6 +1084,7 @@ export class SyncnotesController {
   })
   @ApiExtension('x-confirmation-policy', 'explicit')
   @ApiOperation({
+    operationId: 'syncnotes_retirar_material',
     summary:
       'Retira lógicamente un material de estudio (estado REVOKED) y revoca inmediatamente todos sus accesos',
     description:
@@ -1274,7 +1302,12 @@ export class SyncnotesController {
   }
 
   @Get('operations/:operationId')
+  @ApiExtension('x-agent', {
+    exposed: false,
+    alias: 'syncnotes_consultar_operacion',
+  })
   @ApiOperation({
+    operationId: 'syncnotes_consultar_operacion',
     summary:
       'Consulta el estado persistido de una operación asíncrona de SyncNotes',
     description:
@@ -1302,81 +1335,6 @@ export class SyncnotesController {
     required: false,
     description:
       'Opcional. Scopes declarados por el cliente; se evalúan únicamente como contexto y nunca sustituyen la autorización por propietario o permiso explícito VIEWER.',
-  })
-  @ApiQuery({
-    name: 'subjectId',
-    required: false,
-    description: 'Filtro exacto por materia (combinable con AND).',
-  })
-  @ApiQuery({
-    name: 'periodId',
-    required: false,
-    description: 'Filtro exacto por período académico (combinable con AND).',
-  })
-  @ApiQuery({
-    name: 'format',
-    required: false,
-    enum: SYNCNOTES_MATERIAL_FORMATS,
-    description: 'Filtro por formato de fuente (pdf o xlsx, combinable con AND).',
-  })
-  @ApiQuery({
-    name: 'sourceType',
-    required: false,
-    enum: SYNCNOTES_MATERIAL_SOURCE_TYPES,
-    description: 'Filtro por tipo de origen (UPLOAD o EXTERNAL_REFERENCE).',
-  })
-  @ApiQuery({
-    name: 'documentId',
-    required: false,
-    description: 'Filtro exacto por referencia documentId de la fuente.',
-  })
-  @ApiQuery({
-    name: 'search',
-    required: false,
-    description:
-      'Búsqueda insensible a mayúsculas sobre el título del material autorizado.',
-  })
-  @ApiQuery({
-    name: 'accessRole',
-    required: false,
-    enum: SYNCNOTES_MATERIAL_ACCESS_ROLES,
-    description: 'Filtra dentro del conjunto autorizado por rol (owner o viewer).',
-  })
-  @ApiQuery({
-    name: 'versionStatus',
-    required: false,
-    enum: SYNCNOTES_MATERIAL_VERSION_STATUSES,
-    description: 'Filtra por estado de versión (processing, ready o failed).',
-  })
-  @ApiQuery({
-    name: 'sortBy',
-    required: false,
-    enum: SYNCNOTES_MATERIAL_SORT_FIELDS,
-    description: 'Campo principal de ordenamiento estable (defecto createdAt).',
-  })
-  @ApiQuery({
-    name: 'sortOrder',
-    required: false,
-    enum: SYNCNOTES_MATERIAL_SORT_ORDERS,
-    description: 'Dirección de ordenamiento estable (asc o desc, defecto desc).',
-  })
-  @ApiQuery({
-    name: 'limit',
-    required: false,
-    type: Number,
-    description: `Cantidad máxima de elementos por página (${MIN_LIST_MATERIALS_LIMIT} a ${MAX_LIST_MATERIALS_LIMIT}, defecto ${DEFAULT_LIST_MATERIALS_LIMIT}).`,
-  })
-  @ApiQuery({
-    name: 'cursor',
-    required: false,
-    description:
-      'Cursor opaco devuelto en nextCursor por una página anterior; vinculado al actor, filtros y orden.',
-  })
-  @ApiQuery({
-    name: 'ownerId',
-    required: false,
-    description:
-      'UUID o identificador externo del solicitante cuando no se envía en la cabecera x-owner-id.',
   })
   @ApiOkResponse({
     description:

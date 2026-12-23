@@ -505,6 +505,39 @@ describe('SyncnotesModule', () => {
       ]),
     );
 
+    // SN-18: verify OpenAPI operationId and x-agent exposure alignment
+    const healthOp = document.paths['/api/v1/syncnotes']?.get;
+    expect(importOp?.operationId).toBe('syncnotes_incorporar_material');
+    expect(
+      (importOp as Record<string, unknown> | undefined)?.['x-agent'],
+    ).toMatchObject({ exposed: true, alias: 'syncnotes_incorporar_material' });
+    expect(listOp?.operationId).toBe('syncnotes_listar_materiales');
+    expect(
+      (listOp as Record<string, unknown> | undefined)?.['x-agent'],
+    ).toMatchObject({ exposed: true, alias: 'syncnotes_listar_materiales' });
+    expect(detailOp?.operationId).toBe('syncnotes_consultar_material');
+    expect(
+      (detailOp as Record<string, unknown> | undefined)?.['x-agent'],
+    ).toMatchObject({ exposed: true, alias: 'syncnotes_consultar_material' });
+    expect(consultOp?.operationId).toBe('syncnotes_consultar_apuntes');
+    expect(retireOp?.operationId).toBe('syncnotes_retirar_material');
+    expect(statusOp?.operationId).toBe('syncnotes_consultar_operacion');
+    expect(
+      (statusOp as Record<string, unknown> | undefined)?.['x-agent'],
+    ).toMatchObject({ exposed: false, alias: 'syncnotes_consultar_operacion' });
+    expect(contentOp?.operationId).toBe('syncnotes_consultar_contenido');
+    expect(
+      (contentOp as Record<string, unknown> | undefined)?.['x-agent'],
+    ).toMatchObject({ exposed: false, alias: 'syncnotes_consultar_contenido' });
+    expect(
+      (healthOp as Record<string, unknown> | undefined)?.['x-agent'],
+    ).toMatchObject({ exposed: false });
+
+    const statusQueryParams = (statusOp?.parameters ?? [])
+      .filter((param) => 'in' in param && param.in === 'query')
+      .map((param) => ('name' in param ? param.name : ''));
+    expect(statusQueryParams).toEqual(['ownerId']);
+
     await app.close();
   });
 });
