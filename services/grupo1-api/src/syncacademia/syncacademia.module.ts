@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { DigitalPdfExtractionService } from './application/digital-pdf-extraction.service.js';
+import { ImportDraftService } from './application/import-draft.service.js';
 import { ImportOperationRunnerService } from './application/import-operation-runner.service.js';
 import { PdfValidationService } from './application/pdf-validation.service.js';
 import { ACTOR_CONTEXT_PORT } from './application/ports/actor-context.port.js';
@@ -24,6 +25,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     PdfValidationConfig,
     PdfValidationService,
     DigitalPdfExtractionService,
+    ImportDraftService,
     ImportOperationRunnerService,
     SyncacademiaService,
     ActorContextGuard,
@@ -52,6 +54,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     PdfValidationConfig,
     PdfValidationService,
     DigitalPdfExtractionService,
+    ImportDraftService,
     ImportOperationRunnerService,
     SyncacademiaService,
     DOCUMENT_STORAGE_PORT,
