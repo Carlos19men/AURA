@@ -40,3 +40,32 @@ export const ScheduleOperationResponseStatus = {
 
 export type ScheduleOperationResponseStatus =
   (typeof ScheduleOperationResponseStatus)[keyof typeof ScheduleOperationResponseStatus];
+
+/** Detected PDF content kind without performing text extraction. */
+export const PdfDocumentKind = {
+  DIGITAL: 'digital',
+  SCANNED: 'scanned',
+} as const;
+
+export type PdfDocumentKind =
+  (typeof PdfDocumentKind)[keyof typeof PdfDocumentKind];
+
+/** Stable machine-readable reasons recorded when rejecting a PDF input. */
+export const PdfValidationRejectionReason = {
+  UNSUPPORTED_DECLARED_FORMAT: 'unsupported_declared_format',
+  UNSUPPORTED_STORED_FORMAT: 'unsupported_stored_format',
+  INVALID_EXTENSION: 'invalid_extension',
+  FAKE_PDF_SIGNATURE: 'fake_pdf_signature',
+  FILE_TOO_LARGE: 'file_too_large',
+  EMPTY_DOCUMENT: 'empty_document',
+  CORRUPT_PDF_STRUCTURE: 'corrupt_pdf_structure',
+  ENCRYPTED_PDF: 'encrypted_pdf',
+  INVALID_PAGE_COUNT: 'invalid_page_count',
+  PAGE_LIMIT_EXCEEDED: 'page_limit_exceeded',
+  SCANNED_PDF_DISABLED: 'scanned_pdf_disabled',
+  MISSING_REQUIRED_METADATA: 'missing_required_metadata',
+} as const;
+
+export type PdfValidationRejectionReason =
+  (typeof PdfValidationRejectionReason)[keyof typeof PdfValidationRejectionReason];
+

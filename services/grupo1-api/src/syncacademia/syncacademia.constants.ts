@@ -58,12 +58,51 @@ export const MAX_IDENTIFIER_LENGTH = 128;
 /** Maximum length for declared import purpose strings. */
 export const MAX_PURPOSE_LENGTH = 64;
 
-/** Maximum allowed schedule PDF file size in mebibytes. */
+/** Default maximum allowed schedule PDF file size in mebibytes. */
 export const MAX_SCHEDULE_PDF_SIZE_MIB = 20;
 
-/** Maximum allowed schedule PDF file size in bytes (20 MiB). */
+/** Default maximum allowed schedule PDF file size in bytes (20 MiB). */
 export const MAX_SCHEDULE_PDF_SIZE_BYTES =
   MAX_SCHEDULE_PDF_SIZE_MIB * BYTES_PER_MIB;
+
+/** Default minimum allowed number of pages in a schedule PDF. */
+export const DEFAULT_MIN_SCHEDULE_PDF_PAGES = 1;
+
+/** Default maximum allowed number of pages in a schedule PDF. */
+export const DEFAULT_MAX_SCHEDULE_PDF_PAGES = 50;
+
+/** Default policy allowing scanned PDFs destined for OCR processing. */
+export const DEFAULT_ALLOW_SCANNED_PDF = true;
+
+/** Environment variable names configuring SyncAcademia PDF validation limits. */
+export const SyncacademiaPdfEnv = {
+  MAX_SIZE_MIB: 'SYNCACADEMIA_MAX_PDF_SIZE_MIB',
+  MAX_PAGES: 'SYNCACADEMIA_MAX_PDF_PAGES',
+  MIN_PAGES: 'SYNCACADEMIA_MIN_PDF_PAGES',
+  ALLOW_SCANNED_PDF: 'SYNCACADEMIA_ALLOW_SCANNED_PDF',
+} as const;
+
+/** Structural tokens used for non-extracting PDF validation and classification. */
+export const PdfStructureToken = {
+  HEADER_PREFIX: '%PDF-',
+  EOF_MARKER: '%%EOF',
+  OBJ_MARKER: ' obj',
+  ENDOBJ_MARKER: 'endobj',
+  ENCRYPT_KEY: '/Encrypt',
+  PAGE_TYPE_PATTERN: /\/Type\s*\/Page\b(?!s)/g,
+  IMAGE_SUBTYPE_PATTERN: /\/Subtype\s*\/Image\b/,
+  TEXT_OPERATOR_PATTERN: /\bBT\b[\s\S]{0,2048}?\bET\b/,
+  FONT_KEY_PATTERN: /\/Font\b/,
+} as const;
+
+/** Number of trailing bytes scanned for the PDF end-of-file marker. */
+export const PDF_EOF_SCAN_TAIL_BYTES = 1024;
+
+/** Boolean string literals recognized when parsing environment flags. */
+export const EnvBooleanLiteral = {
+  TRUE: ['true', '1', 'yes'] as readonly string[],
+  FALSE: ['false', '0', 'no'] as readonly string[],
+} as const;
 
 /** Allowed import purposes for the schedule import endpoint. */
 export const SYNCACADEMIA_SCHEDULE_IMPORT_PURPOSES = [
@@ -121,7 +160,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   [ErrorCode.VERSION_OR_IDEMPOTENCY_CONFLICT]:
     'Idempotency-Key was already used with different schedule import parameters.',
   [ErrorCode.FILE_TOO_LARGE]:
-    'Schedule PDF exceeds the maximum allowed size of 20 MiB.',
+    'Schedule PDF exceeds the maximum allowed file size.',
   [ErrorCode.UNSUPPORTED_FORMAT]:
     'Only application/pdf schedule documents are supported.',
   [ErrorCode.INVALID_OR_INSUFFICIENT_INPUT]:
@@ -149,13 +188,30 @@ export const SyncacademiaErrorDetail = {
   UNSUPPORTED_DECLARED_FORMAT:
     'Only application/pdf schedule documents are supported.',
   UNSUPPORTED_STORED_FORMAT: 'Stored document format is not application/pdf.',
+  UNSUPPORTED_FILE_EXTENSION:
+    'Only documents with the .pdf extension are supported.',
+  FAKE_PDF_SIGNATURE:
+    'Document binary signature does not match a valid PDF header.',
+  EMPTY_PDF_DOCUMENT: 'Document payload is empty and cannot be validated.',
+  CORRUPT_PDF_STRUCTURE:
+    'The PDF structure is corrupt, truncated, or unreadable.',
+  ENCRYPTED_PDF_NOT_ALLOWED:
+    'Password-protected or encrypted PDF documents are not supported.',
+  INVALID_PDF_PAGE_COUNT:
+    'The PDF page count does not meet the minimum required pages.',
+  PDF_PAGE_LIMIT_EXCEEDED:
+    'The PDF exceeds the maximum allowed page count.',
+  SCANNED_PDF_NOT_ALLOWED:
+    'Scanned PDF documents requiring OCR are currently disabled.',
+  MISSING_DOCUMENT_METADATA:
+    'Required document metadata is missing for validation.',
   DOCUMENT_NOT_FOUND: 'The referenced document does not exist.',
   DOCUMENT_OWNERSHIP_DENIED:
     'The document does not belong to the authenticated actor.',
   DOCUMENT_PURPOSE_DENIED:
     'The document reference is not authorized for this purpose.',
   SCHEDULE_PDF_TOO_LARGE:
-    'Schedule PDF exceeds the maximum allowed size of 20 MiB.',
+    'Schedule PDF exceeds the maximum allowed file size.',
   ACADEMIC_PERIOD_NOT_FOUND: 'The referenced academic period does not exist.',
   ACADEMIC_PERIOD_INACTIVE:
     'The academic period is closed or archived and cannot receive schedule ' +
@@ -194,6 +250,16 @@ export const ValidationMessage = {
 export const LOCAL_STORAGE_DOUBLE_WARNING =
   'STORAGE_DOUBLE_ACTIVE: Reference verified through controlled local double ' +
   '(local_double); real platform storage and extraction were not executed.';
+
+/** Warning stating that uploaded PDFs are not institutionally certified sources. */
+export const UNVERIFIED_SOURCE_WARNING =
+  'UNVERIFIED_SOURCE: Uploaded PDF is user-provided and is not an ' +
+  'institutionally certified academic document.';
+
+/** Warning indicating that a valid scanned PDF will require OCR processing. */
+export const SCANNED_PDF_OCR_WARNING =
+  'OCR_REQUIRED: Scanned PDF detected without an embedded text layer; OCR ' +
+  'processing will be required during extraction.';
 
 /** Constants used by controlled local authentication and storage doubles. */
 export const LocalDoubleDefaults = {
