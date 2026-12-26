@@ -14,16 +14,16 @@ import {
   type SyncnotesDomainEventEnvelope,
   type SyncnotesDomainEventTransport,
   type SyncnotesEventTransportDispatchContext,
-} from './domain-events.types.js';
+} from './domain/domain-events.types.js';
 import {
   computeDeterministicSyncnotesEventId,
   containsProhibitedEventContent,
   validateSyncnotesDomainEventEnvelope,
-} from './domain-events.utils.js';
-import { SyncnotesDomainEventPublisherService } from './domain-event-publisher.service.js';
-import { SyncnotesImportWorker } from './import-worker.service.js';
-import { PrismaService } from './prisma.service.js';
-import { SYNCNOTES_CLOCK, type SyncnotesClock } from './syncnotes.config.js';
+} from './domain/domain-events.utils.js';
+import { SyncnotesDomainEventPublisherService } from './infrastructure/domain-event-publisher.service.js';
+import { SyncnotesImportWorker } from './infrastructure/import-worker.service.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
+import { SYNCNOTES_CLOCK, type SyncnotesClock } from './infrastructure/syncnotes.config.js';
 
 class MutableE2eClock implements SyncnotesClock {
   constructor(private current: Date) {}
@@ -64,7 +64,7 @@ describe('SyncNotes SN-17 Domain Events Swagger & Default Unconfigured Transport
     await app.close();
   });
 
-  it('documents SyncnotesDomainEventEnvelopeDto, SyncnotesMaterialEventDataDto, and x-correlation-id headers in Swagger', () => {
+  it('should document SyncnotesDomainEventEnvelopeDto, SyncnotesMaterialEventDataDto, and x-correlation-id headers in Swagger when building OpenAPI spec', () => {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('Grupo 1 API')
       .setVersion(process.env.API_VERSION ?? '0.0.1')
@@ -136,7 +136,7 @@ describe('SyncNotes SN-17 Domain Events Swagger & Default Unconfigured Transport
     expect(retireOp?.description).toContain('syncnotes.material.retirado.v1');
   });
 
-  it('starts AppModule broker-free with no configured transport by default', () => {
+  it('should start AppModule broker-free with no configured transport when no event transport is provided', () => {
     const publisher = app.get(SyncnotesDomainEventPublisherService);
     expect(publisher.isTransportConfigured()).toBe(false);
   });
@@ -147,7 +147,7 @@ const databaseSuite = process.env.DATABASE_URL ? describe : describe.skip;
 databaseSuite(
   'SyncNotes SN-17 HTTP + PostgreSQL Domain Events E2E (AppModule)',
   () => {
-    it('propagates X-Correlation-Id through HTTP import/worker and retirement, enforces privacy & deduplication, and skips events on rejected requests', async () => {
+    it('should propagate X-Correlation-Id, enforce privacy and deduplication, and skip events on rejected requests when running import and retirement', async () => {
       const clock = new MutableE2eClock(new Date('2026-12-14T21:00:00.000Z'));
       const transport = new E2eRecordingTransport();
 

@@ -1,4 +1,4 @@
-import { PrismaService } from './prisma.service.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
 
 const databaseSuite = process.env.DATABASE_URL ? describe : describe.skip;
 
@@ -24,7 +24,7 @@ databaseSuite('SyncNotes persistence', () => {
     await prisma.$disconnect();
   });
 
-  it('persists material, version, block, source and processing operation', async () => {
+  it('should persist material, version, block, source, and operation when saved to PostgreSQL', async () => {
     const owner = await prisma.owner.create({
       data: { externalId: 'owner-persistence-001' },
     });
@@ -93,7 +93,7 @@ databaseSuite('SyncNotes persistence', () => {
     });
   });
 
-  it('does not return private material to another owner', async () => {
+  it('should return null when another owner queries a private material', async () => {
     const owner = await prisma.owner.create({
       data: { externalId: 'owner-private-001' },
     });

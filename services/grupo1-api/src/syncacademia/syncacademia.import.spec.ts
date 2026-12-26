@@ -3,7 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { LocalDocumentStorageAdapter } from './adapters/local-document-storage.adapter.js';
+import { LocalDocumentStorageAdapter } from './infrastructure/adapters/local-document-storage.adapter.js';
 import { SyncacademiaModule } from './syncacademia.module.js';
 
 interface MockPeriodRecord {
@@ -213,7 +213,7 @@ describe('SyncAcademia Schedule Import Reception (SA-04)', () => {
     await app.close();
   });
 
-  it('accepts an authorized PDF schedule reference, preserves format and metadata, and queues without extracting', async () => {
+  it('should accept an authorized PDF schedule reference and queue it without extracting when request is valid', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/syncacademia/importaciones/horario')
       .set('Authorization', 'Bearer local-student-001')
@@ -277,7 +277,7 @@ describe('SyncAcademia Schedule Import Reception (SA-04)', () => {
     });
   });
 
-  it('rejects unauthenticated requests with 401 and does not touch storage or DB', async () => {
+  it('should reject with 401 without touching storage or DB when request is unauthenticated', async () => {
     const storageSpy = vi.spyOn(storageAdapter, 'getDocumentDescriptor');
 
     const response = await request(app.getHttpServer())
@@ -301,7 +301,7 @@ describe('SyncAcademia Schedule Import Reception (SA-04)', () => {
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
-  it('rejects actors lacking syncacademia:write scope with 403', async () => {
+  it('should reject with 403 when actor lacks syncacademia:write scope', async () => {
     const storageSpy = vi.spyOn(storageAdapter, 'getDocumentDescriptor');
 
     const response = await request(app.getHttpServer())
@@ -323,7 +323,7 @@ describe('SyncAcademia Schedule Import Reception (SA-04)', () => {
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
-  it('rejects a document belonging to another user with 403 and starts no processing', async () => {
+  it('should reject with 403 and start no processing when document belongs to another user', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/syncacademia/importaciones/horario')
       .set('Authorization', 'Bearer local-student-001')
@@ -343,7 +343,7 @@ describe('SyncAcademia Schedule Import Reception (SA-04)', () => {
     expect(prismaMock._state.operations).toHaveLength(0);
   });
 
-  it('rejects a document not authorized for academic_schedule_import with 403', async () => {
+  it('should reject with 403 when document is not authorized for academic_schedule_import', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/syncacademia/importaciones/horario')
       .set('Authorization', 'Bearer local-student-001')
@@ -362,7 +362,7 @@ describe('SyncAcademia Schedule Import Reception (SA-04)', () => {
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
-  it('rejects non-existent document references with 404', async () => {
+  it('should reject with 404 when document reference does not exist', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/syncacademia/importaciones/horario')
       .set('Authorization', 'Bearer local-student-001')
@@ -381,7 +381,7 @@ describe('SyncAcademia Schedule Import Reception (SA-04)', () => {
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
-  it('rejects non-existent academic periods with 404', async () => {
+  it('should reject with 404 when academic period does not exist', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/syncacademia/importaciones/horario')
       .set('Authorization', 'Bearer local-student-001')
@@ -408,7 +408,7 @@ describe('SyncAcademia Schedule Import Reception (SA-04)', () => {
     'data:application/pdf;base64,JVBERi0=',
     '../secret/horario.pdf',
   ])(
-    'rejects arbitrary URL or unsafe path "%s" with 400 before touching storage or DB',
+    'should reject with 400 before touching storage or DB when documentId is unsafe URL or path "%s"',
     async (unsafeReference) => {
       const storageSpy = vi.spyOn(storageAdapter, 'getDocumentDescriptor');
 
@@ -432,7 +432,7 @@ describe('SyncAcademia Schedule Import Reception (SA-04)', () => {
     },
   );
 
-  it('rejects model-chosen studentId in the request body with 400', async () => {
+  it('should reject with 400 when request body contains model-chosen studentId', async () => {
     const storageSpy = vi.spyOn(storageAdapter, 'getDocumentDescriptor');
 
     const response = await request(app.getHttpServer())
@@ -455,7 +455,7 @@ describe('SyncAcademia Schedule Import Reception (SA-04)', () => {
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
-  it('rejects invalid import purposes with 422', async () => {
+  it('should reject with 422 when import purpose is invalid', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/syncacademia/importaciones/horario')
       .set('Authorization', 'Bearer local-student-001')
@@ -474,7 +474,7 @@ describe('SyncAcademia Schedule Import Reception (SA-04)', () => {
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
-  it('rejects closed academic periods and document period mismatches with 422', async () => {
+  it('should reject with 422 when academic period is closed or mismatches document period', async () => {
     storageAdapter.registerDocument({
       documentId: 'doc-horario-closed-period',
       ownerExternalId: 'fixture-student-001',
@@ -522,7 +522,7 @@ describe('SyncAcademia Schedule Import Reception (SA-04)', () => {
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
-  it('rejects unsupported declared formats and non-PDF stored documents with 415', async () => {
+  it('should reject with 415 when declared format or stored document is not PDF', async () => {
     const declaredResponse = await request(app.getHttpServer())
       .post('/api/v1/syncacademia/importaciones/horario')
       .set('Authorization', 'Bearer local-student-001')
@@ -558,7 +558,7 @@ describe('SyncAcademia Schedule Import Reception (SA-04)', () => {
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
-  it('rejects PDF documents exceeding 20 MiB with 413', async () => {
+  it('should reject with 413 when PDF document exceeds 20 MiB', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/syncacademia/importaciones/horario')
       .set('Authorization', 'Bearer local-student-001')
@@ -577,7 +577,7 @@ describe('SyncAcademia Schedule Import Reception (SA-04)', () => {
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
-  it('deduplicates identical optional Idempotency-Key replays and rejects conflicts with 409', async () => {
+  it('should deduplicate identical replays and reject conflicts with 409 when optional Idempotency-Key is sent', async () => {
     const first = await request(app.getHttpServer())
       .post('/api/v1/syncacademia/importaciones/horario')
       .set('Authorization', 'Bearer local-student-001')

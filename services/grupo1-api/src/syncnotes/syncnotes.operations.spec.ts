@@ -8,7 +8,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import request from 'supertest';
-import { PrismaService } from './prisma.service.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
 import { SyncnotesModule } from './syncnotes.module.js';
 import {
   SYNCNOTES_IMPORT_JOB_EXECUTOR,
@@ -17,7 +17,7 @@ import {
   SyncnotesImportWorker,
   SyncnotesProcessingError,
   defaultExecuteImportJob,
-} from './import-worker.service.js';
+} from './infrastructure/import-worker.service.js';
 
 interface StoredOwner {
   id: string;
@@ -279,7 +279,7 @@ function makeImportPayload(ownerId: string, documentId = `doc-${randomUUID()}`) 
 }
 
 describe('SyncNotes async import HTTP workflow (SN-06)', () => {
-  it('returns 202 with statusUrl and transitions queued -> processing -> succeeded outside the request', async () => {
+  it('should return 202 with statusUrl and transition queued -> processing -> succeeded when import runs asynchronously', async () => {
     const store = createInMemoryPrismaDouble();
     const owner = store.seedOwner('owner-async-success');
     const started = createDeferred<void>();
@@ -370,7 +370,7 @@ describe('SyncNotes async import HTTP workflow (SN-06)', () => {
     }
   });
 
-  it('reports queued state before processing starts and enforces 403/404 errors on status route', async () => {
+  it('should report queued state and enforce 401/403/404 errors when checking operation status', async () => {
     const store = createInMemoryPrismaDouble();
     const owner = store.seedOwner('owner-queued');
     const otherOwner = store.seedOwner('owner-other');
@@ -492,7 +492,7 @@ describe('SyncNotes async import HTTP workflow (SN-06)', () => {
     }
   });
 
-  it('transitions to failed and never reports failures as succeeded', async () => {
+  it('should transition to failed and never report succeeded when executor throws', async () => {
     const store = createInMemoryPrismaDouble();
     const owner = store.seedOwner('owner-async-fail');
 
@@ -547,7 +547,7 @@ describe('SyncNotes async import HTTP workflow (SN-06)', () => {
     }
   });
 
-  it('recovers operation state on a new connection after the original client disconnects', async () => {
+  it('should recover operation state on a new connection when original client disconnects', async () => {
     const store = createInMemoryPrismaDouble();
     const owner = store.seedOwner('owner-disconnect');
     const started = createDeferred<void>();
@@ -662,9 +662,7 @@ describe('SyncNotes async import HTTP workflow (SN-06)', () => {
 const databaseSuite = process.env.DATABASE_URL ? describe : describe.skip;
 
 databaseSuite('SyncNotes async operations PostgreSQL integration (SN-06)', () => {
-  it(
-    'persists succeeded state and recovers it from a fresh app instance after disconnect',
-    async () => {
+  it('should persist succeeded state and recover it from a fresh app instance when client disconnects', async () => {
     const moduleA = await Test.createTestingModule({
       imports: [SyncnotesModule],
     }).compile();
@@ -738,9 +736,7 @@ databaseSuite('SyncNotes async operations PostgreSQL integration (SN-06)', () =>
     15_000,
   );
 
-  it(
-    'persists failed state in PostgreSQL and never reports it as succeeded',
-    async () => {
+  it('should persist failed state in PostgreSQL and never report succeeded when executor fails', async () => {
     const failingExecutor: SyncnotesImportJobExecutor = {
       execute: async () => {
         throw new SyncnotesProcessingError(
