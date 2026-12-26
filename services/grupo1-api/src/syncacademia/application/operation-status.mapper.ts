@@ -3,7 +3,11 @@ import {
   isOperationConfirmed,
   mapPrismaStatusToPublicStatus,
 } from '../domain/import-operation-state.js';
-import { ImportJobChannel } from '../domain/syncacademia.enums.js';
+import type { ImportDraftSummary } from '../domain/import-draft.types.js';
+import {
+  ImportDraftLifecycle,
+  ImportJobChannel,
+} from '../domain/syncacademia.enums.js';
 import {
   INITIAL_SOURCE_VERSION,
   ImportProgress,
@@ -37,6 +41,37 @@ function readResultRefs(value: unknown): ImportResultRef[] {
     return [];
   }
   return value.filter(isValidResultRef);
+}
+
+function readDraftSummary(value: unknown): ImportDraftSummary | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const isValidLifecycle =
+    candidate.lifecycle === ImportDraftLifecycle.NEEDS_INPUT ||
+    candidate.lifecycle === ImportDraftLifecycle.DRAFT_READY;
+  const hasValidHeader =
+    typeof candidate.draftId === 'string' &&
+    isValidLifecycle &&
+    typeof candidate.canConfirm === 'boolean' &&
+    typeof candidate.requiresReview === 'boolean';
+  if (!hasValidHeader) {
+    return null;
+  }
+
+  return {
+    draftId: candidate.draftId as string,
+    lifecycle: candidate.lifecycle as ImportDraftLifecycle,
+    canConfirm: candidate.canConfirm as boolean,
+    requiresReview: candidate.requiresReview as boolean,
+    itemCount: typeof candidate.itemCount === 'number' ? candidate.itemCount : 0,
+    blockingCount:
+      typeof candidate.blockingCount === 'number' ? candidate.blockingCount : 0,
+    conflictCount:
+      typeof candidate.conflictCount === 'number' ? candidate.conflictCount : 0,
+    missingFields: readStringArray(candidate.missingFields),
+  };
 }
 
 /** Merges warning lists while preserving order and removing duplicates. */
@@ -84,6 +119,7 @@ export function mapOperationToStatusResult(
       correlationId,
       confirmed,
       resultRefs,
+      draftSummary: readDraftSummary(metadata.draftSummary),
       source: {
         sourceType: operation.sourceType,
         documentId: operation.sourceDocumentId,

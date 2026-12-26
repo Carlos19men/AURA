@@ -1,5 +1,6 @@
 import type { AcademicSourceType } from '@prisma/client';
 import type { ResponseCompleteness } from '../../common/constants/http.constants.js';
+import type { ImportDraftSummary } from '../domain/import-draft.types.js';
 import type {
   ImportJobChannel,
   ScheduleOperationResponseStatus,
@@ -38,6 +39,7 @@ export interface OperationStatusResult {
     correlationId: string;
     confirmed: boolean;
     resultRefs: ImportResultRef[];
+    draftSummary: ImportDraftSummary | null;
     source: OperationSourceSummary;
     errorCode: string | null;
     errorMessage: string | null;

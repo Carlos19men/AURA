@@ -2,10 +2,13 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AcademicSourceType } from '@prisma/client';
 import { ResponseCompleteness } from '../../../common/constants/http.constants.js';
 import {
+  ImportDraftLifecycle,
   ImportJobChannel,
   ScheduleOperationResponseStatus,
 } from '../../domain/syncacademia.enums.js';
 import {
+  DRAFT_ID_PREFIX,
+  DraftFieldName,
   IMPORT_OPERATION_PUBLIC_STATUSES,
   IMPORT_RESULT_KIND_SCHEDULE,
   INITIAL_SOURCE_VERSION,
@@ -68,6 +71,48 @@ export class OperationSourceSummaryDto {
   validUntil!: string | null;
 }
 
+/** OpenAPI summary describing ambiguity, conflicts, and draft blockers. */
+export class OperationDraftSummaryDto {
+  @ApiProperty({
+    example: `${DRAFT_ID_PREFIX}${SyncacademiaSwaggerExample.DOCUMENT_ID}-v1`,
+  })
+  draftId!: string;
+
+  @ApiProperty({
+    enum: Object.values(ImportDraftLifecycle),
+    example: ImportDraftLifecycle.NEEDS_INPUT,
+    description: SyncacademiaSwaggerText.DRAFT_LIFECYCLE_DESCRIPTION,
+  })
+  lifecycle!: ImportDraftLifecycle;
+
+  @ApiProperty({
+    example: false,
+    description: SyncacademiaSwaggerText.DRAFT_CAN_CONFIRM_DESCRIPTION,
+  })
+  canConfirm!: boolean;
+
+  @ApiProperty({
+    example: true,
+    description: SyncacademiaSwaggerText.DRAFT_REQUIRES_REVIEW_DESCRIPTION,
+  })
+  requiresReview!: boolean;
+
+  @ApiProperty({ example: 2 })
+  itemCount!: number;
+
+  @ApiProperty({ example: 1 })
+  blockingCount!: number;
+
+  @ApiProperty({ example: 0 })
+  conflictCount!: number;
+
+  @ApiProperty({
+    type: [String],
+    example: [DraftFieldName.SUBJECT_ID],
+  })
+  missingFields!: string[];
+}
+
 /** Data payload describing the recoverable state of an import operation. */
 export class OperationStatusDataDto {
   @ApiProperty({
@@ -113,6 +158,13 @@ export class OperationStatusDataDto {
     description: SyncacademiaSwaggerText.OPERATION_RESULT_REFS_DESCRIPTION,
   })
   resultRefs!: OperationResultRefDto[];
+
+  @ApiPropertyOptional({
+    type: OperationDraftSummaryDto,
+    nullable: true,
+    description: SyncacademiaSwaggerText.OPERATION_DRAFT_SUMMARY_DESCRIPTION,
+  })
+  draftSummary!: OperationDraftSummaryDto | null;
 
   @ApiProperty({ type: OperationSourceSummaryDto })
   source!: OperationSourceSummaryDto;
