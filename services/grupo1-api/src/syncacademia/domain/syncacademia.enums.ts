@@ -98,6 +98,40 @@ export const ExtractionIssueCode = {
 export type ExtractionIssueCode =
   (typeof ExtractionIssueCode)[keyof typeof ExtractionIssueCode];
 
+/** Lifecycle state distinguishing an unconfirmed draft from ready-to-review. */
+export const ImportDraftLifecycle = {
+  NEEDS_INPUT: 'needs_input',
+  DRAFT_READY: 'draft_ready',
+} as const;
+
+export type ImportDraftLifecycle =
+  (typeof ImportDraftLifecycle)[keyof typeof ImportDraftLifecycle];
+
+/** Stable blocking reasons that prevent automatic schedule confirmation. */
+export const DraftBlockingReason = {
+  MISSING_SUBJECT_ID: 'MISSING_SUBJECT_ID',
+  MISSING_PERIOD: 'MISSING_PERIOD',
+  MISSING_WEEKDAY: 'MISSING_WEEKDAY',
+  INVALID_OR_MISSING_TIME: 'INVALID_OR_MISSING_TIME',
+  AMBIGUOUS_VALUE: 'AMBIGUOUS_VALUE',
+  TIME_CONFLICT: 'TIME_CONFLICT',
+  DUPLICATE_CLASS: 'DUPLICATE_CLASS',
+  OCR_REQUIRED: 'OCR_REQUIRED',
+  NO_CLASSES_EXTRACTED: 'NO_CLASSES_EXTRACTED',
+} as const;
+
+export type DraftBlockingReason =
+  (typeof DraftBlockingReason)[keyof typeof DraftBlockingReason];
+
+/** Conflict categories detected deterministically between draft class items. */
+export const DraftConflictType = {
+  TIME_OVERLAP: 'TIME_OVERLAP',
+  DUPLICATE_CLASS: 'DUPLICATE_CLASS',
+} as const;
+
+export type DraftConflictType =
+  (typeof DraftConflictType)[keyof typeof DraftConflictType];
+
 /** Detected PDF content kind without performing text extraction. */
 export const PdfDocumentKind = {
   DIGITAL: 'digital',

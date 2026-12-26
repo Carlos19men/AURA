@@ -158,6 +158,50 @@ export const ExtractionLogEvent = {
   OCR_REQUIRED: 'digital_pdf_extraction_ocr_required',
 } as const;
 
+/** Structured log events emitted when building an ImportDraft for review. */
+export const DraftLogEvent = {
+  BUILT: 'import_draft_built',
+} as const;
+
+/** Confidence floor below which extracted fields require human review. */
+export const REVIEW_CONFIDENCE_THRESHOLD = 0.7;
+
+/** Prefix used for deterministic synthetic draft and item identifiers. */
+export const DRAFT_ID_PREFIX = 'draft-';
+
+/** Prefix used for individual class rows inside an ImportDraft. */
+export const DRAFT_ITEM_ID_PREFIX = 'draft-item-';
+
+/** Canonical field names reported in missingFields and blocking issues. */
+export const DraftFieldName = {
+  SUBJECT_ID: 'subjectId',
+  COURSE_OFFERING_ID: 'courseOfferingId',
+  PERIOD: 'period',
+  DAY_OF_WEEK_ISO: 'dayOfWeekIso',
+  START_TIME: 'startTime',
+  END_TIME: 'endTime',
+  CLASSROOM: 'classroom',
+  INSTRUCTOR: 'instructor',
+} as const;
+
+/** Static human-readable messages for ImportDraft blocking issues/conflicts. */
+export const DraftIssueMessage = {
+  MISSING_SUBJECT_ID:
+    'subjectId could not be resolved explicitly and blocks confirmation.',
+  MISSING_PERIOD: 'Academic period is missing and blocks confirmation.',
+  MISSING_WEEKDAY: 'ISO weekday is missing or ambiguous and blocks confirmation.',
+  INVALID_OR_MISSING_TIME:
+    'Start or end time is missing or invalid and blocks confirmation.',
+  LOW_CONFIDENCE_VALUE:
+    'Field confidence is below the review threshold and requires verification.',
+  TIME_CONFLICT:
+    'Two draft classes overlap on the same ISO weekday and require review.',
+  DUPLICATE_CLASS:
+    'Duplicate class entry detected in draft; automatic resolution is disabled.',
+  NO_CLASSES_EXTRACTED:
+    'No class drafts were extracted; manual review or input is required.',
+} as const;
+
 /** Canonical academic timezone used when normalizing schedule times. */
 export const ACADEMIC_TIMEZONE = 'America/Caracas';
 
@@ -540,6 +584,14 @@ export const SyncacademiaSwaggerText = {
     'Correlation identifier preserved from request reception to completion.',
   OPERATION_SOURCE_VERSION_DESCRIPTION:
     'Version number of the source record linked to this operation.',
+  OPERATION_DRAFT_SUMMARY_DESCRIPTION:
+    'Optional summary of ambiguity, conflicts, and review blockers for the draft.',
+  DRAFT_LIFECYCLE_DESCRIPTION:
+    'Draft lifecycle state distinguishing needs_input from draft_ready.',
+  DRAFT_CAN_CONFIRM_DESCRIPTION:
+    'True only when no mandatory blockers (such as unresolved subjectId) exist.',
+  DRAFT_REQUIRES_REVIEW_DESCRIPTION:
+    'True when manual review or input is required before any confirmation.',
 } as const;
 
 /** Reusable OpenAPI example values for SyncAcademia DTO properties. */
