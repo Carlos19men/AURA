@@ -2,7 +2,6 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   HealthStatus,
   MAX_HEADER_ID_LENGTH,
-  MimeType,
   ResponseCompleteness,
 } from '../../common/constants/http.constants.js';
 import { isArbitraryUrlOrUnsafeReference } from '../domain/document-reference.js';
@@ -17,6 +16,7 @@ import {
   type ScheduleImportCandidate,
 } from '../domain/schedule-import.policy.js';
 import {
+  PdfValidationRejectionReason,
   ScheduleOperationResponseStatus,
   StorageMode,
 } from '../domain/syncacademia.enums.js';
@@ -26,14 +26,16 @@ import {
   ErrorCode,
   INITIAL_SOURCE_VERSION,
   LOCAL_STORAGE_DOUBLE_WARNING,
-  MAX_SCHEDULE_PDF_SIZE_BYTES,
   PDF_FILE_EXTENSION,
+  SCANNED_PDF_OCR_WARNING,
   SCHEDULE_SOURCE_ORIGIN,
   SYNCACADEMIA_MODULE_NAME,
   SYNCACADEMIA_OPERATIONS_BASE_PATH,
   SYNCACADEMIA_SERVICE_NAME_ENV,
   SyncacademiaErrorDetail,
+  UNVERIFIED_SOURCE_WARNING,
 } from '../syncacademia.constants.js';
+import { PdfValidationService } from './pdf-validation.service.js';
 import type { AuthenticatedActor } from './ports/actor-context.port.js';
 import {
   DOCUMENT_STORAGE_PORT,
@@ -74,6 +76,7 @@ export class SyncacademiaService {
     private readonly repository: ScheduleImportRepositoryPort,
     @Inject(DOCUMENT_STORAGE_PORT)
     private readonly documentStorage: DocumentStoragePort,
+    private readonly pdfValidationService: PdfValidationService,
   ) {}
 
   getHealth(): SyncacademiaHealthResponse {
@@ -97,7 +100,11 @@ export class SyncacademiaService {
     context: ReceiveScheduleImportContext,
   ): Promise<ScheduleImportAcceptedResult> {
     const input = this.normalizeAndValidateInput(command, context);
-    const document = await this.resolveAuthorizedDocument(input, actor.actorId);
+    const document = await this.resolveAuthorizedDocument(
+      input,
+      actor.actorId,
+      context.requestId,
+    );
     const period = await this.resolveEligiblePeriod(
       input.periodInput,
       document.descriptor.periodId,
@@ -108,6 +115,7 @@ export class SyncacademiaService {
         idempotencyKey: input.idempotencyKey,
         requestId: context.requestId,
         storageMode: document.descriptor.storageMode,
+        requiresOcr: document.requiresOcr,
         candidate: {
           actorId: actor.actorId,
           documentId: document.descriptor.documentId,
@@ -134,6 +142,7 @@ export class SyncacademiaService {
       status: ScheduleOperationResponseStatus.QUEUED,
       requestId: context.requestId,
       storageMode: document.descriptor.storageMode,
+      requiresOcr: document.requiresOcr,
     });
   }
 
@@ -178,10 +187,12 @@ export class SyncacademiaService {
     }
 
     if (!isSupportedScheduleFormat(declaredFormat)) {
-      throw new SyncacademiaProblemException({
+      this.pdfValidationService.logAndThrowRejection({
         status: HttpStatus.UNSUPPORTED_MEDIA_TYPE,
         code: ErrorCode.UNSUPPORTED_FORMAT,
         detail: SyncacademiaErrorDetail.UNSUPPORTED_DECLARED_FORMAT,
+        reason: PdfValidationRejectionReason.UNSUPPORTED_DECLARED_FORMAT,
+        requestId: context.requestId,
       });
     }
 
@@ -198,6 +209,7 @@ export class SyncacademiaService {
   private async resolveAuthorizedDocument(
     input: NormalizedScheduleImportInput,
     actorId: string,
+    requestId: string,
   ): Promise<ResolvedDocumentContext> {
     const descriptor = await this.documentStorage.getDocumentDescriptor(
       input.documentId,
@@ -226,24 +238,20 @@ export class SyncacademiaService {
       });
     }
 
-    const actualMimeType = descriptor.mimeType.trim().toLowerCase();
-    if (actualMimeType !== MimeType.APPLICATION_PDF) {
-      throw new SyncacademiaProblemException({
-        status: HttpStatus.UNSUPPORTED_MEDIA_TYPE,
-        code: ErrorCode.UNSUPPORTED_FORMAT,
-        detail: SyncacademiaErrorDetail.UNSUPPORTED_STORED_FORMAT,
-      });
-    }
+    const content = this.documentStorage.getDocumentContent
+      ? await this.documentStorage.getDocumentContent(input.documentId)
+      : null;
 
-    if (descriptor.sizeBytes > MAX_SCHEDULE_PDF_SIZE_BYTES) {
-      throw new SyncacademiaProblemException({
-        status: HttpStatus.PAYLOAD_TOO_LARGE,
-        code: ErrorCode.FILE_TOO_LARGE,
-        detail: SyncacademiaErrorDetail.SCHEDULE_PDF_TOO_LARGE,
-      });
-    }
+    const validated = this.pdfValidationService.validateSchedulePdf({
+      descriptor,
+      content,
+      requestId,
+    });
 
-    return { descriptor, actualMimeType };
+    return {
+      descriptor,
+      ...validated,
+    };
   }
 
   private async resolveEligiblePeriod(
@@ -283,6 +291,7 @@ export class SyncacademiaService {
     idempotencyKey: string;
     requestId: string;
     storageMode: StorageMode;
+    requiresOcr: boolean;
     candidate: ScheduleImportCandidate;
   }): Promise<ScheduleImportAcceptedResult | null> {
     const existing = await this.repository.findImportOperationByIdempotencyKey(
@@ -309,11 +318,13 @@ export class SyncacademiaService {
       status: mapImportStatusToResponseStatus(existing.status),
       requestId: params.requestId,
       storageMode: params.storageMode,
+      requiresOcr: params.requiresOcr,
     });
   }
 
   private enqueueScheduleImport(params: EnqueueScheduleImportParams) {
-    const { descriptor, actualMimeType } = params.document;
+    const { descriptor, actualMimeType, pdfKind, requiresOcr, pageCount, certified } =
+      params.document;
     const { actor, context, input, period } = params;
 
     return this.repository.createQueuedScheduleImport({
@@ -328,6 +339,7 @@ export class SyncacademiaService {
       requestId: context.requestId,
       sourceMetadata: {
         origin: SCHEDULE_SOURCE_ORIGIN,
+        certified,
         storageMode: descriptor.storageMode,
         authMode: actor.authMode,
         serviceId: actor.serviceId,
@@ -341,7 +353,9 @@ export class SyncacademiaService {
         extension: descriptor.extension ?? PDF_FILE_EXTENSION,
         fileName: descriptor.fileName,
         sizeBytes: descriptor.sizeBytes,
-        pageCount: descriptor.pageCount ?? null,
+        pageCount: pageCount ?? descriptor.pageCount ?? null,
+        pdfKind,
+        requiresOcr,
         uploadedAt: descriptor.uploadedAt,
         documentMetadata: descriptor.metadata ?? null,
         declaredMetadata: input.declaredMetadata ?? null,
@@ -352,6 +366,9 @@ export class SyncacademiaService {
         correlationId: actor.correlationId,
         sourceVersion: INITIAL_SOURCE_VERSION,
         extractionStarted: false,
+        pdfKind,
+        requiresOcr,
+        certified,
       },
     });
   }
@@ -359,10 +376,13 @@ export class SyncacademiaService {
   private buildAcceptedEnvelope(
     params: BuildAcceptedEnvelopeParams,
   ): ScheduleImportAcceptedResult {
-    const warnings =
-      params.storageMode === StorageMode.LOCAL_DOUBLE
-        ? [LOCAL_STORAGE_DOUBLE_WARNING]
-        : [];
+    const warnings: string[] = [UNVERIFIED_SOURCE_WARNING];
+    if (params.storageMode === StorageMode.LOCAL_DOUBLE) {
+      warnings.unshift(LOCAL_STORAGE_DOUBLE_WARNING);
+    }
+    if (params.requiresOcr) {
+      warnings.push(SCANNED_PDF_OCR_WARNING);
+    }
 
     return {
       data: {
