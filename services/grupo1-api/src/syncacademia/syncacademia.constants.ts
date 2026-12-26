@@ -292,8 +292,13 @@ export const SyncacademiaSwaggerText = {
     'Register a PDF schedule import request using an authorized documentId.',
   IMPORT_DESCRIPTION:
     'Validates actor identity from the authenticated context, document ' +
-    'existence, ownership, academic period, purpose, and PDF format without ' +
-    'executing extraction or accepting arbitrary URLs.',
+    'existence, ownership, academic period, purpose, configurable file size ' +
+    'and page limits, MIME/extension, binary PDF signature, corruption, ' +
+    'encryption, and digital vs. scanned (OCR candidate) classification ' +
+    'without executing extraction or persisting invalid inputs. Uploaded PDFs ' +
+    'are never treated as institutionally certified documents. Note: missing ' +
+    'periodId currently returns 400 Bad Request pending contractual review of ' +
+    'the needs_input alternative.',
   IDEMPOTENCY_HEADER_DESCRIPTION:
     'Optional deduplication key (1-128 characters) to replay identical ' +
     'requests or detect parameter conflicts.',
@@ -301,11 +306,12 @@ export const SyncacademiaSwaggerText = {
     'Optional request correlation identifier (1-128 characters).',
   VALID_PDF_EXAMPLE_SUMMARY: 'Valid PDF schedule import request',
   ACCEPTED_DESCRIPTION:
-    'Request validated and queued; poll statusUrl while extraction has not ' +
-    'yet started.',
+    'Digital or scanned PDF validated and queued; warnings indicate ' +
+    'non-certified user origin and whether OCR is required. Poll statusUrl ' +
+    'while extraction has not yet started.',
   BAD_REQUEST_DESCRIPTION:
-    'Malformed payload, arbitrary URL in documentId, or disallowed property ' +
-    '(such as studentId).',
+    'Malformed payload, missing periodId (pending needs_input review), ' +
+    'arbitrary URL in documentId, or disallowed property (such as studentId).',
   UNAUTHORIZED_DESCRIPTION:
     'Missing or invalid Bearer authentication context.',
   FORBIDDEN_DESCRIPTION:
@@ -316,12 +322,14 @@ export const SyncacademiaSwaggerText = {
   CONFLICT_DESCRIPTION:
     'Idempotency-Key conflict with different schedule import parameters.',
   PAYLOAD_TOO_LARGE_DESCRIPTION:
-    'Schedule PDF exceeds the 20 MiB maximum size limit.',
+    'Schedule PDF exceeds the environment-configured maximum file size limit.',
   UNSUPPORTED_MEDIA_TYPE_DESCRIPTION:
-    'Declared or stored MIME format is different from application/pdf.',
+    'Declared/stored MIME format is not application/pdf, extension is not ' +
+    '.pdf, or binary header fails PDF signature validation (fake MIME).',
   UNPROCESSABLE_ENTITY_DESCRIPTION:
-    'Unsupported import purpose or closed, archived, or mismatched academic ' +
-    'period.',
+    'Unsupported import purpose, closed/archived/mismatched academic period, ' +
+    'empty/corrupt/encrypted PDF, page count outside configured bounds, ' +
+    'missing required metadata, or scanned PDF when OCR ingestion is disabled.',
   DOCUMENT_ID_DESCRIPTION:
     'Authorized opaque identifier of the PDF document in storage. Rejects ' +
     'arbitrary URLs and file paths.',
