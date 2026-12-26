@@ -1,0 +1,57 @@
+import { ChatMessageRole, ChatUserRole } from '../conversations.constants.js';
+
+/** Chat user persisted by the chat platform. */
+export interface ChatUser {
+  id: string;
+  googleSub: string;
+  email: string;
+  displayName: string | null;
+  role: ChatUserRole;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** Input required to retrieve or create a user by Google subject identifier. */
+export interface GetOrCreateUserInput {
+  googleSub: string;
+  email: string;
+  displayName?: string | null;
+}
+
+/** Conversation owned by a single chat user. */
+export interface ConversationSummary {
+  id: string;
+  ownerId: string;
+  title: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** Input required to create a new conversation. */
+export interface CreateConversationInput {
+  ownerId: string;
+  title?: string | null;
+}
+
+/** Single ordered message within a conversation. */
+export interface ConversationMessage {
+  id: string;
+  conversationId: string;
+  role: ChatMessageRole;
+  content: string;
+  sequence: number;
+  createdAt: Date;
+}
+
+/** Input required to append a message to a conversation owned by ownerId. */
+export interface AddMessageInput {
+  conversationId: string;
+  ownerId: string;
+  role: ChatMessageRole;
+  content: string;
+}
+
+/** Conversation along with its messages ordered by sequence ascending. */
+export interface ConversationWithMessages extends ConversationSummary {
+  messages: ConversationMessage[];
+}
