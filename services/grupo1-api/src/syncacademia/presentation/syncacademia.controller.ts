@@ -51,6 +51,7 @@ import {
   SYNCACADEMIA_SWAGGER_TAG,
   SyncacademiaErrorDetail,
   SyncacademiaOperationId,
+  SyncacademiaParam,
   SyncacademiaRoute,
   SyncacademiaSwaggerExample,
   SyncacademiaSwaggerText,
@@ -192,7 +193,7 @@ export class SyncacademiaController {
     description: SyncacademiaSwaggerText.GET_OPERATION_DESCRIPTION,
   })
   @ApiParam({
-    name: 'operationId',
+    name: SyncacademiaParam.OPERATION_ID,
     description: SyncacademiaSwaggerText.OPERATION_ID_PARAM_DESCRIPTION,
     example: SyncacademiaSwaggerExample.OPERATION_ID,
   })
@@ -222,7 +223,7 @@ export class SyncacademiaController {
     description: SyncacademiaSwaggerText.NOT_FOUND_DESCRIPTION,
   })
   async getOperationStatus(
-    @Param('operationId') operationId: string,
+    @Param(SyncacademiaParam.OPERATION_ID) operationId: string,
     @Req() request: SyncacademiaAuthenticatedRequest,
   ): Promise<OperationStatusEnvelopeDto> {
     if (!request.actor) {

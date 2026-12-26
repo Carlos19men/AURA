@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { AcademicImportOperationStatus } from '@prisma/client';
 import {
-  isTerminalOperationStatus,
+  canTransitionOperationStatus,
   mapOutcomeToPrismaStatus,
 } from '../domain/import-operation-state.js';
 import { ImportExecutionOutcome } from '../domain/syncacademia.enums.js';
@@ -17,6 +17,7 @@ import {
   ImportProgress,
 } from '../syncacademia.constants.js';
 import type { ScheduleAsyncImportParams } from './import-operation.types.js';
+import { mergeWarnings } from './operation-status.mapper.js';
 import {
   IMPORT_JOB_EXECUTOR_PORT,
   type ImportJobExecutorPort,
@@ -87,9 +88,21 @@ export class ImportOperationRunnerService implements OnModuleDestroy {
     const existing = await this.repository.findImportOperationById(
       params.operationId,
     );
-    if (!existing || isTerminalOperationStatus(existing.status)) {
+    const canStart =
+      Boolean(existing) &&
+      canTransitionOperationStatus(
+        existing!.status,
+        AcademicImportOperationStatus.PROCESSING,
+      );
+    if (!canStart) {
       return;
     }
+
+    const existingWarnings = Array.isArray(existing?.metadata?.warnings)
+      ? existing.metadata.warnings.filter(
+          (item): item is string => typeof item === 'string',
+        )
+      : [];
 
     await this.repository.markOperationProcessing({
       operationId: params.operationId,
@@ -101,6 +114,7 @@ export class ImportOperationRunnerService implements OnModuleDestroy {
         sourceVersion: params.sourceVersion,
         confirmed: false,
         resultRefs: [],
+        warnings: existingWarnings,
       },
     });
 
@@ -114,51 +128,9 @@ export class ImportOperationRunnerService implements OnModuleDestroy {
     );
 
     try {
-      const result = await this.executor.execute({
-        operationId: params.operationId,
-        channel: params.channel,
-        correlationId: params.correlationId,
-        requestId: params.requestId,
-        documentId: params.documentId,
-        periodId: params.periodId,
-        sourceVersion: params.sourceVersion,
-        metadata: params.metadata ?? null,
-      });
-
-      const isSucceeded = result.outcome === ImportExecutionOutcome.SUCCEEDED;
-      const finalStatus = mapOutcomeToPrismaStatus(result.outcome);
-
-      await this.repository.completeOperation({
-        operationId: params.operationId,
-        status: finalStatus,
-        completedAt: new Date(),
-        errorCode: isSucceeded ? null : (result.errorCode ?? null),
-        errorMessage: isSucceeded ? null : (result.errorMessage ?? null),
-        metadataPatch: {
-          progress: ImportProgress.COMPLETED,
-          channel: params.channel,
-          correlationId: params.correlationId,
-          sourceVersion: params.sourceVersion,
-          confirmed: isSucceeded,
-          resultRefs: isSucceeded ? result.resultRefs : [],
-          warnings: result.warnings,
-          missingFields: result.missingFields,
-          extractionStarted: true,
-        },
-      });
-
-      this.logger.log(
-        JSON.stringify({
-          event: ImportJobLogEvent.COMPLETED,
-          operationId: params.operationId,
-          channel: params.channel,
-          correlationId: params.correlationId,
-          status: result.outcome,
-          confirmed: isSucceeded,
-        }),
-      );
+      await this.executeAndComplete(params, existingWarnings);
     } catch {
-      await this.markFailedSafely(params);
+      await this.markFailedSafely(params, existingWarnings);
     }
   }
 
@@ -172,6 +144,59 @@ export class ImportOperationRunnerService implements OnModuleDestroy {
     while (this.pendingJobs.size > 0) {
       await Promise.all(this.pendingJobs);
     }
+  }
+
+  private async executeAndComplete(
+    params: ScheduleAsyncImportParams,
+    existingWarnings: string[],
+  ): Promise<void> {
+    const result = await this.executor.execute({
+      operationId: params.operationId,
+      channel: params.channel,
+      correlationId: params.correlationId,
+      requestId: params.requestId,
+      documentId: params.documentId,
+      periodId: params.periodId,
+      sourceVersion: params.sourceVersion,
+      metadata: params.metadata ?? null,
+    });
+
+    const isSucceeded = result.outcome === ImportExecutionOutcome.SUCCEEDED;
+    const isFailed = result.outcome === ImportExecutionOutcome.FAILED;
+    const finalStatus = mapOutcomeToPrismaStatus(result.outcome);
+    const errorCode = isFailed
+      ? (result.errorCode ?? IMPORT_EXECUTION_ERROR_CODE)
+      : (result.errorCode ?? null);
+
+    await this.repository.completeOperation({
+      operationId: params.operationId,
+      status: finalStatus,
+      completedAt: new Date(),
+      errorCode: isSucceeded ? null : errorCode,
+      errorMessage: isSucceeded ? null : (result.errorMessage ?? null),
+      metadataPatch: {
+        progress: ImportProgress.COMPLETED,
+        channel: params.channel,
+        correlationId: params.correlationId,
+        sourceVersion: params.sourceVersion,
+        confirmed: isSucceeded,
+        resultRefs: isSucceeded ? result.resultRefs : [],
+        warnings: mergeWarnings(existingWarnings, result.warnings),
+        missingFields: result.missingFields,
+        extractionStarted: true,
+      },
+    });
+
+    this.logger.log(
+      JSON.stringify({
+        event: ImportJobLogEvent.COMPLETED,
+        operationId: params.operationId,
+        channel: params.channel,
+        correlationId: params.correlationId,
+        status: result.outcome,
+        confirmed: isSucceeded,
+      }),
+    );
   }
 
   private async runSafely(params: ScheduleAsyncImportParams): Promise<void> {
@@ -191,6 +216,7 @@ export class ImportOperationRunnerService implements OnModuleDestroy {
 
   private async markFailedSafely(
     params: ScheduleAsyncImportParams,
+    existingWarnings: string[],
   ): Promise<void> {
     await this.repository.completeOperation({
       operationId: params.operationId,
@@ -205,6 +231,7 @@ export class ImportOperationRunnerService implements OnModuleDestroy {
         sourceVersion: params.sourceVersion,
         confirmed: false,
         resultRefs: [],
+        warnings: existingWarnings,
         extractionStarted: true,
       },
     });

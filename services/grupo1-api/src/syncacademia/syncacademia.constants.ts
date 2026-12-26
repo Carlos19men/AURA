@@ -23,6 +23,11 @@ export const SyncacademiaRoute = {
   OPERATION_BY_ID: 'operaciones/:operationId',
 } as const;
 
+/** Route parameter names used by SyncAcademia HTTP endpoints. */
+export const SyncacademiaParam = {
+  OPERATION_ID: 'operationId',
+} as const;
+
 /** Base relative path used to build operation status polling URLs. */
 export const SYNCACADEMIA_OPERATIONS_BASE_PATH =
   `/${SYNCACADEMIA_BASE_PATH}/${SyncacademiaRoute.OPERATIONS}`;

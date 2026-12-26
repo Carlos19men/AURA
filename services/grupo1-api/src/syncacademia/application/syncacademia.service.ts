@@ -8,8 +8,6 @@ import {
 import { isArbitraryUrlOrUnsafeReference } from '../domain/document-reference.js';
 import {
   canActorReadOperation,
-  isOperationConfirmed,
-  mapPrismaStatusToPublicStatus,
 } from '../domain/import-operation-state.js';
 import {
   canActorAccessDocument,
@@ -47,17 +45,16 @@ import {
 } from '../syncacademia.constants.js';
 import { ImportOperationRunnerService } from './import-operation-runner.service.js';
 import type { OperationStatusResult } from './import-operation.types.js';
+import { mapOperationToStatusResult } from './operation-status.mapper.js';
 import { PdfValidationService } from './pdf-validation.service.js';
 import type { AuthenticatedActor } from './ports/actor-context.port.js';
 import {
   DOCUMENT_STORAGE_PORT,
   type DocumentStoragePort,
 } from './ports/document-storage.port.js';
-import type { ImportResultRef } from './ports/import-job-executor.port.js';
 import {
   SCHEDULE_IMPORT_REPOSITORY_PORT,
   type AcademicPeriodRecord,
-  type ImportOperationDetailRecord,
   type ScheduleImportRepositoryPort,
 } from './ports/schedule-import-repository.port.js';
 
@@ -213,7 +210,7 @@ export class SyncacademiaService {
       });
     }
 
-    return this.mapOperationToStatusResult(operation, requestId);
+    return mapOperationToStatusResult(operation, requestId);
   }
 
   private normalizeAndValidateInput(
@@ -438,6 +435,10 @@ export class SyncacademiaService {
         progress: ImportProgress.QUEUED,
         confirmed: false,
         resultRefs: [],
+        warnings: this.buildInitialWarnings(
+          descriptor.storageMode,
+          requiresOcr,
+        ),
         sourceVersion: INITIAL_SOURCE_VERSION,
         extractionStarted: false,
         pdfKind,
@@ -447,88 +448,27 @@ export class SyncacademiaService {
     });
   }
 
-  private mapOperationToStatusResult(
-    operation: ImportOperationDetailRecord,
-    requestId: string,
-  ): OperationStatusResult {
-    const metadata = operation.metadata ?? {};
-    const sourceMetadata = operation.sourceMetadata ?? {};
-    const confirmed = isOperationConfirmed(operation.status);
-    const warnings = this.readStringArray(metadata.warnings);
-    const missingFields = this.readStringArray(metadata.missingFields);
-    const rawRefs = Array.isArray(metadata.resultRefs)
-      ? (metadata.resultRefs as ImportResultRef[])
-      : [];
-    const progress =
-      typeof metadata.progress === 'number'
-        ? metadata.progress
-        : ImportProgress.QUEUED;
-    const channel =
-      metadata.channel === ImportJobChannel.CANVAS_SYNC
-        ? ImportJobChannel.CANVAS_SYNC
-        : ImportJobChannel.PDF_SCHEDULE;
-    const correlationId =
-      typeof metadata.correlationId === 'string'
-        ? metadata.correlationId
-        : (operation.requestId ?? operation.id);
-    const sourceVersion =
-      typeof metadata.sourceVersion === 'number'
-        ? metadata.sourceVersion
-        : INITIAL_SOURCE_VERSION;
-
-    return {
-      data: {
-        operationId: operation.id,
-        status: mapPrismaStatusToPublicStatus(operation.status),
-        channel,
-        progress,
-        correlationId,
-        confirmed,
-        resultRefs: confirmed ? rawRefs : [],
-        source: {
-          sourceType: operation.sourceType,
-          documentId: operation.sourceDocumentId,
-          version: sourceVersion,
-          certified: Boolean(sourceMetadata.certified),
-          validFrom: operation.periodStartsAt?.toISOString() ?? null,
-          validUntil: operation.periodEndsAt?.toISOString() ?? null,
-        },
-        errorCode: operation.errorCode,
-        errorMessage: operation.errorMessage,
-        createdAt: operation.createdAt.toISOString(),
-        startedAt: operation.startedAt?.toISOString() ?? null,
-        completedAt: operation.completedAt?.toISOString() ?? null,
-      },
-      meta: {
-        requestId,
-        generatedAt: new Date().toISOString(),
-        completeness:
-          missingFields.length > 0
-            ? ResponseCompleteness.PARTIAL
-            : ResponseCompleteness.COMPLETE,
-        warnings,
-        missingFields,
-      },
-    };
-  }
-
-  private readStringArray(value: unknown): string[] {
-    if (!Array.isArray(value)) {
-      return [];
+  private buildInitialWarnings(
+    storageMode: StorageMode,
+    requiresOcr?: boolean,
+  ): string[] {
+    const warnings: string[] = [UNVERIFIED_SOURCE_WARNING];
+    if (storageMode === StorageMode.LOCAL_DOUBLE) {
+      warnings.unshift(LOCAL_STORAGE_DOUBLE_WARNING);
     }
-    return value.filter((item): item is string => typeof item === 'string');
+    if (requiresOcr) {
+      warnings.push(SCANNED_PDF_OCR_WARNING);
+    }
+    return warnings;
   }
 
   private buildAcceptedEnvelope(
     params: BuildAcceptedEnvelopeParams,
   ): ScheduleImportAcceptedResult {
-    const warnings: string[] = [UNVERIFIED_SOURCE_WARNING];
-    if (params.storageMode === StorageMode.LOCAL_DOUBLE) {
-      warnings.unshift(LOCAL_STORAGE_DOUBLE_WARNING);
-    }
-    if (params.requiresOcr) {
-      warnings.push(SCANNED_PDF_OCR_WARNING);
-    }
+    const warnings = this.buildInitialWarnings(
+      params.storageMode,
+      params.requiresOcr,
+    );
 
     return {
       data: {

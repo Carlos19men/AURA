@@ -7,13 +7,18 @@ import {
 } from '@prisma/client';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { ResponseCompleteness } from '../common/constants/http.constants.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ImportOperationRunnerService } from './application/import-operation-runner.service.js';
 import {
+  ImportExecutionOutcome,
   ImportJobChannel,
   ScheduleOperationResponseStatus,
 } from './domain/syncacademia.enums.js';
-import { LocalImportJobExecutorAdapter } from './infrastructure/adapters/local-import-job-executor.adapter.js';
+import { LocalActorContextAdapter } from './infrastructure/adapters/local-actor-context.adapter.js';
+import {
+  LocalImportJobExecutorAdapter,
+} from './infrastructure/adapters/local-import-job-executor.adapter.js';
 import {
   ErrorCode,
   IMPORT_EXECUTION_ERROR_CODE,
@@ -21,6 +26,8 @@ import {
   IMPORT_RESULT_KIND_CANVAS,
   IMPORT_RESULT_KIND_SCHEDULE,
   ImportProgress,
+  SCANNED_PDF_OCR_WARNING,
+  UNVERIFIED_SOURCE_WARNING,
 } from './syncacademia.constants.js';
 import { SyncacademiaModule } from './syncacademia.module.js';
 
@@ -87,51 +94,53 @@ function createPrismaMock(store: SharedStore) {
     period,
   });
 
+  const importOperationDelegate = {
+    findUnique: vi.fn(
+      async ({
+        where,
+        select,
+      }: {
+        where: { id?: string; idempotencyKey?: string };
+        select?: { metadata?: boolean };
+      }) => {
+        const found = where.id
+          ? store.operations.get(where.id)
+          : [...store.operations.values()].find(
+              (item) => item.idempotencyKey === where.idempotencyKey,
+            );
+        if (!found) {
+          return null;
+        }
+        if (select?.metadata) {
+          return { metadata: found.metadata };
+        }
+        return attachRelations(found);
+      },
+    ),
+    update: vi.fn(
+      async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: Partial<StoredOperation>;
+      }) => {
+        const current = store.operations.get(where.id)!;
+        const updated: StoredOperation = {
+          ...current,
+          ...data,
+        };
+        store.operations.set(where.id, updated);
+        return attachRelations(updated);
+      },
+    ),
+  };
+
   return {
     academicPeriod: {
       findFirst: vi.fn(async () => period),
     },
-    importOperation: {
-      findUnique: vi.fn(
-        async ({
-          where,
-          select,
-        }: {
-          where: { id?: string; idempotencyKey?: string };
-          select?: { metadata?: boolean };
-        }) => {
-          const found = where.id
-            ? store.operations.get(where.id)
-            : [...store.operations.values()].find(
-                (item) => item.idempotencyKey === where.idempotencyKey,
-              );
-          if (!found) {
-            return null;
-          }
-          if (select?.metadata) {
-            return { metadata: found.metadata };
-          }
-          return attachRelations(found);
-        },
-      ),
-      update: vi.fn(
-        async ({
-          where,
-          data,
-        }: {
-          where: { id: string };
-          data: Partial<StoredOperation>;
-        }) => {
-          const current = store.operations.get(where.id)!;
-          const updated: StoredOperation = {
-            ...current,
-            ...data,
-          };
-          store.operations.set(where.id, updated);
-          return attachRelations(updated);
-        },
-      ),
-    },
+    importOperation: importOperationDelegate,
     $transaction: vi.fn(
       async <T>(callback: (tx: Record<string, unknown>) => Promise<T>) => {
         const tx = {
@@ -181,6 +190,7 @@ function createPrismaMock(store: SharedStore) {
             ),
           },
           importOperation: {
+            ...importOperationDelegate,
             create: vi.fn(
               async ({
                 data,
@@ -275,7 +285,7 @@ describe('SyncAcademia Async Import Operations (SA-06)', () => {
     executor.setHandler(async (input) => {
       await gate;
       return {
-        outcome: 'succeeded',
+        outcome: ImportExecutionOutcome.SUCCEEDED,
         resultRefs: [
           {
             kind: IMPORT_RESULT_KIND_SCHEDULE,
@@ -381,12 +391,12 @@ describe('SyncAcademia Async Import Operations (SA-06)', () => {
       resultRefs: [],
       progress: ImportProgress.COMPLETED,
     });
-    expect(polled.body.meta.completeness).toBe('partial');
+    expect(polled.body.meta.completeness).toBe(ResponseCompleteness.PARTIAL);
     expect(polled.body.meta.missingFields).toEqual(['section']);
     expect(polled.body.meta.warnings).toContain(IMPORT_NEEDS_INPUT_WARNING);
   });
 
-  it('should persist failed without confirming data when executor throws unexpectedly', async () => {
+  it('should persist failed when executor throws unexpectedly', async () => {
     const logSpy = vi
       .spyOn(Logger.prototype, 'log')
       .mockImplementation(() => undefined);
@@ -473,7 +483,7 @@ describe('SyncAcademia Async Import Operations (SA-06)', () => {
       id: '00000000-0000-4000-8000-000000000902',
       sourceType: AcademicSourceType.EXTERNAL,
       documentId: 'canvas-course-sync-01',
-      metadata: { origin: 'canvas_sync', certified: false },
+      metadata: { origin: ImportJobChannel.CANVAS_SYNC, certified: false },
     };
     const opId = '00000000-0000-4000-8000-000000000903';
     store.owners.set(owner.externalId, owner);
@@ -485,7 +495,7 @@ describe('SyncAcademia Async Import Operations (SA-06)', () => {
       periodId: '00000000-0000-4000-8000-000000000501',
       operationType: AcademicImportOperationType.ACADEMIC_DATA_IMPORT,
       status: AcademicImportOperationStatus.QUEUED,
-      purpose: 'canvas_sync',
+      purpose: ImportJobChannel.CANVAS_SYNC,
       declaredFormat: null,
       idempotencyKey: null,
       requestId: 'req-canvas-01',
@@ -563,5 +573,183 @@ describe('SyncAcademia Async Import Operations (SA-06)', () => {
       status: 400,
       code: ErrorCode.BAD_REQUEST,
     });
+  });
+
+  it('should preserve OCR and unverified warnings after completion', async () => {
+    const accepted = await request(app.getHttpServer())
+      .post('/api/v1/syncacademia/importaciones/horario')
+      .set('Authorization', 'Bearer local-student-001')
+      .send({
+        documentId: 'doc-horario-escaneado-2026-01',
+        periodId: '2026-1',
+        purpose: 'academic_schedule_import',
+        declaredFormat: 'application/pdf',
+      })
+      .expect(202);
+
+    await runner.flushPendingJobs();
+
+    const completed = await request(app.getHttpServer())
+      .get(accepted.body.data.statusUrl)
+      .set('Authorization', 'Bearer local-student-001')
+      .expect(200);
+
+    expect(completed.body.meta.warnings).toContain(UNVERIFIED_SOURCE_WARNING);
+    expect(completed.body.meta.warnings).toContain(SCANNED_PDF_OCR_WARNING);
+  });
+
+  it('should not re-execute an operation already in processing state', async () => {
+    const executeSpy = vi.spyOn(executor, 'execute');
+    const owner = {
+      id: '00000000-0000-4000-8000-000000000911',
+      externalId: 'fixture-student-001',
+      displayName: 'Fixture Student',
+    };
+    const source = {
+      id: '00000000-0000-4000-8000-000000000912',
+      sourceType: AcademicSourceType.PDF,
+      documentId: 'doc-horario-2026-01',
+      metadata: { certified: false },
+    };
+    const opId = '00000000-0000-4000-8000-000000000913';
+    store.owners.set(owner.externalId, owner);
+    store.sources.set(source.id, source);
+    store.operations.set(opId, {
+      id: opId,
+      sourceId: source.id,
+      ownerId: owner.id,
+      periodId: '00000000-0000-4000-8000-000000000501',
+      operationType: AcademicImportOperationType.SCHEDULE_IMPORT,
+      status: AcademicImportOperationStatus.PROCESSING,
+      purpose: 'academic_schedule_import',
+      declaredFormat: 'application/pdf',
+      idempotencyKey: null,
+      requestId: 'req-already-processing',
+      metadata: {
+        channel: ImportJobChannel.PDF_SCHEDULE,
+        progress: ImportProgress.PROCESSING,
+        confirmed: false,
+        resultRefs: [],
+        sourceVersion: 1,
+      },
+      errorCode: null,
+      errorMessage: null,
+      createdAt: new Date(),
+      startedAt: new Date(),
+      completedAt: null,
+    });
+
+    await runner.processOperation({
+      operationId: opId,
+      channel: ImportJobChannel.PDF_SCHEDULE,
+      correlationId: 'corr-already-processing',
+      requestId: 'req-already-processing',
+      documentId: source.documentId,
+      periodId: 'period-2026-1',
+      sourceVersion: 1,
+    });
+
+    expect(executeSpy).not.toHaveBeenCalled();
+  });
+
+  it('should persist failed canvas_sync jobs with fallback errorCode', async () => {
+    executor.setHandler(() => ({
+      outcome: ImportExecutionOutcome.FAILED,
+      resultRefs: [],
+      warnings: [],
+      missingFields: [],
+    }));
+    const owner = {
+      id: '00000000-0000-4000-8000-000000000921',
+      externalId: 'fixture-student-001',
+      displayName: 'Fixture Student',
+    };
+    const source = {
+      id: '00000000-0000-4000-8000-000000000922',
+      sourceType: AcademicSourceType.EXTERNAL,
+      documentId: 'canvas-course-sync-fail',
+      metadata: { origin: ImportJobChannel.CANVAS_SYNC, certified: false },
+    };
+    const opId = '00000000-0000-4000-8000-000000000923';
+    store.owners.set(owner.externalId, owner);
+    store.sources.set(source.id, source);
+    store.operations.set(opId, {
+      id: opId,
+      sourceId: source.id,
+      ownerId: owner.id,
+      periodId: '00000000-0000-4000-8000-000000000501',
+      operationType: AcademicImportOperationType.ACADEMIC_DATA_IMPORT,
+      status: AcademicImportOperationStatus.QUEUED,
+      purpose: ImportJobChannel.CANVAS_SYNC,
+      declaredFormat: null,
+      idempotencyKey: null,
+      requestId: 'req-canvas-fail',
+      metadata: {
+        channel: ImportJobChannel.CANVAS_SYNC,
+        correlationId: 'corr-canvas-fail',
+        progress: ImportProgress.QUEUED,
+        confirmed: false,
+        resultRefs: [],
+        sourceVersion: 1,
+      },
+      errorCode: null,
+      errorMessage: null,
+      createdAt: new Date(),
+      startedAt: null,
+      completedAt: null,
+    });
+
+    await runner.processOperation({
+      operationId: opId,
+      channel: ImportJobChannel.CANVAS_SYNC,
+      correlationId: 'corr-canvas-fail',
+      requestId: 'req-canvas-fail',
+      documentId: source.documentId,
+      periodId: 'period-2026-1',
+      sourceVersion: 1,
+    });
+
+    const response = await request(app.getHttpServer())
+      .get(`/api/v1/syncacademia/operaciones/${opId}`)
+      .set('Authorization', 'Bearer local-student-001')
+      .expect(200);
+
+    expect(response.body.data).toMatchObject({
+      operationId: opId,
+      status: ScheduleOperationResponseStatus.FAILED,
+      channel: ImportJobChannel.CANVAS_SYNC,
+      confirmed: false,
+      resultRefs: [],
+      errorCode: IMPORT_EXECUTION_ERROR_CODE,
+    });
+  });
+
+  it('should reject polling with 403 when actor lacks read scope', async () => {
+    const accepted = await request(app.getHttpServer())
+      .post('/api/v1/syncacademia/importaciones/horario')
+      .set('Authorization', 'Bearer local-student-001')
+      .send({
+        documentId: 'doc-horario-2026-01',
+        periodId: '2026-1',
+        purpose: 'academic_schedule_import',
+        declaredFormat: 'application/pdf',
+      })
+      .expect(202);
+
+    vi.spyOn(
+      LocalActorContextAdapter.prototype,
+      'resolveFromBearerToken',
+    ).mockResolvedValueOnce({
+      actorId: 'fixture-student-001',
+      scopes: ['syncacademia:write'],
+      serviceId: 'platform-local-double',
+      authMode: 'local_double',
+      correlationId: 'corr-write-only',
+    });
+
+    await request(app.getHttpServer())
+      .get(accepted.body.data.statusUrl)
+      .set('Authorization', 'Bearer write-only-token')
+      .expect(403);
   });
 });

@@ -178,85 +178,95 @@ export class PrismaScheduleImportRepository
   async markOperationProcessing(
     input: MarkOperationProcessingInput,
   ): Promise<ImportOperationDetailRecord> {
-    const mergedMetadata = await this.mergeMetadata(
-      input.operationId,
-      input.metadataPatch,
-      input.progress,
-    );
+    return this.prisma.$transaction(async (tx) => {
+      const mergedMetadata = await this.mergeMetadataTx({
+        tx,
+        operationId: input.operationId,
+        patch: input.metadataPatch,
+        progress: input.progress,
+      });
 
-    const updated = await this.prisma.importOperation.update({
-      where: { id: input.operationId },
-      data: {
-        status: AcademicImportOperationStatus.PROCESSING,
-        startedAt: input.startedAt,
-        metadata: mergedMetadata,
-      },
-      include: OPERATION_DETAIL_INCLUDE,
+      const updated = await tx.importOperation.update({
+        where: { id: input.operationId },
+        data: {
+          status: AcademicImportOperationStatus.PROCESSING,
+          startedAt: input.startedAt,
+          metadata: mergedMetadata,
+        },
+        include: OPERATION_DETAIL_INCLUDE,
+      });
+
+      return this.mapToDetailRecord(updated);
     });
-
-    return this.mapToDetailRecord(updated);
   }
 
   async updateOperationProgress(
     input: UpdateOperationProgressInput,
   ): Promise<ImportOperationDetailRecord> {
-    const mergedMetadata = await this.mergeMetadata(
-      input.operationId,
-      input.metadataPatch,
-      input.progress,
-    );
+    return this.prisma.$transaction(async (tx) => {
+      const mergedMetadata = await this.mergeMetadataTx({
+        tx,
+        operationId: input.operationId,
+        patch: input.metadataPatch,
+        progress: input.progress,
+      });
 
-    const updated = await this.prisma.importOperation.update({
-      where: { id: input.operationId },
-      data: {
-        metadata: mergedMetadata,
-      },
-      include: OPERATION_DETAIL_INCLUDE,
+      const updated = await tx.importOperation.update({
+        where: { id: input.operationId },
+        data: {
+          metadata: mergedMetadata,
+        },
+        include: OPERATION_DETAIL_INCLUDE,
+      });
+
+      return this.mapToDetailRecord(updated);
     });
-
-    return this.mapToDetailRecord(updated);
   }
 
   async completeOperation(
     input: CompleteImportOperationInput,
   ): Promise<ImportOperationDetailRecord> {
-    const mergedMetadata = await this.mergeMetadata(
-      input.operationId,
-      input.metadataPatch,
-    );
+    return this.prisma.$transaction(async (tx) => {
+      const mergedMetadata = await this.mergeMetadataTx({
+        tx,
+        operationId: input.operationId,
+        patch: input.metadataPatch,
+      });
 
-    const updated = await this.prisma.importOperation.update({
-      where: { id: input.operationId },
-      data: {
-        status: input.status,
-        completedAt: input.completedAt,
-        errorCode: input.errorCode ?? null,
-        errorMessage: input.errorMessage ?? null,
-        metadata: mergedMetadata,
-      },
-      include: OPERATION_DETAIL_INCLUDE,
+      const updated = await tx.importOperation.update({
+        where: { id: input.operationId },
+        data: {
+          status: input.status,
+          completedAt: input.completedAt,
+          errorCode: input.errorCode ?? null,
+          errorMessage: input.errorMessage ?? null,
+          metadata: mergedMetadata,
+        },
+        include: OPERATION_DETAIL_INCLUDE,
+      });
+
+      return this.mapToDetailRecord(updated);
     });
-
-    return this.mapToDetailRecord(updated);
   }
 
-  private async mergeMetadata(
-    operationId: string,
-    patch: Record<string, unknown>,
-    progress?: number,
-  ): Promise<Prisma.InputJsonValue> {
-    const existing = await this.prisma.importOperation.findUnique({
-      where: { id: operationId },
+  private async mergeMetadataTx(params: {
+    tx: Prisma.TransactionClient;
+    operationId: string;
+    patch: Record<string, unknown>;
+    progress?: number;
+  }): Promise<Prisma.InputJsonValue> {
+    const existing = await params.tx.importOperation.findUnique({
+      where: { id: params.operationId },
       select: { metadata: true },
     });
 
     const base = this.toRecord(existing?.metadata) ?? {};
     const next: Record<string, unknown> = {
       ...base,
-      ...patch,
+      ...params.patch,
     };
-    if (typeof progress === 'number') {
-      next.progress = progress;
+    if (typeof params.progress === 'number') {
+      next.progress = params.progress;
     }
 
     return this.toInputJson(next);
