@@ -5,15 +5,48 @@ import {
   AcademicSourceType,
   type Prisma,
 } from '@prisma/client';
-import { UUID_V1_TO_V5_PATTERN } from '../../../common/constants/http.constants.js';
+import {
+  UUID_V1_TO_V5_PATTERN,
+} from '../../../common/constants/http.constants.js';
 import { PrismaService } from '../../../prisma/prisma.service.js';
 import type {
   AcademicPeriodRecord,
+  CompleteImportOperationInput,
   CreatedImportOperationRecord,
   CreateQueuedScheduleImportInput,
   IdempotentImportOperationRecord,
+  ImportOperationDetailRecord,
+  MarkOperationProcessingInput,
   ScheduleImportRepositoryPort,
+  UpdateOperationProgressInput,
 } from '../../application/ports/schedule-import-repository.port.js';
+
+const OPERATION_DETAIL_INCLUDE = {
+  source: {
+    select: {
+      sourceType: true,
+      documentId: true,
+      metadata: true,
+    },
+  },
+  owner: {
+    select: {
+      externalId: true,
+    },
+  },
+  period: {
+    select: {
+      externalId: true,
+      name: true,
+      startsAt: true,
+      endsAt: true,
+    },
+  },
+} as const;
+
+type OperationWithRelations = Prisma.ImportOperationGetPayload<{
+  include: typeof OPERATION_DETAIL_INCLUDE;
+}>;
 
 /**
  * Prisma-backed implementation of the SyncAcademia schedule import repository.
@@ -31,7 +64,7 @@ export class PrismaScheduleImportRepository
       ? [{ id: identifier }]
       : [];
 
-    const period = await this.prisma.academicPeriod.findFirst({
+    return this.prisma.academicPeriod.findFirst({
       where: {
         OR: [{ externalId: identifier }, { name: identifier }, ...idFilter],
       },
@@ -42,8 +75,6 @@ export class PrismaScheduleImportRepository
         status: true,
       },
     });
-
-    return period;
   }
 
   async findImportOperationByIdempotencyKey(
@@ -80,6 +111,21 @@ export class PrismaScheduleImportRepository
     };
   }
 
+  async findImportOperationById(
+    operationId: string,
+  ): Promise<ImportOperationDetailRecord | null> {
+    const operation = await this.prisma.importOperation.findUnique({
+      where: { id: operationId },
+      include: OPERATION_DETAIL_INCLUDE,
+    });
+
+    if (!operation) {
+      return null;
+    }
+
+    return this.mapToDetailRecord(operation);
+  }
+
   async createQueuedScheduleImport(
     input: CreateQueuedScheduleImportInput,
   ): Promise<CreatedImportOperationRecord> {
@@ -108,7 +154,7 @@ export class PrismaScheduleImportRepository
         },
       });
 
-      const operation = await tx.importOperation.create({
+      return tx.importOperation.create({
         data: {
           sourceId: source.id,
           ownerId: owner.id,
@@ -126,9 +172,128 @@ export class PrismaScheduleImportRepository
           status: true,
         },
       });
-
-      return operation;
     });
+  }
+
+  async markOperationProcessing(
+    input: MarkOperationProcessingInput,
+  ): Promise<ImportOperationDetailRecord> {
+    const mergedMetadata = await this.mergeMetadata(
+      input.operationId,
+      input.metadataPatch,
+      input.progress,
+    );
+
+    const updated = await this.prisma.importOperation.update({
+      where: { id: input.operationId },
+      data: {
+        status: AcademicImportOperationStatus.PROCESSING,
+        startedAt: input.startedAt,
+        metadata: mergedMetadata,
+      },
+      include: OPERATION_DETAIL_INCLUDE,
+    });
+
+    return this.mapToDetailRecord(updated);
+  }
+
+  async updateOperationProgress(
+    input: UpdateOperationProgressInput,
+  ): Promise<ImportOperationDetailRecord> {
+    const mergedMetadata = await this.mergeMetadata(
+      input.operationId,
+      input.metadataPatch,
+      input.progress,
+    );
+
+    const updated = await this.prisma.importOperation.update({
+      where: { id: input.operationId },
+      data: {
+        metadata: mergedMetadata,
+      },
+      include: OPERATION_DETAIL_INCLUDE,
+    });
+
+    return this.mapToDetailRecord(updated);
+  }
+
+  async completeOperation(
+    input: CompleteImportOperationInput,
+  ): Promise<ImportOperationDetailRecord> {
+    const mergedMetadata = await this.mergeMetadata(
+      input.operationId,
+      input.metadataPatch,
+    );
+
+    const updated = await this.prisma.importOperation.update({
+      where: { id: input.operationId },
+      data: {
+        status: input.status,
+        completedAt: input.completedAt,
+        errorCode: input.errorCode ?? null,
+        errorMessage: input.errorMessage ?? null,
+        metadata: mergedMetadata,
+      },
+      include: OPERATION_DETAIL_INCLUDE,
+    });
+
+    return this.mapToDetailRecord(updated);
+  }
+
+  private async mergeMetadata(
+    operationId: string,
+    patch: Record<string, unknown>,
+    progress?: number,
+  ): Promise<Prisma.InputJsonValue> {
+    const existing = await this.prisma.importOperation.findUnique({
+      where: { id: operationId },
+      select: { metadata: true },
+    });
+
+    const base = this.toRecord(existing?.metadata) ?? {};
+    const next: Record<string, unknown> = {
+      ...base,
+      ...patch,
+    };
+    if (typeof progress === 'number') {
+      next.progress = progress;
+    }
+
+    return this.toInputJson(next);
+  }
+
+  private mapToDetailRecord(
+    operation: OperationWithRelations,
+  ): ImportOperationDetailRecord {
+    return {
+      id: operation.id,
+      status: operation.status,
+      operationType: operation.operationType,
+      purpose: operation.purpose,
+      declaredFormat: operation.declaredFormat,
+      requestId: operation.requestId,
+      ownerExternalId: operation.owner?.externalId ?? null,
+      periodExternalId: operation.period?.externalId ?? null,
+      periodName: operation.period?.name ?? null,
+      periodStartsAt: operation.period?.startsAt ?? null,
+      periodEndsAt: operation.period?.endsAt ?? null,
+      sourceType: operation.source.sourceType,
+      sourceDocumentId: operation.source.documentId,
+      sourceMetadata: this.toRecord(operation.source.metadata),
+      metadata: this.toRecord(operation.metadata),
+      errorCode: operation.errorCode,
+      errorMessage: operation.errorMessage,
+      createdAt: operation.createdAt,
+      startedAt: operation.startedAt,
+      completedAt: operation.completedAt,
+    };
+  }
+
+  private toRecord(value: unknown): Record<string, unknown> | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return null;
+    }
+    return value as Record<string, unknown>;
   }
 
   private toInputJson(value: Record<string, unknown>): Prisma.InputJsonValue {
