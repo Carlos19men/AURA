@@ -82,7 +82,8 @@ describe('SyncAcademia Ambiguous Draft & Review (SA-08)', () => {
     const ambiguousPdf = buildPdfFromLines([
       'PERIODO: 2026-1',
       'Materia: Quimica General | Curso: QUI-101 | Dia: Lunes | Hora: 08:00 - 10:00',
-      'Materia: Lab Quimica | Curso: QUI-102 | Dia: Lunes | Hora: 09:00 - 11:00 | Docente: Luis Gomez',
+      'Materia: Lab Quimica | Curso: QUI-102 | Dia: Lunes | ' +
+        'Hora: 09:00 - 11:00 | Docente: Luis Gomez',
       '###\u0001\u0002\u0003\u0004corrupted',
     ]);
 

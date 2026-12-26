@@ -3,6 +3,7 @@ import {
   DRAFT_ITEM_ID_PREFIX,
   DraftFieldName,
   DraftIssueMessage,
+  ExtractionIssueMessage,
   IMPORT_NEEDS_INPUT_WARNING,
   REVIEW_CONFIDENCE_THRESHOLD,
   ScheduleTimeBounds,
@@ -328,7 +329,7 @@ export function buildImportDraft(
       blocking: true,
       field: null,
       draftItemId: null,
-      message: DraftIssueMessage.NO_CLASSES_EXTRACTED,
+      message: ExtractionIssueMessage.OCR_REQUIRED_NOT_EXECUTED,
       locator: null,
     });
   } else if (items.length === 0) {
