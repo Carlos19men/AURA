@@ -152,6 +152,112 @@ export const ImportJobLogEvent = {
   FAILED: 'import_job_failed',
 } as const;
 
+/** Structured log events emitted during digital PDF class extraction. */
+export const ExtractionLogEvent = {
+  COMPLETED: 'digital_pdf_extraction_completed',
+  OCR_REQUIRED: 'digital_pdf_extraction_ocr_required',
+} as const;
+
+/** Canonical academic timezone used when normalizing schedule times. */
+export const ACADEMIC_TIMEZONE = 'America/Caracas';
+
+/** Minimum and maximum values for time parsing and ISO weekday checks. */
+export const ScheduleTimeBounds = {
+  HOURS_MAX: 23,
+  MINUTES_MAX: 59,
+  MINUTES_PER_HOUR: 60,
+  MIN_ISO_WEEKDAY: 1,
+  MAX_ISO_WEEKDAY: 7,
+} as const;
+
+/** Confidence scores assigned to extracted, ambiguous, and missing fields. */
+export const ExtractionConfidence = {
+  HIGH: 0.95,
+  MEDIUM: 0.85,
+  AMBIGUOUS: 0.4,
+  NONE: 0,
+} as const;
+
+/** Threshold for flagging a PDF text line as containing illegible characters. */
+export const ILLEGIBLE_NON_PRINTABLE_RATIO = 0.25;
+
+/** Mapping from normalized Spanish/English weekday tokens to ISO 1..7. */
+export const ISO_WEEKDAY_BY_TOKEN: Readonly<Record<string, number>> = {
+  lunes: 1,
+  lun: 1,
+  monday: 1,
+  mon: 1,
+  martes: 2,
+  mar: 2,
+  tuesday: 2,
+  tue: 2,
+  miercoles: 3,
+  mie: 3,
+  wednesday: 3,
+  wed: 3,
+  jueves: 4,
+  jue: 4,
+  thursday: 4,
+  thu: 4,
+  viernes: 5,
+  vie: 5,
+  friday: 5,
+  fri: 5,
+  sabado: 6,
+  sab: 6,
+  saturday: 6,
+  sat: 6,
+  domingo: 7,
+  dom: 7,
+  sunday: 7,
+  sun: 7,
+};
+
+/** Regular expressions used to read uncompressed PDF text stream operators. */
+export const DigitalPdfPattern = {
+  OBJECT_BLOCK: /(\d+)\s+\d+\s+obj\b([\s\S]*?)endobj/g,
+  TEXT_BLOCK: /\bBT\b([\s\S]*?)\bET\b/g,
+  TJ_LITERAL: /\(((?:\\.|[^\\()])*)\)\s*Tj\b/g,
+  TJ_ARRAY: /\[((?:\\.|[^[\]])*)\]\s*TJ\b/g,
+  PAREN_STRING: /\(((?:\\.|[^\\()])*)\)/g,
+  STREAM_BLOCK: /\bstream\r?\n([\s\S]*?)\r?\nendstream/g,
+  PAGE_OBJECT: /\/Type\s*\/Page\b(?!s)/,
+  PERIOD_HEADER: /\b(?:PERIODO|PERIOD)\s*[:=-]?\s*([0-9]{4}-[1-4A-Z0-9]+)\b/i,
+  TIME_RANGE: /\b(\d{1,2}):(\d{2})\s*(?:-|–|a|to)\s*(\d{1,2}):(\d{2})\b/i,
+  FIELD_SEPARATOR: /\s*\|\s*/,
+  LABELED_FIELD: /^([a-záéíóúñ\s]+?)\s*:\s*(.+)$/i,
+} as const;
+
+/** Normalized label aliases recognized inside structured schedule lines. */
+export const ScheduleFieldLabel = {
+  SUBJECT: ['materia', 'subject', 'asignatura'] as readonly string[],
+  COURSE: ['curso', 'course', 'codigo', 'code'] as readonly string[],
+  SECTION: ['seccion', 'section', 'sec'] as readonly string[],
+  DAY: ['dia', 'day'] as readonly string[],
+  TIME: ['hora', 'horario', 'time'] as readonly string[],
+  PERIOD: ['periodo', 'period'] as readonly string[],
+  CLASSROOM: ['aula', 'salon', 'room', 'classroom'] as readonly string[],
+  INSTRUCTOR: ['docente', 'profesor', 'instructor', 'teacher'] as readonly string[],
+} as const;
+
+/** Static human-readable messages for digital PDF extraction issues. */
+export const ExtractionIssueMessage = {
+  OCR_REQUIRED_NOT_EXECUTED:
+    'Scanned PDF requires OCR processing; digital extraction was skipped.',
+  NO_EXTRACTABLE_TEXT: 'No extractable text lines were found in the PDF.',
+  ILLEGIBLE_TEXT_LINE:
+    'Line contains illegible or corrupted characters and was not parsed.',
+  AMBIGUOUS_SCHEDULE_LINE:
+    'Line could not be mapped unambiguously to a schedule class draft.',
+  INVALID_TIME_RANGE:
+    'Time range is missing or outside the valid 24-hour clock bounds.',
+  CROSSES_MIDNIGHT:
+    'Schedule time range crosses midnight in America/Caracas local time.',
+  UNKNOWN_WEEKDAY: 'Weekday token could not be mapped to an ISO weekday (1-7).',
+  MISSING_PERIOD_CONTEXT:
+    'Academic period was not found in the document and was left missing.',
+} as const;
+
 /** Default warning emitted when an async executor double simulates work. */
 export const LOCAL_EXECUTOR_DOUBLE_WARNING =
   'EXECUTOR_DOUBLE_ACTIVE: Deferred import executed via controlled local ' +

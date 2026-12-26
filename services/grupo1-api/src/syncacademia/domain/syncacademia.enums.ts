@@ -63,6 +63,41 @@ export const ImportExecutionOutcome = {
 export type ImportExecutionOutcome =
   (typeof ImportExecutionOutcome)[keyof typeof ImportExecutionOutcome];
 
+/** Extraction status recorded for every field in a schedule draft. */
+export const ExtractedFieldStatus = {
+  EXTRACTED: 'extracted',
+  MISSING: 'missing',
+  AMBIGUOUS: 'ambiguous',
+} as const;
+
+export type ExtractedFieldStatus =
+  (typeof ExtractedFieldStatus)[keyof typeof ExtractedFieldStatus];
+
+/** Severity assigned to issues discovered during digital PDF extraction. */
+export const ExtractionIssueSeverity = {
+  INFO: 'info',
+  WARNING: 'warning',
+  ERROR: 'error',
+} as const;
+
+export type ExtractionIssueSeverity =
+  (typeof ExtractionIssueSeverity)[keyof typeof ExtractionIssueSeverity];
+
+/** Stable issue codes emitted when lines or fields cannot be parsed cleanly. */
+export const ExtractionIssueCode = {
+  OCR_REQUIRED_NOT_EXECUTED: 'OCR_REQUIRED_NOT_EXECUTED',
+  NO_EXTRACTABLE_TEXT: 'NO_EXTRACTABLE_TEXT',
+  ILLEGIBLE_TEXT_LINE: 'ILLEGIBLE_TEXT_LINE',
+  AMBIGUOUS_SCHEDULE_LINE: 'AMBIGUOUS_SCHEDULE_LINE',
+  INVALID_TIME_RANGE: 'INVALID_TIME_RANGE',
+  CROSSES_MIDNIGHT: 'CROSSES_MIDNIGHT',
+  UNKNOWN_WEEKDAY: 'UNKNOWN_WEEKDAY',
+  MISSING_PERIOD_CONTEXT: 'MISSING_PERIOD_CONTEXT',
+} as const;
+
+export type ExtractionIssueCode =
+  (typeof ExtractionIssueCode)[keyof typeof ExtractionIssueCode];
+
 /** Detected PDF content kind without performing text extraction. */
 export const PdfDocumentKind = {
   DIGITAL: 'digital',
