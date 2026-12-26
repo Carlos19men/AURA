@@ -1,4 +1,5 @@
 import {
+  PDF_BUFFER_ENCODING,
   PDF_EOF_SCAN_TAIL_BYTES,
   PDF_FILE_EXTENSION,
   PdfStructureToken,
@@ -18,7 +19,7 @@ export function hasPdfMagicHeader(buffer: Buffer): boolean {
     0,
     PdfStructureToken.HEADER_PREFIX.length,
   );
-  return headerBytes.toString('latin1') === PdfStructureToken.HEADER_PREFIX;
+  return headerBytes.toString(PDF_BUFFER_ENCODING) === PdfStructureToken.HEADER_PREFIX;
 }
 
 /** Checks whether a file name or extension ends with `.pdf` (case-insensitive). */
@@ -36,12 +37,12 @@ export function hasValidPdfStructure(buffer: Buffer): boolean {
   }
 
   const tailStart = Math.max(0, buffer.length - PDF_EOF_SCAN_TAIL_BYTES);
-  const tailText = buffer.subarray(tailStart).toString('latin1');
+  const tailText = buffer.subarray(tailStart).toString(PDF_BUFFER_ENCODING);
   if (!tailText.includes(PdfStructureToken.EOF_MARKER)) {
     return false;
   }
 
-  const fullText = buffer.toString('latin1');
+  const fullText = buffer.toString(PDF_BUFFER_ENCODING);
   const hasObjects =
     fullText.includes(PdfStructureToken.OBJ_MARKER) &&
     fullText.includes(PdfStructureToken.ENDOBJ_MARKER);
@@ -50,13 +51,13 @@ export function hasValidPdfStructure(buffer: Buffer): boolean {
 
 /** Detects whether the PDF declares an `/Encrypt` dictionary entry. */
 export function isEncryptedPdf(buffer: Buffer): boolean {
-  const content = buffer.toString('latin1');
-  return content.includes(PdfStructureToken.ENCRYPT_KEY);
+  const content = buffer.toString(PDF_BUFFER_ENCODING);
+  return PdfStructureToken.ENCRYPT_KEY_PATTERN.test(content);
 }
 
 /** Counts `/Type /Page` entries (excluding `/Type /Pages`) inside a PDF buffer. */
 export function countPdfPages(buffer: Buffer): number {
-  const content = buffer.toString('latin1');
+  const content = buffer.toString(PDF_BUFFER_ENCODING);
   const matches = content.match(PdfStructureToken.PAGE_TYPE_PATTERN);
   return matches ? matches.length : 0;
 }
@@ -66,7 +67,7 @@ export function countPdfPages(buffer: Buffer): number {
  * or extracting document text.
  */
 export function classifyPdfContentKind(buffer: Buffer): PdfDocumentKind {
-  const content = buffer.toString('latin1');
+  const content = buffer.toString(PDF_BUFFER_ENCODING);
   const hasTextLayer =
     PdfStructureToken.TEXT_OPERATOR_PATTERN.test(content) ||
     PdfStructureToken.FONT_KEY_PATTERN.test(content);

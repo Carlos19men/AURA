@@ -12,9 +12,12 @@ import {
   PdfValidationConfig,
   type PdfValidationLimitsConfig,
 } from '../infrastructure/config/pdf-validation.config.js';
-import { SyncacademiaProblemException } from '../presentation/errors/syncacademia-problem.exception.js';
+import {
+  SyncacademiaProblemException,
+} from '../presentation/errors/syncacademia-problem.exception.js';
 import {
   ErrorCode,
+  PDF_VALIDATION_REJECTED_EVENT,
   SyncacademiaErrorDetail,
 } from '../syncacademia.constants.js';
 import type { StoredDocumentDescriptor } from './ports/document-storage.port.js';
@@ -132,7 +135,12 @@ export class PdfValidationService {
 
     this.validateRequiredMetadata(descriptor, requestId);
     const actualMimeType = this.validateMimeAndExtension(descriptor, requestId);
-    this.validateFileSize(descriptor.sizeBytes, limits, requestId);
+    this.validateFileSize({
+      sizeBytes: descriptor.sizeBytes,
+      content,
+      limits,
+      requestId,
+    });
 
     if (content) {
       return this.validateBinaryContent({
@@ -180,8 +188,10 @@ export class PdfValidationService {
       );
     }
 
-    const extensionTarget = descriptor.extension ?? descriptor.fileName;
-    if (!hasPdfExtension(extensionTarget)) {
+    const hasValidFileNameExtension = hasPdfExtension(descriptor.fileName);
+    const hasValidDeclaredExtension =
+      descriptor.extension === undefined || hasPdfExtension(descriptor.extension);
+    if (!hasValidFileNameExtension || !hasValidDeclaredExtension) {
       this.rejectByReason(
         PdfValidationRejectionReason.INVALID_EXTENSION,
         requestId,
@@ -191,15 +201,28 @@ export class PdfValidationService {
     return actualMimeType;
   }
 
-  private validateFileSize(
-    sizeBytes: number,
-    limits: PdfValidationLimitsConfig,
-    requestId: string,
-  ): void {
-    if (sizeBytes > limits.maxSizeBytes) {
+  private validateFileSize(params: {
+    sizeBytes: number;
+    content: Buffer | null;
+    limits: PdfValidationLimitsConfig;
+    requestId: string;
+  }): void {
+    const isEmptyDeclaredSize =
+      !Number.isFinite(params.sizeBytes) || params.sizeBytes <= 0;
+    if (isEmptyDeclaredSize) {
+      this.rejectByReason(
+        PdfValidationRejectionReason.EMPTY_DOCUMENT,
+        params.requestId,
+      );
+    }
+
+    const actualSizeBytes = params.content
+      ? Math.max(params.sizeBytes, params.content.length)
+      : params.sizeBytes;
+    if (actualSizeBytes > params.limits.maxSizeBytes) {
       this.rejectByReason(
         PdfValidationRejectionReason.FILE_TOO_LARGE,
-        requestId,
+        params.requestId,
       );
     }
   }
@@ -265,7 +288,7 @@ export class PdfValidationService {
   logAndThrowRejection(spec: RejectionSpec): never {
     this.logger.warn(
       JSON.stringify({
-        event: 'pdf_validation_rejected',
+        event: PDF_VALIDATION_REJECTED_EVENT,
         requestId: spec.requestId,
         status: spec.status,
         code: spec.code,

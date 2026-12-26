@@ -54,4 +54,20 @@ describe('resolvePdfValidationLimits', () => {
       allowScannedPdf: DEFAULT_ALLOW_SCANNED_PDF,
     });
   });
+
+  it('should reject trailing garbage or decimal strings when parsing integer limits', () => {
+    const limits = resolvePdfValidationLimits({
+      [SyncacademiaPdfEnv.MAX_SIZE_MIB]: '5abc',
+      [SyncacademiaPdfEnv.MAX_PAGES]: '12.5',
+      [SyncacademiaPdfEnv.MIN_PAGES]: '1e2',
+    });
+
+    expect(limits).toEqual({
+      maxSizeMib: MAX_SCHEDULE_PDF_SIZE_MIB,
+      maxSizeBytes: MAX_SCHEDULE_PDF_SIZE_MIB * BYTES_PER_MIB,
+      minPages: DEFAULT_MIN_SCHEDULE_PDF_PAGES,
+      maxPages: DEFAULT_MAX_SCHEDULE_PDF_PAGES,
+      allowScannedPdf: DEFAULT_ALLOW_SCANNED_PDF,
+    });
+  });
 });

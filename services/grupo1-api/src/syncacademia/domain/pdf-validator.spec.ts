@@ -147,6 +147,28 @@ describe('pdf-validator', () => {
     });
   });
 
+  it('should not falsely flag plain text mentioning /Encrypt as encrypted', () => {
+    const textMention = Buffer.from(
+      [
+        '%PDF-1.4',
+        '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj',
+        '2 0 obj\n<< /Type /Pages /Count 1 >>\nendobj',
+        '3 0 obj\n<< /Type /Page >>\nendobj',
+        '4 0 obj\n<< /Length 30 >>\nstream\nBT (/Encrypt topic notes) Tj ET\nendstream\nendobj',
+        '%%EOF',
+      ].join('\n'),
+      'latin1',
+    );
+
+    expect(isEncryptedPdf(textMention)).toBe(false);
+    expect(inspectPdfBuffer(textMention, DEFAULT_LIMITS)).toEqual({
+      valid: true,
+      pdfKind: PdfDocumentKind.DIGITAL,
+      requiresOcr: false,
+      pageCount: 1,
+    });
+  });
+
   it('should reject PDFs exceeding maxPages with PAGE_LIMIT_EXCEEDED', () => {
     const buffer = buildSyntheticDigitalPdf(12);
 

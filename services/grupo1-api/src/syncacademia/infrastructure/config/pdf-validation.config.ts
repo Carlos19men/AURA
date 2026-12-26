@@ -6,6 +6,7 @@ import {
   DEFAULT_MIN_SCHEDULE_PDF_PAGES,
   EnvBooleanLiteral,
   MAX_SCHEDULE_PDF_SIZE_MIB,
+  POSITIVE_INTEGER_PATTERN,
   SyncacademiaPdfEnv,
 } from '../../syncacademia.constants.js';
 
@@ -25,8 +26,12 @@ function parsePositiveInteger(
   if (!rawValue) {
     return fallback;
   }
-  const parsed = Number.parseInt(rawValue.trim(), 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
+  const trimmed = rawValue.trim();
+  if (!POSITIVE_INTEGER_PATTERN.test(trimmed)) {
+    return fallback;
+  }
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
     return fallback;
   }
   return parsed;

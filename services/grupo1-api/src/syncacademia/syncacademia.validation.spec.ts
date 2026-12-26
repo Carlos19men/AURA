@@ -7,9 +7,12 @@ import {
   PdfDocumentKind,
   PdfValidationRejectionReason,
 } from './domain/syncacademia.enums.js';
-import { LocalDocumentStorageAdapter } from './infrastructure/adapters/local-document-storage.adapter.js';
+import {
+  LocalDocumentStorageAdapter,
+} from './infrastructure/adapters/local-document-storage.adapter.js';
 import {
   ErrorCode,
+  PDF_VALIDATION_REJECTED_EVENT,
   SCANNED_PDF_OCR_WARNING,
   SyncacademiaPdfEnv,
   UNVERIFIED_SOURCE_WARNING,
@@ -18,6 +21,21 @@ import { SyncacademiaModule } from './syncacademia.module.js';
 
 interface StoredRecord {
   id: string;
+  ownerExternalId?: string | null;
+  documentId?: string | null;
+  periodId?: string | null;
+  purpose?: string | null;
+  declaredFormat?: string | null;
+  idempotencyKey?: string | null;
+  status?: 'QUEUED' | 'PROCESSING' | 'SUCCEEDED' | 'FAILED';
+  source?: {
+    id: string;
+    documentId: string | null;
+  };
+  owner?: {
+    id: string;
+    externalId: string;
+  };
   metadata?: unknown;
 }
 
@@ -36,7 +54,15 @@ function createPrismaMock() {
       })),
     },
     importOperation: {
-      findUnique: vi.fn(async () => null),
+      findUnique: vi.fn(async ({ where }: { where: { idempotencyKey?: string } }) => {
+        if (!where.idempotencyKey) {
+          return null;
+        }
+        return (
+          operations.find((op) => op.idempotencyKey === where.idempotencyKey) ??
+          null
+        );
+      }),
     },
     $transaction: vi.fn(
       async <T>(callback: (tx: Record<string, unknown>) => Promise<T>) => {
@@ -59,14 +85,41 @@ function createPrismaMock() {
             }),
           },
           importOperation: {
-            create: vi.fn(async ({ data }: { data: { metadata?: unknown } }) => {
-              const created = {
-                id: `00000000-0000-4000-8000-${String(seq++).padStart(12, '0')}`,
-                metadata: data.metadata,
-              };
-              operations.push(created);
-              return created;
-            }),
+            create: vi.fn(
+              async ({
+                data,
+              }: {
+                data: {
+                  purpose?: string | null;
+                  declaredFormat?: string | null;
+                  idempotencyKey?: string | null;
+                  periodId?: string | null;
+                  metadata?: unknown;
+                };
+              }) => {
+                const created: StoredRecord = {
+                  id: `00000000-0000-4000-8000-${String(seq++).padStart(12, '0')}`,
+                  ownerExternalId: 'fixture-student-001',
+                  documentId: 'doc-horario-escaneado-2026-01',
+                  periodId: data.periodId ?? null,
+                  purpose: data.purpose ?? null,
+                  declaredFormat: data.declaredFormat ?? null,
+                  idempotencyKey: data.idempotencyKey ?? null,
+                  status: 'QUEUED',
+                  source: {
+                    id: sources[sources.length - 1]?.id ?? 'source-1',
+                    documentId: 'doc-horario-escaneado-2026-01',
+                  },
+                  owner: {
+                    id: 'owner-1',
+                    externalId: 'fixture-student-001',
+                  },
+                  metadata: data.metadata,
+                };
+                operations.push(created);
+                return created;
+              },
+            ),
           },
         };
         return callback(tx);
@@ -159,7 +212,7 @@ describe('SyncAcademia PDF & Period Validation (SA-05)', () => {
     });
   });
 
-  it('should reject a scanned PDF without persisting when SYNCACADEMIA_ALLOW_SCANNED_PDF is false', async () => {
+  it('should reject a scanned PDF when OCR ingestion is disabled', async () => {
     process.env[SyncacademiaPdfEnv.ALLOW_SCANNED_PDF] = 'false';
 
     const response = await request(app.getHttpServer())
@@ -240,7 +293,7 @@ describe('SyncAcademia PDF & Period Validation (SA-05)', () => {
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
     expect(warnSpy).toHaveBeenCalledWith(
       JSON.stringify({
-        event: 'pdf_validation_rejected',
+        event: PDF_VALIDATION_REJECTED_EVENT,
         requestId: 'req-sa05-fake-mime',
         status: 415,
         code: ErrorCode.UNSUPPORTED_FORMAT,
@@ -340,5 +393,202 @@ describe('SyncAcademia PDF & Period Validation (SA-05)', () => {
       code: ErrorCode.ACCESS_DENIED,
     });
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('should reject mismatched extension and fileName with 415', async () => {
+    storageAdapter.registerDocument({
+      documentId: 'doc-horario-ext-invalida',
+      ownerExternalId: 'fixture-student-001',
+      allowedPurposes: ['academic_schedule_import'],
+      periodId: '2026-1',
+      mimeType: 'application/pdf',
+      extension: '.pdf',
+      fileName: 'captura-horario.png',
+      sizeBytes: 4096,
+      checksumSha256: 'synthetic-sha256-ext-invalid',
+      pageCount: 1,
+      storageMode: 'local_double',
+      uploadedAt: '2026-12-12T10:00:00.000Z',
+    });
+
+    const response = await request(app.getHttpServer())
+      .post('/api/v1/syncacademia/importaciones/horario')
+      .set('Authorization', 'Bearer local-student-001')
+      .send({
+        documentId: 'doc-horario-ext-invalida',
+        periodId: '2026-1',
+        purpose: 'academic_schedule_import',
+        declaredFormat: 'application/pdf',
+      })
+      .expect(415);
+
+    expect(response.body).toMatchObject({
+      status: 415,
+      code: ErrorCode.UNSUPPORTED_FORMAT,
+    });
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('should reject documents missing required metadata with 422', async () => {
+    storageAdapter.registerDocument({
+      documentId: 'doc-horario-sin-checksum',
+      ownerExternalId: 'fixture-student-001',
+      allowedPurposes: ['academic_schedule_import'],
+      periodId: '2026-1',
+      mimeType: 'application/pdf',
+      extension: '.pdf',
+      fileName: 'horario-valido.pdf',
+      sizeBytes: 4096,
+      checksumSha256: '   ',
+      pageCount: 1,
+      storageMode: 'local_double',
+      uploadedAt: '2026-12-12T10:00:00.000Z',
+    });
+
+    const response = await request(app.getHttpServer())
+      .post('/api/v1/syncacademia/importaciones/horario')
+      .set('Authorization', 'Bearer local-student-001')
+      .send({
+        documentId: 'doc-horario-sin-checksum',
+        periodId: '2026-1',
+        purpose: 'academic_schedule_import',
+        declaredFormat: 'application/pdf',
+      })
+      .expect(422);
+
+    expect(response.body).toMatchObject({
+      status: 422,
+      code: ErrorCode.INVALID_OR_INSUFFICIENT_INPUT,
+    });
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('should enforce env size limit on actual buffer even when descriptor size is smaller', async () => {
+    process.env[SyncacademiaPdfEnv.MAX_SIZE_MIB] = '1';
+    const oversizedBuffer = Buffer.alloc(1024 * 1024 + 64, 0x20);
+    oversizedBuffer.write('%PDF-1.4\n', 0, 'latin1');
+
+    storageAdapter.registerDocument(
+      {
+        documentId: 'doc-horario-buffer-excedido',
+        ownerExternalId: 'fixture-student-001',
+        allowedPurposes: ['academic_schedule_import'],
+        periodId: '2026-1',
+        mimeType: 'application/pdf',
+        extension: '.pdf',
+        fileName: 'horario-engañoso.pdf',
+        sizeBytes: 1024,
+        checksumSha256: 'synthetic-sha256-buffer-big',
+        pageCount: 1,
+        storageMode: 'local_double',
+        uploadedAt: '2026-12-12T10:00:00.000Z',
+      },
+      oversizedBuffer,
+    );
+
+    const response = await request(app.getHttpServer())
+      .post('/api/v1/syncacademia/importaciones/horario')
+      .set('Authorization', 'Bearer local-student-001')
+      .send({
+        documentId: 'doc-horario-buffer-excedido',
+        periodId: '2026-1',
+        purpose: 'academic_schedule_import',
+        declaredFormat: 'application/pdf',
+      })
+      .expect(413);
+
+    expect(response.body).toMatchObject({
+      status: 413,
+      code: ErrorCode.FILE_TOO_LARGE,
+    });
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('should reject empty declared size and enforce fallback page count without content', async () => {
+    process.env[SyncacademiaPdfEnv.MAX_PAGES] = '3';
+    storageAdapter.registerDocument({
+      documentId: 'doc-horario-tamano-cero',
+      ownerExternalId: 'fixture-student-001',
+      allowedPurposes: ['academic_schedule_import'],
+      periodId: '2026-1',
+      mimeType: 'application/pdf',
+      extension: '.pdf',
+      fileName: 'horario-vacio.pdf',
+      sizeBytes: 0,
+      checksumSha256: 'synthetic-sha256-empty-size',
+      pageCount: 1,
+      storageMode: 'local_double',
+      uploadedAt: '2026-12-12T10:00:00.000Z',
+    });
+
+    await request(app.getHttpServer())
+      .post('/api/v1/syncacademia/importaciones/horario')
+      .set('Authorization', 'Bearer local-student-001')
+      .send({
+        documentId: 'doc-horario-tamano-cero',
+        periodId: '2026-1',
+        purpose: 'academic_schedule_import',
+        declaredFormat: 'application/pdf',
+      })
+      .expect(422);
+
+    storageAdapter.registerDocument({
+      documentId: 'doc-horario-sin-binario-excedido',
+      ownerExternalId: 'fixture-student-001',
+      allowedPurposes: ['academic_schedule_import'],
+      periodId: '2026-1',
+      mimeType: 'application/pdf',
+      extension: '.pdf',
+      fileName: 'horario-sin-binario.pdf',
+      sizeBytes: 4096,
+      checksumSha256: 'synthetic-sha256-fallback-pages',
+      pageCount: 5,
+      storageMode: 'local_double',
+      uploadedAt: '2026-12-12T10:00:00.000Z',
+    });
+
+    await request(app.getHttpServer())
+      .post('/api/v1/syncacademia/importaciones/horario')
+      .set('Authorization', 'Bearer local-student-001')
+      .send({
+        documentId: 'doc-horario-sin-binario-excedido',
+        periodId: '2026-1',
+        purpose: 'academic_schedule_import',
+        declaredFormat: 'application/pdf',
+      })
+      .expect(422);
+
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('should retain OCR warning when replaying an idempotent scanned PDF request', async () => {
+    const first = await request(app.getHttpServer())
+      .post('/api/v1/syncacademia/importaciones/horario')
+      .set('Authorization', 'Bearer local-student-001')
+      .set('Idempotency-Key', 'idem-sa05-scanned-001')
+      .send({
+        documentId: 'doc-horario-escaneado-2026-01',
+        periodId: '2026-1',
+        purpose: 'academic_schedule_import',
+        declaredFormat: 'application/pdf',
+      })
+      .expect(202);
+
+    const replay = await request(app.getHttpServer())
+      .post('/api/v1/syncacademia/importaciones/horario')
+      .set('Authorization', 'Bearer local-student-001')
+      .set('Idempotency-Key', 'idem-sa05-scanned-001')
+      .send({
+        documentId: 'doc-horario-escaneado-2026-01',
+        periodId: '2026-1',
+        purpose: 'academic_schedule_import',
+        declaredFormat: 'application/pdf',
+      })
+      .expect(202);
+
+    expect(replay.body.data.operationId).toBe(first.body.data.operationId);
+    expect(replay.body.meta.warnings).toContain(SCANNED_PDF_OCR_WARNING);
+    expect(replay.body.meta.warnings).toContain(UNVERIFIED_SOURCE_WARNING);
+    expect(prismaMock._state.operations).toHaveLength(1);
   });
 });

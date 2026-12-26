@@ -1,7 +1,4 @@
-import {
-  BYTES_PER_MIB,
-  MimeType,
-} from '../common/constants/http.constants.js';
+import { MimeType } from '../common/constants/http.constants.js';
 import {
   ScheduleImportPurpose,
   ScheduleOperationResponseStatus,
@@ -61,10 +58,6 @@ export const MAX_PURPOSE_LENGTH = 64;
 /** Default maximum allowed schedule PDF file size in mebibytes. */
 export const MAX_SCHEDULE_PDF_SIZE_MIB = 20;
 
-/** Default maximum allowed schedule PDF file size in bytes (20 MiB). */
-export const MAX_SCHEDULE_PDF_SIZE_BYTES =
-  MAX_SCHEDULE_PDF_SIZE_MIB * BYTES_PER_MIB;
-
 /** Default minimum allowed number of pages in a schedule PDF. */
 export const DEFAULT_MIN_SCHEDULE_PDF_PAGES = 1;
 
@@ -82,13 +75,22 @@ export const SyncacademiaPdfEnv = {
   ALLOW_SCANNED_PDF: 'SYNCACADEMIA_ALLOW_SCANNED_PDF',
 } as const;
 
+/** Regular expression matching strict unsigned base-10 integer env values. */
+export const POSITIVE_INTEGER_PATTERN = /^\d+$/;
+
+/** Byte encoding used to scan PDF structural markers without text decoding. */
+export const PDF_BUFFER_ENCODING: BufferEncoding = 'latin1';
+
+/** Structured log event emitted when a PDF candidate is rejected. */
+export const PDF_VALIDATION_REJECTED_EVENT = 'pdf_validation_rejected';
+
 /** Structural tokens used for non-extracting PDF validation and classification. */
 export const PdfStructureToken = {
   HEADER_PREFIX: '%PDF-',
   EOF_MARKER: '%%EOF',
   OBJ_MARKER: ' obj',
   ENDOBJ_MARKER: 'endobj',
-  ENCRYPT_KEY: '/Encrypt',
+  ENCRYPT_KEY_PATTERN: /\/Encrypt\s+(?:\d+\s+\d+\s+R|<<)/,
   PAGE_TYPE_PATTERN: /\/Type\s*\/Page\b(?!s)/g,
   IMAGE_SUBTYPE_PATTERN: /\/Subtype\s*\/Image\b/,
   TEXT_OPERATOR_PATTERN: /\bBT\b[\s\S]{0,2048}?\bET\b/,
