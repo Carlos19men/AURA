@@ -12,7 +12,11 @@ const CHAR_CODE_SPACE = 32;
 const CHAR_CODE_DEL = 127;
 const CHAR_CODE_REPLACEMENT = 0xfffd;
 
+const PAGE_CONTENTS_ARRAY_PATTERN = /\/Contents\s*\[([^\]]+)\]/;
 const PAGE_CONTENTS_REF_PATTERN = /\/Contents\s+(\d+)\s+\d+\s+R/;
+const OBJECT_REF_PATTERN = /(\d+)\s+\d+\s+R/g;
+const COMBINED_TEXT_OPERATOR_PATTERN =
+  /\(((?:\\.|[^\\()])*)\)\s*Tj\b|\[((?:\\.|[^[\]])*)\]\s*TJ\b/g;
 
 interface PdfObjectEntry {
   id: number;
@@ -81,32 +85,27 @@ function parsePdfObjects(content: string): Map<number, PdfObjectEntry> {
 
 function extractTextFromTextBlock(block: string): string[] {
   const lines: string[] = [];
-  const tjPattern = new RegExp(DigitalPdfPattern.TJ_LITERAL.source, 'g');
-  let tjMatch: RegExpExecArray | null = tjPattern.exec(block);
+  const pattern = new RegExp(COMBINED_TEXT_OPERATOR_PATTERN.source, 'g');
+  let match: RegExpExecArray | null = pattern.exec(block);
 
-  while (tjMatch !== null) {
-    lines.push(unescapePdfString(tjMatch[1] ?? ''));
-    tjMatch = tjPattern.exec(block);
-  }
+  while (match !== null) {
+    if (match[1] !== undefined) {
+      lines.push(unescapePdfString(match[1]));
+    } else if (match[2] !== undefined) {
+      const partPattern = new RegExp(DigitalPdfPattern.PAREN_STRING.source, 'g');
+      const parts: string[] = [];
+      let partMatch: RegExpExecArray | null = partPattern.exec(match[2]);
 
-  const tjArrayPattern = new RegExp(DigitalPdfPattern.TJ_ARRAY.source, 'g');
-  let arrayMatch: RegExpExecArray | null = tjArrayPattern.exec(block);
+      while (partMatch !== null) {
+        parts.push(unescapePdfString(partMatch[1] ?? ''));
+        partMatch = partPattern.exec(match[2]);
+      }
 
-  while (arrayMatch !== null) {
-    const inner = arrayMatch[1] ?? '';
-    const partPattern = new RegExp(DigitalPdfPattern.PAREN_STRING.source, 'g');
-    const parts: string[] = [];
-    let partMatch: RegExpExecArray | null = partPattern.exec(inner);
-
-    while (partMatch !== null) {
-      parts.push(unescapePdfString(partMatch[1] ?? ''));
-      partMatch = partPattern.exec(inner);
+      if (parts.length > 0) {
+        lines.push(parts.join(''));
+      }
     }
-
-    if (parts.length > 0) {
-      lines.push(parts.join(''));
-    }
-    arrayMatch = tjArrayPattern.exec(block);
+    match = pattern.exec(block);
   }
 
   return lines;
@@ -151,6 +150,31 @@ function extractLinesFromStreamBody(
   return result;
 }
 
+function resolvePageContentObjectIds(pageBody: string): number[] {
+  const arrayMatch = PAGE_CONTENTS_ARRAY_PATTERN.exec(pageBody);
+  if (arrayMatch) {
+    const refIds: number[] = [];
+    const refPattern = new RegExp(OBJECT_REF_PATTERN.source, 'g');
+    let refMatch: RegExpExecArray | null = refPattern.exec(arrayMatch[1] ?? '');
+
+    while (refMatch !== null) {
+      const id = Number.parseInt(refMatch[1] ?? '', 10);
+      if (Number.isSafeInteger(id)) {
+        refIds.push(id);
+      }
+      refMatch = refPattern.exec(arrayMatch[1] ?? '');
+    }
+    return refIds;
+  }
+
+  const singleMatch = PAGE_CONTENTS_REF_PATTERN.exec(pageBody);
+  if (!singleMatch) {
+    return [];
+  }
+  const singleId = Number.parseInt(singleMatch[1] ?? '', 10);
+  return Number.isSafeInteger(singleId) ? [singleId] : [];
+}
+
 /**
  * Extracts uncompressed text lines from a digital PDF buffer while preserving
  * page, line number, byte offset, and length locators for every line.
@@ -170,14 +194,15 @@ export function extractDigitalPdfLines(buffer: Buffer): DigitalPdfTextLine[] {
   let pageIndex = 1;
 
   for (const pageEntry of pageObjects) {
-    const contentsMatch = PAGE_CONTENTS_REF_PATTERN.exec(pageEntry.body);
-    const contentObjId = contentsMatch
-      ? Number.parseInt(contentsMatch[1] ?? '', 10)
-      : null;
-    const contentEntry =
-      contentObjId !== null ? objects.get(contentObjId) : undefined;
+    const contentIds = resolvePageContentObjectIds(pageEntry.body);
+    let hasPageContent = false;
 
-    if (contentEntry) {
+    for (const contentObjId of contentIds) {
+      const contentEntry = objects.get(contentObjId);
+      if (!contentEntry) {
+        continue;
+      }
+      hasPageContent = true;
       lines.push(
         ...extractLinesFromStreamBody(
           contentEntry.body,
@@ -185,6 +210,9 @@ export function extractDigitalPdfLines(buffer: Buffer): DigitalPdfTextLine[] {
           contentEntry.offset,
         ),
       );
+    }
+
+    if (hasPageContent) {
       pageIndex += 1;
     }
   }

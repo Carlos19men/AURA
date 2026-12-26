@@ -210,6 +210,80 @@ function createEmptyDraft(
   };
 }
 
+function applyDayEntry(
+  draft: ExtractedClassDraft,
+  entry: { value: string; locator: FieldLocator },
+  issues: ExtractionIssue[],
+): void {
+  const weekday = parseIsoWeekday(entry.value);
+  if (weekday !== null) {
+    draft.dayOfWeekIso = buildExtractedField(weekday, entry.locator);
+    return;
+  }
+  draft.dayOfWeekIso = buildAmbiguousField(entry.locator);
+  issues.push({
+    code: ExtractionIssueCode.UNKNOWN_WEEKDAY,
+    severity: ExtractionIssueSeverity.WARNING,
+    message: ExtractionIssueMessage.UNKNOWN_WEEKDAY,
+    locator: entry.locator,
+  });
+}
+
+function applyTimeEntry(
+  draft: ExtractedClassDraft,
+  entry: { value: string; locator: FieldLocator },
+  issues: ExtractionIssue[],
+): void {
+  const range = parseCaracasTimeRange(entry.value);
+  if (!range) {
+    draft.startTime = buildAmbiguousField(entry.locator);
+    draft.endTime = buildAmbiguousField(entry.locator);
+    issues.push({
+      code: ExtractionIssueCode.INVALID_TIME_RANGE,
+      severity: ExtractionIssueSeverity.WARNING,
+      message: ExtractionIssueMessage.INVALID_TIME_RANGE,
+      locator: entry.locator,
+    });
+    return;
+  }
+
+  draft.startTime = buildExtractedField(range.startTime, entry.locator);
+  draft.endTime = buildExtractedField(range.endTime, entry.locator);
+  draft.crossesMidnight = range.crossesMidnight;
+  if (range.crossesMidnight) {
+    issues.push({
+      code: ExtractionIssueCode.CROSSES_MIDNIGHT,
+      severity: ExtractionIssueSeverity.WARNING,
+      message: ExtractionIssueMessage.CROSSES_MIDNIGHT,
+      locator: entry.locator,
+    });
+  }
+}
+
+function applyFieldEntry(
+  draft: ExtractedClassDraft,
+  entry: { label: string; value: string; locator: FieldLocator },
+  issues: ExtractionIssue[],
+): void {
+  if (matchesLabel(entry.label, ScheduleFieldLabel.SUBJECT)) {
+    draft.subject = buildExtractedField(entry.value, entry.locator);
+  } else if (matchesLabel(entry.label, ScheduleFieldLabel.COURSE)) {
+    draft.course = buildExtractedField(entry.value, entry.locator);
+  } else if (matchesLabel(entry.label, ScheduleFieldLabel.SECTION)) {
+    draft.section = buildExtractedField(entry.value, entry.locator);
+  } else if (matchesLabel(entry.label, ScheduleFieldLabel.PERIOD)) {
+    draft.period = buildExtractedField(entry.value, entry.locator);
+  } else if (matchesLabel(entry.label, ScheduleFieldLabel.CLASSROOM)) {
+    draft.classroom = buildExtractedField(entry.value, entry.locator);
+  } else if (matchesLabel(entry.label, ScheduleFieldLabel.INSTRUCTOR)) {
+    draft.instructor = buildExtractedField(entry.value, entry.locator);
+  } else if (matchesLabel(entry.label, ScheduleFieldLabel.DAY)) {
+    applyDayEntry(draft, entry, issues);
+  } else if (matchesLabel(entry.label, ScheduleFieldLabel.TIME)) {
+    applyTimeEntry(draft, entry, issues);
+  }
+}
+
 /**
  * Parses a single structured schedule line into a draft entry plus any
  * extraction issues without fabricating missing fields.
@@ -243,58 +317,8 @@ export function parseScheduleLineToDraft(
   }
 
   const draft = createEmptyDraft(context.fallbackPeriod);
-
   for (const entry of entries) {
-    if (matchesLabel(entry.label, ScheduleFieldLabel.SUBJECT)) {
-      draft.subject = buildExtractedField(entry.value, entry.locator);
-    } else if (matchesLabel(entry.label, ScheduleFieldLabel.COURSE)) {
-      draft.course = buildExtractedField(entry.value, entry.locator);
-    } else if (matchesLabel(entry.label, ScheduleFieldLabel.SECTION)) {
-      draft.section = buildExtractedField(entry.value, entry.locator);
-    } else if (matchesLabel(entry.label, ScheduleFieldLabel.PERIOD)) {
-      draft.period = buildExtractedField(entry.value, entry.locator);
-    } else if (matchesLabel(entry.label, ScheduleFieldLabel.CLASSROOM)) {
-      draft.classroom = buildExtractedField(entry.value, entry.locator);
-    } else if (matchesLabel(entry.label, ScheduleFieldLabel.INSTRUCTOR)) {
-      draft.instructor = buildExtractedField(entry.value, entry.locator);
-    } else if (matchesLabel(entry.label, ScheduleFieldLabel.DAY)) {
-      const weekday = parseIsoWeekday(entry.value);
-      if (weekday !== null) {
-        draft.dayOfWeekIso = buildExtractedField(weekday, entry.locator);
-      } else {
-        draft.dayOfWeekIso = buildAmbiguousField(entry.locator);
-        issues.push({
-          code: ExtractionIssueCode.UNKNOWN_WEEKDAY,
-          severity: ExtractionIssueSeverity.WARNING,
-          message: ExtractionIssueMessage.UNKNOWN_WEEKDAY,
-          locator: entry.locator,
-        });
-      }
-    } else if (matchesLabel(entry.label, ScheduleFieldLabel.TIME)) {
-      const range = parseCaracasTimeRange(entry.value);
-      if (range) {
-        draft.startTime = buildExtractedField(range.startTime, entry.locator);
-        draft.endTime = buildExtractedField(range.endTime, entry.locator);
-        draft.crossesMidnight = range.crossesMidnight;
-        if (range.crossesMidnight) {
-          issues.push({
-            code: ExtractionIssueCode.CROSSES_MIDNIGHT,
-            severity: ExtractionIssueSeverity.WARNING,
-            message: ExtractionIssueMessage.CROSSES_MIDNIGHT,
-            locator: entry.locator,
-          });
-        }
-      } else {
-        draft.startTime = buildAmbiguousField(entry.locator);
-        draft.endTime = buildAmbiguousField(entry.locator);
-        issues.push({
-          code: ExtractionIssueCode.INVALID_TIME_RANGE,
-          severity: ExtractionIssueSeverity.WARNING,
-          message: ExtractionIssueMessage.INVALID_TIME_RANGE,
-          locator: entry.locator,
-        });
-      }
-    }
+    applyFieldEntry(draft, entry, issues);
   }
 
   const hasCoreIdentity =

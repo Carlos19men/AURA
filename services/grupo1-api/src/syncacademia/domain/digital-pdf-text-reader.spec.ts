@@ -72,4 +72,26 @@ describe('digital-pdf-text-reader', () => {
     expect(extractDigitalPdfLines(Buffer.alloc(0))).toEqual([]);
     expect(extractDigitalPdfLines(imageOnly)).toEqual([]);
   });
+
+  it('should preserve interleaved TJ and Tj order across Contents array', () => {
+    const buffer = Buffer.from(
+      [
+        '%PDF-1.4',
+        '1 0 obj\n<< /Type /Page /Contents [2 0 R 3 0 R] >>\nendobj',
+        '2 0 obj\nstream\nBT [(First)] TJ (Second) Tj [(Third)] TJ ET\nendstream\nendobj',
+        '3 0 obj\nstream\nBT (Fourth) Tj ET\nendstream\nendobj',
+        '%%EOF',
+      ].join('\n'),
+      'latin1',
+    );
+
+    const lines = extractDigitalPdfLines(buffer);
+
+    expect(lines.map((line) => line.text)).toEqual([
+      'First',
+      'Second',
+      'Third',
+      'Fourth',
+    ]);
+  });
 });

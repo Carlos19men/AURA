@@ -220,7 +220,6 @@ export const DigitalPdfPattern = {
   TJ_LITERAL: /\(((?:\\.|[^\\()])*)\)\s*Tj\b/g,
   TJ_ARRAY: /\[((?:\\.|[^[\]])*)\]\s*TJ\b/g,
   PAREN_STRING: /\(((?:\\.|[^\\()])*)\)/g,
-  STREAM_BLOCK: /\bstream\r?\n([\s\S]*?)\r?\nendstream/g,
   PAGE_OBJECT: /\/Type\s*\/Page\b(?!s)/,
   PERIOD_HEADER: /\b(?:PERIODO|PERIOD)\s*[:=-]?\s*([0-9]{4}-[1-4A-Z0-9]+)\b/i,
   TIME_RANGE: /\b(\d{1,2}):(\d{2})\s*(?:-|–|a|to)\s*(\d{1,2}):(\d{2})\b/i,
