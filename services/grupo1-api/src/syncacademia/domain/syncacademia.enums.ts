@@ -32,14 +32,36 @@ export const ScheduleImportPurpose = {
 export type ScheduleImportPurpose =
   (typeof ScheduleImportPurpose)[keyof typeof ScheduleImportPurpose];
 
-/** Public operation statuses exposed by the accepted schedule import response. */
+/** Public operation statuses exposed by SyncAcademia import endpoints. */
 export const ScheduleOperationResponseStatus = {
   QUEUED: 'queued',
   PROCESSING: 'processing',
+  NEEDS_INPUT: 'needs_input',
+  SUCCEEDED: 'succeeded',
+  FAILED: 'failed',
 } as const;
 
 export type ScheduleOperationResponseStatus =
   (typeof ScheduleOperationResponseStatus)[keyof typeof ScheduleOperationResponseStatus];
+
+/** Logical ingestion channels handled by the async SyncAcademia runner. */
+export const ImportJobChannel = {
+  PDF_SCHEDULE: 'pdf_schedule',
+  CANVAS_SYNC: 'canvas_sync',
+} as const;
+
+export type ImportJobChannel =
+  (typeof ImportJobChannel)[keyof typeof ImportJobChannel];
+
+/** Terminal outcomes produced by an asynchronous import job executor. */
+export const ImportExecutionOutcome = {
+  SUCCEEDED: 'succeeded',
+  NEEDS_INPUT: 'needs_input',
+  FAILED: 'failed',
+} as const;
+
+export type ImportExecutionOutcome =
+  (typeof ImportExecutionOutcome)[keyof typeof ImportExecutionOutcome];
 
 /** Detected PDF content kind without performing text extraction. */
 export const PdfDocumentKind = {

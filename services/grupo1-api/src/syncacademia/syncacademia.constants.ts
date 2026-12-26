@@ -20,6 +20,7 @@ export const SYNCACADEMIA_BASE_PATH = 'api/v1/syncacademia';
 export const SyncacademiaRoute = {
   SCHEDULE_IMPORTS: 'importaciones/horario',
   OPERATIONS: 'operaciones',
+  OPERATION_BY_ID: 'operaciones/:operationId',
 } as const;
 
 /** Base relative path used to build operation status polling URLs. */
@@ -122,6 +123,60 @@ export const SCHEDULE_OPERATION_RESPONSE_STATUSES = [
   ScheduleOperationResponseStatus.PROCESSING,
 ] as const;
 
+/** All public statuses returned when polling an import operation. */
+export const IMPORT_OPERATION_PUBLIC_STATUSES = [
+  ScheduleOperationResponseStatus.QUEUED,
+  ScheduleOperationResponseStatus.PROCESSING,
+  ScheduleOperationResponseStatus.NEEDS_INPUT,
+  ScheduleOperationResponseStatus.SUCCEEDED,
+  ScheduleOperationResponseStatus.FAILED,
+] as const;
+
+/** Milestone percentages persisted as an import operation advances. */
+export const ImportProgress = {
+  QUEUED: 0,
+  PROCESSING: 50,
+  COMPLETED: 100,
+} as const;
+
+/** Structured log events emitted during asynchronous import processing. */
+export const ImportJobLogEvent = {
+  SCHEDULED: 'import_job_scheduled',
+  STARTED: 'import_job_started',
+  COMPLETED: 'import_job_completed',
+  FAILED: 'import_job_failed',
+} as const;
+
+/** Default warning emitted when an async executor double simulates work. */
+export const LOCAL_EXECUTOR_DOUBLE_WARNING =
+  'EXECUTOR_DOUBLE_ACTIVE: Deferred import executed via controlled local ' +
+  'double; real extraction and Canvas transport are not connected yet.';
+
+/** Default warning emitted when an import requires human disambiguation. */
+export const IMPORT_NEEDS_INPUT_WARNING =
+  'NEEDS_INPUT: Ambiguous or incomplete academic data detected; no changes ' +
+  'were confirmed.';
+
+/** Default error code recorded when an async executor fails unexpectedly. */
+export const IMPORT_EXECUTION_ERROR_CODE = 'IMPORT_PROCESSING_FAILED';
+
+/** Default static error detail when an async executor throws unexpectedly. */
+export const IMPORT_EXECUTION_ERROR_DETAIL =
+  'Asynchronous import processing failed before confirming academic data.';
+
+/** Default detail when ambiguous input prevents automatic confirmation. */
+export const IMPORT_AMBIGUOUS_INPUT_DETAIL =
+  'Imported content requires manual review before confirming academic data.';
+
+/** Prefix used when generating synthetic result reference IDs in doubles. */
+export const SYNTHETIC_RESULT_REF_PREFIX = 'res-academia-';
+
+/** Resource kind reported in synthetic schedule result references. */
+export const IMPORT_RESULT_KIND_SCHEDULE = 'academic_schedule';
+
+/** Resource kind reported in synthetic Canvas sync result references. */
+export const IMPORT_RESULT_KIND_CANVAS = 'canvas_sync';
+
 /** Default file extension recorded for PDF schedule sources. */
 export const PDF_FILE_EXTENSION = '.pdf';
 
@@ -210,6 +265,10 @@ export const SyncacademiaErrorDetail = {
   DOCUMENT_NOT_FOUND: 'The referenced document does not exist.',
   DOCUMENT_OWNERSHIP_DENIED:
     'The document does not belong to the authenticated actor.',
+  OPERATION_NOT_FOUND: 'The requested import operation does not exist.',
+  OPERATION_OWNERSHIP_DENIED:
+    'The import operation does not belong to the authenticated actor.',
+  INVALID_OPERATION_ID: 'operationId must be a valid RFC 4122 UUID.',
   DOCUMENT_PURPOSE_DENIED:
     'The document reference is not authorized for this purpose.',
   SCHEDULE_PDF_TOO_LARGE:
@@ -284,6 +343,7 @@ export const SYNCACADEMIA_SWAGGER_TAG = 'SyncAcademia';
 /** Stable OpenAPI operationIds published in the SyncAcademia contract. */
 export const SyncacademiaOperationId = {
   IMPORT_SCHEDULE: 'syncacademia_importar_horario',
+  GET_OPERATION_STATUS: 'syncacademia_obtener_operacion',
 } as const;
 
 /** English OpenAPI summaries and descriptions for SyncAcademia endpoints. */
@@ -344,9 +404,32 @@ export const SyncacademiaSwaggerText = {
   OPERATION_ID_DESCRIPTION:
     'Unique identifier of the registered asynchronous import operation.',
   OPERATION_STATUS_DESCRIPTION:
-    'Initial processing state of the registered operation.',
+    'Current processing state of the import operation.',
   STATUS_URL_DESCRIPTION:
     'Relative path used to poll the status of the operation.',
+  GET_OPERATION_SUMMARY:
+    'Retrieve the persisted status and metadata of an import operation.',
+  GET_OPERATION_DESCRIPTION:
+    'Returns the recoverable state of a queued, processing, needs_input, ' +
+    'succeeded, or failed import operation owned by the authenticated actor. ' +
+    'Only succeeded operations set confirmed to true and populate resultRefs.',
+  OPERATION_ID_PARAM_DESCRIPTION:
+    'UUID identifier returned in the 202 Accepted response.',
+  GET_OPERATION_OK_DESCRIPTION:
+    'Persisted operation state, progress, correlation, source metadata, ' +
+    'warnings, and terminal resultRefs when succeeded.',
+  OPERATION_PROGRESS_DESCRIPTION:
+    'Coarse processing progress percentage from 0 to 100.',
+  OPERATION_CONFIRMED_DESCRIPTION:
+    'True only when processing succeeded and academic data was confirmed.',
+  OPERATION_RESULT_REFS_DESCRIPTION:
+    'References to confirmed academic outputs; empty on non-succeeded states.',
+  OPERATION_CHANNEL_DESCRIPTION:
+    'Ingestion channel processed by the async runner (PDF or Canvas sync).',
+  OPERATION_CORRELATION_DESCRIPTION:
+    'Correlation identifier preserved from request reception to completion.',
+  OPERATION_SOURCE_VERSION_DESCRIPTION:
+    'Version number of the source record linked to this operation.',
 } as const;
 
 /** Reusable OpenAPI example values for SyncAcademia DTO properties. */
