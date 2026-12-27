@@ -1,13 +1,13 @@
 import { deflateRawSync, deflateSync } from 'node:zlib';
-import type { ImportMaterialDto } from '../dto/import-material.dto.js';
+import type { ImportMaterialDto } from '../presentation/dto/import-material.dto.js';
 import {
   DEFAULT_MAX_FILE_SIZE_BYTES,
   DEFAULT_MIN_FILE_SIZE_BYTES,
   PDF_MEDIA_TYPE,
   XLSX_MEDIA_TYPE,
-} from '../import-validation.js';
-import type { PdfDocumentReader } from '../pdf-extraction.types.js';
-import type { XlsxDocumentReader } from '../xlsx-extraction.types.js';
+} from '../domain/import-validation.js';
+import type { PdfDocumentReader } from '../domain/pdf-extraction.types.js';
+import type { XlsxDocumentReader } from '../domain/xlsx-extraction.types.js';
 
 export const SN19_OWNER_A = {
   externalId: 'sn19-student-a',

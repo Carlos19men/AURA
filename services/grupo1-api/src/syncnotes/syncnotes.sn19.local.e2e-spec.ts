@@ -24,9 +24,9 @@ import {
   SyncnotesChatHttpResponse,
   SyncnotesChatHttpTransport,
 } from './chat-contract.types.js';
-import { SyncnotesImportWorker } from './import-worker.service.js';
-import { SYNCNOTES_PDF_DOCUMENT_READER } from './pdf-extraction.types.js';
-import { PrismaService } from './prisma.service.js';
+import { SyncnotesImportWorker } from './infrastructure/import-worker.service.js';
+import { SYNCNOTES_PDF_DOCUMENT_READER } from './domain/pdf-extraction.types.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
 import {
   SN19_OWNER_A,
   SN19_OWNER_B,
@@ -38,7 +38,7 @@ import {
   createSn19DocumentReaders,
   type Sn19FixturesBundle,
 } from './testing/sn19-fixtures.js';
-import { SYNCNOTES_XLSX_DOCUMENT_READER } from './xlsx-extraction.types.js';
+import { SYNCNOTES_XLSX_DOCUMENT_READER } from './domain/xlsx-extraction.types.js';
 
 interface OwnerRow {
   id: string;

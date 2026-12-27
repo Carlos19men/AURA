@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import type { ConsultationResponseDto } from './dto/consultation.dto.js';
-import type { ImportMaterialAcceptedDto } from './dto/import-material.dto.js';
-import type { ListMaterialsResponseDto } from './dto/list-materials.dto.js';
-import type { OperationStatusDto } from './dto/operation-status.dto.js';
+import type { ConsultationResponseDto } from './presentation/dto/consultation.dto.js';
+import type { ImportMaterialAcceptedDto } from './presentation/dto/import-material.dto.js';
+import type { ListMaterialsResponseDto } from './presentation/dto/list-materials.dto.js';
+import type { OperationStatusDto } from './presentation/dto/operation-status.dto.js';
 import {
   assertApprovedChatOperation,
   getApprovedChatToolCatalog,

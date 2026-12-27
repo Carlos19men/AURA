@@ -15,11 +15,11 @@ import {
 } from '@prisma/client';
 import request from 'supertest';
 import { vi } from 'vitest';
-import { MAX_CONSULTATION_QUESTION_LENGTH } from './dto/consultation.dto.js';
-import { SyncnotesImportWorker } from './import-worker.service.js';
-import { SYNCNOTES_ACTOR_IDENTITY_RESOLVER } from './material-access.types.js';
-import type { SyncnotesActorIdentityResolver } from './material-access.types.js';
-import { PrismaService } from './prisma.service.js';
+import { MAX_CONSULTATION_QUESTION_LENGTH } from './presentation/dto/consultation.dto.js';
+import { SyncnotesImportWorker } from './infrastructure/import-worker.service.js';
+import { SYNCNOTES_ACTOR_IDENTITY_RESOLVER } from './domain/material-access.types.js';
+import type { SyncnotesActorIdentityResolver } from './domain/material-access.types.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
 import { SyncnotesModule } from './syncnotes.module.js';
 
 interface StoredOwner {
@@ -469,7 +469,7 @@ function createInMemoryConsultationStore() {
 }
 
 describe('SyncNotes POST /api/v1/syncnotes/consultas (SN-13)', () => {
-  it('answers supported questions with traceable citations, blocks unauthorized fragments, validates inputs, and distinguishes technical errors', async () => {
+  it('should answer supported questions with citations, block unauthorized fragments, validate inputs, and distinguish technical errors when querying POST /consultas', async () => {
     const store = createInMemoryConsultationStore();
     const ownerA = store.seedOwner('student-a', 'Ana Propietaria');
     const viewerB = store.seedOwner('student-b', 'Beto Lector');
@@ -739,7 +739,7 @@ describe('SyncNotes POST /api/v1/syncnotes/consultas (SN-13)', () => {
     }
   });
 
-  it('supports an injected SYNCNOTES_ACTOR_IDENTITY_RESOLVER boundary', async () => {
+  it('should resolve actor identity and answer consultation when SYNCNOTES_ACTOR_IDENTITY_RESOLVER is overridden', async () => {
     const store = createInMemoryConsultationStore();
     const owner = store.seedOwner('resolved-student-01', 'Estudiante Resuelto');
     const mat = store.seedMaterial({
@@ -801,7 +801,7 @@ describe('SyncNotes POST /api/v1/syncnotes/consultas (SN-13)', () => {
 });
 
 describe('SyncNotes POST /api/v1/syncnotes/consultas insufficient evidence, partial coverage & source failures (SN-14)', () => {
-  it('handles no support, unavailable sources, partial coverage, unauthorized isolation, and technical failures over HTTP', async () => {
+  it('should handle no support, unavailable sources, partial coverage, unauthorized isolation, and technical failures over HTTP when consulting notes', async () => {
     const store = createInMemoryConsultationStore();
     const ownerA = store.seedOwner('sn14-owner-a', 'Ana SN14');
     const viewerB = store.seedOwner('sn14-viewer-b', 'Beto SN14');
@@ -1131,7 +1131,7 @@ describe('SyncNotes POST /api/v1/syncnotes/consultas insufficient evidence, part
     }
   });
 
-  it('propagates unavailable identity resolver dependency errors as 503 and unexpected resolver errors as 500 (SN-14)', async () => {
+  it('should propagate resolver dependency errors as 503 and unexpected errors as 500 when identity resolver fails (SN-14)', async () => {
     const store = createInMemoryConsultationStore();
     let resolverError: Error = new ServiceUnavailableException({
       code: 'DEPENDENCY_UNAVAILABLE',
@@ -1186,7 +1186,7 @@ databaseSuite(
   'SyncNotes POST /api/v1/syncnotes/consultas PostgreSQL integration (SN-13)',
   () => {
     it(
-      'executes extractive consultation with authorization, citation traceability links, insufficient evidence, revocation, and input validation end-to-end in PostgreSQL',
+      'should execute extractive consultation with authorization, citations, insufficient evidence, revocation, and validation when integrated with PostgreSQL',
       async () => {
         const moduleFixture = await Test.createTestingModule({
           imports: [SyncnotesModule],
@@ -1746,7 +1746,7 @@ databaseSuite(
   'SyncNotes POST /api/v1/syncnotes/consultas PostgreSQL integration (SN-14)',
   () => {
     it(
-      'verifies insufficient evidence, unavailable sources, partial coverage, unauthorized isolation, and technical failures against PostgreSQL',
+      'should verify insufficient evidence, unavailable sources, partial coverage, isolation, and technical failures when integrated with PostgreSQL',
       async () => {
         const moduleFixture = await Test.createTestingModule({
           imports: [SyncnotesModule],

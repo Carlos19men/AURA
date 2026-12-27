@@ -1,6 +1,7 @@
 import { PrismaService } from '../prisma/prisma.service.js';
-import { LocalDocumentStorageAdapter } from './adapters/local-document-storage.adapter.js';
-import { SyncacademiaService } from './syncacademia.service.js';
+import { LocalDocumentStorageAdapter } from './infrastructure/adapters/local-document-storage.adapter.js';
+import { SyncacademiaService } from './application/syncacademia.service.js';
+import { PrismaScheduleImportRepository } from './infrastructure/persistence/prisma-schedule-import.repository.js';
 
 const databaseSuite = process.env.DATABASE_URL ? describe : describe.skip;
 
@@ -27,7 +28,7 @@ databaseSuite('SyncAcademia persistence', () => {
     await prisma.$disconnect();
   });
 
-  it('persists the academic model and its source traceability', async () => {
+  it('should persist the academic model and its source traceability when reconnecting to Prisma', async () => {
     const owner = await prisma.academicOwner.create({
       data: {
         externalId: 'student-sa03-001',
@@ -143,7 +144,7 @@ databaseSuite('SyncAcademia persistence', () => {
     expect(persistedOperation?.status).toBe('SUCCEEDED');
   });
 
-  it('keeps events isolated between academic owners', async () => {
+  it('should keep events isolated between academic owners when querying by ownerId', async () => {
     const owner = await prisma.academicOwner.create({
       data: { externalId: 'student-sa03-owner-a' },
     });
@@ -183,7 +184,7 @@ databaseSuite('SyncAcademia persistence', () => {
     expect(otherOwnerResult).toBeNull();
   });
 
-  it('persists a schedule import reception via SyncacademiaService using the local storage double', async () => {
+  it('should persist a schedule import reception via SyncacademiaService when using the local storage double', async () => {
     const period = await prisma.academicPeriod.create({
       data: {
         externalId: 'period-sa04-2026-1',
@@ -195,7 +196,10 @@ databaseSuite('SyncAcademia persistence', () => {
     });
 
     const storageDouble = new LocalDocumentStorageAdapter();
-    const service = new SyncacademiaService(prisma, storageDouble);
+    const service = new SyncacademiaService(
+      new PrismaScheduleImportRepository(prisma),
+      storageDouble,
+    );
 
     const accepted = await service.receiveScheduleImport(
       {

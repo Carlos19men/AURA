@@ -1,18 +1,18 @@
 import type {
   ConsultationRequestDto,
   ConsultationResponseDto,
-} from './dto/consultation.dto.js';
+} from './presentation/dto/consultation.dto.js';
 import type {
   ImportMaterialAcceptedDto,
   ImportMaterialDto,
-} from './dto/import-material.dto.js';
+} from './presentation/dto/import-material.dto.js';
 import type {
   ListMaterialsQueryDto,
   ListMaterialsResponseDto,
-} from './dto/list-materials.dto.js';
-import type { MaterialDetailResponseDto } from './dto/material-content.dto.js';
-import type { OperationStatusDto } from './dto/operation-status.dto.js';
-import type { RetireMaterialResponseDto } from './dto/retire-material.dto.js';
+} from './presentation/dto/list-materials.dto.js';
+import type { MaterialDetailResponseDto } from './presentation/dto/material-content.dto.js';
+import type { OperationStatusDto } from './presentation/dto/operation-status.dto.js';
+import type { RetireMaterialResponseDto } from './presentation/dto/retire-material.dto.js';
 
 export const SYNCNOTES_APPROVED_AGENT_OPERATION_IDS = [
   'syncnotes_incorporar_material',

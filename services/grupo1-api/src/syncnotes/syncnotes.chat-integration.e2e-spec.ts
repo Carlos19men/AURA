@@ -26,8 +26,8 @@ import {
   SyncnotesChatHttpResponse,
   SyncnotesChatHttpTransport,
 } from './chat-contract.types.js';
-import { SyncnotesImportWorker } from './import-worker.service.js';
-import { PrismaService } from './prisma.service.js';
+import { SyncnotesImportWorker } from './infrastructure/import-worker.service.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
 
 interface OwnerRow {
   id: string;

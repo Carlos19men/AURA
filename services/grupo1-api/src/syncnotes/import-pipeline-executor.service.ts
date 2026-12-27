@@ -1,21 +1,21 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { ContentNormalizationService } from './content-normalization.service.js';
+import { ContentNormalizationService } from './application/content-normalization.service.js';
 import {
   SyncnotesImportJobContext,
   SyncnotesImportJobExecutor,
   SyncnotesProcessingError,
   defaultExecuteImportJob,
-} from './import-worker.service.js';
-import { PdfExtractionService } from './pdf-extraction.service.js';
+} from './infrastructure/import-worker.service.js';
+import { PdfExtractionService } from './application/pdf-extraction.service.js';
 import {
   SYNCNOTES_PDF_DOCUMENT_READER,
   type PdfDocumentReader,
-} from './pdf-extraction.types.js';
-import { XlsxExtractionService } from './xlsx-extraction.service.js';
+} from './domain/pdf-extraction.types.js';
+import { XlsxExtractionService } from './application/xlsx-extraction.service.js';
 import {
   SYNCNOTES_XLSX_DOCUMENT_READER,
   type XlsxDocumentReader,
-} from './xlsx-extraction.types.js';
+} from './domain/xlsx-extraction.types.js';
 
 @Injectable()
 export class SyncnotesImportPipelineExecutor

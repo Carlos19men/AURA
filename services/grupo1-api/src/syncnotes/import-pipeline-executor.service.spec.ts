@@ -4,12 +4,12 @@ import { SyncnotesImportPipelineExecutor } from './import-pipeline-executor.serv
 import {
   SyncnotesImportJobContext,
   SyncnotesProcessingError,
-} from './import-worker.service.js';
-import type { PdfExtractionService } from './pdf-extraction.service.js';
-import type { XlsxExtractionService } from './xlsx-extraction.service.js';
-import type { ContentNormalizationService } from './content-normalization.service.js';
-import type { PdfDocumentReader } from './pdf-extraction.types.js';
-import type { XlsxDocumentReader } from './xlsx-extraction.types.js';
+} from './infrastructure/import-worker.service.js';
+import type { PdfExtractionService } from './application/pdf-extraction.service.js';
+import type { XlsxExtractionService } from './application/xlsx-extraction.service.js';
+import type { ContentNormalizationService } from './application/content-normalization.service.js';
+import type { PdfDocumentReader } from './domain/pdf-extraction.types.js';
+import type { XlsxDocumentReader } from './domain/xlsx-extraction.types.js';
 
 function buildContext(
   format: 'pdf' | 'xlsx',

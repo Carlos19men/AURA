@@ -2,7 +2,7 @@ import {
   SYNCNOTES_ALLOWED_EXTENSIONS,
   SYNCNOTES_ALLOWED_MEDIA_TYPES,
   SYNCNOTES_IMPORT_PURPOSES,
-} from './dto/import-material.dto.js';
+} from './presentation/dto/import-material.dto.js';
 import {
   DEFAULT_LIST_MATERIALS_LIMIT,
   MAX_LIST_MATERIALS_LIMIT,
@@ -13,7 +13,7 @@ import {
   SYNCNOTES_MATERIAL_SORT_ORDERS,
   SYNCNOTES_MATERIAL_SOURCE_TYPES,
   SYNCNOTES_MATERIAL_VERSION_STATUSES,
-} from './dto/list-materials.dto.js';
+} from './presentation/dto/list-materials.dto.js';
 import {
   SYNCNOTES_APPROVED_AGENT_OPERATION_IDS,
   SYNCNOTES_INTERNAL_OPERATION_IDS,
