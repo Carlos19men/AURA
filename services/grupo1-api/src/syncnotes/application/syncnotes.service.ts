@@ -127,6 +127,8 @@ export class SyncnotesService {
     options?: {
       idempotencyKey?: string | string[];
       correlationId?: string | string[];
+      authorizationHeader?: string | string[];
+      headerActorId?: string;
     },
   ): Promise<ImportMaterialAcceptedDto> {
     return this.importService.importMaterial(dto, options);

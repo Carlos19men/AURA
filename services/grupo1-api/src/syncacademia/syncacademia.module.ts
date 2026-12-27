@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { PlatformDelegatedTokenVerifierService } from '../common/auth/platform-delegated-token-verifier.service.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { ACTOR_CONTEXT_PORT } from './application/ports/actor-context.port.js';
 import { DOCUMENT_STORAGE_PORT } from './application/ports/document-storage.port.js';
@@ -6,6 +7,7 @@ import { SCHEDULE_IMPORT_REPOSITORY_PORT } from './application/ports/schedule-im
 import { SyncacademiaService } from './application/syncacademia.service.js';
 import { LocalActorContextAdapter } from './infrastructure/adapters/local-actor-context.adapter.js';
 import { LocalDocumentStorageAdapter } from './infrastructure/adapters/local-document-storage.adapter.js';
+import { PlatformActorContextAdapter } from './infrastructure/adapters/platform-actor-context.adapter.js';
 import { PrismaScheduleImportRepository } from './infrastructure/persistence/prisma-schedule-import.repository.js';
 import { ActorContextGuard } from './presentation/guards/actor-context.guard.js';
 import { SyncacademiaController } from './presentation/syncacademia.controller.js';
@@ -17,8 +19,10 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
   providers: [
     SyncacademiaService,
     ActorContextGuard,
+    PlatformDelegatedTokenVerifierService,
     LocalDocumentStorageAdapter,
     LocalActorContextAdapter,
+    PlatformActorContextAdapter,
     PrismaScheduleImportRepository,
     {
       provide: DOCUMENT_STORAGE_PORT,
@@ -26,7 +30,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     },
     {
       provide: ACTOR_CONTEXT_PORT,
-      useExisting: LocalActorContextAdapter,
+      useExisting: PlatformActorContextAdapter,
     },
     {
       provide: SCHEDULE_IMPORT_REPOSITORY_PORT,

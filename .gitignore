@@ -45,6 +45,7 @@ docs/politicas/*
 !docs/BACKLOG_SYNCNOTES_LINEAR_V0_1.md
 !docs/PLAN_BACKLOG_CHAT_G1_MVP_COMPLETO.md
 !docs/COBERTURA_COMPUTACION_EN_LA_NUBE.md
+!docs/IDENTIDAD_DELEGADA_CHAT_G1.md
 .grapify/*
 
 # Flujo personal de implementación con OpenCode

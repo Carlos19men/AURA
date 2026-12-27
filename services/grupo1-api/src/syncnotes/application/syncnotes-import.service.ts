@@ -8,6 +8,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { DelegatedScope } from '../../common/auth/delegated-auth.constants.js';
 import {
   SyncnotesCorrelationPrefix,
   SyncnotesErrorCode,
@@ -68,18 +69,43 @@ export class SyncnotesImportService {
     options?: {
       idempotencyKey?: string | string[];
       correlationId?: string | string[];
+      authorizationHeader?: string | string[];
+      headerActorId?: string;
     },
   ): Promise<ImportMaterialAcceptedDto> {
     const idempotencyKey = parseWriteIdempotencyKey(options?.idempotencyKey);
     const validated = validateImportMaterialInput(dto);
 
     try {
-      const owner = await this.access.findOwnerByIdentifier(validated.ownerId);
-      if (!owner) {
-        throw new ForbiddenException({
-          code: SyncnotesErrorCode.DOCUMENT_NOT_AUTHORIZED,
-          message: SyncnotesErrorMessage.DOCUMENT_NOT_OWNED,
+      let owner: {
+        id: string;
+        externalId: string;
+        displayName: string | null;
+      } | null;
+
+      if (
+        this.access.isIntegratedMode() ||
+        options?.authorizationHeader !== undefined
+      ) {
+        const resolvedActor = await this.access.resolveActor({
+          authorizationHeader: options?.authorizationHeader,
+          ownerId: validated.ownerId,
+          headerActorId: options?.headerActorId,
+          requiredScopes: [DelegatedScope.SYNCNOTES_WRITE],
         });
+        owner = {
+          id: resolvedActor.ownerId,
+          externalId: resolvedActor.externalId,
+          displayName: resolvedActor.displayName,
+        };
+      } else {
+        owner = await this.access.findOwnerByIdentifier(validated.ownerId);
+        if (!owner) {
+          throw new ForbiddenException({
+            code: SyncnotesErrorCode.DOCUMENT_NOT_AUTHORIZED,
+            message: SyncnotesErrorMessage.DOCUMENT_NOT_OWNED,
+          });
+        }
       }
 
       const existingSource = await this.repository.findSourceWithMaterialOwner(

@@ -12,6 +12,8 @@ import {
   UseFilters,
 } from '@nestjs/common';
 import { ApiExtraModels, ApiTags } from '@nestjs/swagger';
+import { DelegatedScope } from '../../common/auth/delegated-auth.constants.js';
+import { HttpHeader } from '../../common/constants/http.constants.js';
 import { SyncnotesService } from '../application/syncnotes.service.js';
 import { extractCorrelationIdFromHeaders } from '../domain/domain-events.utils.js';
 import {
@@ -127,11 +129,14 @@ export class SyncnotesController {
     @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
     @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
     @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
+    @Headers(HttpHeader.AUTHORIZATION) authorizationHeader?: string,
   ): Promise<ListMaterialsResponseDto> {
     return this.syncnotesService.listMaterials(query, {
       queryActorId: parseQueryOwnerId(query),
       headerActorId: ownerIdHeader,
       scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
+      authorizationHeader,
+      requiredScopes: [DelegatedScope.SYNCNOTES_READ],
     });
   }
 
@@ -145,12 +150,15 @@ export class SyncnotesController {
     @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
     @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
     @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
+    @Headers(HttpHeader.AUTHORIZATION) authorizationHeader?: string,
   ): Promise<ConsultationResponseDto> {
     return this.syncnotesService.consultNotes(dto, {
       ownerId: parseBodyOwnerId(dto),
       queryActorId: parseOwnerIdQuery(ownerIdQuery),
       headerActorId: ownerIdHeader,
       scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
+      authorizationHeader,
+      requiredScopes: [DelegatedScope.SYNCNOTES_READ],
     });
   }
 
@@ -165,6 +173,8 @@ export class SyncnotesController {
     @Headers(SyncnotesHeader.CORRELATION_ID)
     correlationIdHeader?: string | string[],
     @Headers(SyncnotesHeader.REQUEST_ID) requestIdHeader?: string | string[],
+    @Headers(HttpHeader.AUTHORIZATION) authorizationHeader?: string,
+    @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
   ): Promise<ImportMaterialAcceptedDto> {
     const correlationId = extractCorrelationIdFromHeaders({
       correlationId: correlationIdHeader,
@@ -172,6 +182,8 @@ export class SyncnotesController {
     });
     return this.syncnotesService.importMaterial(dto, {
       idempotencyKey: idempotencyKeyHeader,
+      authorizationHeader,
+      headerActorId: ownerIdHeader,
       ...(correlationId !== undefined ? { correlationId } : {}),
     });
   }
@@ -185,11 +197,14 @@ export class SyncnotesController {
     @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
     @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
     @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
+    @Headers(HttpHeader.AUTHORIZATION) authorizationHeader?: string,
   ): Promise<MaterialContentResponseDto> {
     return this.syncnotesService.getMaterialContent(materialId, query, {
       queryActorId: parseQueryOwnerId(query),
       headerActorId: ownerIdHeader,
       scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
+      authorizationHeader,
+      requiredScopes: [DelegatedScope.SYNCNOTES_READ],
     });
   }
 
@@ -202,11 +217,14 @@ export class SyncnotesController {
     @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
     @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
     @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
+    @Headers(HttpHeader.AUTHORIZATION) authorizationHeader?: string,
   ): Promise<MaterialDetailResponseDto> {
     return this.syncnotesService.getMaterialDetail(materialId, {
       queryActorId: parseQueryOwnerId(query),
       headerActorId: ownerIdHeader,
       scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
+      authorizationHeader,
+      requiredScopes: [DelegatedScope.SYNCNOTES_READ],
     });
   }
 
@@ -227,6 +245,7 @@ export class SyncnotesController {
     @Headers(SyncnotesHeader.CORRELATION_ID)
     correlationIdHeader?: string | string[],
     @Headers(SyncnotesHeader.REQUEST_ID) requestIdHeader?: string | string[],
+    @Headers(HttpHeader.AUTHORIZATION) authorizationHeader?: string,
   ): Promise<RetireMaterialResponseDto> {
     const correlationId = extractCorrelationIdFromHeaders({
       correlationId: correlationIdHeader,
@@ -237,6 +256,8 @@ export class SyncnotesController {
         queryActorId: parseQueryOwnerId(query),
         headerActorId: ownerIdHeader,
         scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
+        authorizationHeader,
+        requiredScopes: [DelegatedScope.SYNCNOTES_WRITE],
       },
       confirmationId: confirmationIdHeader,
       idempotencyKey: idempotencyKeyHeader,
@@ -253,11 +274,14 @@ export class SyncnotesController {
     @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
     @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
     @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
+    @Headers(HttpHeader.AUTHORIZATION) authorizationHeader?: string,
   ): Promise<OperationStatusDto> {
     return this.syncnotesService.getOperationStatus(operationId, {
       queryActorId: ownerIdQuery,
       headerActorId: ownerIdHeader,
       scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
+      authorizationHeader,
+      requiredScopes: [DelegatedScope.SYNCNOTES_READ],
     });
   }
 }

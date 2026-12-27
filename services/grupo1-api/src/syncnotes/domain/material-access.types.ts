@@ -57,6 +57,15 @@ export interface SyncnotesActorIdentityInput {
    * operation access.
    */
   scopes?: readonly string[] | string | null;
+  /**
+   * Raw HTTP `Authorization` header carrying a delegated Bearer JWT from `chat-api`.
+   * Required in integrated mode (`G1_AUTH_MODE=integrated`).
+   */
+  authorizationHeader?: string | string[] | null;
+  /**
+   * Required delegated scopes enforced when authenticating with a delegated Bearer JWT.
+   */
+  requiredScopes?: readonly string[] | null;
 }
 
 export interface SyncnotesResolvedActor {

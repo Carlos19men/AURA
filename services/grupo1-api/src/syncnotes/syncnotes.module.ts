@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { PlatformDelegatedTokenVerifierService } from '../common/auth/platform-delegated-token-verifier.service.js';
 import { SyncnotesController } from './presentation/syncnotes.controller.js';
 import { SyncnotesService } from './application/syncnotes.service.js';
 import { SyncnotesImportService } from './application/syncnotes-import.service.js';
@@ -58,6 +59,7 @@ import {
       provide: SYNCNOTES_ACTOR_IDENTITY_RESOLVER,
       useValue: undefined,
     },
+    PlatformDelegatedTokenVerifierService,
     MaterialAccessRepository,
     MaterialAccessService,
     {
@@ -91,6 +93,7 @@ import {
     SYNCNOTES_DOMAIN_EVENT_PUBLISHER,
     SyncnotesProblemDetailsFilter,
     SyncnotesRetentionCleanupService,
+    PlatformDelegatedTokenVerifierService,
     MaterialAccessRepository,
     MaterialAccessService,
     SyncnotesImportWorker,
