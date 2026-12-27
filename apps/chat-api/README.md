@@ -35,7 +35,7 @@ No se requiere ningún archivo `.env` ni credenciales para arrancar en desarroll
 - `GEMINI_API_KEY`: clave de API de Gemini (opcional para arranque y pruebas con doble; solo se
   lee en backend, se envía por encabezado `x-goog-api-key` y nunca se expone en el cliente, logs ni
   repositorio). Sin esta clave, enviar mensajes responde `503` (`LLM_NOT_CONFIGURED`).
-- `GEMINI_MODEL`: modelo de Gemini a invocar (opcional, por defecto `gemini-2.5-flash`).
+- `GEMINI_MODEL`: modelo de Gemini a invocar (opcional, por defecto `gemini-3.5-flash-lite`).
 - `GEMINI_TIMEOUT_MS`: límite de tiempo por ejecución en milisegundos (opcional, `1000`–`120000`,
   por defecto `20000`).
 - `GEMINI_MAX_CONTEXT_MESSAGES`: máximo de mensajes recientes enviados como contexto al modelo

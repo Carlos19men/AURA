@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { ConfigService } from '@nestjs/config';
 import { describe, expect, it } from 'vitest';
 import {
@@ -9,6 +11,11 @@ import {
 import { LlmProviderError, LlmRole } from '../src/providers/domain/llm-provider.types.js';
 import { GeminiLlmAdapter } from '../src/providers/infrastructure/gemini-llm.adapter.js';
 import { LlmErrorCode } from '../src/providers/providers.constants.js';
+
+const localEnvPath = resolve(process.cwd(), '.env');
+if (existsSync(localEnvPath) && typeof process.loadEnvFile === 'function') {
+  process.loadEnvFile(localEnvPath);
+}
 
 const runRealGeminiTest = process.env.RUN_REAL_GEMINI_TEST === 'true';
 const realApiKey = process.env[EnvKey.GEMINI_API_KEY]?.trim() ?? '';

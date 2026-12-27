@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   DEFAULT_GEMINI_MAX_OUTPUT_TOKENS,
@@ -115,6 +115,7 @@ function extractResponseText(payload: GeminiGenerateResponse): {
 @Injectable()
 export class GeminiLlmAdapter implements LlmProviderPort {
   readonly providerName = LlmProviderName.GEMINI;
+  private readonly logger = new Logger(GeminiLlmAdapter.name);
   private readonly fetchFn: FetchFn;
 
   constructor(
@@ -245,6 +246,10 @@ export class GeminiLlmAdapter implements LlmProviderPort {
     } catch {
       upstreamStatus = undefined;
     }
+
+    this.logger.warn(
+      `Gemini HTTP error: httpStatus=${response.status} upstreamStatus=${upstreamStatus ?? 'UNKNOWN'}`,
+    );
 
     if (response.status === 429 || upstreamStatus === 'RESOURCE_EXHAUSTED') {
       return new LlmProviderError(LlmErrorCode.LLM_QUOTA_EXCEEDED);

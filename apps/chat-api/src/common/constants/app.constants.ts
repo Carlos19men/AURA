@@ -14,7 +14,7 @@ export const DEFAULT_GOOGLE_REDIRECT_URI = 'http://localhost:3001/auth/google/ca
 export const NODE_ENV_PRODUCTION = 'production';
 
 /** Default Gemini model identifier used when GEMINI_MODEL is not set. */
-export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 /** Default and allowed bounds for Gemini request timeout in milliseconds. */
 export const DEFAULT_GEMINI_TIMEOUT_MS = 20_000;
