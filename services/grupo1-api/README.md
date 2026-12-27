@@ -259,14 +259,16 @@ npm.cmd test
 npm.cmd run test:e2e
 npm.cmd run test:sn19:local
 
-# Prueba de plataforma SN-19 contra PostgreSQL real
-$env:DATABASE_URL="postgresql://<usuario>:<password>@127.0.0.1:<puerto>/aura_platform?schema=public"
-npm.cmd run prisma:migrate:deploy
-npm.cmd run prisma:seed
-npm.cmd run test:sn19:platform
+# Prueba de plataforma SN-19 contra PostgreSQL real.
+# Node carga DATABASE_URL desde .env para Vitest; si falta, la suite se omite.
+node --env-file=.env --run prisma:migrate:deploy
+node --env-file=.env --run test:sn19:platform
+# Comprobar que el resultado diga "7 passed", no "skipped".
 ```
 
 ### Evidencia SN-19 (ejecutada el 2026-12-23)
+
+Revalidación del 2026-12-27: PostgreSQL local saludable, cuatro migraciones aplicadas sin pendientes y `test:sn19:platform` con **7/7 pruebas aprobadas**. Los lectores de PDF y Excel de esta prueba siguen siendo fixtures sintéticos inyectados; la prueba valida el recorrido HTTP y la persistencia real en PostgreSQL.
 
 Fixtures sintéticos reproducibles en [src/syncnotes/testing/sn19-fixtures.ts](src/syncnotes/testing/sn19-fixtures.ts).
 
