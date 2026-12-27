@@ -12,15 +12,19 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import {
+  ApiBadGatewayResponse,
   ApiBadRequestResponse,
   ApiBody,
   ApiCookieAuth,
   ApiCreatedResponse,
+  ApiGatewayTimeoutResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiServiceUnavailableResponse,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { ValidationError } from 'class-validator';
@@ -33,18 +37,20 @@ import {
   CONVERSATION_ERROR_MESSAGES,
   CONVERSATION_ID_PARAM,
   CONVERSATION_MESSAGES_ROUTE,
+  CONVERSATION_RUNS_ROUTE,
   CONVERSATIONS_ROUTE_PREFIX,
   CONVERSATIONS_SWAGGER_TAG,
   ConversationErrorBody,
   ConversationErrorCode,
 } from '../conversations.constants.js';
 import {
+  AgentRunDto,
   ApiErrorResponseDto,
   ConversationDetailDto,
-  ConversationMessageDto,
   ConversationSummaryDto,
   CreateConversationDto,
   SendMessageDto,
+  SendMessageResponseDto,
 } from './dto/conversations.dto.js';
 
 function flattenValidationErrors(errors: ValidationError[]): string[] {
@@ -194,13 +200,51 @@ export class ConversationsController {
     return this.conversationsUseCase.getConversation(conversationId, user.userId);
   }
 
-  /** Persists a new user message in an owned conversation with an atomic sequence number. */
+  /** Lists persisted agent execution runs for an owned conversation without re-executing the LLM. */
+  @Get(CONVERSATION_RUNS_ROUTE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'List persisted agent execution runs for a private conversation',
+    description:
+      'Returns the persisted agent execution runs linked to an owned conversation in chronological order. Reading runs never re-executes the LLM provider.',
+  })
+  @ApiParam({
+    name: CONVERSATION_ID_PARAM,
+    description: 'UUID of the conversation whose runs to inspect.',
+    format: 'uuid',
+    example: '2f7f3822-2ce4-4b2c-9881-51a653924c72',
+  })
+  @ApiOkResponse({
+    description: 'Persisted agent runs for the conversation.',
+    type: AgentRunDto,
+    isArray: true,
+  })
+  @ApiBadRequestResponse({
+    description: 'Conversation ID is not a valid UUID.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Session cookie is missing, invalid, expired, or revoked.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiNotFoundResponse({
+    description: 'Conversation was not found for the authenticated user.',
+    type: ApiErrorResponseDto,
+  })
+  async listConversationRuns(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param(CONVERSATION_ID_PARAM, createConversationIdPipe()) conversationId: string,
+  ): Promise<AgentRunDto[]> {
+    return this.conversationsUseCase.listConversationRuns(conversationId, user.userId);
+  }
+
+  /** Persists a new user message, executes the configured LLM adapter, and persists the assistant reply and run state. */
   @Post(CONVERSATION_MESSAGES_ROUTE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
-    summary: 'Send a message to a private conversation',
+    summary: 'Send a message to a private conversation and receive an assistant reply',
     description:
-      'Persists a new USER message in sequence order within a conversation owned by the authenticated session user. Assistant generation via Gemini is added in CHAT-08.',
+      'Persists the USER message in sequence order, executes the configured backend LLM adapter (Gemini) within context/time/step limits, persists the ASSISTANT reply, and records the AgentRun lifecycle state.',
   })
   @ApiParam({
     name: CONVERSATION_ID_PARAM,
@@ -210,8 +254,8 @@ export class ConversationsController {
   })
   @ApiBody({ type: SendMessageDto })
   @ApiCreatedResponse({
-    description: 'Message persisted successfully.',
-    type: ConversationMessageDto,
+    description: 'User message, assistant reply, and succeeded agent run persisted successfully.',
+    type: SendMessageResponseDto,
   })
   @ApiBadRequestResponse({
     description: 'Conversation ID is invalid or message payload failed validation.',
@@ -225,11 +269,27 @@ export class ConversationsController {
     description: 'Conversation was not found for the authenticated user.',
     type: ApiErrorResponseDto,
   })
+  @ApiTooManyRequestsResponse({
+    description: 'LLM provider quota exhausted (LLM_QUOTA_EXCEEDED). AgentRun is persisted as FAILED.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiBadGatewayResponse({
+    description: 'LLM provider failed, rejected credentials, or returned an empty response.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'LLM provider is not configured on the server (LLM_NOT_CONFIGURED).',
+    type: ApiErrorResponseDto,
+  })
+  @ApiGatewayTimeoutResponse({
+    description: 'LLM provider exceeded the configured timeout (LLM_TIMEOUT).',
+    type: ApiErrorResponseDto,
+  })
   async sendMessage(
     @CurrentUser() user: AuthenticatedUser,
     @Param(CONVERSATION_ID_PARAM, createConversationIdPipe()) conversationId: string,
     @Body() body: SendMessageDto,
-  ): Promise<ConversationMessageDto> {
+  ): Promise<SendMessageResponseDto> {
     return this.conversationsUseCase.sendMessage({
       conversationId,
       ownerId: user.userId,

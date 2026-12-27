@@ -1,4 +1,13 @@
-import { DEFAULT_PORT, ENV_ERROR_MESSAGES } from '../common/constants/app.constants.js';
+import {
+  DEFAULT_GEMINI_MAX_CONTEXT_CHARS,
+  DEFAULT_GEMINI_MAX_CONTEXT_MESSAGES,
+  DEFAULT_GEMINI_MAX_OUTPUT_TOKENS,
+  DEFAULT_GEMINI_MAX_STEPS,
+  DEFAULT_GEMINI_MODEL,
+  DEFAULT_GEMINI_TIMEOUT_MS,
+  DEFAULT_PORT,
+  ENV_ERROR_MESSAGES,
+} from '../common/constants/app.constants.js';
 import { validateEnvironment } from './env.validation.js';
 
 describe('validateEnvironment', () => {
@@ -11,6 +20,50 @@ describe('validateEnvironment', () => {
     expect(result.GOOGLE_CLIENT_ID).toBeUndefined();
     expect(result.GOOGLE_CLIENT_SECRET).toBeUndefined();
     expect(result.GEMINI_API_KEY).toBeUndefined();
+    expect(result.GEMINI_MODEL).toBe(DEFAULT_GEMINI_MODEL);
+    expect(result.GEMINI_TIMEOUT_MS).toBe(DEFAULT_GEMINI_TIMEOUT_MS);
+    expect(result.GEMINI_MAX_CONTEXT_MESSAGES).toBe(DEFAULT_GEMINI_MAX_CONTEXT_MESSAGES);
+    expect(result.GEMINI_MAX_CONTEXT_CHARS).toBe(DEFAULT_GEMINI_MAX_CONTEXT_CHARS);
+    expect(result.GEMINI_MAX_STEPS).toBe(DEFAULT_GEMINI_MAX_STEPS);
+    expect(result.GEMINI_MAX_OUTPUT_TOKENS).toBe(DEFAULT_GEMINI_MAX_OUTPUT_TOKENS);
+  });
+
+  it('should accept custom Gemini model and numeric limit values within bounds', () => {
+    const rawConfig = {
+      GEMINI_MODEL: 'gemini-2.5-pro',
+      GEMINI_TIMEOUT_MS: '15000',
+      GEMINI_MAX_CONTEXT_MESSAGES: '12',
+      GEMINI_MAX_CONTEXT_CHARS: '12000',
+      GEMINI_MAX_STEPS: '5',
+      GEMINI_MAX_OUTPUT_TOKENS: '2048',
+    };
+
+    const result = validateEnvironment(rawConfig);
+
+    expect(result.GEMINI_MODEL).toBe('gemini-2.5-pro');
+    expect(result.GEMINI_TIMEOUT_MS).toBe(15000);
+    expect(result.GEMINI_MAX_CONTEXT_MESSAGES).toBe(12);
+    expect(result.GEMINI_MAX_CONTEXT_CHARS).toBe(12000);
+    expect(result.GEMINI_MAX_STEPS).toBe(5);
+    expect(result.GEMINI_MAX_OUTPUT_TOKENS).toBe(2048);
+  });
+
+  it('should reject out-of-range Gemini execution limits', () => {
+    expect(() => validateEnvironment({ GEMINI_TIMEOUT_MS: '100' })).toThrow(
+      ENV_ERROR_MESSAGES.INVALID_GEMINI_TIMEOUT_MS,
+    );
+    expect(() => validateEnvironment({ GEMINI_MAX_CONTEXT_MESSAGES: '0' })).toThrow(
+      ENV_ERROR_MESSAGES.INVALID_GEMINI_MAX_CONTEXT_MESSAGES,
+    );
+    expect(() => validateEnvironment({ GEMINI_MAX_CONTEXT_CHARS: '100' })).toThrow(
+      ENV_ERROR_MESSAGES.INVALID_GEMINI_MAX_CONTEXT_CHARS,
+    );
+    expect(() => validateEnvironment({ GEMINI_MAX_STEPS: '99' })).toThrow(
+      ENV_ERROR_MESSAGES.INVALID_GEMINI_MAX_STEPS,
+    );
+    expect(() => validateEnvironment({ GEMINI_MAX_OUTPUT_TOKENS: '10' })).toThrow(
+      ENV_ERROR_MESSAGES.INVALID_GEMINI_MAX_OUTPUT_TOKENS,
+    );
   });
 
   it('should accept a valid PORT string when it is an integer in range', () => {

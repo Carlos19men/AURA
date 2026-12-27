@@ -1,4 +1,6 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { AgentExecutionService } from '../../agent/application/agent-execution.service.js';
+import type { AgentRunRecord } from '../../agent/domain/agent.types.js';
 import {
   ChatMessageRole,
   CONVERSATION_ERROR_MESSAGES,
@@ -26,6 +28,13 @@ export interface SendUserMessageInput {
   content: string;
 }
 
+/** Result of sending a user message and completing an assistant turn. */
+export interface SendUserMessageResult {
+  userMessage: ConversationMessage;
+  assistantMessage: ConversationMessage;
+  agentRun: AgentRunRecord;
+}
+
 function buildConversationError(code: ConversationErrorCode): ConversationErrorBody {
   return {
     code,
@@ -48,6 +57,7 @@ export class ConversationsUseCase {
   constructor(
     @Inject(CONVERSATIONS_REPOSITORY)
     private readonly conversationsRepository: ConversationsRepositoryPort,
+    private readonly agentExecutionService: AgentExecutionService,
   ) {}
 
   /** Creates a new private conversation owned by the authenticated user. */
@@ -82,21 +92,73 @@ export class ConversationsUseCase {
     return conversation;
   }
 
-  /** Persists a new user message in sequence order for an owned conversation. */
-  async sendMessage(input: SendUserMessageInput): Promise<ConversationMessage> {
-    const message = await this.conversationsRepository.addMessage({
+  /** Lists persisted agent execution runs for an owned conversation without re-executing the LLM. */
+  async listConversationRuns(conversationId: string, ownerId: string): Promise<AgentRunRecord[]> {
+    const conversation = await this.conversationsRepository.getConversationWithMessages(
+      conversationId,
+      ownerId,
+    );
+
+    if (!conversation) {
+      throw new NotFoundException(
+        buildConversationError(ConversationErrorCode.CONVERSATION_NOT_FOUND),
+      );
+    }
+
+    return this.agentExecutionService.listRunsForConversation(conversationId, ownerId);
+  }
+
+  /**
+   * Persists a new user message in sequence order for an owned conversation,
+   * executes a bounded LLM turn via the configured provider, persists the assistant
+   * reply, and records the AgentRun execution state.
+   */
+  async sendMessage(input: SendUserMessageInput): Promise<SendUserMessageResult> {
+    const userMessage = await this.conversationsRepository.addMessage({
       conversationId: input.conversationId,
       ownerId: input.ownerId,
       role: ChatMessageRole.USER,
       content: input.content.trim(),
     });
 
-    if (!message) {
+    if (!userMessage) {
       throw new NotFoundException(
         buildConversationError(ConversationErrorCode.CONVERSATION_NOT_FOUND),
       );
     }
 
-    return message;
+    const conversation = await this.conversationsRepository.getConversationWithMessages(
+      input.conversationId,
+      input.ownerId,
+    );
+
+    const history = conversation ? conversation.messages : [userMessage];
+
+    const execution = await this.agentExecutionService.executeTurn({
+      conversationId: input.conversationId,
+      history,
+      persistAssistantMessage: async (assistantContent: string): Promise<ConversationMessage> => {
+        const persistedAssistant = await this.conversationsRepository.addMessage({
+          conversationId: input.conversationId,
+          ownerId: input.ownerId,
+          role: ChatMessageRole.ASSISTANT,
+          content: assistantContent,
+        });
+
+        if (!persistedAssistant) {
+          throw new NotFoundException(
+            buildConversationError(ConversationErrorCode.CONVERSATION_NOT_FOUND),
+          );
+        }
+
+        return persistedAssistant;
+      },
+    });
+
+    return {
+      userMessage,
+      assistantMessage: execution.assistantMessage,
+      agentRun: execution.run,
+    };
   }
 }

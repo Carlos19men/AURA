@@ -16,6 +16,9 @@ export const CONVERSATION_DETAIL_ROUTE = `:${CONVERSATION_ID_PARAM}`;
 /** Route segment for appending a message to a conversation. */
 export const CONVERSATION_MESSAGES_ROUTE = `:${CONVERSATION_ID_PARAM}/messages`;
 
+/** Route segment for listing persisted agent runs of a conversation. */
+export const CONVERSATION_RUNS_ROUTE = `:${CONVERSATION_ID_PARAM}/runs`;
+
 /** OpenAPI tag grouping private conversation endpoints. */
 export const CONVERSATIONS_SWAGGER_TAG = 'Conversations';
 
