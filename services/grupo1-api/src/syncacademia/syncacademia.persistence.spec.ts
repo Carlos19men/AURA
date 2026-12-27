@@ -1,7 +1,16 @@
 import { PrismaService } from '../prisma/prisma.service.js';
+import { LocalConfirmationVerifierAdapter } from './infrastructure/adapters/local-confirmation-verifier.adapter.js';
 import { LocalDocumentStorageAdapter } from './infrastructure/adapters/local-document-storage.adapter.js';
+import { ResourceCatalogService } from './application/resource-catalog.service.js';
 import { SyncacademiaService } from './application/syncacademia.service.js';
+import { PrismaResourceCatalogRepository } from './infrastructure/persistence/prisma-resource-catalog.repository.js';
 import { PrismaScheduleImportRepository } from './infrastructure/persistence/prisma-schedule-import.repository.js';
+import {
+  ReferenceKind,
+  ResourceKind,
+  ValidationScope,
+} from './domain/syncacademia.enums.js';
+import { CARACAS_TIME_ZONE } from './resource-catalog.constants.js';
 
 const databaseSuite = process.env.DATABASE_URL ? describe : describe.skip;
 
@@ -17,6 +26,7 @@ databaseSuite('SyncAcademia persistence', () => {
     await prisma.importOperation.deleteMany();
     await prisma.academicEvent.deleteMany();
     await prisma.resourceAvailability.deleteMany();
+    await prisma.referenceIdempotencyKey.deleteMany();
     await prisma.course.deleteMany();
     await prisma.institutionalResource.deleteMany();
     await prisma.academicSource.deleteMany();
@@ -84,9 +94,12 @@ databaseSuite('SyncAcademia persistence', () => {
     });
     const resource = await prisma.institutionalResource.create({
       data: {
+        externalId: 'bib-sa03-001',
         resourceType: 'LIBRARY',
         name: 'Biblioteca Central',
+        campus: 'Guayana',
         location: 'Campus principal',
+        validFrom: new Date('2026-01-01T00:00:00.000Z'),
         status: 'REQUIRES_CONFIRMATION',
       },
     });
@@ -283,5 +296,129 @@ databaseSuite('SyncAcademia persistence', () => {
       actualMimeType: 'application/pdf',
       declaredMetadata: { originalFileName: 'horario-sa04.pdf' },
     });
+  });
+
+  it('should persist, version, and filter expired resources via ResourceCatalogService when reconnecting to Prisma', async () => {
+    const service = new ResourceCatalogService(
+      new PrismaResourceCatalogRepository(prisma),
+      new LocalConfirmationVerifierAdapter(),
+      new LocalDocumentStorageAdapter(),
+    );
+    const adminActor = {
+      actorId: 'fixture-admin-001',
+      displayName: 'Fixture Admin',
+      scopes: ['syncacademia:admin', 'syncacademia:write', 'syncacademia:read'],
+      serviceId: 'platform-local-double',
+      authMode: 'local_double' as const,
+      correlationId: 'corr-sa13-persistence',
+    };
+
+    const created = await service.upsertResourceReference(
+      'lab-sa13-001',
+      {
+        expectedVersion: 0,
+        kind: ReferenceKind.RESOURCE,
+        record: {
+          resourceId: 'lab-sa13-001',
+          kind: ResourceKind.LABORATORY,
+          name: 'Laboratorio de Redes',
+          campus: 'Guayana',
+          location: 'Edificio Ingeniería',
+          capacity: 24,
+          capabilities: ['cisco', 'proyector'],
+          weeklyWindows: [
+            {
+              dayOfWeek: 1,
+              startLocalTime: '08:00',
+              endLocalTime: '16:00',
+              timeZone: CARACAS_TIME_ZONE,
+            },
+          ],
+          conditions: ['Confirmar con el encargado.'],
+          requiresOnSiteConfirmation: true,
+          knownExceptions: [],
+          source: {
+            sourceId: 'src-sa13-001',
+            title: 'Catálogo semilla',
+            documentId: 'doc-sa13-001',
+            version: 1,
+            reviewedAt: '2026-12-20T10:00:00.000Z',
+            validFrom: '2026-01-01',
+            validUntil: '2027-12-31',
+            validationScope: ValidationScope.PROJECT_REVIEW,
+          },
+        },
+      },
+      adminActor,
+      {
+        requestId: 'req-sa13-p1',
+        idempotencyKey: 'idem-sa13-p1',
+        confirmationId: 'conf-sa13-p1',
+      },
+    );
+
+    await service.upsertResourceReference(
+      'lab-sa13-expired',
+      {
+        expectedVersion: 0,
+        kind: ReferenceKind.RESOURCE,
+        record: {
+          resourceId: 'lab-sa13-expired',
+          kind: ResourceKind.LABORATORY,
+          name: 'Laboratorio Antiguo',
+          campus: 'Guayana',
+          location: 'Edificio Antiguo',
+          capacity: 20,
+          capabilities: ['cisco'],
+          weeklyWindows: [
+            {
+              dayOfWeek: 2,
+              startLocalTime: '08:00',
+              endLocalTime: '12:00',
+              timeZone: CARACAS_TIME_ZONE,
+            },
+          ],
+          conditions: [],
+          requiresOnSiteConfirmation: true,
+          knownExceptions: [],
+          source: {
+            sourceId: 'src-sa13-expired',
+            title: 'Catálogo vencido',
+            documentId: null,
+            version: 1,
+            reviewedAt: '2025-01-01T10:00:00.000Z',
+            validFrom: '2025-01-01',
+            validUntil: '2025-12-31',
+            validationScope: ValidationScope.PROJECT_REVIEW,
+          },
+        },
+      },
+      adminActor,
+      {
+        requestId: 'req-sa13-p2',
+        idempotencyKey: 'idem-sa13-p2',
+        confirmationId: 'conf-sa13-p2',
+      },
+    );
+
+    await prisma.$disconnect();
+    prisma = new PrismaService();
+    await prisma.$connect();
+
+    const reloadedService = new ResourceCatalogService(
+      new PrismaResourceCatalogRepository(prisma),
+      new LocalConfirmationVerifierAdapter(),
+      new LocalDocumentStorageAdapter(),
+    );
+    const listed = await reloadedService.listResources(
+      { kind: ResourceKind.LABORATORY, campus: 'Guayana' },
+      'req-sa13-list',
+    );
+
+    expect(created.data.version).toBe(1);
+    expect(listed.data.items).toHaveLength(1);
+    expect(listed.data.items[0]?.resourceId).toBe('lab-sa13-001');
+    expect(listed.data.items[0]?.capacity).toBe(24);
+    expect(listed.meta.warnings.length).toBeGreaterThanOrEqual(2);
   });
 });

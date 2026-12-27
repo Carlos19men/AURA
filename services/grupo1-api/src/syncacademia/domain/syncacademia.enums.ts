@@ -19,6 +19,7 @@ export type StorageMode = (typeof StorageMode)[keyof typeof StorageMode];
 export const SyncacademiaScope = {
   READ: 'syncacademia:read',
   WRITE: 'syncacademia:write',
+  ADMIN: 'syncacademia:admin',
 } as const;
 
 export type SyncacademiaScope =
@@ -40,3 +41,30 @@ export const ScheduleOperationResponseStatus = {
 
 export type ScheduleOperationResponseStatus =
   (typeof ScheduleOperationResponseStatus)[keyof typeof ScheduleOperationResponseStatus];
+
+/** Public resource kinds exposed by the SyncAcademia resource catalog. */
+export const ResourceKind = {
+  LABORATORY: 'laboratory',
+  LIBRARY: 'library',
+  STUDY_ROOM: 'study_room',
+} as const;
+
+export type ResourceKind = (typeof ResourceKind)[keyof typeof ResourceKind];
+
+/** Public reference kinds supported by administrative reference endpoints. */
+export const ReferenceKind = {
+  RESOURCE: 'resource',
+  EVALUATION: 'evaluation',
+  ACADEMIC_DATE: 'academic_date',
+} as const;
+
+export type ReferenceKind = (typeof ReferenceKind)[keyof typeof ReferenceKind];
+
+/** Verification scope recorded on SyncAcademia reference sources. */
+export const ValidationScope = {
+  PROJECT_REVIEW: 'project_review',
+  INSTITUTIONAL_DOCUMENT: 'institutional_document',
+} as const;
+
+export type ValidationScope =
+  (typeof ValidationScope)[keyof typeof ValidationScope];

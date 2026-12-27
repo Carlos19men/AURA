@@ -81,6 +81,12 @@ enum AcademicEventStatus {
 enum InstitutionalResourceType {
   LIBRARY
   LABORATORY
+  STUDY_ROOM
+}
+
+enum ReferenceValidationScope {
+  PROJECT_REVIEW
+  INSTITUTIONAL_DOCUMENT
 }
 
 enum InstitutionalResourceStatus {
@@ -312,16 +318,35 @@ model AcademicEvent {
 }
 
 model InstitutionalResource {
-  id           String                      @id @default(uuid()) @db.Uuid
-  resourceType InstitutionalResourceType   @map("resource_type")
-  name         String
-  location     String?
-  status       InstitutionalResourceStatus @default(ACTIVE)
-  createdAt    DateTime                    @default(now()) @map("created_at")
-  updatedAt    DateTime                    @updatedAt @map("updated_at")
-  availability ResourceAvailability[]
+  id                         String                      @id @default(uuid()) @db.Uuid
+  externalId                 String                      @unique @map("external_id")
+  resourceType               InstitutionalResourceType   @map("resource_type")
+  name                       String
+  campus                     String
+  location                   String?
+  capacity                   Int?
+  capabilities               String[]                    @default([])
+  conditions                 String[]                    @default([])
+  knownExceptions            Json                        @default("[]") @map("known_exceptions") @db.JsonB
+  requiresOnSiteConfirmation Boolean                     @default(true) @map("requires_on_site_confirmation")
+  version                    Int                         @default(1)
+  sourceId                   String?                     @map("source_id") @db.Uuid
+  sourceTitle                String                      @default("") @map("source_title")
+  validationScope            ReferenceValidationScope    @default(PROJECT_REVIEW) @map("validation_scope")
+  reviewedAt                 DateTime                    @default(now()) @map("reviewed_at")
+  reviewedBy                 String?                     @map("reviewed_by")
+  validFrom                  DateTime                    @default(now()) @map("valid_from") @db.Date
+  validUntil                 DateTime?                   @map("valid_until") @db.Date
+  status                     InstitutionalResourceStatus @default(ACTIVE)
+  createdAt                  DateTime                    @default(now()) @map("created_at")
+  updatedAt                  DateTime                    @updatedAt @map("updated_at")
+  source                     AcademicSource?             @relation(fields: [sourceId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  availability               ResourceAvailability[]
 
   @@index([resourceType, status])
+  @@index([campus, resourceType])
+  @@index([validFrom, validUntil])
+  @@index([sourceId])
   @@index([status])
   @@map("institutional_resources")
 }
@@ -332,6 +357,7 @@ model ResourceAvailability {
   dayOfWeek            Int                        @map("day_of_week") @db.SmallInt
   opensAt              DateTime                   @map("opens_at") @db.Time(0)
   closesAt             DateTime                   @map("closes_at") @db.Time(0)
+  timeZone             String                     @default("America/Caracas") @map("time_zone")
   validFrom            DateTime                   @map("valid_from") @db.Date
   validUntil           DateTime?                  @map("valid_until") @db.Date
   extraordinaryWarning Boolean                    @default(false) @map("extraordinary_warning")
@@ -347,16 +373,33 @@ model ResourceAvailability {
   @@map("resource_availability")
 }
 
+model ReferenceIdempotencyKey {
+  id                String   @id @default(uuid()) @db.Uuid
+  idempotencyKey    String   @unique @map("idempotency_key")
+  referenceId       String   @map("reference_id")
+  actorId           String   @map("actor_id")
+  requestHash       String   @map("request_hash")
+  responseVersion   Int      @map("response_version")
+  responseUpdatedAt DateTime @map("response_updated_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+  expiresAt         DateTime @map("expires_at")
+
+  @@index([referenceId])
+  @@index([expiresAt])
+  @@map("reference_idempotency_keys")
+}
+
 model AcademicSource {
-  id             String                 @id @default(uuid()) @db.Uuid
-  sourceType     AcademicSourceType     @map("source_type")
-  documentId     String?                @map("document_id")
-  uploadedBy     String?                @map("uploaded_by")
+  id             String                  @id @default(uuid()) @db.Uuid
+  sourceType     AcademicSourceType      @map("source_type")
+  documentId     String?                 @map("document_id")
+  uploadedBy     String?                 @map("uploaded_by")
   checksum       String?
   metadata       Json?
-  createdAt      DateTime               @default(now()) @map("created_at")
-  updatedAt      DateTime               @updatedAt @map("updated_at")
+  createdAt      DateTime                @default(now()) @map("created_at")
+  updatedAt      DateTime                @updatedAt @map("updated_at")
   events         AcademicEvent[]
+  resources      InstitutionalResource[]
   availabilities ResourceAvailability[]
   operations     ImportOperation[]
 

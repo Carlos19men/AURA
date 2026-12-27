@@ -143,23 +143,6 @@ await prisma.academicEvent.upsert({
   },
 });
 
-const resource = await prisma.institutionalResource.upsert({
-  where: { id: '00000000-0000-4000-8000-000000000104' },
-  update: {
-    resourceType: 'LIBRARY',
-    name: 'Biblioteca Central',
-    location: 'Campus principal',
-    status: 'REQUIRES_CONFIRMATION',
-  },
-  create: {
-    id: '00000000-0000-4000-8000-000000000104',
-    resourceType: 'LIBRARY',
-    name: 'Biblioteca Central',
-    location: 'Campus principal',
-    status: 'REQUIRES_CONFIRMATION',
-  },
-});
-
 const manualSource = await prisma.academicSource.upsert({
   where: { id: '00000000-0000-4000-8000-000000000105' },
   update: { sourceType: 'MANUAL', documentId: 'fixture-library-manual-001' },
@@ -171,6 +154,51 @@ const manualSource = await prisma.academicSource.upsert({
   },
 });
 
+const resource = await prisma.institutionalResource.upsert({
+  where: { id: '00000000-0000-4000-8000-000000000104' },
+  update: {
+    externalId: 'bib-001',
+    resourceType: 'LIBRARY',
+    name: 'Biblioteca Central',
+    campus: 'Guayana',
+    location: 'Campus principal',
+    capacity: 120,
+    capabilities: ['salas-lectura', 'wifi'],
+    conditions: ['Presentar carnet vigente.'],
+    knownExceptions: [],
+    requiresOnSiteConfirmation: true,
+    version: 1,
+    sourceId: manualSource.id,
+    sourceTitle: 'Catálogo semilla Biblioteca Central',
+    validationScope: 'PROJECT_REVIEW',
+    reviewedBy: 'seed-admin',
+    validFrom: new Date('2026-01-01T00:00:00.000Z'),
+    validUntil: new Date('2027-12-31T00:00:00.000Z'),
+    status: 'REQUIRES_CONFIRMATION',
+  },
+  create: {
+    id: '00000000-0000-4000-8000-000000000104',
+    externalId: 'bib-001',
+    resourceType: 'LIBRARY',
+    name: 'Biblioteca Central',
+    campus: 'Guayana',
+    location: 'Campus principal',
+    capacity: 120,
+    capabilities: ['salas-lectura', 'wifi'],
+    conditions: ['Presentar carnet vigente.'],
+    knownExceptions: [],
+    requiresOnSiteConfirmation: true,
+    version: 1,
+    sourceId: manualSource.id,
+    sourceTitle: 'Catálogo semilla Biblioteca Central',
+    validationScope: 'PROJECT_REVIEW',
+    reviewedBy: 'seed-admin',
+    validFrom: new Date('2026-01-01T00:00:00.000Z'),
+    validUntil: new Date('2027-12-31T00:00:00.000Z'),
+    status: 'REQUIRES_CONFIRMATION',
+  },
+});
+
 await prisma.resourceAvailability.upsert({
   where: { id: '00000000-0000-4000-8000-000000000106' },
   update: {
@@ -178,8 +206,9 @@ await prisma.resourceAvailability.upsert({
     dayOfWeek: 1,
     opensAt: new Date('1970-01-01T08:00:00.000Z'),
     closesAt: new Date('1970-01-01T18:00:00.000Z'),
+    timeZone: 'America/Caracas',
     validFrom: new Date('2026-01-01T00:00:00.000Z'),
-    validUntil: null,
+    validUntil: new Date('2027-12-31T00:00:00.000Z'),
     extraordinaryWarning: true,
     status: 'ACTIVE',
     sourceId: manualSource.id,
@@ -190,10 +219,98 @@ await prisma.resourceAvailability.upsert({
     dayOfWeek: 1,
     opensAt: new Date('1970-01-01T08:00:00.000Z'),
     closesAt: new Date('1970-01-01T18:00:00.000Z'),
+    timeZone: 'America/Caracas',
     validFrom: new Date('2026-01-01T00:00:00.000Z'),
+    validUntil: new Date('2027-12-31T00:00:00.000Z'),
     extraordinaryWarning: true,
     status: 'ACTIVE',
     sourceId: manualSource.id,
+  },
+});
+
+const labSeedSource = await prisma.academicSource.upsert({
+  where: { id: '00000000-0000-4000-8000-000000000109' },
+  update: { sourceType: 'SEED', documentId: 'fixture-lab-seed-001' },
+  create: {
+    id: '00000000-0000-4000-8000-000000000109',
+    sourceType: 'SEED',
+    documentId: 'fixture-lab-seed-001',
+    uploadedBy: 'seed-admin',
+    metadata: { synthetic: true },
+  },
+});
+
+const labResource = await prisma.institutionalResource.upsert({
+  where: { id: '00000000-0000-4000-8000-000000000108' },
+  update: {
+    externalId: 'lab-001',
+    resourceType: 'LABORATORY',
+    name: 'Laboratorio de Computación 1',
+    campus: 'Guayana',
+    location: 'Edificio de Ingeniería, Piso 2',
+    capacity: 30,
+    capabilities: ['pc-linux', 'proyector'],
+    conditions: ['Confirmar con el encargado del laboratorio antes de ingresar.'],
+    knownExceptions: [],
+    requiresOnSiteConfirmation: true,
+    version: 1,
+    sourceId: labSeedSource.id,
+    sourceTitle: 'Catálogo semilla Laboratorios',
+    validationScope: 'PROJECT_REVIEW',
+    reviewedBy: 'seed-admin',
+    validFrom: new Date('2026-01-01T00:00:00.000Z'),
+    validUntil: new Date('2027-12-31T00:00:00.000Z'),
+    status: 'REQUIRES_CONFIRMATION',
+  },
+  create: {
+    id: '00000000-0000-4000-8000-000000000108',
+    externalId: 'lab-001',
+    resourceType: 'LABORATORY',
+    name: 'Laboratorio de Computación 1',
+    campus: 'Guayana',
+    location: 'Edificio de Ingeniería, Piso 2',
+    capacity: 30,
+    capabilities: ['pc-linux', 'proyector'],
+    conditions: ['Confirmar con el encargado del laboratorio antes de ingresar.'],
+    knownExceptions: [],
+    requiresOnSiteConfirmation: true,
+    version: 1,
+    sourceId: labSeedSource.id,
+    sourceTitle: 'Catálogo semilla Laboratorios',
+    validationScope: 'PROJECT_REVIEW',
+    reviewedBy: 'seed-admin',
+    validFrom: new Date('2026-01-01T00:00:00.000Z'),
+    validUntil: new Date('2027-12-31T00:00:00.000Z'),
+    status: 'REQUIRES_CONFIRMATION',
+  },
+});
+
+await prisma.resourceAvailability.upsert({
+  where: { id: '00000000-0000-4000-8000-000000000110' },
+  update: {
+    resourceId: labResource.id,
+    dayOfWeek: 1,
+    opensAt: new Date('1970-01-01T08:00:00.000Z'),
+    closesAt: new Date('1970-01-01T16:00:00.000Z'),
+    timeZone: 'America/Caracas',
+    validFrom: new Date('2026-01-01T00:00:00.000Z'),
+    validUntil: new Date('2027-12-31T00:00:00.000Z'),
+    extraordinaryWarning: true,
+    status: 'ACTIVE',
+    sourceId: labSeedSource.id,
+  },
+  create: {
+    id: '00000000-0000-4000-8000-000000000110',
+    resourceId: labResource.id,
+    dayOfWeek: 1,
+    opensAt: new Date('1970-01-01T08:00:00.000Z'),
+    closesAt: new Date('1970-01-01T16:00:00.000Z'),
+    timeZone: 'America/Caracas',
+    validFrom: new Date('2026-01-01T00:00:00.000Z'),
+    validUntil: new Date('2027-12-31T00:00:00.000Z'),
+    extraordinaryWarning: true,
+    status: 'ACTIVE',
+    sourceId: labSeedSource.id,
   },
 });
 
