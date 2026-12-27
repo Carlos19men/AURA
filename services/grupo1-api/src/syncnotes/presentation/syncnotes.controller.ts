@@ -72,6 +72,7 @@ import {
   parseQueryOwnerId,
 } from './syncnotes-request.helpers.js';
 import { ApiConsultNotes } from './swagger/syncnotes-consultations.swagger.js';
+import { ApiSyncnotesAgentOperation } from './swagger/syncnotes-agent.swagger.js';
 import { ApiSyncnotesHealth } from './swagger/syncnotes-health.swagger.js';
 import {
   ApiGetMaterialContent,
@@ -114,6 +115,7 @@ export class SyncnotesController {
 
   /** Returns the operational health status of the SyncNotes module. */
   @Get()
+  @ApiSyncnotesAgentOperation('syncnotes_salud', false)
   @ApiSyncnotesHealth()
   getHealth() {
     return this.syncnotesService.getHealth();
@@ -121,6 +123,7 @@ export class SyncnotesController {
 
   /** Lists authorized study materials with AND filters and cursor pagination. */
   @Get(SyncnotesRoute.MATERIALS)
+  @ApiSyncnotesAgentOperation('syncnotes_listar_materiales', true)
   @ApiListMaterials()
   async listMaterials(
     @Query() query: ListMaterialsQueryDto,
@@ -138,6 +141,7 @@ export class SyncnotesController {
   /** Answers extractive questions over authorized study note blocks. */
   @Post(SyncnotesRoute.CONSULTATIONS)
   @HttpCode(HttpStatus.OK)
+  @ApiSyncnotesAgentOperation('syncnotes_consultar_apuntes', true)
   @ApiConsultNotes()
   async consultNotes(
     @Body() dto: ConsultationRequestDto,
@@ -157,6 +161,7 @@ export class SyncnotesController {
   /** Registers and queues an authorized material reference for ingestion. */
   @Post(SyncnotesRoute.MATERIAL_IMPORT)
   @HttpCode(HttpStatus.ACCEPTED)
+  @ApiSyncnotesAgentOperation('syncnotes_incorporar_material', true)
   @ApiImportMaterial()
   async importMaterial(
     @Body() dto: ImportMaterialDto,
@@ -178,6 +183,7 @@ export class SyncnotesController {
 
   /** Retrieves authorized structured blocks and locators for a material. */
   @Get(SyncnotesRoute.MATERIAL_CONTENT)
+  @ApiSyncnotesAgentOperation('syncnotes_consultar_contenido', false)
   @ApiGetMaterialContent()
   async getMaterialContent(
     @Param(SyncnotesParam.MATERIAL_ID) materialId: string,
@@ -195,6 +201,7 @@ export class SyncnotesController {
 
   /** Retrieves the authorized detail card of a study material. */
   @Get(SyncnotesRoute.MATERIAL_BY_ID)
+  @ApiSyncnotesAgentOperation('syncnotes_consultar_material', true)
   @ApiGetMaterialDetail()
   async getMaterialDetail(
     @Param(SyncnotesParam.MATERIAL_ID) materialId: string,
@@ -213,6 +220,7 @@ export class SyncnotesController {
   /** Logically retires a study material (status REVOKED). */
   @Delete(SyncnotesRoute.MATERIAL_BY_ID)
   @HttpCode(HttpStatus.OK)
+  @ApiSyncnotesAgentOperation('syncnotes_retirar_material', true, 'explicit')
   @ApiRetireMaterial()
   async retireMaterial(
     @Param(SyncnotesParam.MATERIAL_ID) materialId: string,
@@ -246,6 +254,7 @@ export class SyncnotesController {
 
   /** Retrieves the persisted status of an asynchronous SyncNotes operation. */
   @Get(SyncnotesRoute.OPERATION_BY_ID)
+  @ApiSyncnotesAgentOperation('syncnotes_consultar_operacion', false)
   @ApiGetOperationStatus()
   async getOperationStatus(
     @Param(SyncnotesParam.OPERATION_ID) operationId: string,
