@@ -1,4 +1,8 @@
-import { DEFAULT_CHAT_API_URL, INVALID_CHAT_API_URL_ERROR } from '../constants/config';
+import {
+  DEFAULT_CHAT_API_URL,
+  GOOGLE_LOGIN_PATH,
+  INVALID_CHAT_API_URL_ERROR,
+} from '../constants/config';
 
 /** Validated runtime configuration for the chat web app. */
 export interface AppConfig {
@@ -35,4 +39,9 @@ export function getAppConfig(): AppConfig {
   return {
     chatApiUrl: parseChatApiUrl(import.meta.env.VITE_CHAT_API_URL),
   };
+}
+
+/** Builds the absolute Google OAuth login URL targeting the configured chat-api server. */
+export function buildGoogleLoginUrl(): string {
+  return `${getAppConfig().chatApiUrl}${GOOGLE_LOGIN_PATH}`;
 }

@@ -1,37 +1,42 @@
-import { Link, useSearchParams } from 'react-router';
+import { Link } from 'react-router';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/LoadingState';
 import { MessageForm } from '../components/MessageForm';
 import { MessageList } from '../components/MessageList';
 import { PageLayout } from '../components/PageLayout';
+import { SessionExpiredState } from '../components/SessionExpiredState';
 import { APP_COPY, CONVERSATION_COPY } from '../constants/copy';
-import { DEMO_QUERY, ROUTES } from '../constants/routes';
-import { LoadStatus, useSampleMessages } from '../hooks/useSampleMessages';
+import { ROUTES } from '../constants/routes';
+import { LoadStatus, useConversation } from '../hooks/useConversation';
 
-/** Conversation view displaying sample messages and a local-only message form. */
+/** Conversation view connected to the authenticated user's persisted chat-api history. */
 export function ConversationView() {
-  const [searchParams] = useSearchParams();
-  const shouldSimulateError = searchParams.get(DEMO_QUERY.PARAM) === DEMO_QUERY.ERROR_VALUE;
-  const { status, messages, retry, appendMessage } = useSampleMessages(shouldSimulateError);
+  const { loadStatus, messages, sessionExpired, isSending, sendError, retryLoad, sendMessage } =
+    useConversation();
 
   return (
     <PageLayout>
       <section className="card">
         <h1 className="heading">{CONVERSATION_COPY.TITLE}</h1>
-        <p className="notice">{CONVERSATION_COPY.DEMO_NOTICE}</p>
 
-        {status === LoadStatus.LOADING ? (
+        {sessionExpired ? (
+          <SessionExpiredState onRetry={loadStatus !== LoadStatus.READY ? retryLoad : undefined} />
+        ) : null}
+
+        {loadStatus === LoadStatus.LOADING ? (
           <LoadingState message={APP_COPY.LOADING_MESSAGES} />
         ) : null}
 
-        {status === LoadStatus.ERROR ? (
-          <ErrorState message={CONVERSATION_COPY.LOAD_ERROR} onRetry={retry} />
+        {loadStatus === LoadStatus.ERROR && !sessionExpired ? (
+          <ErrorState message={CONVERSATION_COPY.LOAD_ERROR} onRetry={retryLoad} />
         ) : null}
 
-        {status === LoadStatus.READY ? (
+        {loadStatus === LoadStatus.READY ? (
           <>
             <MessageList messages={messages} />
-            <MessageForm onSubmit={appendMessage} />
+            {sendError ? <ErrorState message={sendError} /> : null}
+            {isSending ? <LoadingState message={CONVERSATION_COPY.SENDING} /> : null}
+            <MessageForm onSubmit={sendMessage} isSending={isSending} />
           </>
         ) : null}
 
