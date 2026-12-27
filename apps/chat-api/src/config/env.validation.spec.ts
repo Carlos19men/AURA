@@ -2,6 +2,8 @@ import {
   DEFAULT_DELEGATED_TOKEN_ISSUER,
   DEFAULT_DELEGATED_TOKEN_KEY_ID,
   DEFAULT_DELEGATED_TOKEN_TTL_SECONDS,
+  DEFAULT_G1_API_BASE_URL,
+  DEFAULT_G1_HTTP_TIMEOUT_MS,
   DEFAULT_GEMINI_MAX_CONTEXT_CHARS,
   DEFAULT_GEMINI_MAX_CONTEXT_MESSAGES,
   DEFAULT_GEMINI_MAX_OUTPUT_TOKENS,
@@ -33,6 +35,34 @@ describe('validateEnvironment', () => {
     expect(result.AURA_DELEGATED_TOKEN_ISSUER).toBe(DEFAULT_DELEGATED_TOKEN_ISSUER);
     expect(result.AURA_DELEGATED_TOKEN_TTL_SECONDS).toBe(DEFAULT_DELEGATED_TOKEN_TTL_SECONDS);
     expect(result.AURA_DELEGATED_TOKEN_KEY_ID).toBe(DEFAULT_DELEGATED_TOKEN_KEY_ID);
+    expect(result.G1_API_BASE_URL).toBe(DEFAULT_G1_API_BASE_URL);
+    expect(result.G1_SYNCACADEMIA_BASE_URL).toBeUndefined();
+    expect(result.G1_SYNCNOTES_BASE_URL).toBeUndefined();
+    expect(result.G1_HTTP_TIMEOUT_MS).toBe(DEFAULT_G1_HTTP_TIMEOUT_MS);
+  });
+
+  it('should validate configured Grupo 1 base URLs and HTTP timeout bounds', () => {
+    const valid = validateEnvironment({
+      G1_API_BASE_URL: 'http://127.0.0.1:3000',
+      G1_SYNCACADEMIA_BASE_URL: 'https://g1.internal.ucab.edu.ve',
+      G1_SYNCNOTES_BASE_URL: 'https://g1-notes.internal.ucab.edu.ve',
+      G1_HTTP_TIMEOUT_MS: '4000',
+    });
+
+    expect(valid.G1_API_BASE_URL).toBe('http://127.0.0.1:3000');
+    expect(valid.G1_SYNCACADEMIA_BASE_URL).toBe('https://g1.internal.ucab.edu.ve');
+    expect(valid.G1_SYNCNOTES_BASE_URL).toBe('https://g1-notes.internal.ucab.edu.ve');
+    expect(valid.G1_HTTP_TIMEOUT_MS).toBe(4000);
+
+    expect(() => validateEnvironment({ G1_API_BASE_URL: 'ftp://evil.example' })).toThrow(
+      ENV_ERROR_MESSAGES.INVALID_G1_BASE_URL,
+    );
+    expect(() => validateEnvironment({ G1_SYNCNOTES_BASE_URL: 'not-a-url' })).toThrow(
+      ENV_ERROR_MESSAGES.INVALID_G1_BASE_URL,
+    );
+    expect(() => validateEnvironment({ G1_HTTP_TIMEOUT_MS: '100' })).toThrow(
+      ENV_ERROR_MESSAGES.INVALID_G1_HTTP_TIMEOUT_MS,
+    );
   });
 
   it('should validate delegated token secret minimum length and TTL bounds', () => {

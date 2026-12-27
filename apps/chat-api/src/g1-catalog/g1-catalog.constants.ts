@@ -1,0 +1,223 @@
+/** Closed set of Grupo 1 operationIds declared across SyncAcademia and SyncNotes OpenAPI contracts. */
+export const G1OperationId = {
+  // SyncAcademia (g1.syncacademia)
+  SYNCACADEMIA_IMPORTAR_HORARIO: 'syncacademia_importar_horario',
+  SYNCACADEMIA_CONSULTAR_OPERACION: 'syncacademia_consultar_operacion',
+  SYNCACADEMIA_CONSULTAR_EXTRACCION: 'syncacademia_consultar_extraccion',
+  SYNCACADEMIA_CONFIRMAR_HORARIO: 'syncacademia_confirmar_horario',
+  SYNCACADEMIA_CONSULTAR_AGENDA: 'syncacademia_consultar_agenda',
+  SYNCACADEMIA_CONSULTAR_EVALUACION: 'syncacademia_consultar_evaluacion',
+  SYNCACADEMIA_CONSULTAR_RECURSOS: 'syncacademia_consultar_recursos',
+  SYNCACADEMIA_MANTENER_REFERENCIA: 'syncacademia_mantener_referencia',
+  SYNCACADEMIA_SINCRONIZAR_CANVAS: 'syncacademia_sincronizar_canvas',
+
+  // SyncNotes (g1.syncnotes)
+  SYNCNOTES_INCORPORAR_MATERIAL: 'syncnotes_incorporar_material',
+  SYNCNOTES_LISTAR_MATERIALES: 'syncnotes_listar_materiales',
+  SYNCNOTES_CONSULTAR_OPERACION: 'syncnotes_consultar_operacion',
+  SYNCNOTES_CONSULTAR_MATERIAL: 'syncnotes_consultar_material',
+  SYNCNOTES_RETIRAR_MATERIAL: 'syncnotes_retirar_material',
+  SYNCNOTES_CONSULTAR_CONTENIDO: 'syncnotes_consultar_contenido',
+  SYNCNOTES_CONSULTAR_APUNTES: 'syncnotes_consultar_apuntes',
+  SYNCNOTES_COMPARTIR_MATERIAL: 'syncnotes_compartir_material',
+  SYNCNOTES_GENERAR_GUIA: 'syncnotes_generar_guia',
+  SYNCNOTES_TRANSCRIBIR_AUDIO: 'syncnotes_transcribir_audio',
+  SYNCNOTES_CONSULTAR_PRODUCTO: 'syncnotes_consultar_producto',
+  SYNCNOTES_PUBLICAR_PRODUCTO: 'syncnotes_publicar_producto',
+} as const;
+
+export type G1OperationId = (typeof G1OperationId)[keyof typeof G1OperationId];
+
+/** Separation between agent-callable tools, internal platform operations, and administrative operations. */
+export const G1OperationCategory = {
+  AGENT_TOOL: 'agent_tool',
+  INTERNAL_PLATFORM: 'internal_platform',
+  ADMIN: 'admin',
+} as const;
+
+export type G1OperationCategory = (typeof G1OperationCategory)[keyof typeof G1OperationCategory];
+
+/** Execution context identifying who is invoking the G1 catalog. */
+export const G1CallerContext = {
+  AGENT: 'agent',
+  PLATFORM_INTERNAL: 'platform_internal',
+  ADMIN: 'admin',
+} as const;
+
+export type G1CallerContext = (typeof G1CallerContext)[keyof typeof G1CallerContext];
+
+/** Supported HTTP methods for cataloged Grupo 1 operations. */
+export const G1HttpMethod = {
+  GET: 'GET',
+  POST: 'POST',
+  PUT: 'PUT',
+  DELETE: 'DELETE',
+} as const;
+
+export type G1HttpMethod = (typeof G1HttpMethod)[keyof typeof G1HttpMethod];
+
+/** Confirmation policy aligned with OpenAPI `x-confirmation-policy`. */
+export const G1ConfirmationPolicy = {
+  NOT_REQUIRED: 'not_required',
+  EXPLICIT: 'explicit',
+} as const;
+
+export type G1ConfirmationPolicy =
+  (typeof G1ConfirmationPolicy)[keyof typeof G1ConfirmationPolicy];
+
+/** Idempotency-Key policy for each cataloged operation. */
+export const G1IdempotencyPolicy = {
+  NOT_APPLICABLE: 'not_applicable',
+  OPTIONAL: 'optional',
+  REQUIRED: 'required',
+} as const;
+
+export type G1IdempotencyPolicy = (typeof G1IdempotencyPolicy)[keyof typeof G1IdempotencyPolicy];
+
+/** Current implementation status of a cataloged operation in services/grupo1-api. */
+export const G1ImplementationStatus = {
+  IMPLEMENTED: 'implemented',
+  PENDING_G1: 'pending_g1',
+  DEFERRED: 'deferred',
+  RESERVED: 'reserved',
+} as const;
+
+export type G1ImplementationStatus =
+  (typeof G1ImplementationStatus)[keyof typeof G1ImplementationStatus];
+
+/** Side-effect classification aligned with OpenAPI `x-effect`. */
+export const G1OperationEffect = {
+  QUERY: 'query',
+  PRIVATE_PROCESSING: 'private_processing',
+  WRITE: 'write',
+  PUBLICATION: 'publication',
+  EXTERNAL_ACTION: 'external_action',
+} as const;
+
+export type G1OperationEffect = (typeof G1OperationEffect)[keyof typeof G1OperationEffect];
+
+/** Machine-readable error codes emitted by the G1 catalog and HTTP adapter. */
+export const G1CatalogErrorCode = {
+  G1_OPERATION_NOT_ALLOWED: 'G1_OPERATION_NOT_ALLOWED',
+  G1_OPERATION_FORBIDDEN_FOR_CALLER: 'G1_OPERATION_FORBIDDEN_FOR_CALLER',
+  G1_OPERATION_NOT_ENABLED: 'G1_OPERATION_NOT_ENABLED',
+  G1_CONFIRMATION_REQUIRED: 'G1_CONFIRMATION_REQUIRED',
+  G1_IDEMPOTENCY_KEY_REQUIRED: 'G1_IDEMPOTENCY_KEY_REQUIRED',
+  G1_INVALID_INPUT: 'G1_INVALID_INPUT',
+  G1_INVALID_OUTPUT: 'G1_INVALID_OUTPUT',
+  G1_DESTINATION_NOT_CONFIGURED: 'G1_DESTINATION_NOT_CONFIGURED',
+  G1_UPSTREAM_TIMEOUT: 'G1_UPSTREAM_TIMEOUT',
+  G1_UPSTREAM_UNAVAILABLE: 'G1_UPSTREAM_UNAVAILABLE',
+  G1_UPSTREAM_ERROR: 'G1_UPSTREAM_ERROR',
+} as const;
+
+export type G1CatalogErrorCode = (typeof G1CatalogErrorCode)[keyof typeof G1CatalogErrorCode];
+
+/** Human-readable error messages for G1 catalog errors (no sensitive data interpolated). */
+export const G1_CATALOG_ERROR_MESSAGES: Record<G1CatalogErrorCode, string> = {
+  [G1CatalogErrorCode.G1_OPERATION_NOT_ALLOWED]:
+    'The requested operation is not registered in the closed Grupo 1 catalog.',
+  [G1CatalogErrorCode.G1_OPERATION_FORBIDDEN_FOR_CALLER]:
+    'The current caller or user role is not permitted to invoke this Grupo 1 operation.',
+  [G1CatalogErrorCode.G1_OPERATION_NOT_ENABLED]:
+    'This Grupo 1 operation is declared in OpenAPI but is not yet enabled in the backend.',
+  [G1CatalogErrorCode.G1_CONFIRMATION_REQUIRED]:
+    'This Grupo 1 operation requires an explicit user confirmation identifier.',
+  [G1CatalogErrorCode.G1_IDEMPOTENCY_KEY_REQUIRED]:
+    'This Grupo 1 operation requires a non-empty Idempotency-Key header.',
+  [G1CatalogErrorCode.G1_INVALID_INPUT]:
+    'The arguments provided for the Grupo 1 operation failed contract validation.',
+  [G1CatalogErrorCode.G1_INVALID_OUTPUT]:
+    'Grupo 1 returned a response payload that does not satisfy the expected output contract.',
+  [G1CatalogErrorCode.G1_DESTINATION_NOT_CONFIGURED]:
+    'The configured base URL for the target Grupo 1 service is missing or invalid.',
+  [G1CatalogErrorCode.G1_UPSTREAM_TIMEOUT]:
+    'The Grupo 1 service did not respond within the configured timeout.',
+  [G1CatalogErrorCode.G1_UPSTREAM_UNAVAILABLE]:
+    'The Grupo 1 service is temporarily unreachable.',
+  [G1CatalogErrorCode.G1_UPSTREAM_ERROR]:
+    'The Grupo 1 service rejected the operation.',
+};
+
+/** Default HTTP status codes mapped to each G1 catalog error code. */
+export const G1_CATALOG_ERROR_HTTP_STATUS: Record<G1CatalogErrorCode, number> = {
+  [G1CatalogErrorCode.G1_OPERATION_NOT_ALLOWED]: 403,
+  [G1CatalogErrorCode.G1_OPERATION_FORBIDDEN_FOR_CALLER]: 403,
+  [G1CatalogErrorCode.G1_OPERATION_NOT_ENABLED]: 501,
+  [G1CatalogErrorCode.G1_CONFIRMATION_REQUIRED]: 422,
+  [G1CatalogErrorCode.G1_IDEMPOTENCY_KEY_REQUIRED]: 400,
+  [G1CatalogErrorCode.G1_INVALID_INPUT]: 400,
+  [G1CatalogErrorCode.G1_INVALID_OUTPUT]: 502,
+  [G1CatalogErrorCode.G1_DESTINATION_NOT_CONFIGURED]: 503,
+  [G1CatalogErrorCode.G1_UPSTREAM_TIMEOUT]: 504,
+  [G1CatalogErrorCode.G1_UPSTREAM_UNAVAILABLE]: 503,
+  [G1CatalogErrorCode.G1_UPSTREAM_ERROR]: 502,
+};
+
+/** Bounds and validation patterns shared across G1 catalog validators. */
+export const G1ValidationBounds = {
+  MIN_ID_LENGTH: 1,
+  MAX_ID_LENGTH: 128,
+  MAX_PURPOSE_LENGTH: 64,
+  MAX_SEARCH_LENGTH: 200,
+  MAX_QUESTION_LENGTH: 2_000,
+  MIN_LIST_LIMIT: 1,
+  MAX_LIST_LIMIT: 100,
+  MIN_CITATIONS: 1,
+  MAX_CITATIONS: 10,
+  MIN_FILE_SIZE_BYTES: 1_024,
+  MAX_FILE_SIZE_BYTES: 20 * 1024 * 1024,
+  MIN_VERSION_NUMBER: 1,
+} as const;
+
+/** Safe opaque identifier pattern rejecting arbitrary URLs and path traversal. */
+export const SAFE_OPAQUE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+/** Pattern detecting URL schemes in identifier or reference fields. */
+export const UNSAFE_URL_SCHEME_PATTERN = /^(https?|ftp|file|data|javascript|blob):/i;
+
+/** Tokens disallowed inside opaque identifiers and path parameters. */
+export const UNSAFE_PATH_TOKENS = ['//', '://', '..', '/', '\\', '?', '#'] as const;
+
+/** Property keys strictly forbidden in any operation input to prevent URL/identity injection. */
+export const FORBIDDEN_INPUT_KEYS = [
+  'url',
+  'targetUrl',
+  'baseUrl',
+  'endpoint',
+  'host',
+  'href',
+  'studentId',
+  'ownerId',
+] as const;
+
+/** HTTP headers sent by the G1 HTTP adapter. */
+export const G1HttpHeader = {
+  ACCEPT: 'Accept',
+  CONTENT_TYPE: 'Content-Type',
+  IDEMPOTENCY_KEY: 'Idempotency-Key',
+  CONFIRMATION_ID: 'X-Confirmation-Id',
+  AUTHORIZATION: 'Authorization',
+} as const;
+
+/** Allowed values for SyncAcademia schedule import requests. */
+export const SYNCACADEMIA_ALLOWED_PURPOSES = ['academic_schedule_import'] as const;
+export const SYNCACADEMIA_ALLOWED_FORMATS = ['application/pdf'] as const;
+
+/** Allowed values for SyncNotes material import and query requests. */
+export const SYNCNOTES_ALLOWED_PURPOSES = [
+  'study_notes_import',
+  'study_material_import',
+  'personal_study',
+] as const;
+export const SYNCNOTES_ALLOWED_MEDIA_TYPES = [
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+] as const;
+export const SYNCNOTES_ALLOWED_EXTENSIONS = ['.pdf', '.xlsx'] as const;
+export const SYNCNOTES_ALLOWED_FORMATS = ['pdf', 'xlsx'] as const;
+export const SYNCNOTES_ALLOWED_SOURCE_TYPES = ['UPLOAD', 'EXTERNAL_REFERENCE'] as const;
+export const SYNCNOTES_ALLOWED_ACCESS_ROLES = ['owner', 'viewer'] as const;
+export const SYNCNOTES_ALLOWED_VERSION_STATUSES = ['processing', 'ready', 'failed'] as const;
+export const SYNCNOTES_ALLOWED_SORT_FIELDS = ['updatedAt', 'createdAt', 'title'] as const;
+export const SYNCNOTES_ALLOWED_SORT_ORDERS = ['asc', 'desc'] as const;

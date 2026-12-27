@@ -49,6 +49,12 @@ export const MIN_DELEGATED_TOKEN_TTL_SECONDS = 30;
 export const MAX_DELEGATED_TOKEN_TTL_SECONDS = 300;
 export const MIN_DELEGATED_TOKEN_SECRET_LENGTH = 32;
 
+/** Defaults and bounds for configured Grupo 1 HTTP adapter destinations. */
+export const DEFAULT_G1_API_BASE_URL = 'http://localhost:3000';
+export const DEFAULT_G1_HTTP_TIMEOUT_MS = 5_000;
+export const MIN_G1_HTTP_TIMEOUT_MS = 500;
+export const MAX_G1_HTTP_TIMEOUT_MS = 30_000;
+
 /** Environment variable names used by the application. */
 export const EnvKey = {
   PORT: 'PORT',
@@ -69,6 +75,10 @@ export const EnvKey = {
   AURA_DELEGATED_TOKEN_ISSUER: 'AURA_DELEGATED_TOKEN_ISSUER',
   AURA_DELEGATED_TOKEN_TTL_SECONDS: 'AURA_DELEGATED_TOKEN_TTL_SECONDS',
   AURA_DELEGATED_TOKEN_KEY_ID: 'AURA_DELEGATED_TOKEN_KEY_ID',
+  G1_API_BASE_URL: 'G1_API_BASE_URL',
+  G1_SYNCACADEMIA_BASE_URL: 'G1_SYNCACADEMIA_BASE_URL',
+  G1_SYNCNOTES_BASE_URL: 'G1_SYNCNOTES_BASE_URL',
+  G1_HTTP_TIMEOUT_MS: 'G1_HTTP_TIMEOUT_MS',
 } as const;
 
 /** Validation and configuration error messages. */
@@ -82,4 +92,6 @@ export const ENV_ERROR_MESSAGES = {
   INVALID_GEMINI_MAX_OUTPUT_TOKENS: `GEMINI_MAX_OUTPUT_TOKENS must be an integer between ${MIN_GEMINI_MAX_OUTPUT_TOKENS} and ${MAX_GEMINI_MAX_OUTPUT_TOKENS}.`,
   INVALID_DELEGATED_TOKEN_SECRET: `AURA_DELEGATED_TOKEN_SECRET must be at least ${MIN_DELEGATED_TOKEN_SECRET_LENGTH} characters long.`,
   INVALID_DELEGATED_TOKEN_TTL_SECONDS: `AURA_DELEGATED_TOKEN_TTL_SECONDS must be an integer between ${MIN_DELEGATED_TOKEN_TTL_SECONDS} and ${MAX_DELEGATED_TOKEN_TTL_SECONDS}.`,
+  INVALID_G1_BASE_URL: 'G1 base URL must be a valid http(s) origin without credentials or query parameters.',
+  INVALID_G1_HTTP_TIMEOUT_MS: `G1_HTTP_TIMEOUT_MS must be an integer between ${MIN_G1_HTTP_TIMEOUT_MS} and ${MAX_G1_HTTP_TIMEOUT_MS}.`,
 } as const;

@@ -1,9 +1,20 @@
 import { plainToInstance, Transform } from 'class-transformer';
-import { IsInt, IsOptional, IsString, Max, Min, MinLength, validateSync } from 'class-validator';
+import {
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUrl,
+  Max,
+  Min,
+  MinLength,
+  validateSync,
+} from 'class-validator';
 import {
   DEFAULT_DELEGATED_TOKEN_ISSUER,
   DEFAULT_DELEGATED_TOKEN_KEY_ID,
   DEFAULT_DELEGATED_TOKEN_TTL_SECONDS,
+  DEFAULT_G1_API_BASE_URL,
+  DEFAULT_G1_HTTP_TIMEOUT_MS,
   DEFAULT_GEMINI_MAX_CONTEXT_CHARS,
   DEFAULT_GEMINI_MAX_CONTEXT_MESSAGES,
   DEFAULT_GEMINI_MAX_OUTPUT_TOKENS,
@@ -13,6 +24,7 @@ import {
   DEFAULT_PORT,
   ENV_ERROR_MESSAGES,
   MAX_DELEGATED_TOKEN_TTL_SECONDS,
+  MAX_G1_HTTP_TIMEOUT_MS,
   MAX_GEMINI_MAX_CONTEXT_CHARS,
   MAX_GEMINI_MAX_CONTEXT_MESSAGES,
   MAX_GEMINI_MAX_OUTPUT_TOKENS,
@@ -21,6 +33,7 @@ import {
   MAX_PORT,
   MIN_DELEGATED_TOKEN_SECRET_LENGTH,
   MIN_DELEGATED_TOKEN_TTL_SECONDS,
+  MIN_G1_HTTP_TIMEOUT_MS,
   MIN_GEMINI_MAX_CONTEXT_CHARS,
   MIN_GEMINI_MAX_CONTEXT_MESSAGES,
   MIN_GEMINI_MAX_OUTPUT_TOKENS,
@@ -181,6 +194,37 @@ export class EnvironmentVariables {
   @Transform(parseOptionalNonEmptyString(DEFAULT_DELEGATED_TOKEN_KEY_ID))
   @IsString()
   AURA_DELEGATED_TOKEN_KEY_ID: string = DEFAULT_DELEGATED_TOKEN_KEY_ID;
+
+  @IsOptional()
+  @Transform(parseOptionalNonEmptyString(DEFAULT_G1_API_BASE_URL))
+  @IsUrl(
+    { protocols: ['http', 'https'], require_protocol: true, require_tld: false },
+    { message: ENV_ERROR_MESSAGES.INVALID_G1_BASE_URL },
+  )
+  G1_API_BASE_URL: string = DEFAULT_G1_API_BASE_URL;
+
+  @IsOptional()
+  @Transform(parseOptionalTrimmedString())
+  @IsUrl(
+    { protocols: ['http', 'https'], require_protocol: true, require_tld: false },
+    { message: ENV_ERROR_MESSAGES.INVALID_G1_BASE_URL },
+  )
+  G1_SYNCACADEMIA_BASE_URL?: string;
+
+  @IsOptional()
+  @Transform(parseOptionalTrimmedString())
+  @IsUrl(
+    { protocols: ['http', 'https'], require_protocol: true, require_tld: false },
+    { message: ENV_ERROR_MESSAGES.INVALID_G1_BASE_URL },
+  )
+  G1_SYNCNOTES_BASE_URL?: string;
+
+  @IsOptional()
+  @Transform(parseOptionalInt(DEFAULT_G1_HTTP_TIMEOUT_MS))
+  @IsInt({ message: ENV_ERROR_MESSAGES.INVALID_G1_HTTP_TIMEOUT_MS })
+  @Min(MIN_G1_HTTP_TIMEOUT_MS, { message: ENV_ERROR_MESSAGES.INVALID_G1_HTTP_TIMEOUT_MS })
+  @Max(MAX_G1_HTTP_TIMEOUT_MS, { message: ENV_ERROR_MESSAGES.INVALID_G1_HTTP_TIMEOUT_MS })
+  G1_HTTP_TIMEOUT_MS: number = DEFAULT_G1_HTTP_TIMEOUT_MS;
 }
 
 /**

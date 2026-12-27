@@ -19,6 +19,7 @@ import { extractCorrelationIdFromHeaders } from '../domain/domain-events.utils.j
 import {
   SYNCNOTES_BASE_PATH,
   SYNCNOTES_SWAGGER_TAG,
+  SyncnotesContractRoute,
   SyncnotesHeader,
   SyncnotesParam,
   SyncnotesRoute,
@@ -122,7 +123,7 @@ export class SyncnotesController {
   }
 
   /** Lists authorized study materials with AND filters and cursor pagination. */
-  @Get(SyncnotesRoute.MATERIALS)
+  @Get([SyncnotesRoute.MATERIALS, SyncnotesContractRoute.MATERIALS])
   @ApiListMaterials()
   async listMaterials(
     @Query() query: ListMaterialsQueryDto,
@@ -163,7 +164,7 @@ export class SyncnotesController {
   }
 
   /** Registers and queues an authorized material reference for ingestion. */
-  @Post(SyncnotesRoute.MATERIAL_IMPORT)
+  @Post([SyncnotesRoute.MATERIAL_IMPORT, SyncnotesContractRoute.MATERIALS])
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiImportMaterial()
   async importMaterial(
@@ -189,7 +190,7 @@ export class SyncnotesController {
   }
 
   /** Retrieves authorized structured blocks and locators for a material. */
-  @Get(SyncnotesRoute.MATERIAL_CONTENT)
+  @Get([SyncnotesRoute.MATERIAL_CONTENT, SyncnotesContractRoute.MATERIAL_CONTENT])
   @ApiGetMaterialContent()
   async getMaterialContent(
     @Param(SyncnotesParam.MATERIAL_ID) materialId: string,
@@ -209,7 +210,7 @@ export class SyncnotesController {
   }
 
   /** Retrieves the authorized detail card of a study material. */
-  @Get(SyncnotesRoute.MATERIAL_BY_ID)
+  @Get([SyncnotesRoute.MATERIAL_BY_ID, SyncnotesContractRoute.MATERIAL_BY_ID])
   @ApiGetMaterialDetail()
   async getMaterialDetail(
     @Param(SyncnotesParam.MATERIAL_ID) materialId: string,
@@ -229,7 +230,7 @@ export class SyncnotesController {
   }
 
   /** Logically retires a study material (status REVOKED). */
-  @Delete(SyncnotesRoute.MATERIAL_BY_ID)
+  @Delete([SyncnotesRoute.MATERIAL_BY_ID, SyncnotesContractRoute.MATERIAL_BY_ID])
   @HttpCode(HttpStatus.OK)
   @ApiRetireMaterial()
   async retireMaterial(
@@ -266,7 +267,7 @@ export class SyncnotesController {
   }
 
   /** Retrieves the persisted status of an asynchronous SyncNotes operation. */
-  @Get(SyncnotesRoute.OPERATION_BY_ID)
+  @Get([SyncnotesRoute.OPERATION_BY_ID, SyncnotesContractRoute.OPERATION_BY_ID])
   @ApiGetOperationStatus()
   async getOperationStatus(
     @Param(SyncnotesParam.OPERATION_ID) operationId: string,
