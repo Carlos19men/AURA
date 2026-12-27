@@ -82,6 +82,22 @@ Tras completar `GET /auth/google/callback`, el servicio emite una sesión opaca 
   `@Public()` (actualmente aplicado a `/health`, `/auth/google` y `/auth/google/callback`). Los
   controladores protegidos obtienen el usuario autenticado con `@CurrentUser()`.
 
+## Conversaciones privadas y Swagger (CHAT-06)
+
+Todos los endpoints de conversaciones están protegidos por `SessionGuard` y derivan el propietario
+(`ownerId`) exclusivamente de la sesión activa (`@CurrentUser()`), rechazando campos no permitidos
+como `ownerId` o `role` en el cuerpo JSON:
+
+- `POST /conversations`: crea una conversación privada (`201 Created`).
+- `GET /conversations`: lista únicamente las conversaciones del usuario autenticado (`200 OK`).
+- `GET /conversations/:conversationId`: devuelve el detalle y los mensajes ordenados por `sequence`
+  ascendente (`200 OK`), o `404` (`CONVERSATION_NOT_FOUND`) si no existe o pertenece a otro usuario.
+- `POST /conversations/:conversationId/messages`: persiste un mensaje con rol `USER` y `sequence`
+  incremental (`201 Created`), o `404` si la conversación no pertenece al usuario. La respuesta de
+  Gemini se incorpora en `CHAT-08`.
+- **Swagger / OpenAPI**: documentación interactiva disponible en `GET /docs` (JSON en `/docs-json`)
+  con DTOs, estados HTTP, esquema de cookie `aura_session` y códigos de error.
+
 ## ORM y persistencia
 
 `chat-api` usa **Prisma 6** (`prisma` y `@prisma/client` `6.19.1`), la misma versión que

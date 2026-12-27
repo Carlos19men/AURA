@@ -1,0 +1,239 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UsePipes,
+  ValidationPipe,
+} from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
+  ApiBody,
+  ApiCookieAuth,
+  ApiCreatedResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiParam,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
+import type { ValidationError } from 'class-validator';
+import type { AuthenticatedUser } from '../../auth/domain/session.types.js';
+import { CurrentUser } from '../../auth/presentation/current-user.decorator.js';
+import { SESSION_COOKIE_AUTH_NAME } from '../../common/swagger/swagger.setup.js';
+import { ConversationsUseCase } from '../application/conversations.use-case.js';
+import {
+  CONVERSATION_DETAIL_ROUTE,
+  CONVERSATION_ERROR_MESSAGES,
+  CONVERSATION_ID_PARAM,
+  CONVERSATION_MESSAGES_ROUTE,
+  CONVERSATIONS_ROUTE_PREFIX,
+  CONVERSATIONS_SWAGGER_TAG,
+  ConversationErrorBody,
+  ConversationErrorCode,
+} from '../conversations.constants.js';
+import {
+  ApiErrorResponseDto,
+  ConversationDetailDto,
+  ConversationMessageDto,
+  ConversationSummaryDto,
+  CreateConversationDto,
+  SendMessageDto,
+} from './dto/conversations.dto.js';
+
+function flattenValidationErrors(errors: ValidationError[]): string[] {
+  const messages: string[] = [];
+
+  for (const error of errors) {
+    if (error.constraints) {
+      messages.push(...Object.values(error.constraints));
+    }
+
+    if (error.children && error.children.length > 0) {
+      messages.push(...flattenValidationErrors(error.children));
+    }
+  }
+
+  return messages;
+}
+
+function createConversationsValidationPipe(): ValidationPipe {
+  return new ValidationPipe({
+    whitelist: true,
+    forbidNonWhitelisted: true,
+    transform: true,
+    exceptionFactory: (errors: ValidationError[]) => {
+      const body: ConversationErrorBody = {
+        code: ConversationErrorCode.CONVERSATION_VALIDATION_ERROR,
+        message: CONVERSATION_ERROR_MESSAGES[ConversationErrorCode.CONVERSATION_VALIDATION_ERROR],
+        details: {
+          errors: flattenValidationErrors(errors),
+        },
+      };
+
+      return new BadRequestException(body);
+    },
+  });
+}
+
+function createConversationIdPipe(): ParseUUIDPipe {
+  return new ParseUUIDPipe({
+    exceptionFactory: () => {
+      const body: ConversationErrorBody = {
+        code: ConversationErrorCode.CONVERSATION_INVALID_ID,
+        message: CONVERSATION_ERROR_MESSAGES[ConversationErrorCode.CONVERSATION_INVALID_ID],
+      };
+
+      return new BadRequestException(body);
+    },
+  });
+}
+
+/** HTTP controller exposing private, session-scoped conversation and message endpoints. */
+@ApiTags(CONVERSATIONS_SWAGGER_TAG)
+@ApiCookieAuth(SESSION_COOKIE_AUTH_NAME)
+@UsePipes(createConversationsValidationPipe())
+@Controller(CONVERSATIONS_ROUTE_PREFIX)
+export class ConversationsController {
+  constructor(private readonly conversationsUseCase: ConversationsUseCase) {}
+
+  /** Creates a new private conversation owned by the authenticated session user. */
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Create a private conversation',
+    description:
+      'Creates a new conversation owned by the authenticated session user. Client-supplied owner identifiers are rejected.',
+  })
+  @ApiBody({ type: CreateConversationDto })
+  @ApiCreatedResponse({
+    description: 'Conversation created successfully.',
+    type: ConversationSummaryDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'Request body failed validation or included non-whitelisted properties.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Session cookie is missing, invalid, expired, or revoked.',
+    type: ApiErrorResponseDto,
+  })
+  async createConversation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: CreateConversationDto,
+  ): Promise<ConversationSummaryDto> {
+    return this.conversationsUseCase.createConversation({
+      ownerId: user.userId,
+      title: body.title,
+    });
+  }
+
+  /** Lists all private conversations owned by the authenticated session user. */
+  @Get()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'List private conversations',
+    description:
+      'Returns all conversations owned by the authenticated session user ordered by most recently updated.',
+  })
+  @ApiOkResponse({
+    description: 'Conversations owned by the authenticated user.',
+    type: ConversationSummaryDto,
+    isArray: true,
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Session cookie is missing, invalid, expired, or revoked.',
+    type: ApiErrorResponseDto,
+  })
+  async listConversations(
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ConversationSummaryDto[]> {
+    return this.conversationsUseCase.listConversations(user.userId);
+  }
+
+  /** Retrieves a single owned conversation together with its messages in sequence order. */
+  @Get(CONVERSATION_DETAIL_ROUTE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Get conversation detail and ordered messages',
+    description:
+      'Returns the conversation and all persisted messages ordered by sequence ascending. Returns 404 when the conversation does not exist or belongs to another user.',
+  })
+  @ApiParam({
+    name: CONVERSATION_ID_PARAM,
+    description: 'UUID of the conversation to retrieve.',
+    format: 'uuid',
+    example: '2f7f3822-2ce4-4b2c-9881-51a653924c72',
+  })
+  @ApiOkResponse({
+    description: 'Conversation detail with ordered messages.',
+    type: ConversationDetailDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'Conversation ID is not a valid UUID.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Session cookie is missing, invalid, expired, or revoked.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiNotFoundResponse({
+    description: 'Conversation was not found for the authenticated user.',
+    type: ApiErrorResponseDto,
+  })
+  async getConversation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param(CONVERSATION_ID_PARAM, createConversationIdPipe()) conversationId: string,
+  ): Promise<ConversationDetailDto> {
+    return this.conversationsUseCase.getConversation(conversationId, user.userId);
+  }
+
+  /** Persists a new user message in an owned conversation with an atomic sequence number. */
+  @Post(CONVERSATION_MESSAGES_ROUTE)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Send a message to a private conversation',
+    description:
+      'Persists a new USER message in sequence order within a conversation owned by the authenticated session user. Assistant generation via Gemini is added in CHAT-08.',
+  })
+  @ApiParam({
+    name: CONVERSATION_ID_PARAM,
+    description: 'UUID of the target conversation.',
+    format: 'uuid',
+    example: '2f7f3822-2ce4-4b2c-9881-51a653924c72',
+  })
+  @ApiBody({ type: SendMessageDto })
+  @ApiCreatedResponse({
+    description: 'Message persisted successfully.',
+    type: ConversationMessageDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'Conversation ID is invalid or message payload failed validation.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Session cookie is missing, invalid, expired, or revoked.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiNotFoundResponse({
+    description: 'Conversation was not found for the authenticated user.',
+    type: ApiErrorResponseDto,
+  })
+  async sendMessage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param(CONVERSATION_ID_PARAM, createConversationIdPipe()) conversationId: string,
+    @Body() body: SendMessageDto,
+  ): Promise<ConversationMessageDto> {
+    return this.conversationsUseCase.sendMessage({
+      conversationId,
+      ownerId: user.userId,
+      content: body.content,
+    });
+  }
+}
