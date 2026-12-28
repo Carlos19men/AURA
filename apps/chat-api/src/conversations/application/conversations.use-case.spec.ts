@@ -91,6 +91,12 @@ describe('ConversationsUseCase', () => {
     addMessageMock = vi.fn<ConversationsRepositoryPort['addMessage']>();
     getConversationWithMessagesMock =
       vi.fn<ConversationsRepositoryPort['getConversationWithMessages']>();
+    createImportReferenceMock = vi.fn<ConversationsRepositoryPort['createImportReference']>();
+    listImportReferencesByConversationMock =
+      vi.fn<ConversationsRepositoryPort['listImportReferencesByConversation']>();
+    findImportReferenceByIdMock = vi.fn<ConversationsRepositoryPort['findImportReferenceById']>();
+    updateImportReferenceStatusMock =
+      vi.fn<ConversationsRepositoryPort['updateImportReferenceStatus']>();
     executeTurnMock = vi.fn<AgentExecutionService['executeTurn']>();
     listRunsForConversationMock = vi.fn<AgentExecutionService['listRunsForConversation']>();
     g1ExecuteMock = vi.fn<G1CatalogExecutorService['execute']>();
@@ -102,6 +108,10 @@ describe('ConversationsUseCase', () => {
       listConversationsByOwner: listConversationsByOwnerMock,
       addMessage: addMessageMock,
       getConversationWithMessages: getConversationWithMessagesMock,
+      createImportReference: createImportReferenceMock,
+      listImportReferencesByConversation: listImportReferencesByConversationMock,
+      findImportReferenceById: findImportReferenceByIdMock,
+      updateImportReferenceStatus: updateImportReferenceStatusMock,
     };
     const agentExecutionService = {
       executeTurn: executeTurnMock,

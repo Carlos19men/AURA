@@ -61,6 +61,117 @@ export const CONVERSATION_COPY = {
   AUTHOR_ASSISTANT: 'AURA',
   AUTHOR_SYSTEM: 'Sistema',
   BACK_TO_ACCESS: 'Volver al inicio',
+  CONSULT_SECTION_TITLE: 'Consulta tus apuntes privados',
+  CONSULT_SECTION_DESCRIPTION:
+    'Responde usando únicamente evidencia y citas verificables de tus apuntes en SyncNotes.',
+  CONSULT_FORM_LABEL: 'Pregunta a tus apuntes',
+  CONSULT_INPUT_PLACEHOLDER: 'Ej. ¿Qué dicen mis apuntes sobre serverless?',
+  CONSULT_BUTTON: 'Consultar apuntes',
+  CONSULT_BUTTON_BUSY: 'Consultando apuntes…',
+  CONSULTING: 'Consultando tus apuntes privados…',
+  CONSULT_ERROR:
+    'No se pudo consultar tus apuntes. Tu pregunta se conservó; intenta de nuevo.',
+  CONSULT_VALIDATION_ERROR:
+    'La pregunta no es válida o supera el límite permitido. Tu pregunta se conservó; revísala e intenta de nuevo.',
+  CONSULT_FORBIDDEN:
+    'No tienes permiso para consultar ese material o recurso en SyncNotes. Tu pregunta se conservó.',
+  CONSULT_UNAVAILABLE:
+    'El servicio de apuntes privados no está disponible temporalmente. Tu pregunta se conservó; intenta más tarde.',
+  CONSULT_TIMEOUT:
+    'La consulta a tus apuntes tardó demasiado en responder. Tu pregunta se conservó; intenta de nuevo.',
+  CONSULT_INVALID_OUTPUT:
+    'El servicio de apuntes devolvió una respuesta con formato inválido. Tu pregunta se conservó; intenta más tarde.',
+  CONSULT_NOT_CONFIGURED:
+    'La consulta de apuntes privados no está configurada en el servidor en este momento. Tu pregunta se conservó.',
+  CONSULT_CONVERSATION_GONE:
+    'No se encontró la conversación actual. Tu pregunta se conservó; intenta consultar de nuevo para iniciar otra.',
+  CITATIONS_HEADING: 'Fuentes citadas',
+  LIMITATIONS_HEADING: 'Limitaciones',
+  ANSWER_STATUS_ANSWERED: 'Respuesta basada en tus apuntes',
+  ANSWER_STATUS_INSUFFICIENT: 'Sin evidencia suficiente en tus apuntes',
+  CITATION_LOCATOR_LABEL: 'Ubicación',
+  CITATION_SUBJECT_LABEL: 'Materia',
+  CITATION_PERIOD_LABEL: 'Período',
+  CITATION_VERSION_LABEL: 'Versión',
+  CITATION_DOCUMENT_LABEL: 'Documento',
+  UPLOAD_SECTION_TITLE: 'Subir archivo privado',
+  UPLOAD_SECTION_DESCRIPTION:
+    'Guarda un archivo privado en PDF o Excel (.xlsx) para referenciarlo con su identificador opaco. No se generan enlaces públicos.',
+  UPLOAD_FILE_LABEL: 'Archivo privado (PDF o XLSX)',
+  UPLOAD_PURPOSE_LABEL: 'Finalidad del archivo (opcional)',
+  UPLOAD_PURPOSE_STUDY: 'Estudio general',
+  UPLOAD_PURPOSE_ACADEMIC_SCHEDULE_IMPORT: 'Importación de horario académico',
+  UPLOAD_PURPOSE_PRIVATE_STUDY: 'Estudio privado',
+  UPLOAD_PURPOSE_ACADEMIC_NOTES: 'Apuntes académicos',
+  UPLOAD_PURPOSE_COURSE_MATERIAL: 'Material de curso',
+  UPLOAD_BUTTON: 'Subir archivo privado',
+  UPLOAD_BUTTON_BUSY: 'Subiendo archivo…',
+  UPLOADING: 'Subiendo archivo privado…',
+  UPLOAD_SUCCESS_TITLE: 'Archivo privado guardado',
+  UPLOAD_RESULT_ID_LABEL: 'ID de documento',
+  UPLOAD_RESULT_NAME_LABEL: 'Nombre',
+  UPLOAD_RESULT_SIZE_LABEL: 'Tamaño',
+  UPLOAD_RESULT_EXPIRES_LABEL: 'Vencimiento',
+  UPLOAD_ERROR_GENERIC:
+    'No se pudo subir el archivo privado. El archivo seleccionado se conservó; intenta de nuevo.',
+  UPLOAD_ERROR_TOO_LARGE:
+    'El archivo supera el tamaño máximo permitido. El archivo seleccionado se conservó; elige uno más pequeño.',
+  UPLOAD_ERROR_UNSUPPORTED:
+    'Formato no permitido. Solo se aceptan archivos PDF (.pdf) y Excel (.xlsx). El archivo seleccionado se conservó.',
+  UPLOAD_ERROR_SIGNATURE:
+    'El contenido del archivo no coincide con un PDF o XLSX válido. El archivo seleccionado se conservó.',
+  UPLOAD_ERROR_EMPTY:
+    'El archivo seleccionado está vacío. El archivo seleccionado se conservó; elige un archivo con contenido.',
+  UPLOAD_ERROR_FILENAME:
+    'El nombre del archivo contiene caracteres o rutas no permitidas. Renómbralo e intenta de nuevo.',
+  UPLOAD_ERROR_PURPOSE:
+    'La finalidad seleccionada no es válida. Elige una opción permitida e intenta de nuevo.',
+  IMPORT_SECTION_TITLE: 'Importar apuntes a SyncNotes',
+  IMPORT_SECTION_DESCRIPTION:
+    'Registra tu documento privado en SyncNotes y consulta el estado de la operación asíncrona sin volver a importarlo.',
+  IMPORT_DOCUMENT_ID_LABEL: 'ID de documento privado',
+  IMPORT_DOCUMENT_ID_PLACEHOLDER: 'UUID del documento subido',
+  IMPORT_SUBJECT_ID_LABEL: 'Materia (subjectId)',
+  IMPORT_SUBJECT_ID_PLACEHOLDER: 'Ej. INF-101',
+  IMPORT_PERIOD_ID_LABEL: 'Período (periodId)',
+  IMPORT_PERIOD_ID_PLACEHOLDER: 'Ej. 2026-1',
+  IMPORT_PURPOSE_LABEL: 'Finalidad de importación (opcional)',
+  IMPORT_BUTTON: 'Importar apuntes',
+  IMPORT_BUTTON_BUSY: 'Importando apuntes…',
+  IMPORT_CREATING: 'Registrando importación de apuntes…',
+  IMPORT_REFRESHING: 'Actualizando estado de la importación…',
+  IMPORT_REFRESH_BUTTON: 'Actualizar estado',
+  IMPORT_REFRESH_BUTTON_BUSY: 'Actualizando estado…',
+  IMPORT_LIST_HEADING: 'Estado de importaciones',
+  IMPORT_LIST_EMPTY: 'Aún no has registrado importaciones de apuntes en esta conversación.',
+  IMPORT_OPERATION_LABEL: 'Operación',
+  IMPORT_MATERIAL_LABEL: 'Material',
+  IMPORT_ERROR_DETAIL_LABEL: 'Motivo',
+  IMPORT_STATUS_QUEUED: 'Pendiente',
+  IMPORT_STATUS_PROCESSING: 'Procesando',
+  IMPORT_STATUS_SUCCEEDED: 'Completada',
+  IMPORT_STATUS_FAILED: 'Fallida',
+  IMPORT_LIST_ERROR:
+    'No se pudo cargar el estado de tus importaciones. Puedes seguir usando el chat o recargar más tarde.',
+  IMPORT_CREATE_ERROR:
+    'No se pudo registrar la importación de apuntes. Tus datos se conservaron; intenta de nuevo.',
+  IMPORT_REFRESH_ERROR:
+    'No se pudo actualizar el estado de la importación. Se conservó el último estado conocido.',
+  IMPORT_DOCUMENT_NOT_FOUND:
+    'El documento privado no existe, pertenece a otra sesión o ya venció. Sube un archivo válido e intenta de nuevo.',
+  IMPORT_NOT_FOUND: 'No se encontró la importación solicitada en esta conversación.',
+  IMPORT_VALIDATION_ERROR:
+    'Los datos de importación no son válidos (verifica el UUID del documento, materia y período). Tus datos se conservaron.',
+  IMPORT_FORBIDDEN:
+    'No tienes permiso para realizar esta operación en SyncNotes. Tus datos se conservaron.',
+  IMPORT_UNAVAILABLE:
+    'El servicio SyncNotes no está disponible temporalmente. Intenta más tarde.',
+  IMPORT_TIMEOUT:
+    'SyncNotes tardó demasiado en responder. Intenta nuevamente en unos momentos.',
+  IMPORT_NOT_CONFIGURED:
+    'La integración de importación con SyncNotes no está configurada en el servidor en este momento.',
+  IMPORT_CONVERSATION_GONE:
+    'No se encontró la conversación actual. Tus datos se conservaron; intenta de nuevo para iniciar otra.',
 } as const;
 
 export const NOT_FOUND_COPY = {

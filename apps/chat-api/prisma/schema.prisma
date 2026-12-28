@@ -54,6 +54,7 @@ model User {
   documentReferences DocumentReference[]
   storedDocuments    StoredDocument[]
   confirmations      Confirmation[]
+  importReferences   ImportReference[]
 
   @@map("users")
 }
@@ -82,6 +83,7 @@ model Conversation {
   messages           Message[]
   agentRuns          AgentRun[]
   documentReferences DocumentReference[]
+  importReferences   ImportReference[]
 
   @@index([ownerId, updatedAt])
   @@map("conversations")

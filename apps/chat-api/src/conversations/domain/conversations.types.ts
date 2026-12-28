@@ -1,4 +1,4 @@
-import { ChatMessageRole, ChatUserRole } from '../conversations.constants.js';
+import { ChatMessageRole, ChatUserRole, NotesImportStatus } from '../conversations.constants.js';
 
 /** Chat user persisted by the chat platform. */
 export interface ChatUser {

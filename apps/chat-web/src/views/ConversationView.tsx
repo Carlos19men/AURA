@@ -1,9 +1,13 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { DocumentPurpose, NOTES_IMPORT_PURPOSES } from '../api/chat-api.types';
+import type { NotesImportPurpose, StoredDocument } from '../api/chat-api.types';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/LoadingState';
 import { MessageForm } from '../components/MessageForm';
 import { MessageList } from '../components/MessageList';
+import { NotesConsultationForm } from '../components/NotesConsultationForm';
+import { NotesImportPanel } from '../components/NotesImportPanel';
 import { PageLayout } from '../components/PageLayout';
 import { PrivateDocumentUpload } from '../components/PrivateDocumentUpload';
 import { SessionExpiredState } from '../components/SessionExpiredState';
@@ -11,14 +15,28 @@ import { APP_COPY, CONVERSATION_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
 import { LoadStatus, useConversation } from '../hooks/useConversation';
 
+function isNotesImportPurpose(value: string): value is NotesImportPurpose {
+  return (NOTES_IMPORT_PURPOSES as readonly string[]).includes(value);
+}
+
 /** Conversation view connected to the authenticated user's persisted chat-api history. */
 export function ConversationView() {
   const [draft, setDraft] = useState('');
+  const [consultDraft, setConsultDraft] = useState('');
+  const [importDocumentId, setImportDocumentId] = useState('');
+  const [importSubjectId, setImportSubjectId] = useState('');
+  const [importPeriodId, setImportPeriodId] = useState('');
+  const [importPurpose, setImportPurpose] = useState<NotesImportPurpose>(DocumentPurpose.STUDY);
+  const [uploadSessionExpired, setUploadSessionExpired] = useState(false);
   const {
     loadStatus,
     messages,
+    imports,
     sessionExpired,
     isSending,
+    isConsulting,
+    isCreatingImport,
+    refreshingImportId,
     isReconciling,
     needsReconciliation,
     sendError,
@@ -26,6 +44,9 @@ export function ConversationView() {
     importError,
     retryLoad,
     sendMessage,
+    consultNotes,
+    createImport,
+    refreshImport,
     reconcilePendingSend,
   } = useConversation();
 
@@ -39,6 +60,12 @@ export function ConversationView() {
 
   const handleSessionRevalidate = (): void => {
     setDraft('');
+    setConsultDraft('');
+    setImportDocumentId('');
+    setImportSubjectId('');
+    setImportPeriodId('');
+    setImportPurpose(DocumentPurpose.STUDY);
+    setUploadSessionExpired(false);
     retryLoad();
   };
 
@@ -110,6 +137,48 @@ export function ConversationView() {
             onSubmit={sendMessage}
             isSending={isSending}
             isBlocked={isComposerBlocked}
+          />
+        ) : null}
+
+        {isReady && consultError ? <ErrorState message={consultError} /> : null}
+
+        {isReady && isConsulting ? <LoadingState message={CONVERSATION_COPY.CONSULTING} /> : null}
+
+        {showNotesConsultForm ? (
+          <NotesConsultationForm
+            question={consultDraft}
+            onQuestionChange={setConsultDraft}
+            onSubmit={consultNotes}
+            isConsulting={isConsulting}
+            isBlocked={isConsultBlocked}
+          />
+        ) : null}
+
+        {isReady ? (
+          <PrivateDocumentUpload
+            onSessionExpired={handleUploadSessionExpired}
+            onUploaded={handleDocumentUploaded}
+            isBlocked={isUploadBlocked}
+          />
+        ) : null}
+
+        {isReady ? (
+          <NotesImportPanel
+            documentId={importDocumentId}
+            onDocumentIdChange={setImportDocumentId}
+            subjectId={importSubjectId}
+            onSubjectIdChange={setImportSubjectId}
+            periodId={importPeriodId}
+            onPeriodIdChange={setImportPeriodId}
+            purpose={importPurpose}
+            onPurposeChange={setImportPurpose}
+            imports={imports}
+            isCreatingImport={isCreatingImport}
+            refreshingImportId={refreshingImportId}
+            importError={importError}
+            isBlocked={isUploadBlocked}
+            onCreateImport={createImport}
+            onRefreshImport={refreshImport}
           />
         ) : null}
 

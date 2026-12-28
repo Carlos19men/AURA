@@ -134,6 +134,34 @@ La vista `/conversation` consume los endpoints reales de `chat-api` (CHAT-05 y C
   - Ante `401`, activa inmediatamente el estado de sesión expirada y oculta el historial previo y
     la sección de subida hasta revalidar la sesión.
 
+## Importación de apuntes y seguimiento de estado (CHAT-14 / AUR-77)
+
+- **Panel separado y precarga desde subida privada**: `NotesImportPanel` se muestra dentro de
+  `/conversation` únicamente cuando la sesión está lista (`isReady`). Al subir un archivo en
+  `PrivateDocumentUpload`, el `documentId` (y la finalidad si es compatible con SyncNotes) se
+  precarga automáticamente en el formulario de importación, aunque el campo sigue siendo editable
+  si el usuario ya conoce un UUID válido.
+- **Rutas consumidas (mismo origen con `credentials: 'same-origin'`)**:
+  - `POST /api/conversations/:conversationId/g1/syncnotes/imports`: crea la conversación si aún no
+    existe y registra la importación asíncrona (`documentId`, `subjectId`, `periodId` y `purpose`
+    opcional con defecto `study`).
+  - `GET /api/conversations/:conversationId/g1/syncnotes/imports`: se ejecuta automáticamente al
+    cargar la conversación existente para recuperar las importaciones persistidas tras una recarga,
+    sin invocar a Grupo 1 ni emitir un nuevo `POST`. Si este listado falla (excepto `401`), muestra
+    un error explícito en el panel sin bloquear el historial del chat.
+  - `GET /api/conversations/:conversationId/g1/syncnotes/imports/:importId/status`: se invoca
+    únicamente al pulsar **Actualizar estado** en una fila existente. Es una consulta de estado que
+    **nunca vuelve a importar el documento** ni crea nuevas operaciones.
+- **Flujo de estados, accesibilidad y seguridad**:
+  - Cada fila muestra nombre del documento, `operationId`, `materialId` (cuando existe), estado en
+    español (**Pendiente** / **Procesando** / **Completada** / **Fallida**), motivo de error en
+    texto plano cuando falla y el botón **Actualizar estado**. Nunca renderiza HTML crudo, enlaces
+    públicos ni tokens.
+  - Bloquea dobles envíos durante creación o actualización, conserva los campos del formulario si
+    la creación falla (documento inexistente/vencido, validación, permisos o indisponibilidad de
+    SyncNotes) y aplica aislamiento de privacidad ante `401` (oculta historial e importaciones y
+    limpia los campos al revalidar sesión).
+
 ## Pruebas y verificación
 
 Desde `apps/chat-web`:

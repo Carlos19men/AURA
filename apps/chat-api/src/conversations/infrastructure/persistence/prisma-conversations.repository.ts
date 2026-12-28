@@ -1,7 +1,15 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '../../../../generated/client/index.js';
+import type {
+  ImportReference as PrismaImportReference,
+  Message as PrismaMessage,
+} from '../../../../generated/client/index.js';
 import { PrismaService } from '../../../prisma/prisma.service.js';
 import { ConversationsRepositoryPort } from '../../application/conversations.repository.port.js';
-import { INITIAL_MESSAGE_SEQUENCE } from '../../conversations.constants.js';
+import {
+  INITIAL_MESSAGE_SEQUENCE,
+  NotesImportStatus,
+} from '../../conversations.constants.js';
 import {
   AddMessageInput,
   ChatUser,
@@ -9,8 +17,38 @@ import {
   ConversationSummary,
   ConversationWithMessages,
   CreateConversationInput,
+  CreateImportReferenceInput,
   GetOrCreateUserInput,
+  ImportReferenceRecord,
+  UpdateImportReferenceStatusInput,
 } from '../../domain/conversations.types.js';
+import {
+  normalizeStoredCitations,
+  normalizeStoredLimitations,
+} from '../../domain/notes-consultation.sanitizer.js';
+import { normalizeNotesImportStatus } from '../../domain/notes-import.mapper.js';
+
+function mapPrismaImportReference(row: PrismaImportReference): ImportReferenceRecord {
+  const status = normalizeNotesImportStatus(row.status) ?? NotesImportStatus.FAILED;
+  return {
+    id: row.id,
+    ownerId: row.ownerId,
+    conversationId: row.conversationId,
+    documentId: row.documentId,
+    documentName: row.documentName,
+    service: row.service,
+    operationId: row.operationId,
+    statusUrl: row.statusUrl,
+    materialId: row.materialId ?? null,
+    status,
+    errorCode: row.errorCode ?? null,
+    errorMessage: row.errorMessage ?? null,
+    expiresAt: row.expiresAt ?? null,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
 function mapPrismaMessage(row: PrismaMessage): ConversationMessage {
   return {
     id: row.id,

@@ -110,6 +110,19 @@ function createConversationIdPipe(): ParseUUIDPipe {
   });
 }
 
+function createImportIdPipe(): ParseUUIDPipe {
+  return new ParseUUIDPipe({
+    exceptionFactory: () => {
+      const body: ConversationErrorBody = {
+        code: ConversationErrorCode.IMPORT_INVALID_ID,
+        message: CONVERSATION_ERROR_MESSAGES[ConversationErrorCode.IMPORT_INVALID_ID],
+      };
+
+      return new BadRequestException(body);
+    },
+  });
+}
+
 /** HTTP controller exposing private, session-scoped conversation and message endpoints. */
 @ApiTags(CONVERSATIONS_SWAGGER_TAG)
 @ApiCookieAuth(SESSION_COOKIE_AUTH_NAME)

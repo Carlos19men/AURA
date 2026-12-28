@@ -261,6 +261,52 @@ privados de plataforma sin exponer rutas internas ni enlaces públicos:
     opaco autorizado y sus metadatos cuando el usuario decide integrarlos, nunca rutas del sistema
     de archivos ni enlaces públicos.
 
+## Seguimiento y recuperación del estado de importaciones SyncNotes (CHAT-14 / AUR-77)
+
+`ConversationsModule` expone endpoints autenticados bajo `/conversations/:conversationId/g1/syncnotes/imports`
+para registrar importaciones asíncronas de apuntes privados en SyncNotes y consultar su estado real
+sin reimportar el material:
+
+- **Endpoints autenticados (`SessionGuard` + `@CurrentUser()`)**:
+  - `POST /conversations/:conversationId/g1/syncnotes/imports` (`201 Created`):
+    - **Body (`CreateNotesImportDto`)**: `documentId` (UUID obligatorio), `subjectId` y `periodId`
+      (identificadores opacos seguros obligatorios) y `purpose` opcional (`study` | `private_study`
+      | `academic_notes` | `course_material`). Rechaza cualquier campo no declarado (`ownerId`,
+      archivos o URLs) con `400` (`CONVERSATION_VALIDATION_ERROR`).
+    - Verifica propiedad de la conversación (`404` `CONVERSATION_NOT_FOUND` si es ajena/inexistente)
+      y del documento privado mediante `DocumentsUseCase.getDocumentMetadata(documentId, ownerId)`
+      (`404` `DOCUMENT_NOT_FOUND` si no existe, es ajeno o venció) **antes** de invocar a Grupo 1.
+    - Resuelve `purpose` desde el cuerpo o, si se omite, desde `document.purpose` si es una
+      finalidad SyncNotes válida (en caso contrario usa `study`).
+    - Invoca `G1CatalogExecutorService.execute` con `operationId: syncnotes_incorporar_material`,
+      `callerContext: platform_internal` y un `Idempotency-Key` UUID generado en el servidor.
+    - Si Grupo 1 falla, mapea `G1CatalogError` a `HttpException` (`403`, `429`, `502`, `503`, `504`)
+      y **no persiste** ningún registro local. Si Grupo 1 acepta (`202`), persiste un registro
+      `ImportReference` en `import_references` y devuelve `201` con `ImportReferenceDto`
+      (`importId`, `documentId`, `documentName`, `operationId`, `statusUrl`, `materialId`, `status`,
+      `errorCode`, `errorMessage`, `expiresAt`, `createdAt`, `updatedAt`).
+  - `GET /conversations/:conversationId/g1/syncnotes/imports` (`200 OK`):
+    - Verifica propiedad de la conversación y devuelve las importaciones persistidas del propietario
+      en esa conversación ordenadas por `createdAt` descendente. **Nunca llama a Grupo 1**, por lo
+      que recargar la conversación recupera las operaciones existentes sin duplicar importaciones.
+  - `GET /conversations/:conversationId/g1/syncnotes/imports/:importId/status` (`200 OK`):
+    - Verifica propiedad de la conversación y de la importación (`404` `CONVERSATION_NOT_FOUND` o
+      `IMPORT_NOT_FOUND` sin llamar a Grupo 1).
+    - Invoca exclusivamente `G1CatalogExecutorService.execute` con
+      `operationId: syncnotes_consultar_operacion`, `callerContext: platform_internal` y
+      `pathParams: { operationId }`. Es una operación de solo consulta: **nunca invoca
+      `syncnotes_incorporar_material` ni crea nuevas importaciones o materiales**.
+    - Actualiza y persiste `status`, `statusUrl`, `materialId`, `expiresAt`, `errorCode` y
+      `errorMessage` en `import_references` y devuelve el `ImportReferenceDto` actualizado. Ante un
+      error transitorio de Grupo 1, mapea el error HTTP conservando intacto el registro local.
+- **Flujo de estados y persistencia**:
+  - Estados normalizados: `queued` -> `processing` -> `succeeded` | `failed`.
+  - Cuando Grupo 1 informa `failed` con `error: { code, message }`, `chat-api` sanea y persiste
+    `error_code` y `error_message`; al no estar en `failed`, ambos campos permanecen `null`.
+  - La tabla `import_references` almacena únicamente referencias de operación y metadatos
+    saneados (sin tokens ni secretos), con borrado en cascada al eliminar el usuario o la
+    conversación.
+
 ## Integración con Gemini mediante adaptador (CHAT-08)
 
 - **Interfaz sustituible**: `LlmProviderPort` (`LLM_PROVIDER`) desacopla el agente del proveedor

@@ -105,6 +105,10 @@ describe('Session lifecycle (e2e)', () => {
       listConversationsByOwner: vi.fn(),
       addMessage: vi.fn(),
       getConversationWithMessages: vi.fn(),
+      createImportReference: vi.fn(),
+      listImportReferencesByConversation: vi.fn(),
+      findImportReferenceById: vi.fn(),
+      updateImportReferenceStatus: vi.fn(),
     };
 
     const fakeSessionRepository: SessionRepositoryPort = {

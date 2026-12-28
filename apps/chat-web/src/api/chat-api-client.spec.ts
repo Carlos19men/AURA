@@ -4,11 +4,16 @@ import {
   ChatApiErrorKind,
   consultNotes,
   createConversation,
+  createNotesImport,
+  deleteDocument,
   getConversation,
   listConversations,
+  listNotesImports,
+  refreshNotesImportStatus,
   sendConversationMessage,
   uploadDocument,
 } from './chat-api-client';
+import { DocumentErrorCode, DocumentPurpose, NotesImportStatus } from './chat-api.types';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -487,4 +492,140 @@ describe('chat-api-client', () => {
     );
   });
 
+  it('should call createNotesImport, listNotesImports, and refreshNotesImportStatus with same-origin credentials', async () => {
+    const queuedImport = {
+      importId: '8a1c3f40-51a4-4f6a-8c3e-6b4e93db1a22',
+      documentId: '550e8400-e29b-41d4-a716-446655440001',
+      documentName: 'apuntes.pdf',
+      operationId: 'op-sync-1',
+      statusUrl: '/api/v1/syncnotes/operations/op-sync-1',
+      materialId: 'mat-sync-1',
+      status: NotesImportStatus.QUEUED,
+      errorCode: null,
+      errorMessage: null,
+      expiresAt: '2027-01-05T17:00:00.000Z',
+      createdAt: '2026-12-28T17:00:00.000Z',
+      updatedAt: '2026-12-28T17:00:00.000Z',
+    };
+    const succeededImport = {
+      ...queuedImport,
+      status: NotesImportStatus.SUCCEEDED,
+      materialId: 'mat-sync-final-1',
+      updatedAt: '2026-12-28T17:01:00.000Z',
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(queuedImport), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([queuedImport]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(succeededImport), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const created = await createNotesImport('conv-1', {
+      documentId: queuedImport.documentId,
+      subjectId: 'INF-101',
+      periodId: '2026-1',
+      purpose: DocumentPurpose.STUDY,
+    });
+    const listed = await listNotesImports('conv-1');
+    const refreshed = await refreshNotesImportStatus('conv-1', queuedImport.importId);
+
+    expect(created).toEqual(queuedImport);
+    expect(listed).toEqual([queuedImport]);
+    expect(refreshed).toEqual(succeededImport);
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      '/api/conversations/conv-1/g1/syncnotes/imports',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          documentId: queuedImport.documentId,
+          subjectId: 'INF-101',
+          periodId: '2026-1',
+          purpose: DocumentPurpose.STUDY,
+        }),
+      }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/conversations/conv-1/g1/syncnotes/imports',
+      expect.objectContaining({
+        method: 'GET',
+        credentials: 'same-origin',
+      }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      `/api/conversations/conv-1/g1/syncnotes/imports/${queuedImport.importId}/status`,
+      expect.objectContaining({
+        method: 'GET',
+        credentials: 'same-origin',
+      }),
+    );
+  });
+
+  it('should reject malformed import responses as G1_INVALID_OUTPUT and map import error statuses', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        new Response(JSON.stringify({ importId: 'only-id' }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+
+    await expect(
+      createNotesImport('conv-1', {
+        documentId: '550e8400-e29b-41d4-a716-446655440001',
+        subjectId: 'INF-101',
+        periodId: '2026-1',
+      }),
+    ).rejects.toMatchObject({
+      kind: ChatApiErrorKind.SERVER,
+      code: 'G1_INVALID_OUTPUT',
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            code: DocumentErrorCode.DOCUMENT_NOT_FOUND,
+            message: 'Document was not found.',
+          }),
+          { status: 404, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+
+    await expect(
+      createNotesImport('conv-1', {
+        documentId: '550e8400-e29b-41d4-a716-446655440099',
+        subjectId: 'INF-101',
+        periodId: '2026-1',
+      }),
+    ).rejects.toMatchObject({
+      kind: ChatApiErrorKind.NOT_FOUND,
+      status: 404,
+      code: DocumentErrorCode.DOCUMENT_NOT_FOUND,
+    });
+  });
 });

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ChatMessageRole } from '../api/chat-api.types';
+import { ChatMessageRole, NotesImportStatus } from '../api/chat-api.types';
 import type { ConversationDetail } from '../api/chat-api.types';
 import { AppRoutes } from '../App';
 import { APP_COPY, CONVERSATION_COPY } from '../constants/copy';
@@ -1007,4 +1007,240 @@ describe('ConversationView', () => {
     expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
   });
 
+  it('should upload PDF, prefill documentId, create queued import, preserve it across reload without extra POST, and refresh status to succeeded or failed', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    const { container } = renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    // 1. Upload private PDF via CHAT-13 component
+    const fileInput = screen.getByLabelText(
+      CONVERSATION_COPY.UPLOAD_FILE_LABEL,
+    ) as HTMLInputElement;
+    const uploadButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.UPLOAD_BUTTON,
+    }) as HTMLButtonElement;
+
+    const pdfFile = new File(['%PDF-1.7\napuntes nube'], 'apuntes-nube.pdf', {
+      type: 'application/pdf',
+    });
+    fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+    fireEvent.click(uploadButton);
+
+    await screen.findByText('550e8400-e29b-41d4-a716-446655440001');
+
+    // 2. documentId is automatically prefilled in NotesImportPanel
+    const docIdInput = screen.getByLabelText(
+      CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL,
+    ) as HTMLInputElement;
+    const subjectInput = screen.getByLabelText(
+      CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL,
+    ) as HTMLInputElement;
+    const periodInput = screen.getByLabelText(
+      CONVERSATION_COPY.IMPORT_PERIOD_ID_LABEL,
+    ) as HTMLInputElement;
+    const importButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.IMPORT_BUTTON,
+    }) as HTMLButtonElement;
+
+    expect(docIdInput.value).toBe('550e8400-e29b-41d4-a716-446655440001');
+    expect(importButton.disabled).toBe(true);
+
+    fireEvent.change(subjectInput, { target: { value: 'INF-101' } });
+    fireEvent.change(periodInput, { target: { value: '2026-1' } });
+    expect(importButton.disabled).toBe(false);
+
+    fireEvent.click(importButton);
+
+    // Shows queued ("Pendiente") with fileName and operationId
+    await screen.findByText('op-syncnotes-1');
+    expect(screen.getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
+    expect(screen.getAllByText('apuntes-nube.pdf').length).toBeGreaterThanOrEqual(1);
+    expect(container.querySelectorAll('.notes-import-section a')).toHaveLength(0);
+    expect(api.createImportPostCount).toBe(1);
+    expect(api.refreshImportGetCount).toBe(0);
+
+    // 3. Reload view: persisted import is recovered via GET without any extra POST
+    cleanup();
+    renderConversation();
+    await screen.findByText('op-syncnotes-1');
+    expect(screen.getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
+    expect(api.createImportPostCount).toBe(1);
+    expect(api.refreshImportGetCount).toBe(0);
+
+    // 4. Refresh status -> succeeded ("Completada")
+    api.setNextImportRefreshOutcome({
+      status: NotesImportStatus.SUCCEEDED,
+      materialId: 'mat-syncnotes-final-1',
+    });
+    const refreshButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON,
+    });
+    fireEvent.click(refreshButton);
+
+    await screen.findByText(CONVERSATION_COPY.IMPORT_STATUS_SUCCEEDED);
+    expect(screen.getByText('mat-syncnotes-final-1')).toBeTruthy();
+    expect(api.createImportPostCount).toBe(1);
+    expect(api.refreshImportGetCount).toBe(1);
+
+    // 5. Refresh status -> failed ("Fallida") with plain-text error reason (no raw HTML)
+    api.setNextImportRefreshOutcome({
+      status: NotesImportStatus.FAILED,
+      errorCode: 'PDF_PARSE_ERROR',
+      errorMessage: '<script>alert(1)</script> El archivo no es legible.',
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }),
+    );
+
+    await screen.findByText(CONVERSATION_COPY.IMPORT_STATUS_FAILED);
+    expect(
+      screen.getByText(/<script>alert\(1\)<\/script> El archivo no es legible\./),
+    ).toBeTruthy();
+    expect(api.createImportPostCount).toBe(1);
+    expect(api.refreshImportGetCount).toBe(2);
+  });
+
+  it('should preserve import fields on creation errors and block duplicate submissions while in flight', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const docIdInput = screen.getByLabelText(
+      CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL,
+    ) as HTMLInputElement;
+    const subjectInput = screen.getByLabelText(
+      CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL,
+    ) as HTMLInputElement;
+    const periodInput = screen.getByLabelText(
+      CONVERSATION_COPY.IMPORT_PERIOD_ID_LABEL,
+    ) as HTMLInputElement;
+    const importButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.IMPORT_BUTTON,
+    }) as HTMLButtonElement;
+    const form = docIdInput.closest('form')!;
+
+    fireEvent.change(docIdInput, {
+      target: { value: '550e8400-e29b-41d4-a716-446655440099' },
+    });
+    fireEvent.change(subjectInput, { target: { value: 'INF-202' } });
+    fireEvent.change(periodInput, { target: { value: '2026-2' } });
+
+    api.setNextImportCreateFailure('document-not-found-404');
+    fireEvent.click(importButton);
+
+    const notFoundAlert = await screen.findByRole('alert');
+    expect(notFoundAlert.textContent).toContain(CONVERSATION_COPY.IMPORT_DOCUMENT_NOT_FOUND);
+    // All fields must be preserved on error
+    expect(docIdInput.value).toBe('550e8400-e29b-41d4-a716-446655440099');
+    expect(subjectInput.value).toBe('INF-202');
+    expect(periodInput.value).toBe('2026-2');
+
+    // Double click while in flight must not create duplicate POSTs
+    const deferred = api.deferNextCreateImport();
+    fireEvent.click(importButton);
+    await deferred.started;
+
+    const busyButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.IMPORT_BUTTON_BUSY,
+    }) as HTMLButtonElement;
+    expect(busyButton.disabled).toBe(true);
+    fireEvent.click(busyButton);
+    fireEvent.submit(form);
+    expect(api.createImportPostCount).toBe(2);
+
+    deferred.resolve();
+
+    await screen.findByText('op-syncnotes-1');
+    expect(api.createImportPostCount).toBe(2);
+    expect(api.refreshImportGetCount).toBe(0);
+  });
+
+  it('should enforce 401 privacy isolation on import operations and hide foreign imports after session switch', async () => {
+    const api = createFakeChatApi({
+      initialConversations: [EXISTING_CONVERSATION],
+      initialImportsByConversation: {
+        'conv-1': [
+          {
+            importId: '8a1c3f40-51a4-4f6a-8c3e-6b4e93db1001',
+            documentId: '550e8400-e29b-41d4-a716-446655440001',
+            documentName: 'privado-usuario-a.pdf',
+            operationId: 'op-user-a-only',
+            statusUrl: '/api/v1/syncnotes/operations/op-user-a-only',
+            materialId: 'mat-user-a',
+            status: NotesImportStatus.QUEUED,
+            errorCode: null,
+            errorMessage: null,
+            expiresAt: null,
+            createdAt: '2026-12-28T17:00:00.000Z',
+            updatedAt: '2026-12-28T17:00:00.000Z',
+          },
+        ],
+      },
+    });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('op-user-a-only');
+    expect(screen.getByText('privado-usuario-a.pdf')).toBeTruthy();
+
+    api.setNextImportRefreshFailure('unauthorized');
+    fireEvent.click(
+      screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }),
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(CONVERSATION_COPY.SESSION_EXPIRED);
+    expect(screen.queryByText('op-user-a-only')).toBeNull();
+    expect(screen.queryByText('privado-usuario-a.pdf')).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
+
+    // Switching to session B must never show user A's imports
+    api.replaceConversations([SECOND_USER_CONVERSATION]);
+    fireEvent.click(screen.getByRole('button', { name: APP_COPY.RETRY_BUTTON }));
+
+    await screen.findByText('Mensaje privado de sesión B');
+    expect(screen.queryByText('op-user-a-only')).toBeNull();
+    expect(screen.queryByText('privado-usuario-a.pdf')).toBeNull();
+    expect(screen.getByText(CONVERSATION_COPY.IMPORT_LIST_EMPTY)).toBeTruthy();
+  });
+
+  it('should not block chat conversation rendering when initial listNotesImports fails', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    api.setNextImportListFailure('server-500');
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+
+    await screen.findByText('Buenas tardes AURA');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(CONVERSATION_COPY.IMPORT_LIST_ERROR);
+    expect(screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL)).toBeTruthy();
+  });
+
+  it('should create a conversation automatically on first import when none exists', async () => {
+    const api = createFakeChatApi({ initialConversations: [] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText(CONVERSATION_COPY.EMPTY);
+
+    fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL), {
+      target: { value: '550e8400-e29b-41d4-a716-446655440001' },
+    });
+    fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL), {
+      target: { value: 'INF-101' },
+    });
+    fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.IMPORT_PERIOD_ID_LABEL), {
+      target: { value: '2026-1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_BUTTON }));
+
+    await screen.findByText('op-syncnotes-1');
+    expect(api.createConversationPostCount).toBe(1);
+    expect(api.createImportPostCount).toBe(1);
+  });
 });

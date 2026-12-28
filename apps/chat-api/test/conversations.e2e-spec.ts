@@ -115,6 +115,8 @@ describe('Private conversations endpoints (e2e)', () => {
     sessions = new Map<string, StoredSessionWithUser>();
     conversations = new Map<string, ConversationSummary>();
     messagesByConversation = new Map<string, ConversationMessage[]>();
+    importsById = new Map<string, ImportReferenceRecord>();
+    documentsByKey = new Map<string, PublicStoredDocument>();
     runsById = new Map<string, AgentRunRecord>();
     generateResponseMock = vi
       .fn<LlmProviderPort['generateResponse']>()
@@ -273,6 +275,73 @@ describe('Private conversations endpoints (e2e)', () => {
           ...conversation,
           messages: orderedMessages,
         };
+      },
+      async createImportReference(
+        input: CreateImportReferenceInput,
+      ): Promise<ImportReferenceRecord> {
+        const now = nextTimestamp();
+        const created: ImportReferenceRecord = {
+          id: randomUUID(),
+          ownerId: input.ownerId,
+          conversationId: input.conversationId,
+          documentId: input.documentId,
+          documentName: input.documentName,
+          service: input.service,
+          operationId: input.operationId,
+          statusUrl: input.statusUrl,
+          materialId: input.materialId,
+          status: input.status,
+          errorCode: input.errorCode,
+          errorMessage: input.errorMessage,
+          expiresAt: input.expiresAt,
+          createdAt: now,
+          updatedAt: now,
+        };
+        importsById.set(created.id, created);
+        return created;
+      },
+      async listImportReferencesByConversation(
+        conversationId: string,
+        ownerId: string,
+      ): Promise<ImportReferenceRecord[]> {
+        return Array.from(importsById.values())
+          .filter((item) => item.conversationId === conversationId && item.ownerId === ownerId)
+          .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime());
+      },
+      async findImportReferenceById(
+        importId: string,
+        conversationId: string,
+        ownerId: string,
+      ): Promise<ImportReferenceRecord | null> {
+        const found = importsById.get(importId);
+        if (!found || found.conversationId !== conversationId || found.ownerId !== ownerId) {
+          return null;
+        }
+        return found;
+      },
+      async updateImportReferenceStatus(
+        input: UpdateImportReferenceStatusInput,
+      ): Promise<ImportReferenceRecord | null> {
+        const existing = importsById.get(input.id);
+        if (
+          !existing ||
+          existing.conversationId !== input.conversationId ||
+          existing.ownerId !== input.ownerId
+        ) {
+          return null;
+        }
+        const updated: ImportReferenceRecord = {
+          ...existing,
+          status: input.status,
+          statusUrl: input.statusUrl,
+          materialId: input.materialId,
+          errorCode: input.errorCode,
+          errorMessage: input.errorMessage,
+          expiresAt: input.expiresAt,
+          updatedAt: nextTimestamp(),
+        };
+        importsById.set(updated.id, updated);
+        return updated;
       },
     };
 
@@ -724,6 +793,51 @@ describe('Private conversations endpoints (e2e)', () => {
       '503': expect.any(Object),
       '504': expect.any(Object),
     });
+    expect(
+      document.paths['/conversations/{conversationId}/g1/syncnotes/consultations']?.post?.responses,
+    ).toMatchObject({
+      '201': expect.any(Object),
+      '400': expect.any(Object),
+      '401': expect.any(Object),
+      '403': expect.any(Object),
+      '404': expect.any(Object),
+      '502': expect.any(Object),
+      '503': expect.any(Object),
+      '504': expect.any(Object),
+    });
+    expect(
+      document.paths['/conversations/{conversationId}/g1/syncnotes/imports']?.post?.responses,
+    ).toMatchObject({
+      '201': expect.any(Object),
+      '400': expect.any(Object),
+      '401': expect.any(Object),
+      '403': expect.any(Object),
+      '404': expect.any(Object),
+      '502': expect.any(Object),
+      '503': expect.any(Object),
+      '504': expect.any(Object),
+    });
+    expect(
+      document.paths['/conversations/{conversationId}/g1/syncnotes/imports']?.get?.responses,
+    ).toMatchObject({
+      '200': expect.any(Object),
+      '400': expect.any(Object),
+      '401': expect.any(Object),
+      '404': expect.any(Object),
+    });
+    expect(
+      document.paths['/conversations/{conversationId}/g1/syncnotes/imports/{importId}/status']?.get
+        ?.responses,
+    ).toMatchObject({
+      '200': expect.any(Object),
+      '400': expect.any(Object),
+      '401': expect.any(Object),
+      '403': expect.any(Object),
+      '404': expect.any(Object),
+      '502': expect.any(Object),
+      '503': expect.any(Object),
+      '504': expect.any(Object),
+    });
 
     const schemas = document.components?.schemas ?? {};
     expect(schemas).toHaveProperty('CreateConversationDto');
@@ -975,4 +1089,497 @@ describe('Private conversations endpoints (e2e)', () => {
     expect(detailAfterErrors.body.messages).toEqual([]);
   });
 
+  it('should create SyncNotes import once, list persisted imports without calling G1, and refresh status N times without re-importing', async () => {
+    const created = await request(app.getHttpServer())
+      .post(CONVERSATIONS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({ title: 'Importación SyncNotes' });
+    const conversationId = created.body.id as string;
+
+    const documentId = '550e8400-e29b-41d4-a716-446655440001';
+    const docNow = new Date();
+    const docExpires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    documentsByKey.set(`${OWNER_ID}:${documentId}`, {
+      documentId,
+      fileName: 'apuntes-nube.pdf',
+      mediaType: 'application/pdf',
+      extension: '.pdf',
+      sizeBytes: 8_192,
+      checksumSha256: 'b'.repeat(64),
+      purpose: 'academic_notes',
+      createdAt: docNow,
+      expiresAt: docExpires,
+    });
+
+    let incorporarCalls = 0;
+    let consultarCalls = 0;
+    const operationStates: Array<Record<string, unknown>> = [
+      {
+        operationId: 'op-syncnotes-01',
+        status: 'processing',
+        statusUrl: '/api/v1/syncnotes/operations/op-syncnotes-01',
+        materialId: 'mat-syncnotes-01',
+      },
+      {
+        operationId: 'op-syncnotes-01',
+        status: 'succeeded',
+        statusUrl: '/api/v1/syncnotes/operations/op-syncnotes-01',
+        materialId: 'mat-syncnotes-final-01',
+        resultRefs: [
+          {
+            kind: 'material',
+            resourceId: 'mat-syncnotes-final-01',
+            url: '/api/v1/syncnotes/materials/mat-syncnotes-final-01',
+          },
+        ],
+      },
+      {
+        operationId: 'op-syncnotes-01',
+        status: 'succeeded',
+        statusUrl: '/api/v1/syncnotes/operations/op-syncnotes-01',
+        materialId: 'mat-syncnotes-final-01',
+      },
+    ];
+
+    g1ExecuteMock.mockImplementation(async (req) => {
+      if (req.operationId === G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL) {
+        incorporarCalls += 1;
+        return {
+          operationId: G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
+          service: DelegatedAudience.SYNCNOTES,
+          method: G1HttpMethod.POST,
+          resolvedPath: '/api/v1/syncnotes/materials/import',
+          status: 202,
+          durationMs: 22,
+          data: {
+            operationId: 'op-syncnotes-01',
+            status: 'queued',
+            statusUrl: '/api/v1/syncnotes/operations/op-syncnotes-01',
+            materialId: 'mat-syncnotes-01',
+            expiresAt: '2027-01-05T16:00:00.000Z',
+          },
+        };
+      }
+      if (req.operationId === G1OperationId.SYNCNOTES_CONSULTAR_OPERACION) {
+        const nextState = operationStates[Math.min(consultarCalls, operationStates.length - 1)];
+        consultarCalls += 1;
+        return {
+          operationId: G1OperationId.SYNCNOTES_CONSULTAR_OPERACION,
+          service: DelegatedAudience.SYNCNOTES,
+          method: G1HttpMethod.GET,
+          resolvedPath: '/api/v1/syncnotes/operations/op-syncnotes-01',
+          status: 200,
+          durationMs: 12,
+          data: nextState,
+        };
+      }
+      throw new Error(`Unexpected G1 operation: ${req.operationId}`);
+    });
+
+    const createRes = await request(app.getHttpServer())
+      .post(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({
+        documentId,
+        subjectId: 'INF-101',
+        periodId: '2026-1',
+      });
+
+    expect(createRes.status).toBe(HttpStatus.CREATED);
+    expect(createRes.body).toMatchObject({
+      importId: expect.any(String),
+      documentId,
+      documentName: 'apuntes-nube.pdf',
+      operationId: 'op-syncnotes-01',
+      statusUrl: '/api/v1/syncnotes/operations/op-syncnotes-01',
+      materialId: 'mat-syncnotes-01',
+      status: NotesImportStatus.QUEUED,
+      errorCode: null,
+      errorMessage: null,
+      expiresAt: '2027-01-05T16:00:00.000Z',
+    });
+    expect(incorporarCalls).toBe(1);
+    expect(consultarCalls).toBe(0);
+    expect(g1ExecuteMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operationId: G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
+        callerContext: G1CallerContext.PLATFORM_INTERNAL,
+        idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/i),
+        input: {
+          body: {
+            documentId,
+            subjectId: 'INF-101',
+            periodId: '2026-1',
+            purpose: 'academic_notes',
+            fileName: 'apuntes-nube.pdf',
+            fileSize: 8_192,
+            mediaType: 'application/pdf',
+            extension: '.pdf',
+          },
+        },
+      }),
+    );
+
+    const importId = createRes.body.importId as string;
+
+    // Reloading list must NEVER call G1.
+    const listBeforeRefresh = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+
+    expect(listBeforeRefresh.status).toBe(HttpStatus.OK);
+    expect(listBeforeRefresh.body).toHaveLength(1);
+    expect(listBeforeRefresh.body[0]).toMatchObject({
+      importId,
+      operationId: 'op-syncnotes-01',
+      status: NotesImportStatus.QUEUED,
+    });
+    expect(incorporarCalls).toBe(1);
+    expect(consultarCalls).toBe(0);
+
+    // Refresh #1 -> processing
+    const refresh1 = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports/${importId}/status`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    expect(refresh1.status).toBe(HttpStatus.OK);
+    expect(refresh1.body.status).toBe(NotesImportStatus.PROCESSING);
+
+    // Refresh #2 -> succeeded + updated materialId
+    const refresh2 = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports/${importId}/status`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    expect(refresh2.status).toBe(HttpStatus.OK);
+    expect(refresh2.body.status).toBe(NotesImportStatus.SUCCEEDED);
+    expect(refresh2.body.materialId).toBe('mat-syncnotes-final-01');
+
+    // Refresh #3 -> stays succeeded, still never re-invokes incorporar
+    const refresh3 = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports/${importId}/status`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    expect(refresh3.status).toBe(HttpStatus.OK);
+    expect(refresh3.body.status).toBe(NotesImportStatus.SUCCEEDED);
+
+    expect(incorporarCalls).toBe(1);
+    expect(consultarCalls).toBe(3);
+
+    // List after reload reflects persisted succeeded state without calling G1 again.
+    const listAfterRefresh = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    expect(listAfterRefresh.status).toBe(HttpStatus.OK);
+    expect(listAfterRefresh.body).toHaveLength(1);
+    expect(listAfterRefresh.body[0]).toMatchObject({
+      importId,
+      status: NotesImportStatus.SUCCEEDED,
+      materialId: 'mat-syncnotes-final-01',
+    });
+    expect(consultarCalls).toBe(3);
+  });
+
+  it('should persist errorCode and errorMessage when operation refresh reports failed status', async () => {
+    const created = await request(app.getHttpServer())
+      .post(CONVERSATIONS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    const conversationId = created.body.id as string;
+
+    const documentId = '550e8400-e29b-41d4-a716-446655440002';
+    documentsByKey.set(`${OWNER_ID}:${documentId}`, {
+      documentId,
+      fileName: 'corrupto.pdf',
+      mediaType: 'application/pdf',
+      extension: '.pdf',
+      sizeBytes: 2_048,
+      checksumSha256: 'c'.repeat(64),
+      purpose: 'study',
+      createdAt: new Date(),
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+
+    g1ExecuteMock
+      .mockResolvedValueOnce({
+        operationId: G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
+        service: DelegatedAudience.SYNCNOTES,
+        method: G1HttpMethod.POST,
+        resolvedPath: '/api/v1/syncnotes/materials/import',
+        status: 202,
+        durationMs: 15,
+        data: {
+          operationId: 'op-fail-01',
+          status: 'queued',
+          statusUrl: '/api/v1/syncnotes/operations/op-fail-01',
+          materialId: 'mat-fail-01',
+        },
+      })
+      .mockResolvedValueOnce({
+        operationId: G1OperationId.SYNCNOTES_CONSULTAR_OPERACION,
+        service: DelegatedAudience.SYNCNOTES,
+        method: G1HttpMethod.GET,
+        resolvedPath: '/api/v1/syncnotes/operations/op-fail-01',
+        status: 200,
+        durationMs: 11,
+        data: {
+          operationId: 'op-fail-01',
+          status: 'failed',
+          statusUrl: '/api/v1/syncnotes/operations/op-fail-01',
+          materialId: 'mat-fail-01',
+          error: {
+            code: 'UNREADABLE_PDF',
+            message: 'El documento no contiene texto legible.',
+          },
+        },
+      });
+
+    const createRes = await request(app.getHttpServer())
+      .post(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({
+        documentId,
+        subjectId: 'INF-101',
+        periodId: '2026-1',
+      });
+    const importId = createRes.body.importId as string;
+
+    const refreshRes = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports/${importId}/status`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+
+    expect(refreshRes.status).toBe(HttpStatus.OK);
+    expect(refreshRes.body).toMatchObject({
+      importId,
+      status: NotesImportStatus.FAILED,
+      errorCode: 'UNREADABLE_PDF',
+      errorMessage: 'El documento no contiene texto legible.',
+    });
+  });
+
+  it('should return 404 without calling G1 for foreign conversation, foreign/expired document, or foreign import', async () => {
+    const created = await request(app.getHttpServer())
+      .post(CONVERSATIONS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    const conversationId = created.body.id as string;
+
+    const ownerDocId = '550e8400-e29b-41d4-a716-446655440010';
+    const otherDocId = '550e8400-e29b-41d4-a716-446655440011';
+    const expiredDocId = '550e8400-e29b-41d4-a716-446655440012';
+    documentsByKey.set(`${OWNER_ID}:${ownerDocId}`, {
+      documentId: ownerDocId,
+      fileName: 'propio.pdf',
+      mediaType: 'application/pdf',
+      extension: '.pdf',
+      sizeBytes: 4_096,
+      checksumSha256: 'd'.repeat(64),
+      purpose: 'study',
+      createdAt: new Date(),
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    documentsByKey.set(`${OTHER_USER_ID}:${otherDocId}`, {
+      documentId: otherDocId,
+      fileName: 'ajeno.pdf',
+      mediaType: 'application/pdf',
+      extension: '.pdf',
+      sizeBytes: 4_096,
+      checksumSha256: 'e'.repeat(64),
+      purpose: 'study',
+      createdAt: new Date(),
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    documentsByKey.set(`${OWNER_ID}:${expiredDocId}`, {
+      documentId: expiredDocId,
+      fileName: 'vencido.pdf',
+      mediaType: 'application/pdf',
+      extension: '.pdf',
+      sizeBytes: 4_096,
+      checksumSha256: 'f'.repeat(64),
+      purpose: 'study',
+      createdAt: new Date(Date.now() - 120_000),
+      expiresAt: new Date(Date.now() - 60_000),
+    });
+
+    // Foreign conversation on create & list
+    const foreignCreate = await request(app.getHttpServer())
+      .post(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OTHER_SESSION_TOKEN}`)
+      .send({ documentId: otherDocId, subjectId: 'INF-101', periodId: '2026-1' });
+    expect(foreignCreate.status).toBe(HttpStatus.NOT_FOUND);
+
+    const foreignList = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OTHER_SESSION_TOKEN}`);
+    expect(foreignList.status).toBe(HttpStatus.NOT_FOUND);
+
+    // Foreign document & expired document on own conversation
+    const foreignDocCreate = await request(app.getHttpServer())
+      .post(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({ documentId: otherDocId, subjectId: 'INF-101', periodId: '2026-1' });
+    expect(foreignDocCreate.status).toBe(HttpStatus.NOT_FOUND);
+    expect(foreignDocCreate.body.code).toBe(DocumentErrorCode.DOCUMENT_NOT_FOUND);
+
+    const expiredDocCreate = await request(app.getHttpServer())
+      .post(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({ documentId: expiredDocId, subjectId: 'INF-101', periodId: '2026-1' });
+    expect(expiredDocCreate.status).toBe(HttpStatus.NOT_FOUND);
+    expect(expiredDocCreate.body.code).toBe(DocumentErrorCode.DOCUMENT_NOT_FOUND);
+
+    expect(g1ExecuteMock).not.toHaveBeenCalled();
+
+    // Create one valid import, then verify other user cannot refresh it
+    g1ExecuteMock.mockResolvedValueOnce({
+      operationId: G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
+      service: DelegatedAudience.SYNCNOTES,
+      method: G1HttpMethod.POST,
+      resolvedPath: '/api/v1/syncnotes/materials/import',
+      status: 202,
+      durationMs: 10,
+      data: {
+        operationId: 'op-owner-only',
+        status: 'queued',
+        statusUrl: '/api/v1/syncnotes/operations/op-owner-only',
+        materialId: 'mat-owner-only',
+      },
+    });
+
+    const ownerImport = await request(app.getHttpServer())
+      .post(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({ documentId: ownerDocId, subjectId: 'INF-101', periodId: '2026-1' });
+    const importId = ownerImport.body.importId as string;
+
+    const otherConv = await request(app.getHttpServer())
+      .post(CONVERSATIONS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OTHER_SESSION_TOKEN}`);
+    const otherConvId = otherConv.body.id as string;
+
+    const foreignRefreshOwnConv = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${otherConvId}/g1/syncnotes/imports/${importId}/status`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OTHER_SESSION_TOKEN}`);
+    expect(foreignRefreshOwnConv.status).toBe(HttpStatus.NOT_FOUND);
+    expect(foreignRefreshOwnConv.body.code).toBe(ConversationErrorCode.IMPORT_NOT_FOUND);
+
+    const foreignRefreshOwnerConv = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports/${importId}/status`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OTHER_SESSION_TOKEN}`);
+    expect(foreignRefreshOwnerConv.status).toBe(HttpStatus.NOT_FOUND);
+    expect(foreignRefreshOwnerConv.body.code).toBe(ConversationErrorCode.CONVERSATION_NOT_FOUND);
+
+    expect(g1ExecuteMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('should reject invalid import payloads with 400 and not persist ImportReference when G1 fails', async () => {
+    const created = await request(app.getHttpServer())
+      .post(CONVERSATIONS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    const conversationId = created.body.id as string;
+
+    const validDocId = '550e8400-e29b-41d4-a716-446655440020';
+    documentsByKey.set(`${OWNER_ID}:${validDocId}`, {
+      documentId: validDocId,
+      fileName: 'apunte.pdf',
+      mediaType: 'application/pdf',
+      extension: '.pdf',
+      sizeBytes: 4_096,
+      checksumSha256: 'a'.repeat(64),
+      purpose: 'study',
+      createdAt: new Date(),
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+
+    const invalidPayloads = [
+      { documentId: 'not-a-uuid', subjectId: 'INF-101', periodId: '2026-1' },
+      { documentId: validDocId, subjectId: 'https://evil.example/sub', periodId: '2026-1' },
+      { documentId: validDocId, subjectId: 'INF-101', periodId: '../2026-1' },
+      { documentId: validDocId, subjectId: 'INF-101', periodId: '2026-1', purpose: 'hack' },
+      { documentId: validDocId, subjectId: 'INF-101', periodId: '2026-1', ownerId: OTHER_USER_ID },
+      {
+        documentId: validDocId,
+        subjectId: 'INF-101',
+        periodId: '2026-1',
+        url: 'https://evil.example',
+      },
+    ];
+
+    for (const payload of invalidPayloads) {
+      const res = await request(app.getHttpServer())
+        .post(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+        .send(payload);
+
+      expect(res.status).toBe(HttpStatus.BAD_REQUEST);
+      expect(res.body.code).toBe(ConversationErrorCode.CONVERSATION_VALIDATION_ERROR);
+    }
+
+    const invalidImportUuid = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports/not-a-uuid/status`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    expect(invalidImportUuid.status).toBe(HttpStatus.BAD_REQUEST);
+    expect(invalidImportUuid.body.code).toBe(ConversationErrorCode.IMPORT_INVALID_ID);
+    expect(g1ExecuteMock).not.toHaveBeenCalled();
+
+    // G1 failure on create must NOT persist ImportReference
+    g1ExecuteMock.mockRejectedValueOnce(
+      new G1CatalogError(G1CatalogErrorCode.G1_UPSTREAM_UNAVAILABLE, {
+        httpStatus: HttpStatus.SERVICE_UNAVAILABLE,
+        details: { service: DelegatedAudience.SYNCNOTES },
+      }),
+    );
+
+    const g1FailCreate = await request(app.getHttpServer())
+      .post(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({ documentId: validDocId, subjectId: 'INF-101', periodId: '2026-1' });
+
+    expect(g1FailCreate.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+    expect(g1FailCreate.body.code).toBe(G1CatalogErrorCode.G1_UPSTREAM_UNAVAILABLE);
+
+    const listAfterFail = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    expect(listAfterFail.status).toBe(HttpStatus.OK);
+    expect(listAfterFail.body).toEqual([]);
+
+    // G1 failure on refresh must map the error without losing the persisted ImportReference
+    g1ExecuteMock.mockResolvedValueOnce({
+      operationId: G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
+      service: DelegatedAudience.SYNCNOTES,
+      method: G1HttpMethod.POST,
+      resolvedPath: '/api/v1/syncnotes/materials/import',
+      status: 202,
+      durationMs: 12,
+      data: {
+        operationId: 'op-keep-local-1',
+        status: 'queued',
+        statusUrl: '/api/v1/syncnotes/operations/op-keep-local-1',
+        materialId: 'mat-keep-local-1',
+      },
+    });
+    const createdValid = await request(app.getHttpServer())
+      .post(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({ documentId: validDocId, subjectId: 'INF-101', periodId: '2026-1' });
+    const keptImportId = createdValid.body.importId as string;
+
+    g1ExecuteMock.mockRejectedValueOnce(
+      new G1CatalogError(G1CatalogErrorCode.G1_UPSTREAM_TIMEOUT, {
+        httpStatus: HttpStatus.GATEWAY_TIMEOUT,
+        details: { service: DelegatedAudience.SYNCNOTES },
+      }),
+    );
+    const failedRefresh = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports/${keptImportId}/status`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    expect(failedRefresh.status).toBe(HttpStatus.GATEWAY_TIMEOUT);
+    expect(failedRefresh.body.code).toBe(G1CatalogErrorCode.G1_UPSTREAM_TIMEOUT);
+
+    const listAfterFailedRefresh = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    expect(listAfterFailedRefresh.status).toBe(HttpStatus.OK);
+    expect(listAfterFailedRefresh.body).toHaveLength(1);
+    expect(listAfterFailedRefresh.body[0]).toMatchObject({
+      importId: keptImportId,
+      operationId: 'op-keep-local-1',
+      status: NotesImportStatus.QUEUED,
+    });
+  });
 });

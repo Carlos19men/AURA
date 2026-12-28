@@ -10,6 +10,9 @@ export const CONVERSATIONS_ROUTE_PREFIX = 'conversations';
 /** Route parameter name identifying a conversation UUID. */
 export const CONVERSATION_ID_PARAM = 'conversationId';
 
+/** Route parameter name identifying a persisted import reference UUID. */
+export const IMPORT_ID_PARAM = 'importId';
+
 /** Route segment for fetching a single conversation with its messages. */
 export const CONVERSATION_DETAIL_ROUTE = `:${CONVERSATION_ID_PARAM}`;
 

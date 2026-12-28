@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { EnvKey } from '../../../common/constants/app.constants.js';
 import { PrismaService } from '../../../prisma/prisma.service.js';
-import { ChatMessageRole } from '../../conversations.constants.js';
+import {
+  ChatMessageRole,
+  IMPORT_SERVICE_SYNCNOTES,
+  NotesAnswerStatus,
+  NotesImportStatus,
+} from '../../conversations.constants.js';
 import { PrismaConversationsRepository } from './prisma-conversations.repository.js';
 
 if (!process.env[EnvKey.CHAT_DATABASE_URL]) {
@@ -242,4 +247,86 @@ describe('PrismaConversationsRepository persistence', () => {
     }
   });
 
+  it('should persist, list, update, and isolate ImportReference records across a fresh Prisma client', async () => {
+    const owner = await repository.getOrCreateUserByGoogleSub({
+      googleSub: `import-owner-${randomUUID()}`,
+      email: 'import-owner@example.com',
+    });
+    const otherUser = await repository.getOrCreateUserByGoogleSub({
+      googleSub: `import-other-${randomUUID()}`,
+      email: 'import-other@example.com',
+    });
+    createdUserIds.push(owner.id, otherUser.id);
+
+    const conversation = await repository.createConversation({
+      ownerId: owner.id,
+      title: 'Importaciones DB',
+    });
+
+    const documentId = randomUUID();
+    const operationId = `op-repo-${randomUUID()}`;
+    const created = await repository.createImportReference({
+      ownerId: owner.id,
+      conversationId: conversation.id,
+      documentId,
+      documentName: 'apuntes-db.pdf',
+      service: IMPORT_SERVICE_SYNCNOTES,
+      operationId,
+      statusUrl: `/api/v1/syncnotes/operations/${operationId}`,
+      materialId: 'mat-repo-1',
+      status: NotesImportStatus.QUEUED,
+      errorCode: null,
+      errorMessage: null,
+      expiresAt: new Date('2027-01-15T00:00:00.000Z'),
+    });
+
+    const updated = await repository.updateImportReferenceStatus({
+      id: created.id,
+      conversationId: conversation.id,
+      ownerId: owner.id,
+      status: NotesImportStatus.FAILED,
+      statusUrl: created.statusUrl,
+      materialId: 'mat-repo-1',
+      errorCode: 'PARSE_ERROR',
+      errorMessage: 'No se pudo procesar el PDF.',
+      expiresAt: created.expiresAt,
+    });
+    expect(updated?.status).toBe(NotesImportStatus.FAILED);
+    expect(updated?.errorCode).toBe('PARSE_ERROR');
+
+    const freshPrisma = new PrismaService();
+    await freshPrisma.$connect();
+    const freshRepository = new PrismaConversationsRepository(freshPrisma);
+
+    try {
+      const ownerImports = await freshRepository.listImportReferencesByConversation(
+        conversation.id,
+        owner.id,
+      );
+      const otherImports = await freshRepository.listImportReferencesByConversation(
+        conversation.id,
+        otherUser.id,
+      );
+      const otherFind = await freshRepository.findImportReferenceById(
+        created.id,
+        conversation.id,
+        otherUser.id,
+      );
+
+      expect(ownerImports).toHaveLength(1);
+      expect(ownerImports[0]).toMatchObject({
+        id: created.id,
+        documentId,
+        documentName: 'apuntes-db.pdf',
+        operationId,
+        status: NotesImportStatus.FAILED,
+        errorCode: 'PARSE_ERROR',
+        errorMessage: 'No se pudo procesar el PDF.',
+      });
+      expect(otherImports).toEqual([]);
+      expect(otherFind).toBeNull();
+    } finally {
+      await freshPrisma.$disconnect();
+    }
+  });
 });

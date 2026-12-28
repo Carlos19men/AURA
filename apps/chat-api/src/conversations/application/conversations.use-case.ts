@@ -234,4 +234,286 @@ export class ConversationsUseCase {
       agentRun: execution.run,
     };
   }
+
+  /**
+   * Verifies conversation ownership, invokes SyncNotes through the closed G1 catalog
+   * without calling the LLM, and persists both USER question and cited ASSISTANT reply
+   * only when G1 responds successfully.
+   */
+  async consultNotes(input: ConsultNotesUseCaseInput): Promise<ConsultNotesResult> {
+    const ownerId = input.user.userId;
+    const conversation = await this.conversationsRepository.getConversationWithMessages(
+      input.conversationId,
+      ownerId,
+    );
+
+    if (!conversation) {
+      throw new NotFoundException(
+        buildConversationError(ConversationErrorCode.CONVERSATION_NOT_FOUND),
+      );
+    }
+
+    const normalizedQuestion = input.question.trim();
+    const requestBody: Record<string, unknown> = {
+      question: normalizedQuestion,
+      ...(input.subjectId !== undefined ? { subjectId: input.subjectId } : {}),
+      ...(input.periodId !== undefined ? { periodId: input.periodId } : {}),
+      ...(input.materialId !== undefined ? { materialId: input.materialId } : {}),
+      ...(input.maxCitations !== undefined ? { maxCitations: input.maxCitations } : {}),
+    };
+
+    let executionData: Record<string, unknown>;
+    try {
+      const execution = await this.g1CatalogExecutor.execute<Record<string, unknown>>({
+        operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+        callerContext: G1CallerContext.AGENT,
+        user: input.user,
+        input: {
+          body: requestBody,
+        },
+      });
+      executionData = execution.data;
+    } catch (error) {
+      if (error instanceof G1CatalogError) {
+        throw mapG1CatalogErrorToHttpException(error);
+      }
+      throw error;
+    }
+
+    const sanitized = sanitizeNotesConsultationOutput(executionData);
+    if (!sanitized.answerStatus || !sanitized.answer) {
+      throw new HttpException(
+        {
+          code: G1CatalogErrorCode.G1_INVALID_OUTPUT,
+          message: G1_CATALOG_ERROR_MESSAGES[G1CatalogErrorCode.G1_INVALID_OUTPUT],
+          details: { operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES },
+        },
+        HttpStatus.BAD_GATEWAY,
+      );
+    }
+
+    const userMessage = await this.conversationsRepository.addMessage({
+      conversationId: input.conversationId,
+      ownerId,
+      role: ChatMessageRole.USER,
+      content: normalizedQuestion,
+    });
+
+    if (!userMessage) {
+      throw new NotFoundException(
+        buildConversationError(ConversationErrorCode.CONVERSATION_NOT_FOUND),
+      );
+    }
+
+    const assistantMessage = await this.conversationsRepository.addMessage({
+      conversationId: input.conversationId,
+      ownerId,
+      role: ChatMessageRole.ASSISTANT,
+      content: sanitized.answer,
+      answerStatus: sanitized.answerStatus,
+      citations: sanitized.citations,
+      limitations: sanitized.limitations,
+    });
+
+    if (!assistantMessage) {
+      throw new NotFoundException(
+        buildConversationError(ConversationErrorCode.CONVERSATION_NOT_FOUND),
+      );
+    }
+
+    return {
+      userMessage: normalizeConversationMessage(userMessage),
+      assistantMessage: normalizeConversationMessage(assistantMessage),
+    };
+  }
+
+  /**
+   * Verifies conversation and private document ownership, invokes SyncNotes
+   * syncnotes_incorporar_material via the closed G1 catalog with a server-generated
+   * idempotency key, and persists the ImportReference only when G1 accepts the operation.
+   */
+  async createNotesImport(input: CreateNotesImportUseCaseInput): Promise<PublicImportReference> {
+    const ownerId = input.user.userId;
+    const conversation = await this.conversationsRepository.getConversationWithMessages(
+      input.conversationId,
+      ownerId,
+    );
+
+    if (!conversation) {
+      throw new NotFoundException(
+        buildConversationError(ConversationErrorCode.CONVERSATION_NOT_FOUND),
+      );
+    }
+
+    const document = await this.documentsUseCase.getDocumentMetadata(input.documentId, ownerId);
+    const resolvedPurpose = resolveSyncnotesImportPurpose(input.purpose, document.purpose);
+
+    let executionData: Record<string, unknown>;
+    try {
+      const execution = await this.g1CatalogExecutor.execute<Record<string, unknown>>({
+        operationId: G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
+        callerContext: G1CallerContext.PLATFORM_INTERNAL,
+        user: input.user,
+        idempotencyKey: randomUUID(),
+        input: {
+          body: {
+            documentId: document.documentId,
+            subjectId: input.subjectId,
+            periodId: input.periodId,
+            purpose: resolvedPurpose,
+            fileName: document.fileName,
+            fileSize: document.sizeBytes,
+            mediaType: document.mediaType,
+            extension: document.extension,
+          },
+        },
+      });
+      executionData = execution.data;
+    } catch (error) {
+      if (error instanceof G1CatalogError) {
+        throw mapG1CatalogErrorToHttpException(error);
+      }
+      throw error;
+    }
+
+    const accepted = extractImportAcceptedOutput(executionData);
+    if (!accepted) {
+      throw new HttpException(
+        {
+          code: G1CatalogErrorCode.G1_INVALID_OUTPUT,
+          message: G1_CATALOG_ERROR_MESSAGES[G1CatalogErrorCode.G1_INVALID_OUTPUT],
+          details: { operationId: G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL },
+        },
+        HttpStatus.BAD_GATEWAY,
+      );
+    }
+
+    const created = await this.conversationsRepository.createImportReference({
+      ownerId,
+      conversationId: input.conversationId,
+      documentId: document.documentId,
+      documentName: document.fileName,
+      service: IMPORT_SERVICE_SYNCNOTES,
+      operationId: accepted.operationId,
+      statusUrl: accepted.statusUrl,
+      materialId: accepted.materialId,
+      status: accepted.status,
+      errorCode: null,
+      errorMessage: null,
+      expiresAt: accepted.expiresAt,
+    });
+
+    return toPublicImportReference(created);
+  }
+
+  /**
+   * Lists persisted SyncNotes import references for an owned conversation ordered most recent first.
+   * Never invokes Grupo 1.
+   */
+  async listNotesImports(
+    conversationId: string,
+    ownerId: string,
+  ): Promise<PublicImportReference[]> {
+    const conversation = await this.conversationsRepository.getConversationWithMessages(
+      conversationId,
+      ownerId,
+    );
+
+    if (!conversation) {
+      throw new NotFoundException(
+        buildConversationError(ConversationErrorCode.CONVERSATION_NOT_FOUND),
+      );
+    }
+
+    const imports = await this.conversationsRepository.listImportReferencesByConversation(
+      conversationId,
+      ownerId,
+    );
+    return imports.map(toPublicImportReference);
+  }
+
+  /**
+   * Verifies conversation and import ownership, polls SyncNotes via syncnotes_consultar_operacion
+   * (never re-invoking syncnotes_incorporar_material), updates the persisted ImportReference,
+   * and returns the updated public representation.
+   */
+  async refreshNotesImportStatus(
+    input: RefreshNotesImportStatusUseCaseInput,
+  ): Promise<PublicImportReference> {
+    const ownerId = input.user.userId;
+    const conversation = await this.conversationsRepository.getConversationWithMessages(
+      input.conversationId,
+      ownerId,
+    );
+
+    if (!conversation) {
+      throw new NotFoundException(
+        buildConversationError(ConversationErrorCode.CONVERSATION_NOT_FOUND),
+      );
+    }
+
+    const existing = await this.conversationsRepository.findImportReferenceById(
+      input.importId,
+      input.conversationId,
+      ownerId,
+    );
+
+    if (!existing) {
+      throw new NotFoundException(buildConversationError(ConversationErrorCode.IMPORT_NOT_FOUND));
+    }
+
+    let executionData: Record<string, unknown>;
+    try {
+      const execution = await this.g1CatalogExecutor.execute<Record<string, unknown>>({
+        operationId: G1OperationId.SYNCNOTES_CONSULTAR_OPERACION,
+        callerContext: G1CallerContext.PLATFORM_INTERNAL,
+        user: input.user,
+        input: {
+          pathParams: {
+            operationId: existing.operationId,
+          },
+        },
+      });
+      executionData = execution.data;
+    } catch (error) {
+      if (error instanceof G1CatalogError) {
+        throw mapG1CatalogErrorToHttpException(error);
+      }
+      throw error;
+    }
+
+    const refreshed = extractOperationStatusOutput(executionData, {
+      statusUrl: existing.statusUrl,
+      materialId: existing.materialId,
+      expiresAt: existing.expiresAt,
+    });
+    if (!refreshed) {
+      throw new HttpException(
+        {
+          code: G1CatalogErrorCode.G1_INVALID_OUTPUT,
+          message: G1_CATALOG_ERROR_MESSAGES[G1CatalogErrorCode.G1_INVALID_OUTPUT],
+          details: { operationId: G1OperationId.SYNCNOTES_CONSULTAR_OPERACION },
+        },
+        HttpStatus.BAD_GATEWAY,
+      );
+    }
+
+    const updated = await this.conversationsRepository.updateImportReferenceStatus({
+      id: existing.id,
+      conversationId: existing.conversationId,
+      ownerId,
+      status: refreshed.status,
+      statusUrl: refreshed.statusUrl,
+      materialId: refreshed.materialId,
+      errorCode: refreshed.errorCode,
+      errorMessage: refreshed.errorMessage,
+      expiresAt: refreshed.expiresAt,
+    });
+
+    if (!updated) {
+      throw new NotFoundException(buildConversationError(ConversationErrorCode.IMPORT_NOT_FOUND));
+    }
+
+    return toPublicImportReference(updated);
+  }
 }

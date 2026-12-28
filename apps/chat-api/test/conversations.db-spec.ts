@@ -344,4 +344,155 @@ describe.skipIf(!hasDatabaseUrl)('Private conversations HTTP persistence across 
     }
   });
 
+  it('should persist ImportReference across chat-api restart and refresh status without re-importing', async () => {
+    const documentId = randomUUID();
+    const operationId = `op-db-restart-${randomUUID()}`;
+    const fakeDocumentsUseCase: Pick<DocumentsUseCase, 'getDocumentMetadata'> = {
+      getDocumentMetadata: vi.fn().mockResolvedValue({
+        documentId,
+        fileName: 'apuntes-restart.pdf',
+        mediaType: 'application/pdf',
+        extension: '.pdf',
+        sizeBytes: 4_096,
+        checksumSha256: 'a'.repeat(64),
+        purpose: 'study',
+        createdAt: new Date(),
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      }),
+    };
+
+    const g1ExecuteMock = vi
+      .fn<G1CatalogExecutorService['execute']>()
+      .mockResolvedValueOnce({
+        operationId: G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
+        service: DelegatedAudience.SYNCNOTES,
+        method: G1HttpMethod.POST,
+        resolvedPath: '/api/v1/syncnotes/materials/import',
+        status: 202,
+        durationMs: 18,
+        data: {
+          operationId,
+          status: 'queued',
+          statusUrl: `/api/v1/syncnotes/operations/${operationId}`,
+          materialId: 'mat-db-1',
+          expiresAt: '2027-01-10T16:00:00.000Z',
+        },
+      })
+      .mockResolvedValueOnce({
+        operationId: G1OperationId.SYNCNOTES_CONSULTAR_OPERACION,
+        service: DelegatedAudience.SYNCNOTES,
+        method: G1HttpMethod.GET,
+        resolvedPath: `/api/v1/syncnotes/operations/${operationId}`,
+        status: 200,
+        durationMs: 11,
+        data: {
+          operationId,
+          status: 'succeeded',
+          statusUrl: `/api/v1/syncnotes/operations/${operationId}`,
+          materialId: 'mat-db-final-1',
+        },
+      });
+
+    let conversationId: string;
+    let importId: string;
+
+    const firstInstance = await bootChatApi(
+      undefined,
+      { execute: g1ExecuteMock },
+      fakeDocumentsUseCase,
+    );
+    try {
+      const created = await request(firstInstance.getHttpServer())
+        .post(CONVERSATIONS_URL)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${ownerSessionToken}`)
+        .send({ title: 'Persistencia de importaciones' });
+      expect(created.status).toBe(HttpStatus.CREATED);
+      conversationId = created.body.id as string;
+
+      const createdImport = await request(firstInstance.getHttpServer())
+        .post(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${ownerSessionToken}`)
+        .send({
+          documentId,
+          subjectId: 'INF-101',
+          periodId: '2026-1',
+        });
+      expect(createdImport.status).toBe(HttpStatus.CREATED);
+      expect(createdImport.body).toMatchObject({
+        documentId,
+        documentName: 'apuntes-restart.pdf',
+        operationId,
+        status: NotesImportStatus.QUEUED,
+      });
+      importId = createdImport.body.importId as string;
+    } finally {
+      await firstInstance.close();
+    }
+
+    expect(g1ExecuteMock).toHaveBeenCalledTimes(1);
+
+    // Restart chat-api instance and verify GET list recovers without calling G1, then refresh updates PostgreSQL.
+    const restartedInstance = await bootChatApi(
+      undefined,
+      { execute: g1ExecuteMock },
+      fakeDocumentsUseCase,
+    );
+    try {
+      const listed = await request(restartedInstance.getHttpServer())
+        .get(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${ownerSessionToken}`);
+
+      expect(listed.status).toBe(HttpStatus.OK);
+      expect(listed.body).toHaveLength(1);
+      expect(listed.body[0]).toMatchObject({
+        importId,
+        documentId,
+        documentName: 'apuntes-restart.pdf',
+        operationId,
+        status: NotesImportStatus.QUEUED,
+      });
+      expect(g1ExecuteMock).toHaveBeenCalledTimes(1);
+
+      const otherListed = await request(restartedInstance.getHttpServer())
+        .get(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${otherSessionToken}`);
+      expect(otherListed.status).toBe(HttpStatus.NOT_FOUND);
+
+      const refreshed = await request(restartedInstance.getHttpServer())
+        .get(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports/${importId}/status`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${ownerSessionToken}`);
+      expect(refreshed.status).toBe(HttpStatus.OK);
+      expect(refreshed.body).toMatchObject({
+        importId,
+        operationId,
+        status: NotesImportStatus.SUCCEEDED,
+        materialId: 'mat-db-final-1',
+      });
+      expect(g1ExecuteMock).toHaveBeenCalledTimes(2);
+    } finally {
+      await restartedInstance.close();
+    }
+
+    // Third restart verifies the updated succeeded status persisted in PostgreSQL.
+    const thirdInstance = await bootChatApi(
+      undefined,
+      { execute: g1ExecuteMock },
+      fakeDocumentsUseCase,
+    );
+    try {
+      const listedAfterRefresh = await request(thirdInstance.getHttpServer())
+        .get(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/imports`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${ownerSessionToken}`);
+      expect(listedAfterRefresh.status).toBe(HttpStatus.OK);
+      expect(listedAfterRefresh.body).toHaveLength(1);
+      expect(listedAfterRefresh.body[0]).toMatchObject({
+        importId,
+        status: NotesImportStatus.SUCCEEDED,
+        materialId: 'mat-db-final-1',
+      });
+      expect(g1ExecuteMock).toHaveBeenCalledTimes(2);
+    } finally {
+      await thirdInstance.close();
+    }
+  });
 });

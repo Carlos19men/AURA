@@ -1,11 +1,14 @@
 import { API_BASE_PATH, REQUEST_TIMEOUT_MS } from '../constants/config';
-import { LlmErrorCode } from './chat-api.types';
+import { G1ErrorCode, LlmErrorCode, NotesImportStatus } from './chat-api.types';
 import type {
   ApiErrorPayload,
   ConsultNotesInput,
   ConsultNotesResponse,
   ConversationDetail,
   ConversationSummary,
+  DocumentPurpose,
+  ImportReference,
+  NotesImportInput,
   SendMessageResponse,
   StoredDocument,
 } from './chat-api.types';
@@ -231,6 +234,106 @@ export async function consultNotes(
 
 const VALID_IMPORT_STATUSES = new Set<string>(Object.values(NotesImportStatus));
 
+function isValidImportReference(candidate: unknown): candidate is ImportReference {
+  if (typeof candidate !== 'object' || candidate === null) {
+    return false;
+  }
+  const record = candidate as Partial<ImportReference>;
+  return (
+    typeof record.importId === 'string' &&
+    record.importId.trim().length > 0 &&
+    typeof record.documentId === 'string' &&
+    record.documentId.trim().length > 0 &&
+    typeof record.documentName === 'string' &&
+    record.documentName.trim().length > 0 &&
+    typeof record.operationId === 'string' &&
+    record.operationId.trim().length > 0 &&
+    typeof record.statusUrl === 'string' &&
+    typeof record.status === 'string' &&
+    VALID_IMPORT_STATUSES.has(record.status) &&
+    typeof record.createdAt === 'string' &&
+    typeof record.updatedAt === 'string'
+  );
+}
+
+/** Registers an asynchronous SyncNotes material import for a private uploaded document. */
+export async function createNotesImport(
+  conversationId: string,
+  input: NotesImportInput,
+): Promise<ImportReference> {
+  const payload: NotesImportInput = {
+    documentId: input.documentId,
+    subjectId: input.subjectId,
+    periodId: input.periodId,
+    ...(input.purpose !== undefined ? { purpose: input.purpose } : {}),
+  };
+
+  const result = await request<unknown>(
+    `/conversations/${encodeURIComponent(conversationId)}/g1/syncnotes/imports`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+  if (!isValidImportReference(result)) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: G1ErrorCode.G1_INVALID_OUTPUT,
+      message: 'Received an incomplete import reference response from chat-api.',
+    });
+  }
+
+  return result;
+}
+
+/** Lists persisted SyncNotes import references for a conversation without invoking Grupo 1. */
+export async function listNotesImports(conversationId: string): Promise<ImportReference[]> {
+  const result = await request<unknown>(
+    `/conversations/${encodeURIComponent(conversationId)}/g1/syncnotes/imports`,
+    {
+      method: 'GET',
+    },
+  );
+
+  if (!Array.isArray(result) || !result.every(isValidImportReference)) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: G1ErrorCode.G1_INVALID_OUTPUT,
+      message: 'Received an invalid import references list from chat-api.',
+    });
+  }
+
+  return result;
+}
+
+/** Polls the current status of a persisted SyncNotes import without re-importing the document. */
+export async function refreshNotesImportStatus(
+  conversationId: string,
+  importId: string,
+): Promise<ImportReference> {
+  const result = await request<unknown>(
+    `/conversations/${encodeURIComponent(conversationId)}/g1/syncnotes/imports/${encodeURIComponent(importId)}/status`,
+    {
+      method: 'GET',
+    },
+  );
+
+  if (!isValidImportReference(result)) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: G1ErrorCode.G1_INVALID_OUTPUT,
+      message: 'Received an incomplete import status response from chat-api.',
+    });
+  }
+
+  return result;
+}
+
+/**
+ * Uploads a private PDF or XLSX document via same-origin multipart/form-data.
+ * Intentionally omits Content-Type so the browser sets the multipart boundary.
+ */
 export async function uploadDocument(
   file: File,
   purpose?: DocumentPurpose,
