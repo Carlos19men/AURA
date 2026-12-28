@@ -63,6 +63,15 @@ No se requiere ningún archivo `.env` ni credenciales para arrancar en desarroll
   entre `30` y `300`, por defecto `120`).
 - `AURA_DELEGATED_TOKEN_KEY_ID`: identificador de clave (`kid`) incluido en la cabecera JWS
   (opcional, por defecto `aura-delegated-v1`).
+- `G1_API_BASE_URL`: URL base del servidor de Grupo 1 usada por el adaptador HTTP cerrado
+  (`CHAT-10`). Opcional; debe ser `http`/`https` sin credenciales, query ni fragmento (por defecto
+  `http://localhost:3000`).
+- `G1_SYNCACADEMIA_BASE_URL`: override opcional de URL base exclusiva para SyncAcademia (misma
+  validación `http`/`https` sin credenciales, query ni fragmento).
+- `G1_SYNCNOTES_BASE_URL`: override opcional de URL base exclusiva para SyncNotes (misma
+  validación `http`/`https` sin credenciales, query ni fragmento).
+- `G1_HTTP_TIMEOUT_MS`: techo de tiempo de espera HTTP en milisegundos hacia Grupo 1 (opcional,
+  entero entre `500` y `30000`, por defecto `5000`).
 
 ## Autenticación con Google (CHAT-04)
 
@@ -138,6 +147,22 @@ Tras completar `GET /auth/google/callback`, el servicio emite una sesión opaca 
   de trazabilidad (`X-Request-Id`, `X-Correlation-Id`), sin propagar nunca `x-owner-id` ni exponer
   el secreto compartido.
 - **Especificación completa**: ver [docs/IDENTIDAD_DELEGADA_CHAT_G1.md](../../docs/IDENTIDAD_DELEGADA_CHAT_G1.md).
+
+## Catálogo cerrado de operaciones y adaptador HTTP hacia Grupo 1 (CHAT-10)
+
+`G1CatalogModule` expone `G1CatalogExecutorService` y `G1HttpAdapter` para invocar únicamente las
+operaciones aprobadas de SyncAcademia (`g1.syncacademia`) y SyncNotes (`g1.syncnotes`) declaradas
+en los contratos OpenAPI de Grupo 1, sin MCP ni URLs externas arbitrarias:
+
+- **Separación de superficies**: distingue herramientas habilitadas del agente (`agent_tool` con
+  `enabled && agentExposed`), operaciones internas de plataforma (`internal_platform`, como polling
+  de operaciones y contenido normalizado, bloqueadas para el agente) y operaciones administrativas
+  (`admin`, exclusivas de rol `ADMIN` y contexto `admin`).
+- **Validación y destinos cerrados**: valida estrictamente entradas, salidas, parámetros de ruta,
+  query, body, políticas de confirmación (`X-Confirmation-Id`) e idempotencia (`Idempotency-Key`),
+  y resuelve destinos únicamente desde `G1_API_BASE_URL` / `G1_SYNCACADEMIA_BASE_URL` /
+  `G1_SYNCNOTES_BASE_URL`.
+- **Especificación completa**: ver [docs/CATALOGO_OPERACIONES_G1.md](../../docs/CATALOGO_OPERACIONES_G1.md).
 
 ## Integración con Gemini mediante adaptador (CHAT-08)
 

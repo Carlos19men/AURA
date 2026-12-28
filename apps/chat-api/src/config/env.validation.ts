@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { plainToInstance, Transform } from 'class-transformer';
 import {
   IsInt,
@@ -12,10 +13,15 @@ import {
   validateSync,
 } from 'class-validator';
 import {
+  DEFAULT_CHAT_DOCUMENT_RETENTION_DAYS,
+  DEFAULT_CHAT_DOCUMENT_STORAGE_DIR,
+  DEFAULT_CHAT_MAX_DOCUMENT_BYTES,
   DEFAULT_CHAT_WEB_URL,
   DEFAULT_DELEGATED_TOKEN_ISSUER,
   DEFAULT_DELEGATED_TOKEN_KEY_ID,
   DEFAULT_DELEGATED_TOKEN_TTL_SECONDS,
+  DEFAULT_G1_API_BASE_URL,
+  DEFAULT_G1_HTTP_TIMEOUT_MS,
   DEFAULT_GEMINI_MAX_CONTEXT_CHARS,
   DEFAULT_GEMINI_MAX_CONTEXT_MESSAGES,
   DEFAULT_GEMINI_MAX_OUTPUT_TOKENS,
@@ -24,15 +30,21 @@ import {
   DEFAULT_GEMINI_TIMEOUT_MS,
   DEFAULT_PORT,
   ENV_ERROR_MESSAGES,
+  MAX_CHAT_DOCUMENT_RETENTION_DAYS,
+  MAX_CHAT_MAX_DOCUMENT_BYTES,
   MAX_DELEGATED_TOKEN_TTL_SECONDS,
+  MAX_G1_HTTP_TIMEOUT_MS,
   MAX_GEMINI_MAX_CONTEXT_CHARS,
   MAX_GEMINI_MAX_CONTEXT_MESSAGES,
   MAX_GEMINI_MAX_OUTPUT_TOKENS,
   MAX_GEMINI_MAX_STEPS,
   MAX_GEMINI_TIMEOUT_MS,
   MAX_PORT,
+  MIN_CHAT_DOCUMENT_RETENTION_DAYS,
+  MIN_CHAT_MAX_DOCUMENT_BYTES,
   MIN_DELEGATED_TOKEN_SECRET_LENGTH,
   MIN_DELEGATED_TOKEN_TTL_SECONDS,
+  MIN_G1_HTTP_TIMEOUT_MS,
   MIN_GEMINI_MAX_CONTEXT_CHARS,
   MIN_GEMINI_MAX_CONTEXT_MESSAGES,
   MIN_GEMINI_MAX_OUTPUT_TOKENS,
@@ -42,6 +54,63 @@ import {
 } from '../common/constants/app.constants.js';
 
 const ALLOWED_CHAT_WEB_PROTOCOLS = new Set(['http:', 'https:']);
+
+function hasControlCharacters(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Validates and resolves the private document storage directory relative to `process.cwd()`.
+ * Falls back to {@link DEFAULT_CHAT_DOCUMENT_STORAGE_DIR} when undefined, null, or blank.
+ *
+ * @throws {Error} When the value is not a valid path string or contains control characters.
+ */
+export function parseDocumentStorageDir(rawDir: unknown): string {
+  if (rawDir === undefined || rawDir === null) {
+    return path.resolve(process.cwd(), DEFAULT_CHAT_DOCUMENT_STORAGE_DIR);
+  }
+
+  if (typeof rawDir !== 'string') {
+    throw new Error(ENV_ERROR_MESSAGES.INVALID_CHAT_DOCUMENT_STORAGE_DIR);
+  }
+
+  const trimmed = rawDir.trim();
+  if (trimmed === '') {
+    return path.resolve(process.cwd(), DEFAULT_CHAT_DOCUMENT_STORAGE_DIR);
+  }
+
+  if (hasControlCharacters(trimmed)) {
+    throw new Error(ENV_ERROR_MESSAGES.INVALID_CHAT_DOCUMENT_STORAGE_DIR);
+  }
+
+  return path.resolve(process.cwd(), trimmed);
+}
+
+@ValidatorConstraint({ name: 'isSafeDocumentStorageDir', async: false })
+class IsSafeDocumentStorageDirConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    if (typeof value !== 'string') {
+      return false;
+    }
+
+    try {
+      parseDocumentStorageDir(value);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  defaultMessage(): string {
+    return ENV_ERROR_MESSAGES.INVALID_CHAT_DOCUMENT_STORAGE_DIR;
+  }
+}
 
 /**
  * Validates and normalizes the chat-web base URL.
@@ -102,6 +171,87 @@ class IsSafeChatWebUrlConstraint implements ValidatorConstraintInterface {
   defaultMessage(): string {
     return ENV_ERROR_MESSAGES.INVALID_CHAT_WEB_URL;
   }
+}
+
+/**
+ * Validates and normalizes a configured Grupo 1 base URL.
+ * Returns `defaultValue` when undefined, null, or blank.
+ *
+ * @throws {Error} When the value is not an absolute http/https URL without credentials, query, or fragment.
+ */
+export function parseG1BaseUrl(rawUrl: unknown, defaultValue?: string): string | undefined {
+  if (rawUrl === undefined || rawUrl === null) {
+    return defaultValue;
+  }
+
+  if (typeof rawUrl !== 'string') {
+    throw new Error(ENV_ERROR_MESSAGES.INVALID_G1_BASE_URL);
+  }
+
+  const trimmed = rawUrl.trim();
+  if (trimmed === '') {
+    return defaultValue;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(ENV_ERROR_MESSAGES.INVALID_G1_BASE_URL);
+  }
+
+  if (
+    !ALLOWED_CHAT_WEB_PROTOCOLS.has(parsed.protocol) ||
+    parsed.username !== '' ||
+    parsed.password !== '' ||
+    parsed.search !== '' ||
+    parsed.hash !== ''
+  ) {
+    throw new Error(ENV_ERROR_MESSAGES.INVALID_G1_BASE_URL);
+  }
+
+  const normalizedPath = parsed.pathname.replace(/\/+$/, '');
+  return `${parsed.origin}${normalizedPath}`;
+}
+
+@ValidatorConstraint({ name: 'isSafeG1BaseUrl', async: false })
+class IsSafeG1BaseUrlConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    if (typeof value !== 'string') {
+      return false;
+    }
+
+    try {
+      const normalized = parseG1BaseUrl(value);
+      return typeof normalized === 'string' && normalized.length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  defaultMessage(): string {
+    return ENV_ERROR_MESSAGES.INVALID_G1_BASE_URL;
+  }
+}
+
+function transformG1BaseUrl(defaultValue?: string): (params: { value: unknown }) => unknown {
+  return ({ value }: { value: unknown }) => {
+    if (value === undefined || value === null) {
+      return defaultValue;
+    }
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (trimmed === '') {
+        return defaultValue;
+      }
+      try {
+        return parseG1BaseUrl(trimmed, defaultValue);
+      } catch {
+        return trimmed;
+      }
+    }
+    return value;
+  };
 }
 
 function parseOptionalInt(defaultValue: number): (params: { value: unknown }) => unknown {
@@ -284,6 +434,74 @@ export class EnvironmentVariables {
   @Transform(parseOptionalNonEmptyString(DEFAULT_DELEGATED_TOKEN_KEY_ID))
   @IsString()
   AURA_DELEGATED_TOKEN_KEY_ID: string = DEFAULT_DELEGATED_TOKEN_KEY_ID;
+
+  @IsOptional()
+  @Transform(transformG1BaseUrl(DEFAULT_G1_API_BASE_URL))
+  @IsString({ message: ENV_ERROR_MESSAGES.INVALID_G1_BASE_URL })
+  @Validate(IsSafeG1BaseUrlConstraint)
+  G1_API_BASE_URL: string = DEFAULT_G1_API_BASE_URL;
+
+  @IsOptional()
+  @Transform(transformG1BaseUrl())
+  @IsString({ message: ENV_ERROR_MESSAGES.INVALID_G1_BASE_URL })
+  @Validate(IsSafeG1BaseUrlConstraint)
+  G1_SYNCACADEMIA_BASE_URL?: string;
+
+  @IsOptional()
+  @Transform(transformG1BaseUrl())
+  @IsString({ message: ENV_ERROR_MESSAGES.INVALID_G1_BASE_URL })
+  @Validate(IsSafeG1BaseUrlConstraint)
+  G1_SYNCNOTES_BASE_URL?: string;
+
+  @IsOptional()
+  @Transform(parseOptionalInt(DEFAULT_G1_HTTP_TIMEOUT_MS))
+  @IsInt({ message: ENV_ERROR_MESSAGES.INVALID_G1_HTTP_TIMEOUT_MS })
+  @Min(MIN_G1_HTTP_TIMEOUT_MS, { message: ENV_ERROR_MESSAGES.INVALID_G1_HTTP_TIMEOUT_MS })
+  @Max(MAX_G1_HTTP_TIMEOUT_MS, { message: ENV_ERROR_MESSAGES.INVALID_G1_HTTP_TIMEOUT_MS })
+  G1_HTTP_TIMEOUT_MS: number = DEFAULT_G1_HTTP_TIMEOUT_MS;
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => {
+    if (value === undefined || value === null) {
+      return parseDocumentStorageDir(undefined);
+    }
+    if (typeof value === 'string') {
+      try {
+        return parseDocumentStorageDir(value);
+      } catch {
+        return value;
+      }
+    }
+    return value;
+  })
+  @IsString({ message: ENV_ERROR_MESSAGES.INVALID_CHAT_DOCUMENT_STORAGE_DIR })
+  @Validate(IsSafeDocumentStorageDirConstraint)
+  CHAT_DOCUMENT_STORAGE_DIR: string = path.resolve(
+    process.cwd(),
+    DEFAULT_CHAT_DOCUMENT_STORAGE_DIR,
+  );
+
+  @IsOptional()
+  @Transform(parseOptionalInt(DEFAULT_CHAT_MAX_DOCUMENT_BYTES))
+  @IsInt({ message: ENV_ERROR_MESSAGES.INVALID_CHAT_MAX_DOCUMENT_BYTES })
+  @Min(MIN_CHAT_MAX_DOCUMENT_BYTES, {
+    message: ENV_ERROR_MESSAGES.INVALID_CHAT_MAX_DOCUMENT_BYTES,
+  })
+  @Max(MAX_CHAT_MAX_DOCUMENT_BYTES, {
+    message: ENV_ERROR_MESSAGES.INVALID_CHAT_MAX_DOCUMENT_BYTES,
+  })
+  CHAT_MAX_DOCUMENT_BYTES: number = DEFAULT_CHAT_MAX_DOCUMENT_BYTES;
+
+  @IsOptional()
+  @Transform(parseOptionalInt(DEFAULT_CHAT_DOCUMENT_RETENTION_DAYS))
+  @IsInt({ message: ENV_ERROR_MESSAGES.INVALID_CHAT_DOCUMENT_RETENTION_DAYS })
+  @Min(MIN_CHAT_DOCUMENT_RETENTION_DAYS, {
+    message: ENV_ERROR_MESSAGES.INVALID_CHAT_DOCUMENT_RETENTION_DAYS,
+  })
+  @Max(MAX_CHAT_DOCUMENT_RETENTION_DAYS, {
+    message: ENV_ERROR_MESSAGES.INVALID_CHAT_DOCUMENT_RETENTION_DAYS,
+  })
+  CHAT_DOCUMENT_RETENTION_DAYS: number = DEFAULT_CHAT_DOCUMENT_RETENTION_DAYS;
 }
 
 /**

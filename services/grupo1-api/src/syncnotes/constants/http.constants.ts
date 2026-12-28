@@ -7,7 +7,7 @@ import {
 /** Base HTTP path of the SyncNotes controller. */
 export const SYNCNOTES_BASE_PATH = 'api/v1/syncnotes';
 
-/** Route segments exposed under SyncNotes (Spanish segments preserved per contract). */
+/** Route segments exposed under SyncNotes (English controller paths). */
 export const SyncnotesRoute = {
   MATERIALS: 'materials',
   MATERIAL_BY_ID: 'materials/:materialId',
@@ -15,6 +15,14 @@ export const SyncnotesRoute = {
   MATERIAL_IMPORT: 'materials/import',
   CONSULTATIONS: 'consultas',
   OPERATION_BY_ID: 'operations/:operationId',
+} as const;
+
+/** Spanish contract route aliases matching contracts/grupo1/syncnotes.openapi.json. */
+export const SyncnotesContractRoute = {
+  MATERIALS: 'materiales',
+  MATERIAL_BY_ID: 'materiales/:materialId',
+  MATERIAL_CONTENT: 'materiales/:materialId/contenido',
+  OPERATION_BY_ID: 'operaciones/:operationId',
 } as const;
 
 /** Custom HTTP header names used by SyncNotes endpoints. */
