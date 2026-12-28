@@ -1,5 +1,8 @@
 import { NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AgentRunStatus } from '../../agent/agent.constants.js';
+import type { AgentExecutionService } from '../../agent/application/agent-execution.service.js';
+import type { AgentRunRecord } from '../../agent/domain/agent.types.js';
 import {
   ChatMessageRole,
   ConversationErrorCode,
@@ -15,6 +18,7 @@ import { ConversationsUseCase } from './conversations.use-case.js';
 const OWNER_ID = '00000000-0000-4000-8000-000000000001';
 const OTHER_USER_ID = '00000000-0000-4000-8000-000000000002';
 const CONVERSATION_ID = '2f7f3822-2ce4-4b2c-9881-51a653924c72';
+const RUN_ID = '91a1c3f4-51a4-4f6a-8c3e-6b4e93db1a22';
 
 describe('ConversationsUseCase', () => {
   let createConversationMock: ReturnType<
@@ -27,6 +31,10 @@ describe('ConversationsUseCase', () => {
   let getConversationWithMessagesMock: ReturnType<
     typeof vi.fn<ConversationsRepositoryPort['getConversationWithMessages']>
   >;
+  let executeTurnMock: ReturnType<typeof vi.fn<AgentExecutionService['executeTurn']>>;
+  let listRunsForConversationMock: ReturnType<
+    typeof vi.fn<AgentExecutionService['listRunsForConversation']>
+  >;
   let useCase: ConversationsUseCase;
 
   beforeEach(() => {
@@ -35,6 +43,8 @@ describe('ConversationsUseCase', () => {
     addMessageMock = vi.fn<ConversationsRepositoryPort['addMessage']>();
     getConversationWithMessagesMock =
       vi.fn<ConversationsRepositoryPort['getConversationWithMessages']>();
+    executeTurnMock = vi.fn<AgentExecutionService['executeTurn']>();
+    listRunsForConversationMock = vi.fn<AgentExecutionService['listRunsForConversation']>();
 
     const repository: ConversationsRepositoryPort = {
       getOrCreateUserByGoogleSub: vi.fn<ConversationsRepositoryPort['getOrCreateUserByGoogleSub']>(),
@@ -43,7 +53,12 @@ describe('ConversationsUseCase', () => {
       addMessage: addMessageMock,
       getConversationWithMessages: getConversationWithMessagesMock,
     };
-    useCase = new ConversationsUseCase(repository);
+    const agentExecutionService = {
+      executeTurn: executeTurnMock,
+      listRunsForConversation: listRunsForConversationMock,
+    } as unknown as AgentExecutionService;
+
+    useCase = new ConversationsUseCase(repository, agentExecutionService);
   });
 
   it('should create a conversation with normalized title for the given ownerId', async () => {
@@ -150,8 +165,8 @@ describe('ConversationsUseCase', () => {
     }
   });
 
-  it('should persist a USER message with trimmed content for an owned conversation', async () => {
-    const persisted: ConversationMessage = {
+  it('should persist USER and ASSISTANT messages and return agentRun for an owned conversation', async () => {
+    const persistedUser: ConversationMessage = {
       id: '6c4598c4-ef7f-4a45-8c04-7bc49f359e0d',
       conversationId: CONVERSATION_ID,
       role: ChatMessageRole.USER,
@@ -159,7 +174,41 @@ describe('ConversationsUseCase', () => {
       sequence: 1,
       createdAt: new Date('2026-12-26T22:05:00.000Z'),
     };
-    addMessageMock.mockResolvedValue(persisted);
+    const persistedAssistant: ConversationMessage = {
+      id: '7d5609d5-fa80-4b56-9d15-8cd50a460f1e',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: 'Respuesta del asistente',
+      sequence: 2,
+      createdAt: new Date('2026-12-26T22:05:01.000Z'),
+    };
+    const persistedRun: AgentRunRecord = {
+      id: RUN_ID,
+      conversationId: CONVERSATION_ID,
+      status: AgentRunStatus.SUCCEEDED,
+      startedAt: new Date('2026-12-26T22:05:00.100Z'),
+      finishedAt: new Date('2026-12-26T22:05:01.000Z'),
+      errorCode: null,
+      createdAt: new Date('2026-12-26T22:05:00.050Z'),
+    };
+
+    addMessageMock.mockResolvedValueOnce(persistedUser).mockResolvedValueOnce(persistedAssistant);
+    getConversationWithMessagesMock.mockResolvedValue({
+      id: CONVERSATION_ID,
+      ownerId: OWNER_ID,
+      title: 'Mi horario',
+      createdAt: new Date('2026-12-26T22:00:00.000Z'),
+      updatedAt: new Date('2026-12-26T22:05:00.000Z'),
+      messages: [persistedUser],
+    });
+    executeTurnMock.mockImplementation(async (turnInput) => {
+      const assistantMessage = await turnInput.persistAssistantMessage('Respuesta del asistente');
+      return {
+        run: persistedRun,
+        assistantMessage,
+        model: 'gemini-3.5-flash-lite',
+      };
+    });
 
     const result = await useCase.sendMessage({
       conversationId: CONVERSATION_ID,
@@ -167,13 +216,51 @@ describe('ConversationsUseCase', () => {
       content: '  Primer mensaje  ',
     });
 
-    expect(addMessageMock).toHaveBeenCalledWith({
+    expect(addMessageMock).toHaveBeenNthCalledWith(1, {
       conversationId: CONVERSATION_ID,
       ownerId: OWNER_ID,
       role: ChatMessageRole.USER,
       content: 'Primer mensaje',
     });
-    expect(result).toEqual(persisted);
+    expect(addMessageMock).toHaveBeenNthCalledWith(2, {
+      conversationId: CONVERSATION_ID,
+      ownerId: OWNER_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: 'Respuesta del asistente',
+    });
+    expect(result).toEqual({
+      userMessage: persistedUser,
+      assistantMessage: persistedAssistant,
+      agentRun: persistedRun,
+    });
+  });
+
+  it('should list persisted agent runs for an owned conversation', async () => {
+    const expectedRuns: AgentRunRecord[] = [
+      {
+        id: RUN_ID,
+        conversationId: CONVERSATION_ID,
+        status: AgentRunStatus.SUCCEEDED,
+        startedAt: new Date('2026-12-26T22:05:00.100Z'),
+        finishedAt: new Date('2026-12-26T22:05:01.000Z'),
+        errorCode: null,
+        createdAt: new Date('2026-12-26T22:05:00.050Z'),
+      },
+    ];
+    getConversationWithMessagesMock.mockResolvedValue({
+      id: CONVERSATION_ID,
+      ownerId: OWNER_ID,
+      title: 'Mi horario',
+      createdAt: new Date('2026-12-26T22:00:00.000Z'),
+      updatedAt: new Date('2026-12-26T22:05:00.000Z'),
+      messages: [],
+    });
+    listRunsForConversationMock.mockResolvedValue(expectedRuns);
+
+    const result = await useCase.listConversationRuns(CONVERSATION_ID, OWNER_ID);
+
+    expect(listRunsForConversationMock).toHaveBeenCalledWith(CONVERSATION_ID, OWNER_ID);
+    expect(result).toEqual(expectedRuns);
   });
 
   it('should throw NotFoundException when sending a message to a conversation owned by another user', async () => {
@@ -192,5 +279,6 @@ describe('ConversationsUseCase', () => {
         code: ConversationErrorCode.CONVERSATION_NOT_FOUND,
       });
     }
+    expect(executeTurnMock).not.toHaveBeenCalled();
   });
 });

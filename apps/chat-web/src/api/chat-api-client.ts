@@ -1,10 +1,14 @@
 import { API_BASE_PATH, REQUEST_TIMEOUT_MS } from '../constants/config';
+import { LlmErrorCode } from './chat-api.types';
 import type {
   ApiErrorPayload,
   ConversationDetail,
-  ConversationMessage,
   ConversationSummary,
+  SendMessageResponse,
 } from './chat-api.types';
+
+/** Extended timeout for message sends to allow backend Gemini execution (default 20s) to settle. */
+const SEND_MESSAGE_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 30_000);
 
 /** High-level error categories produced by the chat API client. */
 export const ChatApiErrorKind = {
@@ -40,6 +44,7 @@ export class ChatApiError extends Error {
 interface RequestOptions {
   method: 'GET' | 'POST';
   body?: unknown;
+  timeoutMs?: number;
 }
 
 function mapStatusToErrorKind(status: number): ChatApiErrorKind {
@@ -79,7 +84,7 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => {
     controller.abort();
-  }, REQUEST_TIMEOUT_MS);
+  }, options.timeoutMs ?? REQUEST_TIMEOUT_MS);
 
   const hasBody = options.body !== undefined;
   const headers: Record<string, string> = {
@@ -149,16 +154,33 @@ export function createConversation(): Promise<ConversationSummary> {
   });
 }
 
-/** Appends a user message to an existing private conversation. */
-export function sendConversationMessage(
+/** Appends a user message and returns the persisted user/assistant messages and agent run. */
+export async function sendConversationMessage(
   conversationId: string,
   content: string,
-): Promise<ConversationMessage> {
-  return request<ConversationMessage>(
+): Promise<SendMessageResponse> {
+  const result = await request<SendMessageResponse>(
     `/conversations/${encodeURIComponent(conversationId)}/messages`,
     {
       method: 'POST',
       body: { content },
+      timeoutMs: SEND_MESSAGE_TIMEOUT_MS,
     },
   );
+
+  if (
+    !result ||
+    typeof result.userMessage?.id !== 'string' ||
+    typeof result.assistantMessage?.id !== 'string' ||
+    typeof result.assistantMessage.content !== 'string' ||
+    result.assistantMessage.content.trim().length === 0
+  ) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: LlmErrorCode.LLM_EMPTY_RESPONSE,
+      message: 'Received an empty or incomplete assistant response from chat-api.',
+    });
+  }
+
+  return result;
 }

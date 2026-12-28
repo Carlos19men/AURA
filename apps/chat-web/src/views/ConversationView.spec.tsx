@@ -91,7 +91,7 @@ describe('ConversationView', () => {
     });
   });
 
-  it('should persist sent messages across unmount and reload', async () => {
+  it('should display both user message and assistant reply after send and persist them across unmount and reload without re-POSTing', async () => {
     const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
     vi.stubGlobal('fetch', api.fetch);
 
@@ -105,15 +105,20 @@ describe('ConversationView', () => {
     fireEvent.click(submitButton);
 
     await screen.findByText('¿Cuándo es el parcial?');
+    await screen.findByText('Respuesta de AURA: ¿Cuándo es el parcial?');
     await waitFor(() => {
       expect(input.value).toBe('');
     });
+    expect(screen.getAllByRole('listitem')).toHaveLength(4);
+    expect(api.sendMessagePostCount).toBe(1);
 
     cleanup();
     renderConversation();
 
     await screen.findByText('¿Cuándo es el parcial?');
-    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    await screen.findByText('Respuesta de AURA: ¿Cuándo es el parcial?');
+    expect(screen.getAllByRole('listitem')).toHaveLength(4);
+    expect(api.sendMessagePostCount).toBe(1);
   });
 
   it('should block duplicate sends on double click, double submit, or Enter while in flight', async () => {
@@ -150,11 +155,12 @@ describe('ConversationView', () => {
     deferred.resolve();
 
     await screen.findByText('Mensaje único');
+    await screen.findByText('Respuesta de AURA: Mensaje único');
     await waitFor(() => {
       expect(input.value).toBe('');
     });
     expect(api.sendMessagePostCount).toBe(1);
-    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.getAllByRole('listitem')).toHaveLength(4);
   });
 
   it('should keep the drafted text on 500 error when reconciliation confirms non-persistence and allow a single retry', async () => {
@@ -179,11 +185,12 @@ describe('ConversationView', () => {
     fireEvent.click(submitButton);
 
     await screen.findByText('Reintentar este texto');
+    await screen.findByText('Respuesta de AURA: Reintentar este texto');
     await waitFor(() => {
       expect(input.value).toBe('');
     });
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.getAllByRole('listitem')).toHaveLength(4);
   });
 
   it('should reconcile after a network failure when the message was already persisted', async () => {
@@ -201,12 +208,13 @@ describe('ConversationView', () => {
     fireEvent.click(submitButton);
 
     await screen.findByText('Mensaje persistido antes del corte');
+    await screen.findByText('Respuesta de AURA: Mensaje persistido antes del corte');
     await waitFor(() => {
       expect(input.value).toBe('');
     });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(api.sendMessagePostCount).toBe(1);
-    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.getAllByRole('listitem')).toHaveLength(4);
   });
 
   it('should not invent persistence on network failure before persist and should keep draft for retry', async () => {
@@ -232,10 +240,11 @@ describe('ConversationView', () => {
     fireEvent.click(submitButton);
 
     await screen.findByText('Mensaje no persistido');
+    await screen.findByText('Respuesta de AURA: Mensaje no persistido');
     await waitFor(() => {
       expect(input.value).toBe('');
     });
-    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.getAllByRole('listitem')).toHaveLength(4);
   });
 
   it('should block resends when reconciliation GET also fails after persist and clear draft once history check succeeds', async () => {
@@ -273,12 +282,13 @@ describe('ConversationView', () => {
     fireEvent.click(checkHistoryButton);
 
     await screen.findByText('Mensaje incierto ya guardado');
+    await screen.findByText('Respuesta de AURA: Mensaje incierto ya guardado');
     await waitFor(() => {
       expect(input.value).toBe('');
     });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(api.sendMessagePostCount).toBe(1);
-    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.getAllByRole('listitem')).toHaveLength(4);
   });
 
   it('should unblock resend only after reconciliation GET confirms message was not persisted', async () => {
@@ -317,11 +327,12 @@ describe('ConversationView', () => {
 
     fireEvent.click(submitButton);
     await screen.findByText('Mensaje incierto no guardado');
+    await screen.findByText('Respuesta de AURA: Mensaje incierto no guardado');
     await waitFor(() => {
       expect(input.value).toBe('');
     });
     expect(api.sendMessagePostCount).toBe(2);
-    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.getAllByRole('listitem')).toHaveLength(4);
   });
 
   it('should show session expired alert on 401 load without OAuth link, hide composer, and recover on retry', async () => {
@@ -404,11 +415,13 @@ describe('ConversationView', () => {
     fireEvent.click(restoredSubmitButton);
 
     await screen.findByText('Consulta nueva de sesión B');
+    await screen.findByText('Respuesta de AURA: Consulta nueva de sesión B');
     expect(screen.queryByText('Texto que no debe perderse')).toBeNull();
     expect(api.sendMessagePostCount).toBe(2);
     expect(api.conversations[0].messages.map((message) => message.content)).toEqual([
       'Mensaje privado de sesión B',
       'Consulta nueva de sesión B',
+      'Respuesta de AURA: Consulta nueva de sesión B',
     ]);
   });
 
@@ -480,5 +493,109 @@ describe('ConversationView', () => {
 
     expect(api.sendMessagePostCount).toBe(0);
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('should show explicit quota error, reconcile persisted USER message, and clear draft on 429 LLM_QUOTA_EXCEEDED', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const input = screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL) as HTMLInputElement;
+    const submitButton = screen.getByRole('button', { name: CONVERSATION_COPY.SEND_BUTTON });
+
+    api.setNextSendFailure('llm-quota-429');
+    fireEvent.change(input, { target: { value: 'Consulta durante cuota agotada' } });
+    fireEvent.click(submitButton);
+
+    await screen.findByText('Consulta durante cuota agotada');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(CONVERSATION_COPY.LLM_QUOTA_EXCEEDED);
+    expect(screen.queryByText('Respuesta de AURA: Consulta durante cuota agotada')).toBeNull();
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    await waitFor(() => {
+      expect(input.value).toBe('');
+    });
+  });
+
+  it('should show explicit Spanish error and reconcile persisted USER message on 503 LLM_NOT_CONFIGURED and 502 LLM_PROVIDER_UNAVAILABLE', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const input = screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL) as HTMLInputElement;
+    const submitButton = screen.getByRole('button', { name: CONVERSATION_COPY.SEND_BUTTON });
+
+    api.setNextSendFailure('llm-not-configured-503');
+    fireEvent.change(input, { target: { value: 'Consulta sin clave configurada' } });
+    fireEvent.click(submitButton);
+
+    await screen.findByText('Consulta sin clave configurada');
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      CONVERSATION_COPY.LLM_NOT_CONFIGURED,
+    );
+    await waitFor(() => {
+      expect(input.value).toBe('');
+    });
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+
+    api.setNextSendFailure('llm-unavailable-502');
+    fireEvent.change(input, { target: { value: 'Consulta con proveedor caído' } });
+    fireEvent.click(submitButton);
+
+    await screen.findByText('Consulta con proveedor caído');
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      CONVERSATION_COPY.LLM_PROVIDER_UNAVAILABLE,
+    );
+    await waitFor(() => {
+      expect(input.value).toBe('');
+    });
+    expect(screen.getAllByRole('listitem')).toHaveLength(4);
+  });
+
+  it('should block resends when reconciliation GET fails after an LLM error until history check succeeds', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const input = screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL) as HTMLInputElement;
+    const submitButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.SEND_BUTTON,
+    }) as HTMLButtonElement;
+    const form = input.closest('form')!;
+
+    api.setNextSendFailure('llm-unavailable-502');
+    api.setNextDetailFailure('network');
+    fireEvent.change(input, { target: { value: 'Consulta con corte al reconciliar' } });
+    fireEvent.click(submitButton);
+
+    const uncertainAlert = await screen.findByRole('alert');
+    expect(uncertainAlert.textContent).toContain(CONVERSATION_COPY.LLM_PROVIDER_UNAVAILABLE);
+    expect(uncertainAlert.textContent).toContain(CONVERSATION_COPY.SEND_RECONCILIATION_UNCERTAIN);
+    expect(input.value).toBe('Consulta con corte al reconciliar');
+    expect(input.readOnly).toBe(true);
+    expect(submitButton.disabled).toBe(true);
+
+    fireEvent.submit(form);
+    expect(api.sendMessagePostCount).toBe(1);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: CONVERSATION_COPY.CHECK_HISTORY_BUTTON }),
+    );
+
+    await screen.findByText('Consulta con corte al reconciliar');
+    await waitFor(() => {
+      expect(input.value).toBe('');
+    });
+    expect(screen.getByRole('alert').textContent).toContain(
+      CONVERSATION_COPY.LLM_PROVIDER_UNAVAILABLE,
+    );
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(api.sendMessagePostCount).toBe(1);
   });
 });

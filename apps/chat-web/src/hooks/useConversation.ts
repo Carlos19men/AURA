@@ -7,7 +7,7 @@ import {
   listConversations,
   sendConversationMessage,
 } from '../api/chat-api-client';
-import { ChatMessageRole } from '../api/chat-api.types';
+import { ChatMessageRole, LlmErrorCode } from '../api/chat-api.types';
 import type { ConversationMessage } from '../api/chat-api.types';
 import { CONVERSATION_COPY } from '../constants/copy';
 
@@ -24,6 +24,25 @@ interface PendingReconciliation {
   conversationId: string;
   content: string;
   lastSequence: number;
+  explicitError?: string;
+}
+
+const LLM_ERROR_COPY_BY_CODE: Record<string, string> = {
+  [LlmErrorCode.LLM_NOT_CONFIGURED]: CONVERSATION_COPY.LLM_NOT_CONFIGURED,
+  [LlmErrorCode.LLM_QUOTA_EXCEEDED]: CONVERSATION_COPY.LLM_QUOTA_EXCEEDED,
+  [LlmErrorCode.LLM_TIMEOUT]: CONVERSATION_COPY.LLM_TIMEOUT,
+  [LlmErrorCode.LLM_PROVIDER_AUTH_ERROR]: CONVERSATION_COPY.LLM_PROVIDER_AUTH_ERROR,
+  [LlmErrorCode.LLM_PROVIDER_UNAVAILABLE]: CONVERSATION_COPY.LLM_PROVIDER_UNAVAILABLE,
+  [LlmErrorCode.LLM_EMPTY_RESPONSE]: CONVERSATION_COPY.LLM_EMPTY_RESPONSE,
+  [LlmErrorCode.AGENT_MAX_STEPS_EXCEEDED]: CONVERSATION_COPY.AGENT_MAX_STEPS_EXCEEDED,
+  [LlmErrorCode.AGENT_EXECUTION_FAILED]: CONVERSATION_COPY.AGENT_EXECUTION_FAILED,
+};
+
+function getExplicitLlmErrorMessage(error: unknown): string | null {
+  if (!(error instanceof ChatApiError) || !error.code) {
+    return null;
+  }
+  return LLM_ERROR_COPY_BY_CODE[error.code] ?? null;
 }
 
 /** Public state and actions exposed by {@link useConversation}. */
@@ -54,14 +73,18 @@ function getMaxSequence(messages: readonly ConversationMessage[]): number {
   return max;
 }
 
-function appendUniqueMessage(
+function appendUniqueMessages(
   messages: readonly ConversationMessage[],
-  incoming: ConversationMessage,
+  incoming: readonly ConversationMessage[],
 ): ConversationMessage[] {
-  if (messages.some((message) => message.id === incoming.id)) {
-    return sortBySequence(messages);
+  const byId = new Map<string, ConversationMessage>();
+  for (const message of messages) {
+    byId.set(message.id, message);
   }
-  return sortBySequence([...messages, incoming]);
+  for (const message of incoming) {
+    byId.set(message.id, message);
+  }
+  return sortBySequence(Array.from(byId.values()));
 }
 
 function isUnauthorizedError(error: unknown): boolean {
@@ -205,6 +228,11 @@ export function useConversation(): UseConversationResult {
             message.sequence > pending.lastSequence,
         );
 
+        if (pending.explicitError) {
+          setSendError(pending.explicitError);
+          return wasPersisted;
+        }
+
         if (wasPersisted) {
           setSendError(null);
           return true;
@@ -237,7 +265,11 @@ export function useConversation(): UseConversationResult {
         pendingReconcileRef.current = pending;
         needsReconciliationRef.current = true;
         setNeedsReconciliation(true);
-        setSendError(CONVERSATION_COPY.SEND_RECONCILIATION_UNCERTAIN);
+        setSendError(
+          pending.explicitError
+            ? `${pending.explicitError} ${CONVERSATION_COPY.SEND_RECONCILIATION_UNCERTAIN}`
+            : CONVERSATION_COPY.SEND_RECONCILIATION_UNCERTAIN,
+        );
         return false;
       }
     },
@@ -284,12 +316,17 @@ export function useConversation(): UseConversationResult {
           conversationIdRef.current = created.id;
         }
 
-        const persisted = await sendConversationMessage(conversationId, content);
+        const response = await sendConversationMessage(conversationId, content);
         if (!isMountedRef.current) {
           return true;
         }
 
-        replaceMessages(appendUniqueMessage(messagesRef.current, persisted));
+        replaceMessages(
+          appendUniqueMessages(messagesRef.current, [
+            response.userMessage,
+            response.assistantMessage,
+          ]),
+        );
         return true;
       } catch (error) {
         if (!isMountedRef.current) {
@@ -309,6 +346,18 @@ export function useConversation(): UseConversationResult {
         if (error instanceof ChatApiError && error.kind === ChatApiErrorKind.NOT_FOUND) {
           conversationIdRef.current = null;
           setSendError(CONVERSATION_COPY.CONVERSATION_GONE);
+          return false;
+        }
+
+        const explicitLlmError = getExplicitLlmErrorMessage(error);
+        if (explicitLlmError) {
+          if (conversationId) {
+            return await reconcileWithServer(
+              { conversationId, content, lastSequence, explicitError: explicitLlmError },
+              false,
+            );
+          }
+          setSendError(explicitLlmError);
           return false;
         }
 

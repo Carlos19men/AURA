@@ -36,7 +36,23 @@ No se requiere ningún archivo `.env` ni credenciales para arrancar en desarroll
 - `GOOGLE_ALLOWED_HD`: dominio alojado (`hd`) exacto permitido para cuentas UCAB (sin valor por
   defecto). Si falta, el callback verifica el token pero lo rechaza incluyendo `receivedHd` en
   `details`.
-- `GEMINI_API_KEY`: opcional, sin uso por ahora.
+- `GEMINI_API_KEY`: clave de API de Gemini (opcional para arranque y pruebas con doble; solo se
+  configura localmente en `apps/chat-api/.env`, nunca en Git ni en `chat-web`; se lee únicamente
+  en backend, se envía por encabezado `x-goog-api-key` y nunca se expone en el cliente, URLs ni
+  logs). Sin esta clave, enviar mensajes responde `503` (`LLM_NOT_CONFIGURED`).
+- `GEMINI_MODEL`: modelo de Gemini a invocar (opcional, por defecto `gemini-3.5-flash-lite`).
+- `GEMINI_TIMEOUT_MS`: límite de tiempo por ejecución en milisegundos (opcional, `1000`–`120000`,
+  por defecto `20000`).
+- `GEMINI_MAX_CONTEXT_MESSAGES`: máximo de mensajes recientes enviados como contexto al modelo
+  (opcional, `1`–`100`, por defecto `20`).
+- `GEMINI_MAX_CONTEXT_CHARS`: máximo total de caracteres enviados como contexto al modelo
+  (opcional, `500`–`200000`, por defecto `24000`).
+- `GEMINI_MAX_STEPS`: máximo de pasos del ciclo de ejecución del agente (opcional, `1`–`10`, por
+  defecto `3`).
+- `GEMINI_MAX_OUTPUT_TOKENS`: máximo de tokens de salida por respuesta (opcional, `64`–`8192`, por
+  defecto `1024`).
+- `RUN_REAL_GEMINI_TEST`: opcional; establecer en `true` únicamente para ejecutar la prueba manual
+  real `npm run test:gemini:real`.
 
 ## Autenticación con Google (CHAT-04)
 
@@ -97,6 +113,38 @@ Tras completar `GET /auth/google/callback`, el servicio emite una sesión opaca 
   `SESSION_EXPIRED` o `SESSION_REVOKED`). Para abrir una ruta explícitamente se usa el decorador
   `@Public()` (actualmente aplicado a `/health`, `/auth/google` y `/auth/google/callback`). Los
   controladores protegidos obtienen el usuario autenticado con `@CurrentUser()`.
+
+## Integración con Gemini mediante adaptador (CHAT-08)
+
+- **Interfaz sustituible**: `LlmProviderPort` (`LLM_PROVIDER`) desacopla el agente del proveedor
+  concreto. `GeminiLlmAdapter` implementa la interfaz únicamente en `chat-api`.
+- **Seguridad de credenciales**: las claves reales (`GEMINI_API_KEY`) se configuran únicamente en
+  `apps/chat-api/.env` de forma local (nunca en Git ni en `chat-web`), se transmiten solo en el
+  encabezado `x-goog-api-key` (nunca en la URL) y nunca se incluyen en respuestas HTTP ni logs.
+- **Endpoints de conversación y ejecuciones**:
+  - `POST /conversations/:conversationId/messages`: persiste el mensaje `USER`, ejecuta el turno
+    LLM acotado dentro de los límites configurados, persiste la respuesta `ASSISTANT` y registra
+    el `AgentRun` (`201 Created` con `{ userMessage, assistantMessage, agentRun }`). Ante cuota
+    agotada (`429`, `LLM_QUOTA_EXCEEDED`), clave ausente (`503`, `LLM_NOT_CONFIGURED`), tiempo
+    agotado (`504`, `LLM_TIMEOUT`) o fallo/respuesta vacía del proveedor (`502`), devuelve error
+    explícito con `code` y persiste el `AgentRun` como `FAILED`.
+  - `GET /conversations/:conversationId/runs`: lista las ejecuciones persistidas (`agent_runs`) de
+    una conversación propia sin volver a invocar al proveedor LLM (`200 OK`, o `404` si no
+    pertenece al usuario).
+- **Estado de ejecución y recarga segura**: cada turno persiste su ciclo en `agent_runs`
+  (`QUEUED` -> `RUNNING` -> `SUCCEEDED` | `FAILED`). Recargar mediante `GET /conversations/:id` o
+  `GET /conversations/:id/runs` lee únicamente datos persistidos y nunca reejecuta una operación
+  completada.
+- **Pruebas ordinarias vs. llamada real**: las pruebas `npm test`, `npm run test:e2e` y
+  `npm run test:db` usan dobles deterministas de `LlmProviderPort`. La verificación real contra
+  Gemini está separada en `npm run test:gemini:real` y requiere habilitarla explícitamente con
+  `RUN_REAL_GEMINI_TEST=true` y `GEMINI_API_KEY` configurada localmente en `apps/chat-api/.env` o
+  en la sesión actual:
+
+```powershell
+$env:RUN_REAL_GEMINI_TEST="true"
+npm run test:gemini:real
+```
 
 ## ORM y persistencia
 
@@ -203,4 +251,7 @@ npm run test:e2e
 
 # Pruebas de persistencia contra PostgreSQL real (requiere CHAT_DATABASE_URL)
 npm run test:db
+
+# Prueba manual separada contra la API real de Gemini (requiere RUN_REAL_GEMINI_TEST=true y GEMINI_API_KEY local)
+npm run test:gemini:real
 ```

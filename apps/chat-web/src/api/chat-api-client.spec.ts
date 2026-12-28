@@ -50,12 +50,31 @@ describe('chat-api-client', () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            id: 'msg-1',
-            conversationId: 'conv-1',
-            role: 'USER',
-            content: 'Hola AURA',
-            sequence: 1,
-            createdAt: '2026-12-28T10:01:00.000Z',
+            userMessage: {
+              id: 'msg-1',
+              conversationId: 'conv-1',
+              role: 'USER',
+              content: 'Hola AURA',
+              sequence: 1,
+              createdAt: '2026-12-28T10:01:00.000Z',
+            },
+            assistantMessage: {
+              id: 'msg-2',
+              conversationId: 'conv-1',
+              role: 'ASSISTANT',
+              content: 'Hola, ¿en qué puedo ayudarte hoy?',
+              sequence: 2,
+              createdAt: '2026-12-28T10:01:01.000Z',
+            },
+            agentRun: {
+              id: 'run-1',
+              conversationId: 'conv-1',
+              status: 'SUCCEEDED',
+              startedAt: '2026-12-28T10:01:00.100Z',
+              finishedAt: '2026-12-28T10:01:01.000Z',
+              errorCode: null,
+              createdAt: '2026-12-28T10:01:00.050Z',
+            },
           }),
           { status: 201, headers: { 'Content-Type': 'application/json' } },
         ),
@@ -65,7 +84,25 @@ describe('chat-api-client', () => {
     await listConversations();
     await createConversation();
     await getConversation('conv-1');
-    await sendConversationMessage('conv-1', 'Hola AURA');
+    const sendResult = await sendConversationMessage('conv-1', 'Hola AURA');
+
+    expect(sendResult.userMessage).toMatchObject({
+      id: 'msg-1',
+      role: 'USER',
+      content: 'Hola AURA',
+      sequence: 1,
+    });
+    expect(sendResult.assistantMessage).toMatchObject({
+      id: 'msg-2',
+      role: 'ASSISTANT',
+      content: 'Hola, ¿en qué puedo ayudarte hoy?',
+      sequence: 2,
+    });
+    expect(sendResult.agentRun).toMatchObject({
+      id: 'run-1',
+      status: 'SUCCEEDED',
+      errorCode: null,
+    });
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
@@ -193,6 +230,78 @@ describe('chat-api-client', () => {
 
     await expect(listConversations()).rejects.toMatchObject({
       kind: ChatApiErrorKind.NETWORK,
+    });
+  });
+
+  it('should preserve LLM provider error codes and statuses (429, 503, 504, 502)', async () => {
+    for (const [status, code] of [
+      [429, 'LLM_QUOTA_EXCEEDED'],
+      [503, 'LLM_NOT_CONFIGURED'],
+      [504, 'LLM_TIMEOUT'],
+      [502, 'LLM_PROVIDER_UNAVAILABLE'],
+    ] as const) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              code,
+              message: 'Provider error',
+              details: { agentRunId: 'run-err-1' },
+            }),
+            { status, headers: { 'Content-Type': 'application/json' } },
+          ),
+        ),
+      );
+
+      await expect(sendConversationMessage('conv-1', 'Hola')).rejects.toMatchObject({
+        kind: ChatApiErrorKind.SERVER,
+        status,
+        code,
+      });
+    }
+  });
+
+  it('should reject an empty assistant reply envelope as LLM_EMPTY_RESPONSE instead of success', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            userMessage: {
+              id: 'msg-1',
+              conversationId: 'conv-1',
+              role: 'USER',
+              content: 'Hola',
+              sequence: 1,
+              createdAt: '2026-12-28T10:01:00.000Z',
+            },
+            assistantMessage: {
+              id: 'msg-2',
+              conversationId: 'conv-1',
+              role: 'ASSISTANT',
+              content: '   ',
+              sequence: 2,
+              createdAt: '2026-12-28T10:01:01.000Z',
+            },
+            agentRun: {
+              id: 'run-1',
+              conversationId: 'conv-1',
+              status: 'SUCCEEDED',
+              startedAt: null,
+              finishedAt: null,
+              errorCode: null,
+              createdAt: '2026-12-28T10:01:00.050Z',
+            },
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+
+    await expect(sendConversationMessage('conv-1', 'Hola')).rejects.toMatchObject({
+      kind: ChatApiErrorKind.SERVER,
+      code: 'LLM_EMPTY_RESPONSE',
     });
   });
 });

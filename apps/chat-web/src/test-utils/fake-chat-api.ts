@@ -1,8 +1,10 @@
-import { ChatMessageRole } from '../api/chat-api.types';
+import { AgentRunStatus, ChatMessageRole, LlmErrorCode } from '../api/chat-api.types';
 import type {
+  AgentRun,
   ConversationDetail,
   ConversationMessage,
   ConversationSummary,
+  SendMessageResponse,
 } from '../api/chat-api.types';
 
 /** Deferred handle used to pause and later resolve or reject an in-flight POST request. */
@@ -20,7 +22,14 @@ export type FakeSendFailureMode =
   | 'not-found-404'
   | 'network-before-persist'
   | 'network-after-persist'
-  | 'unauthorized';
+  | 'unauthorized'
+  | 'llm-quota-429'
+  | 'llm-not-configured-503'
+  | 'llm-timeout-504'
+  | 'llm-auth-502'
+  | 'llm-unavailable-502'
+  | 'llm-empty-502'
+  | 'agent-execution-500';
 
 /** Failure modes supported by {@link FakeChatApi} when reading a conversation detail. */
 export type FakeDetailFailureMode = 'none' | 'network' | 'server-500' | 'unauthorized';
@@ -80,6 +89,7 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
   } | null = null;
   let nextConversationNumber = 1;
   let nextMessageNumber = 1;
+  let nextRunNumber = 1;
 
   const api: FakeChatApi = {
     conversations,
@@ -269,7 +279,7 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
           0,
         );
         const now = new Date().toISOString();
-        const persisted: ConversationMessage = {
+        const userMessage: ConversationMessage = {
           id: `msg-created-${nextMessageNumber++}`,
           conversationId: found.id,
           role: ChatMessageRole.USER,
@@ -277,14 +287,92 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
           sequence: maxSequence + 1,
           createdAt: now,
         };
-        found.messages.push(persisted);
+        found.messages.push(userMessage);
         found.updatedAt = now;
+
+        const runId = `run-created-${nextRunNumber++}`;
+        const llmFailureMap: Partial<
+          Record<FakeSendFailureMode, { status: number; code: string; message: string }>
+        > = {
+          'llm-quota-429': {
+            status: 429,
+            code: LlmErrorCode.LLM_QUOTA_EXCEEDED,
+            message: 'The AI assistant quota has been exhausted. Please try again later.',
+          },
+          'llm-not-configured-503': {
+            status: 503,
+            code: LlmErrorCode.LLM_NOT_CONFIGURED,
+            message: 'The AI assistant provider is not configured on the server.',
+          },
+          'llm-timeout-504': {
+            status: 504,
+            code: LlmErrorCode.LLM_TIMEOUT,
+            message: 'The AI assistant took too long to respond. Please try again.',
+          },
+          'llm-auth-502': {
+            status: 502,
+            code: LlmErrorCode.LLM_PROVIDER_AUTH_ERROR,
+            message: 'The AI assistant provider rejected the server credentials.',
+          },
+          'llm-unavailable-502': {
+            status: 502,
+            code: LlmErrorCode.LLM_PROVIDER_UNAVAILABLE,
+            message: 'The AI assistant provider is temporarily unavailable. Please try again later.',
+          },
+          'llm-empty-502': {
+            status: 502,
+            code: LlmErrorCode.LLM_EMPTY_RESPONSE,
+            message: 'The AI assistant returned an empty response. Please rephrase and try again.',
+          },
+          'agent-execution-500': {
+            status: 500,
+            code: LlmErrorCode.AGENT_EXECUTION_FAILED,
+            message: 'The assistant failed to complete the request. Please try again.',
+          },
+        };
+
+        const llmFailure = llmFailureMap[failure];
+        if (llmFailure) {
+          return jsonResponse(
+            {
+              code: llmFailure.code,
+              message: llmFailure.message,
+              details: { agentRunId: runId },
+            },
+            llmFailure.status,
+          );
+        }
+
+        const assistantMessage: ConversationMessage = {
+          id: `msg-created-${nextMessageNumber++}`,
+          conversationId: found.id,
+          role: ChatMessageRole.ASSISTANT,
+          content: `Respuesta de AURA: ${content}`,
+          sequence: maxSequence + 2,
+          createdAt: now,
+        };
+        found.messages.push(assistantMessage);
 
         if (failure === 'network-after-persist') {
           throw new TypeError('Failed to fetch');
         }
 
-        return jsonResponse(persisted, 201);
+        const agentRun: AgentRun = {
+          id: runId,
+          conversationId: found.id,
+          status: AgentRunStatus.SUCCEEDED,
+          startedAt: now,
+          finishedAt: now,
+          errorCode: null,
+          createdAt: now,
+        };
+        const envelope: SendMessageResponse = {
+          userMessage,
+          assistantMessage,
+          agentRun,
+        };
+
+        return jsonResponse(envelope, 201);
       }
 
       return jsonResponse({ code: 'NOT_FOUND', message: `Unhandled route: ${method} ${url}` }, 404);

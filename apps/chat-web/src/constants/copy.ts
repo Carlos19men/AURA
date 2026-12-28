@@ -38,6 +38,22 @@ export const CONVERSATION_COPY = {
     'El mensaje no es válido o supera el límite permitido. Tu texto se conservó; revísalo e intenta de nuevo.',
   CONVERSATION_GONE:
     'No se encontró la conversación actual. Tu texto se conservó; intenta enviar de nuevo para iniciar otra.',
+  LLM_NOT_CONFIGURED:
+    'El asistente AURA no está configurado en el servidor en este momento. Intenta más tarde.',
+  LLM_QUOTA_EXCEEDED:
+    'Se agotó temporalmente la cuota del asistente AURA. Intenta de nuevo en unos minutos.',
+  LLM_TIMEOUT:
+    'El asistente AURA tardó demasiado en responder. Intenta de nuevo en unos momentos.',
+  LLM_PROVIDER_AUTH_ERROR:
+    'El proveedor de IA rechazó las credenciales configuradas en el servidor. Intenta más tarde.',
+  LLM_PROVIDER_UNAVAILABLE:
+    'El asistente AURA no está disponible temporalmente. Intenta de nuevo más tarde.',
+  LLM_EMPTY_RESPONSE:
+    'El asistente AURA devolvió una respuesta vacía. Reformula tu consulta e intenta de nuevo.',
+  AGENT_MAX_STEPS_EXCEEDED:
+    'El asistente superó el límite de pasos permitidos para responder. Reformula tu consulta e intenta de nuevo.',
+  AGENT_EXECUTION_FAILED:
+    'El asistente AURA no pudo completar la respuesta. Intenta de nuevo.',
   SESSION_EXPIRED: 'Tu sesión expiró o no está activa. Necesitas una sesión válida para continuar.',
   SESSION_EXPIRED_SEND:
     'Tu sesión expiró o no está activa. Se ocultó el historial anterior y tu texto se conservó para que puedas copiarlo; al revalidar la sesión se descartará el borrador por seguridad.',

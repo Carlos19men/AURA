@@ -16,6 +16,34 @@ export const DEFAULT_CHAT_WEB_URL = 'http://localhost:5173';
 /** Value of NODE_ENV indicating a production deployment. */
 export const NODE_ENV_PRODUCTION = 'production';
 
+/** Default Gemini model identifier used when GEMINI_MODEL is not set. */
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
+/** Default and allowed bounds for Gemini request timeout in milliseconds. */
+export const DEFAULT_GEMINI_TIMEOUT_MS = 20_000;
+export const MIN_GEMINI_TIMEOUT_MS = 1_000;
+export const MAX_GEMINI_TIMEOUT_MS = 120_000;
+
+/** Default and allowed bounds for maximum conversation messages sent as model context. */
+export const DEFAULT_GEMINI_MAX_CONTEXT_MESSAGES = 20;
+export const MIN_GEMINI_MAX_CONTEXT_MESSAGES = 1;
+export const MAX_GEMINI_MAX_CONTEXT_MESSAGES = 100;
+
+/** Default and allowed bounds for maximum total characters sent as model context. */
+export const DEFAULT_GEMINI_MAX_CONTEXT_CHARS = 24_000;
+export const MIN_GEMINI_MAX_CONTEXT_CHARS = 500;
+export const MAX_GEMINI_MAX_CONTEXT_CHARS = 200_000;
+
+/** Default and allowed bounds for maximum agent execution steps per turn. */
+export const DEFAULT_GEMINI_MAX_STEPS = 3;
+export const MIN_GEMINI_MAX_STEPS = 1;
+export const MAX_GEMINI_MAX_STEPS = 10;
+
+/** Default and allowed bounds for maximum output tokens generated per model call. */
+export const DEFAULT_GEMINI_MAX_OUTPUT_TOKENS = 1024;
+export const MIN_GEMINI_MAX_OUTPUT_TOKENS = 64;
+export const MAX_GEMINI_MAX_OUTPUT_TOKENS = 8192;
+
 /** Environment variable names used by the application. */
 export const EnvKey = {
   PORT: 'PORT',
@@ -27,6 +55,13 @@ export const EnvKey = {
   GOOGLE_REDIRECT_URI: 'GOOGLE_REDIRECT_URI',
   GOOGLE_ALLOWED_HD: 'GOOGLE_ALLOWED_HD',
   GEMINI_API_KEY: 'GEMINI_API_KEY',
+  GEMINI_MODEL: 'GEMINI_MODEL',
+  GEMINI_TIMEOUT_MS: 'GEMINI_TIMEOUT_MS',
+  GEMINI_MAX_CONTEXT_MESSAGES: 'GEMINI_MAX_CONTEXT_MESSAGES',
+  GEMINI_MAX_CONTEXT_CHARS: 'GEMINI_MAX_CONTEXT_CHARS',
+  GEMINI_MAX_STEPS: 'GEMINI_MAX_STEPS',
+  GEMINI_MAX_OUTPUT_TOKENS: 'GEMINI_MAX_OUTPUT_TOKENS',
+  RUN_REAL_GEMINI_TEST: 'RUN_REAL_GEMINI_TEST',
 } as const;
 
 /** Validation and configuration error messages. */
@@ -35,4 +70,9 @@ export const ENV_ERROR_MESSAGES = {
   INVALID_PORT: `PORT must be an integer between ${MIN_PORT} and ${MAX_PORT}.`,
   INVALID_CHAT_WEB_URL:
     'CHAT_WEB_URL must be an absolute http or https URL without credentials, query string, or fragment.',
+  INVALID_GEMINI_TIMEOUT_MS: `GEMINI_TIMEOUT_MS must be an integer between ${MIN_GEMINI_TIMEOUT_MS} and ${MAX_GEMINI_TIMEOUT_MS}.`,
+  INVALID_GEMINI_MAX_CONTEXT_MESSAGES: `GEMINI_MAX_CONTEXT_MESSAGES must be an integer between ${MIN_GEMINI_MAX_CONTEXT_MESSAGES} and ${MAX_GEMINI_MAX_CONTEXT_MESSAGES}.`,
+  INVALID_GEMINI_MAX_CONTEXT_CHARS: `GEMINI_MAX_CONTEXT_CHARS must be an integer between ${MIN_GEMINI_MAX_CONTEXT_CHARS} and ${MAX_GEMINI_MAX_CONTEXT_CHARS}.`,
+  INVALID_GEMINI_MAX_STEPS: `GEMINI_MAX_STEPS must be an integer between ${MIN_GEMINI_MAX_STEPS} and ${MAX_GEMINI_MAX_STEPS}.`,
+  INVALID_GEMINI_MAX_OUTPUT_TOKENS: `GEMINI_MAX_OUTPUT_TOKENS must be an integer between ${MIN_GEMINI_MAX_OUTPUT_TOKENS} and ${MAX_GEMINI_MAX_OUTPUT_TOKENS}.`,
 } as const;

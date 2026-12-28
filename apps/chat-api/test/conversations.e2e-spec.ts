@@ -4,6 +4,9 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AGENT_RUNS_REPOSITORY, AgentRunStatus } from '../src/agent/agent.constants.js';
+import type { AgentRunsRepositoryPort } from '../src/agent/application/agent-runs.repository.port.js';
+import type { AgentRunRecord } from '../src/agent/domain/agent.types.js';
 import {
   ErrorCode as AuthErrorCode,
   GOOGLE_IDENTITY_PROVIDER,
@@ -41,6 +44,13 @@ import type {
 } from '../src/conversations/domain/conversations.types.js';
 import { PrismaModule } from '../src/prisma/prisma.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import type { LlmProviderPort } from '../src/providers/application/llm-provider.port.js';
+import { LlmProviderError } from '../src/providers/domain/llm-provider.types.js';
+import {
+  LLM_PROVIDER,
+  LlmErrorCode,
+  LlmProviderName,
+} from '../src/providers/providers.constants.js';
 
 const CONVERSATIONS_URL = '/conversations';
 const OWNER_ID = '00000000-0000-4000-8000-000000000001';
@@ -74,11 +84,23 @@ describe('Private conversations endpoints (e2e)', () => {
   let sessions: Map<string, StoredSessionWithUser>;
   let conversations: Map<string, ConversationSummary>;
   let messagesByConversation: Map<string, ConversationMessage[]>;
+  let runsById: Map<string, AgentRunRecord>;
+  let generateResponseMock: ReturnType<typeof vi.fn<LlmProviderPort['generateResponse']>>;
 
   beforeEach(async () => {
     sessions = new Map<string, StoredSessionWithUser>();
     conversations = new Map<string, ConversationSummary>();
     messagesByConversation = new Map<string, ConversationMessage[]>();
+    runsById = new Map<string, AgentRunRecord>();
+    generateResponseMock = vi
+      .fn<LlmProviderPort['generateResponse']>()
+      .mockImplementation(async (input) => {
+        const lastMessage = input.messages[input.messages.length - 1]?.content ?? '';
+        return {
+          text: `Eco AURA: ${lastMessage}`,
+          model: 'gemini-3.5-flash-lite',
+        };
+      });
 
     const ownerSession = createStoredSession(OWNER_SESSION_TOKEN, {
       id: OWNER_ID,
@@ -185,6 +207,81 @@ describe('Private conversations endpoints (e2e)', () => {
       },
     };
 
+    const fakeLlmProvider: LlmProviderPort = {
+      providerName: LlmProviderName.GEMINI,
+      isConfigured: () => true,
+      generateResponse: generateResponseMock,
+    };
+
+    const fakeAgentRunsRepository: AgentRunsRepositoryPort = {
+      async createRun(conversationId: string): Promise<AgentRunRecord> {
+        const run: AgentRunRecord = {
+          id: randomUUID(),
+          conversationId,
+          status: AgentRunStatus.QUEUED,
+          startedAt: null,
+          finishedAt: null,
+          errorCode: null,
+          createdAt: nextTimestamp(),
+        };
+        runsById.set(run.id, run);
+        return run;
+      },
+      async markRunning(runId: string, startedAt: Date): Promise<AgentRunRecord> {
+        const existing = runsById.get(runId);
+        if (!existing) {
+          throw new Error(`Missing run ${runId}`);
+        }
+        const updated: AgentRunRecord = {
+          ...existing,
+          status: AgentRunStatus.RUNNING,
+          startedAt,
+        };
+        runsById.set(runId, updated);
+        return updated;
+      },
+      async markSucceeded(runId: string, finishedAt: Date): Promise<AgentRunRecord> {
+        const existing = runsById.get(runId);
+        if (!existing) {
+          throw new Error(`Missing run ${runId}`);
+        }
+        const updated: AgentRunRecord = {
+          ...existing,
+          status: AgentRunStatus.SUCCEEDED,
+          finishedAt,
+          errorCode: null,
+        };
+        runsById.set(runId, updated);
+        return updated;
+      },
+      async markFailed(runId: string, finishedAt: Date, errorCode: string): Promise<AgentRunRecord> {
+        const existing = runsById.get(runId);
+        if (!existing) {
+          throw new Error(`Missing run ${runId}`);
+        }
+        const updated: AgentRunRecord = {
+          ...existing,
+          status: AgentRunStatus.FAILED,
+          finishedAt,
+          errorCode,
+        };
+        runsById.set(runId, updated);
+        return updated;
+      },
+      async listRunsByConversation(
+        conversationId: string,
+        ownerId: string,
+      ): Promise<AgentRunRecord[]> {
+        const conversation = conversations.get(conversationId);
+        if (!conversation || conversation.ownerId !== ownerId) {
+          return [];
+        }
+        return Array.from(runsById.values())
+          .filter((run) => run.conversationId === conversationId)
+          .sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime());
+      },
+    };
+
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
@@ -199,6 +296,10 @@ describe('Private conversations endpoints (e2e)', () => {
       .useValue(fakeSessionRepository)
       .overrideProvider(CONVERSATIONS_REPOSITORY)
       .useValue(fakeConversationsRepository)
+      .overrideProvider(LLM_PROVIDER)
+      .useValue(fakeLlmProvider)
+      .overrideProvider(AGENT_RUNS_REPOSITORY)
+      .useValue(fakeAgentRunsRepository)
       .overrideProvider(PrismaService)
       .useValue({})
       .overrideProvider(ConfigService)
@@ -225,14 +326,23 @@ describe('Private conversations endpoints (e2e)', () => {
     const messageResponse = await request(app.getHttpServer())
       .post(`${CONVERSATIONS_URL}/${MISSING_CONVERSATION_ID}/messages`)
       .send({ content: 'Hola' });
+    const runsResponse = await request(app.getHttpServer()).get(
+      `${CONVERSATIONS_URL}/${MISSING_CONVERSATION_ID}/runs`,
+    );
 
-    for (const response of [createResponse, listResponse, detailResponse, messageResponse]) {
+    for (const response of [
+      createResponse,
+      listResponse,
+      detailResponse,
+      messageResponse,
+      runsResponse,
+    ]) {
       expect(response.status).toBe(HttpStatus.UNAUTHORIZED);
       expect(response.body.code).toBe(AuthErrorCode.SESSION_REQUIRED);
     }
   });
 
-  it('should allow owner to create, list, send ordered messages, and retrieve conversation detail', async () => {
+  it('should allow owner to create, list, send ordered messages with Gemini replies, and reload without re-executing', async () => {
     const createdResponse = await request(app.getHttpServer())
       .post(CONVERSATIONS_URL)
       .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
@@ -246,31 +356,51 @@ describe('Private conversations endpoints (e2e)', () => {
 
     const conversationId = createdResponse.body.id as string;
 
-    const firstMessage = await request(app.getHttpServer())
+    const firstTurn = await request(app.getHttpServer())
       .post(`${CONVERSATIONS_URL}/${conversationId}/messages`)
       .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
       .send({ content: '  Primer mensaje  ' });
 
-    expect(firstMessage.status).toBe(HttpStatus.CREATED);
-    expect(firstMessage.body).toMatchObject({
+    expect(firstTurn.status).toBe(HttpStatus.CREATED);
+    expect(firstTurn.body.userMessage).toMatchObject({
       conversationId,
       role: ChatMessageRole.USER,
       content: 'Primer mensaje',
       sequence: 1,
     });
+    expect(firstTurn.body.assistantMessage).toMatchObject({
+      conversationId,
+      role: ChatMessageRole.ASSISTANT,
+      content: 'Eco AURA: Primer mensaje',
+      sequence: 2,
+    });
+    expect(firstTurn.body.agentRun).toMatchObject({
+      conversationId,
+      status: AgentRunStatus.SUCCEEDED,
+      errorCode: null,
+    });
 
-    const secondMessage = await request(app.getHttpServer())
+    const secondTurn = await request(app.getHttpServer())
       .post(`${CONVERSATIONS_URL}/${conversationId}/messages`)
       .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
       .send({ content: 'Segundo mensaje' });
 
-    expect(secondMessage.status).toBe(HttpStatus.CREATED);
-    expect(secondMessage.body).toMatchObject({
+    expect(secondTurn.status).toBe(HttpStatus.CREATED);
+    expect(secondTurn.body.userMessage).toMatchObject({
       conversationId,
       role: ChatMessageRole.USER,
       content: 'Segundo mensaje',
-      sequence: 2,
+      sequence: 3,
     });
+    expect(secondTurn.body.assistantMessage).toMatchObject({
+      conversationId,
+      role: ChatMessageRole.ASSISTANT,
+      content: 'Eco AURA: Segundo mensaje',
+      sequence: 4,
+    });
+    expect(secondTurn.body.agentRun.status).toBe(AgentRunStatus.SUCCEEDED);
+
+    expect(generateResponseMock).toHaveBeenCalledTimes(2);
 
     const listResponse = await request(app.getHttpServer())
       .get(CONVERSATIONS_URL)
@@ -280,20 +410,69 @@ describe('Private conversations endpoints (e2e)', () => {
     expect(listResponse.body).toHaveLength(1);
     expect(listResponse.body[0].id).toBe(conversationId);
 
+    // Simulate multiple reloads: must read persisted state and never re-execute the LLM provider.
     const detailResponse = await request(app.getHttpServer())
       .get(`${CONVERSATIONS_URL}/${conversationId}`)
       .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    const reloadedDetail = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    const runsResponse = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}/runs`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
 
     expect(detailResponse.status).toBe(HttpStatus.OK);
+    expect(reloadedDetail.status).toBe(HttpStatus.OK);
     expect(detailResponse.body.id).toBe(conversationId);
     expect(detailResponse.body.ownerId).toBe(OWNER_ID);
     expect(detailResponse.body.messages.map((m: { sequence: number }) => m.sequence)).toEqual([
-      1, 2,
+      1, 2, 3, 4,
     ]);
     expect(detailResponse.body.messages.map((m: { content: string }) => m.content)).toEqual([
       'Primer mensaje',
+      'Eco AURA: Primer mensaje',
       'Segundo mensaje',
+      'Eco AURA: Segundo mensaje',
     ]);
+    expect(runsResponse.status).toBe(HttpStatus.OK);
+    expect(runsResponse.body).toHaveLength(2);
+    expect(
+      runsResponse.body.every((r: { status: string }) => r.status === AgentRunStatus.SUCCEEDED),
+    ).toBe(true);
+    expect(generateResponseMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('should return an explicit 429 error and persist FAILED run when Gemini quota is exhausted', async () => {
+    const createdResponse = await request(app.getHttpServer())
+      .post(CONVERSATIONS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({ title: 'Cuota agotada' });
+    const conversationId = createdResponse.body.id as string;
+
+    generateResponseMock.mockRejectedValueOnce(new LlmProviderError(LlmErrorCode.LLM_QUOTA_EXCEEDED));
+
+    const failedTurn = await request(app.getHttpServer())
+      .post(`${CONVERSATIONS_URL}/${conversationId}/messages`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({ content: 'Consulta con cuota agotada' });
+
+    expect(failedTurn.status).toBe(HttpStatus.TOO_MANY_REQUESTS);
+    expect(failedTurn.body).toMatchObject({
+      code: LlmErrorCode.LLM_QUOTA_EXCEEDED,
+      details: { agentRunId: expect.any(String) },
+    });
+
+    const runsResponse = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}/runs`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+
+    expect(runsResponse.status).toBe(HttpStatus.OK);
+    expect(runsResponse.body).toHaveLength(1);
+    expect(runsResponse.body[0]).toMatchObject({
+      conversationId,
+      status: AgentRunStatus.FAILED,
+      errorCode: LlmErrorCode.LLM_QUOTA_EXCEEDED,
+    });
   });
 
   it('should prevent another authenticated user from listing, reading, or posting to the owner conversation', async () => {
@@ -325,6 +504,13 @@ describe('Private conversations endpoints (e2e)', () => {
 
     expect(otherSend.status).toBe(HttpStatus.NOT_FOUND);
     expect(otherSend.body.code).toBe(ConversationErrorCode.CONVERSATION_NOT_FOUND);
+
+    const otherRuns = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}/runs`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OTHER_SESSION_TOKEN}`);
+
+    expect(otherRuns.status).toBe(HttpStatus.NOT_FOUND);
+    expect(otherRuns.body.code).toBe(ConversationErrorCode.CONVERSATION_NOT_FOUND);
 
     const ownerDetailAfter = await request(app.getHttpServer())
       .get(`${CONVERSATIONS_URL}/${conversationId}`)
@@ -402,6 +588,7 @@ describe('Private conversations endpoints (e2e)', () => {
     expect(document.paths).toHaveProperty('/conversations');
     expect(document.paths).toHaveProperty('/conversations/{conversationId}');
     expect(document.paths).toHaveProperty('/conversations/{conversationId}/messages');
+    expect(document.paths).toHaveProperty('/conversations/{conversationId}/runs');
 
     expect(document.paths['/conversations']?.post?.responses).toMatchObject({
       '201': expect.any(Object),
@@ -418,6 +605,12 @@ describe('Private conversations endpoints (e2e)', () => {
       '401': expect.any(Object),
       '404': expect.any(Object),
     });
+    expect(document.paths['/conversations/{conversationId}/runs']?.get?.responses).toMatchObject({
+      '200': expect.any(Object),
+      '400': expect.any(Object),
+      '401': expect.any(Object),
+      '404': expect.any(Object),
+    });
     expect(
       document.paths['/conversations/{conversationId}/messages']?.post?.responses,
     ).toMatchObject({
@@ -425,11 +618,17 @@ describe('Private conversations endpoints (e2e)', () => {
       '400': expect.any(Object),
       '401': expect.any(Object),
       '404': expect.any(Object),
+      '429': expect.any(Object),
+      '502': expect.any(Object),
+      '503': expect.any(Object),
+      '504': expect.any(Object),
     });
 
     const schemas = document.components?.schemas ?? {};
     expect(schemas).toHaveProperty('CreateConversationDto');
     expect(schemas).toHaveProperty('SendMessageDto');
+    expect(schemas).toHaveProperty('SendMessageResponseDto');
+    expect(schemas).toHaveProperty('AgentRunDto');
     expect(schemas).toHaveProperty('ConversationSummaryDto');
     expect(schemas).toHaveProperty('ConversationMessageDto');
     expect(schemas).toHaveProperty('ConversationDetailDto');

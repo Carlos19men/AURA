@@ -72,6 +72,25 @@ La vista `/conversation` consume los endpoints reales de `chat-api` (CHAT-05 y C
   conserva el borrador redactado en modo solo lectura para copiarlo antes de revalidar; al pulsar
   **Reintentar**, el borrador se descarta antes de recargar para evitar fugas entre cuentas.
 
+## Respuesta del asistente Gemini y errores explícitos (CHAT-08)
+
+- **Envelope de envío**: `POST /conversations/:conversationId/messages` devuelve
+  `{ userMessage, assistantMessage, agentRun }`. Al completarse, `chat-web` añade, ordena y
+  deduplica ambos mensajes (`USER` y `ASSISTANT`) para mostrar de inmediato la respuesta de AURA.
+  Recargar la página lee el historial persistido mediante `GET /conversations/:conversationId` sin
+  reenviar `POST` ni volver a invocar a Gemini.
+- **Errores explícitos del proveedor LLM**: códigos como `LLM_NOT_CONFIGURED` (`503`),
+  `LLM_QUOTA_EXCEEDED` (`429`), `LLM_TIMEOUT` (`504`), `LLM_PROVIDER_AUTH_ERROR` (`502`),
+  `LLM_PROVIDER_UNAVAILABLE` (`502`), `LLM_EMPTY_RESPONSE` (`502`) y `AGENT_EXECUTION_FAILED` se
+  muestran explícitamente en español. Como el backend puede haber persistido el mensaje `USER` y un
+  `AgentRun` en estado `FAILED`, el cliente reconcilia mediante `GET` para mostrar el mensaje
+  persistido (limpiando el borrador si ya se guardó para evitar duplicados) sin ocultar el error ni
+  declarar éxito falso; si el `GET` de reconciliación también falla, bloquea nuevos envíos hasta
+  pulsar **Comprobar historial**.
+- **Credenciales solo en backend**: `chat-web` nunca contiene ni recibe `GEMINI_API_KEY`. Las
+  claves reales de Gemini y Google OAuth se configuran únicamente de forma local en
+  `apps/chat-api/.env` y nunca se versionan en Git.
+
 ## Pruebas y verificación
 
 Desde `apps/chat-web`:
