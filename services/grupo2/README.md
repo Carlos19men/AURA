@@ -48,6 +48,10 @@ Los contratos se verifican aparte, según [su informe](../../contracts/grupo2/ve
 
 `npm run check:workspace` falla desde antes de este servicio porque exige `services/grupo1` y la carpeta se llama `services/grupo1-api`. Es un defecto común, ajeno a G2.
 
+## Casos para el Grupo 3
+
+Desde la raíz, `npm run test:contracts -w grupo2-api` ejecuta [los escenarios A-03 y A-04](test/contracts/README.md) sin servidores ni credenciales.
+
 ## Añadir una operación
 
 1. Crear el controlador en su módulo y marcar el método con `@Operation('<operationId>')`. Sin esa marca, la ruta responde 403.
