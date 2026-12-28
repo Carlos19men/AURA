@@ -1,5 +1,7 @@
 # Backlog propuesto: plataforma común y APIs del Grupo 1
 
+> **Borrador histórico (06-12-2026), no backlog vigente.** Los `CHAT-*` de este documento son referencias provisionales: aquí CHAT-11 significa adjuntar documentos, mientras que [AUR-73](https://linear.app/aura-compunube-proyecto-2/issue/AUR-73) asigna CHAT-11 a consultar datos académicos o recursos. Para nuevas tareas usar [correspondencia actual](ESTADO_IMPLEMENTACION.md) y criterios de Linear, no las dependencias de esta propuesta.
+
 **Versión:** 0.1 - 2026-12-06. **Estado:** borrador para validación; ninguna tarea iniciada.  
 **Entrega actual:** planificación documental. No autoriza todavía crear Git, ramas, código o contenedores.  
 **IDs:** referencias provisionales de revisión, no convención de ejecución adoptada. No se crean PROTOCOL/STATE/CURRENT ni estructura de ejecución.

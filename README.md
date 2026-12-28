@@ -19,6 +19,8 @@ No se deben subir credenciales, datos personales ni archivos de prueba sensibles
 
 ## Documentación del equipo
 
+- [Estado de implementación y numeración vigente](docs/ESTADO_IMPLEMENTACION.md):
+  correspondencia con Linear, evidencia, límites y pendientes de integración.
 - [Política de contribución](docs/CONTRIBUTING.md): ramas, cambios y revisiones.
 - [Desarrollo local](docs/desarrollo-local.md): requisitos y arranque local.
 - [Contratos y servicios](docs/politicas/contratos-y-servicios.md): límites y
@@ -39,7 +41,8 @@ Docker Compose.
 4. Comprueba el workspace con `npm run check:workspace`.
 
 No subas `.env`, claves, datos reales de estudiantes ni documentos privados.
-Gemini se configurará en el backend cuando se implemente su adaptador.
+El adaptador Gemini ya existe en `chat-api`; las claves reales se configuran solo
+en el backend y su verificación con el proveedor real sigue pendiente.
 
 ## Ramas
 

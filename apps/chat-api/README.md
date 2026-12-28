@@ -197,11 +197,12 @@ en los contratos OpenAPI de Grupo 1, sin MCP ni URLs externas arbitrarias:
     preservando `httpStatus`, `code` y `details` (`400` validación, `403` permiso denegado,
     `502`/`503`/`504` error de salida/caída/timeout), sin filtrar tokens delegados ni URLs internas
     de Grupo 1.
-- **Alcance real y límite documentado**: `CHAT-11` se cubre con la consulta real de recursos
-  institucionales orientativos de SyncAcademia. Las consultas de **agenda** y **evaluaciones**
-  (`syncacademia_consultar_agenda` y `syncacademia_consultar_evaluacion`) permanecen deshabilitadas
-  en el catálogo (`pending_g1`) hasta que se implementen `SA-10`, `SA-12` y `SA-14` en
-  `services/grupo1-api`.
+- **Alcance y verificación**: este corte de `CHAT-11 / AUR-73` implementa recursos orientativos;
+  la migración, el seed y la consulta con G1 real aún requieren evidencia. **Agenda** (`SA-10`)
+  y **evaluaciones** (`SA-12`) permanecen deshabilitadas en este catálogo (`pending_g1`).
+  `SA-12` figura Done en Linear, pero su ruta no está integrada/verificada en esta rama;
+  `SA-14` (recursos) sigue Todo y debe contrastarse con esta implementación antes de repetirla.
+  Ver [estado y correspondencia](../../docs/ESTADO_IMPLEMENTACION.md).
 
 ## Consulta de apuntes privados con citas (CHAT-12)
 

@@ -2,6 +2,7 @@
 
 **Tarea:** `CHAT-10`  
 **Versión:** 1.0  
+**Estado de implementación:** corte de `integracion-oauth`; ver [evidencia y límites](ESTADO_IMPLEMENTACION.md). `enabled` describe el catálogo del código, no certifica un recorrido real con G1.
 **Dependencias:** Matriz contractual G1 (`contracts/grupo1/*.openapi.json`) e Identidad delegada verificable (`CHAT-09`, `docs/IDENTIDAD_DELEGADA_CHAT_G1.md`).  
 **Implementación:**
 - Catálogo y adaptador HTTP cerrado: `apps/chat-api/src/g1-catalog/`
@@ -47,11 +48,12 @@ Al contrastar `contracts/grupo1/syncnotes.openapi.json` con `services/grupo1-api
 
 ## 3. Catálogo completo por `operationId`
 
-### 3.1 Operaciones MVP habilitadas (`enabled: true`) — 8 operaciones
+### 3.1 Operaciones MVP habilitadas (`enabled: true`) — 9 operaciones
 
 | `operationId` | Servicio | Categoría | Agente | Método | Ruta real (y alias ES) | Permisos (`scope` / rol) | Confirmación | Idempotencia | Timeout | Éxito | Errores |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `syncacademia_importar_horario` | `g1.syncacademia` | `agent_tool` | Sí | `POST` | `/api/v1/syncacademia/importaciones/horario` | `syncacademia:write` (`USER`, `ADMIN`) | `not_required` | `optional` | 2000 ms | `202` | `400,401,403,404,409,413,415,422,429,503,504` |
+| `syncacademia_consultar_recursos` | `g1.syncacademia` | `agent_tool` | Sí | `GET` | `/api/v1/syncacademia/recursos` | `syncacademia:read` (`USER`, `ADMIN`) | `not_required` | `not_applicable` | 3000 ms | `200` | `400,401,403,404,409,422,429,503,504` |
 | `syncnotes_incorporar_material` | `g1.syncnotes` | `agent_tool` | Sí | `POST` | `/api/v1/syncnotes/materials/import` (`/materiales`) | `syncnotes:write` (`USER`, `ADMIN`) | `not_required` | `required` | 2000 ms | `202` | `400,401,403,404,409,413,415,422,429,503,504` |
 | `syncnotes_listar_materiales` | `g1.syncnotes` | `agent_tool` | Sí | `GET` | `/api/v1/syncnotes/materials` (`/materiales`) | `syncnotes:read` (`USER`, `ADMIN`) | `not_required` | `not_applicable` | 3000 ms | `200` | `400,401,403,404,409,422,429,503,504` |
 | `syncnotes_consultar_material` | `g1.syncnotes` | `agent_tool` | Sí | `GET` | `/api/v1/syncnotes/materials/:materialId` (`/materiales/:materialId`) | `syncnotes:read` (`USER`, `ADMIN`) | `not_required` | `not_applicable` | 3000 ms | `200` | `400,401,403,404,422,429,503,504` |
@@ -60,7 +62,7 @@ Al contrastar `contracts/grupo1/syncnotes.openapi.json` con `services/grupo1-api
 | `syncnotes_consultar_operacion` | `g1.syncnotes` | `internal_platform` | **No** | `GET` | `/api/v1/syncnotes/operations/:operationId` (`/operaciones/:operationId`) | `syncnotes:read` (`USER`, `ADMIN`) | `not_required` | `not_applicable` | 3000 ms | `200` | `400,401,403,404,422,429,503,504` |
 | `syncnotes_consultar_contenido` | `g1.syncnotes` | `internal_platform` | **No** | `GET` | `/api/v1/syncnotes/materials/:materialId/content` (`/materiales/:materialId/contenido`) | `syncnotes:read` (`USER`, `ADMIN`) | `not_required` | `not_applicable` | 3000 ms | `200` | `400,401,403,404,422,429,503,504` |
 
-### 3.2 Operaciones declaradas en OpenAPI aún no habilitadas en G1 (`enabled: false`) — 13 operaciones
+### 3.2 Operaciones declaradas en OpenAPI aún no habilitadas en este catálogo (`enabled: false`) — 12 operaciones
 
 | `operationId` | Servicio | Categoría | Agente | Método | Ruta OpenAPI | Estado G1 | Permisos | Confirmación |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -71,7 +73,6 @@ Al contrastar `contracts/grupo1/syncnotes.openapi.json` con `services/grupo1-api
 | `syncacademia_confirmar_horario` | `g1.syncacademia` | `agent_tool` | Sí (cuando se habilite) | `POST` | `/api/v1/syncacademia/importaciones/:importId/confirmacion` | `pending_g1` | `syncacademia:write` | **`explicit`** |
 | `syncacademia_consultar_agenda` | `g1.syncacademia` | `agent_tool` | Sí (cuando se habilite) | `GET` | `/api/v1/syncacademia/agenda` | `pending_g1` | `syncacademia:read` | `not_required` |
 | `syncacademia_consultar_evaluacion` | `g1.syncacademia` | `agent_tool` | Sí (cuando se habilite) | `GET` | `/api/v1/syncacademia/evaluaciones/:evaluationId` | `pending_g1` | `syncacademia:read` | `not_required` |
-| `syncacademia_consultar_recursos` | `g1.syncacademia` | `agent_tool` | Sí (cuando se habilite) | `GET` | `/api/v1/syncacademia/recursos` | `pending_g1` | `syncacademia:read` | `not_required` |
 | `syncnotes_compartir_material` | `g1.syncnotes` | `agent_tool` | Sí (cuando se habilite) | `PUT` | `/api/v1/syncnotes/materiales/:materialId/audiencia` | `pending_g1` | `syncnotes:write` | **`explicit`** |
 | `syncnotes_generar_guia` | `g1.syncnotes` | `agent_tool` | Sí (cuando se habilite) | `POST` | `/api/v1/syncnotes/guias` | `pending_g1` | `syncnotes:write` | `not_required` |
 | `syncnotes_transcribir_audio` | `g1.syncnotes` | `agent_tool` | Sí (cuando se habilite) | `POST` | `/api/v1/syncnotes/transcripciones` | `pending_g1` | `syncnotes:write` | `not_required` |

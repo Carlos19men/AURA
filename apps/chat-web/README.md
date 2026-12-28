@@ -183,10 +183,11 @@ La vista `/conversation` consume los endpoints reales de `chat-api` (CHAT-05 y C
     resultados previos para no mezclar datos con errores.
   - Bloquea dobles envíos mientras la consulta está en curso y ante `401` expira la sesión y
     oculta el historial y los paneles privados de la misma forma que `PrivateDocumentUpload`.
-- **Alcance real de `CHAT-11`**: esta entrega cubre la consulta de recursos institucionales
-  orientativos reales de SyncAcademia. La visualización de **agenda** y **evaluaciones** requiere
-  que primero se implementen los endpoints correspondientes en Grupo 1 (`SA-10`, `SA-12` y
-  `SA-14`).
+- **Alcance de `CHAT-11 / AUR-73`**: el panel de recursos orientativos está implementado;
+  el recorrido con G1 real sigue pendiente de verificación. Agenda y evaluaciones no están
+  habilitadas en el catálogo de esta rama. `SA-10` (agenda) y `SA-14` (recursos) están Todo
+  en Linear; `SA-12` (evaluaciones) figura Done pero no está integrada/verificada aquí.
+  Ver [estado y correspondencia](../../docs/ESTADO_IMPLEMENTACION.md).
 
 ## Pruebas y verificación
 

@@ -1,5 +1,7 @@
 # Plan de backlog AURA para el MVP completo
 
+> **Propuesta histórica (22-12-2026), no backlog vigente.** Los identificadores `CHAT-*` aquí se reutilizaron con otros significados en Linear (por ejemplo, aquí CHAT-15 es consultar SyncAcademia; [AUR-78](https://linear.app/aura-compunube-proyecto-2/issue/AUR-78) es verificar el recorrido integrado local). No ejecutar ni cerrar tareas basándose en esta tabla. Consultar [estado y correspondencia vigente](ESTADO_IMPLEMENTACION.md) y los criterios del issue en Linear. Las capacidades propuestas no se eliminan: requieren asignación vigente.
+
 **Fecha:** 2026-12-22. **Estado:** propuesta local para revisión y posterior carga en Linear. **Equipo:** AUR. **Referencia:** reporte de Samuel del 22 de diciembre, backlogs SA/SN y contratos de Grupo 1.
 
 ## Alcance y reglas de publicación
