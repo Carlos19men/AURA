@@ -18,10 +18,11 @@ export interface Receipt {
  * receipt key and another on the confirmation id, and must make a concurrent duplicate wait for the first commit.
  */
 export interface WriteTransaction {
+  readonly db?: import('../operations/database.js').Sql;
   findReceipt(key: ReceiptKey, now: Date): Promise<Receipt | null>;
   saveReceipt(key: ReceiptKey, receipt: Receipt): Promise<void>;
   /** Returns false when the confirmation was already used. */
-  consumeConfirmation(confirmationId: string): Promise<boolean>;
+  consumeConfirmation(confirmationId: string, expiresAt: Date): Promise<boolean>;
 }
 
 export interface WriteStore {
@@ -30,7 +31,7 @@ export interface WriteStore {
 
 export const WRITE_STORE = Symbol('WRITE_STORE');
 
-/** Integrated mode until API-04 adds PostgreSQL: writes fail instead of losing receipts on restart. */
+/** Reject writes without a configured store. */
 export const unavailableWriteStore: WriteStore = {
   transaction: () => Promise.reject(new ProblemException('DEPENDENCY_UNAVAILABLE', { retryAfterSeconds: 60 })),
 };

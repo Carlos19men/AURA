@@ -17,7 +17,7 @@ export interface WriteCommand<T> {
    * Runs before a stored result is returned again. Throw if the actor lost access since the first call.
    * A deletion has nothing left to check and should store only its minimal result.
    */
-  authorizeReplay(transaction: WriteTransaction): Promise<void>;
+  authorizeReplay(transaction: WriteTransaction, result: T): Promise<void>;
 }
 
 /** Runs a write once per actor, operation and Idempotency-Key, consuming its confirmation with the change. */
@@ -40,7 +40,7 @@ export class WriteExecutor {
       const receipt = await transaction.findReceipt(key, now);
       if (receipt) {
         if (receipt.inputFingerprint !== inputFingerprint) throw new ProblemException('VERSION_OR_IDEMPOTENCY_CONFLICT');
-        await command.authorizeReplay(transaction);
+        await command.authorizeReplay(transaction, receipt.result as T);
         return receipt.result as T;
       }
       if (policyOf(operationId).confirmation) await this.useConfirmation(call, inputFingerprint, transaction, now);
@@ -59,7 +59,7 @@ export class WriteExecutor {
       grant.operationId === call.operationId &&
       grant.inputFingerprint === inputFingerprint &&
       grant.expiresAt > now;
-    if (!call.confirmationId || !matches || !(await transaction.consumeConfirmation(call.confirmationId))) {
+    if (!call.confirmationId || !matches || !(await transaction.consumeConfirmation(call.confirmationId, grant.expiresAt))) {
       throw new ProblemException('ACCESS_DENIED');
     }
   }
