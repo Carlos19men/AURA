@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ChatApiError,
   ChatApiErrorKind,
+  consultNotes,
   createConversation,
   getConversation,
   listConversations,
@@ -304,4 +305,110 @@ describe('chat-api-client', () => {
       code: 'LLM_EMPTY_RESPONSE',
     });
   });
+
+  it('should call POST /conversations/:id/g1/syncnotes/consultations with same-origin credentials and return citations', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          userMessage: {
+            id: 'msg-10',
+            conversationId: 'conv-1',
+            role: 'USER',
+            content: '¿Qué es serverless?',
+            sequence: 1,
+            answerStatus: null,
+            citations: null,
+            limitations: null,
+            createdAt: '2026-12-28T11:00:00.000Z',
+          },
+          assistantMessage: {
+            id: 'msg-11',
+            conversationId: 'conv-1',
+            role: 'ASSISTANT',
+            content: 'Serverless delega la gestión de servidores al proveedor.',
+            sequence: 2,
+            answerStatus: 'answered',
+            citations: [
+              {
+                materialId: 'mat-1',
+                title: 'Apuntes Nube',
+                locator: 'página 4',
+                excerpt: 'Serverless delega la gestión de servidores.',
+              },
+            ],
+            limitations: [],
+            createdAt: '2026-12-28T11:00:01.000Z',
+          },
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await consultNotes('conv-1', {
+      question: '¿Qué es serverless?',
+      subjectId: 'INF-101',
+      maxCitations: 3,
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/conversations/conv-1/g1/syncnotes/consultations',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          question: '¿Qué es serverless?',
+          subjectId: 'INF-101',
+          maxCitations: 3,
+        }),
+      }),
+    );
+    expect(result.assistantMessage.answerStatus).toBe('answered');
+    expect(result.assistantMessage.citations).toHaveLength(1);
+    expect(result.assistantMessage.citations?.[0]?.title).toBe('Apuntes Nube');
+  });
+
+  it('should preserve G1 error codes and reject malformed consultNotes envelopes', async () => {
+    for (const [status, code] of [
+      [403, 'G1_UPSTREAM_ERROR'],
+      [503, 'G1_UPSTREAM_UNAVAILABLE'],
+      [504, 'G1_UPSTREAM_TIMEOUT'],
+      [502, 'G1_INVALID_OUTPUT'],
+    ] as const) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValueOnce(
+          new Response(JSON.stringify({ code, message: 'G1 error' }), {
+            status,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        ),
+      );
+
+      await expect(consultNotes('conv-1', { question: 'Prueba' })).rejects.toMatchObject({
+        kind: ChatApiErrorKind.SERVER,
+        status,
+        code,
+      });
+    }
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            userMessage: { id: 'msg-1' },
+            assistantMessage: { id: 'msg-2', content: '   ' },
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+
+    await expect(consultNotes('conv-1', { question: 'Prueba' })).rejects.toMatchObject({
+      kind: ChatApiErrorKind.SERVER,
+      code: 'G1_INVALID_OUTPUT',
+    });
+  });
+
 });

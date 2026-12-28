@@ -7,11 +7,15 @@ import { AgentRunStatus } from '../src/agent/agent.constants.js';
 import { AppModule } from '../src/app.module.js';
 import { SESSION_COOKIE_NAME } from '../src/auth/auth.constants.js';
 import { SessionUseCase } from '../src/auth/application/session.use-case.js';
+import { DelegatedAudience } from '../src/auth/domain/delegated-token.types.js';
 import { EnvKey } from '../src/common/constants/app.constants.js';
 import {
   ChatMessageRole,
   ConversationErrorCode,
 } from '../src/conversations/conversations.constants.js';
+import { DocumentsUseCase } from '../src/documents/application/documents.use-case.js';
+import { G1CatalogExecutorService } from '../src/g1-catalog/application/g1-catalog-executor.service.js';
+import { G1HttpMethod, G1OperationId } from '../src/g1-catalog/g1-catalog.constants.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import type { LlmProviderPort } from '../src/providers/application/llm-provider.port.js';
 import { LLM_PROVIDER, LlmProviderName } from '../src/providers/providers.constants.js';
@@ -19,13 +23,25 @@ import { LLM_PROVIDER, LlmProviderName } from '../src/providers/providers.consta
 const hasDatabaseUrl = Boolean(process.env[EnvKey.CHAT_DATABASE_URL]);
 const CONVERSATIONS_URL = '/conversations';
 
-async function bootChatApi(llmProvider?: LlmProviderPort): Promise<INestApplication> {
+async function bootChatApi(
+  llmProvider?: LlmProviderPort,
+  g1CatalogExecutor?: Pick<G1CatalogExecutorService, 'execute'>,
+  documentsUseCase?: Pick<DocumentsUseCase, 'getDocumentMetadata'>,
+): Promise<INestApplication> {
   const builder = Test.createTestingModule({
     imports: [AppModule],
   });
 
   if (llmProvider) {
     builder.overrideProvider(LLM_PROVIDER).useValue(llmProvider);
+  }
+
+  if (g1CatalogExecutor) {
+    builder.overrideProvider(G1CatalogExecutorService).useValue(g1CatalogExecutor);
+  }
+
+  if (documentsUseCase) {
+    builder.overrideProvider(DocumentsUseCase).useValue(documentsUseCase);
   }
 
   const moduleFixture: TestingModule = await builder.compile();
@@ -218,4 +234,112 @@ describe.skipIf(!hasDatabaseUrl)('Private conversations HTTP persistence across 
       await restartedInstance.close();
     }
   });
+
+  it('should persist SyncNotes citations and insufficient_evidence across restart without re-invoking G1', async () => {
+    const g1ExecuteMock = vi
+      .fn<G1CatalogExecutorService['execute']>()
+      .mockResolvedValueOnce({
+        operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+        service: DelegatedAudience.SYNCNOTES,
+        method: G1HttpMethod.POST,
+        resolvedPath: '/api/v1/syncnotes/consultas',
+        status: 200,
+        durationMs: 20,
+        data: {
+          answerStatus: NotesAnswerStatus.ANSWERED,
+          answer: 'Serverless escala automáticamente según demanda.',
+          citations: [
+            {
+              materialId: '33333333-3333-4333-8333-333333333331',
+              fragmentId: '44444444-4444-4444-8444-444444444441',
+              versionNumber: 1,
+              title: 'Apuntes Nube',
+              subjectId: 'INF-101',
+              periodId: '2026-1',
+              locator: 'página 5',
+              excerpt: 'Serverless escala automáticamente según demanda.',
+              documentId: 'doc-nube-01',
+            },
+          ],
+          limitations: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+        service: DelegatedAudience.SYNCNOTES,
+        method: G1HttpMethod.POST,
+        resolvedPath: '/api/v1/syncnotes/consultas',
+        status: 200,
+        durationMs: 12,
+        data: {
+          answerStatus: NotesAnswerStatus.INSUFFICIENT_EVIDENCE,
+          answer: 'No hay evidencia suficiente en tus apuntes.',
+          citations: [],
+          limitations: ['Sin coincidencias para el tema solicitado.'],
+        },
+      });
+
+    let conversationId: string;
+    const firstInstance = await bootChatApi(undefined, { execute: g1ExecuteMock });
+    try {
+      const created = await request(firstInstance.getHttpServer())
+        .post(CONVERSATIONS_URL)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${ownerSessionToken}`)
+        .send({ title: 'Persistencia de citas' });
+      expect(created.status).toBe(HttpStatus.CREATED);
+      conversationId = created.body.id as string;
+
+      const answeredResponse = await request(firstInstance.getHttpServer())
+        .post(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/consultations`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${ownerSessionToken}`)
+        .send({ question: '¿Cómo escala serverless?' });
+      expect(answeredResponse.status).toBe(HttpStatus.CREATED);
+      expect(answeredResponse.body.assistantMessage.citations).toHaveLength(1);
+
+      const insufficientResponse = await request(firstInstance.getHttpServer())
+        .post(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/consultations`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${ownerSessionToken}`)
+        .send({ question: '¿Qué dice sobre física nuclear?' });
+      expect(insufficientResponse.status).toBe(HttpStatus.CREATED);
+      expect(insufficientResponse.body.assistantMessage.answerStatus).toBe(
+        NotesAnswerStatus.INSUFFICIENT_EVIDENCE,
+      );
+    } finally {
+      await firstInstance.close();
+    }
+
+    expect(g1ExecuteMock).toHaveBeenCalledTimes(2);
+
+    const restartedInstance = await bootChatApi(undefined, { execute: g1ExecuteMock });
+    try {
+      const detail = await request(restartedInstance.getHttpServer())
+        .get(`${CONVERSATIONS_URL}/${conversationId}`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${ownerSessionToken}`);
+
+      expect(detail.status).toBe(HttpStatus.OK);
+      expect(detail.body.messages).toHaveLength(4);
+      expect(detail.body.messages[1]).toMatchObject({
+        role: ChatMessageRole.ASSISTANT,
+        answerStatus: NotesAnswerStatus.ANSWERED,
+        citations: [
+          expect.objectContaining({
+            materialId: '33333333-3333-4333-8333-333333333331',
+            title: 'Apuntes Nube',
+            locator: 'página 5',
+          }),
+        ],
+        limitations: [],
+      });
+      expect(detail.body.messages[3]).toMatchObject({
+        role: ChatMessageRole.ASSISTANT,
+        answerStatus: NotesAnswerStatus.INSUFFICIENT_EVIDENCE,
+        citations: [],
+        limitations: ['Sin coincidencias para el tema solicitado.'],
+      });
+      expect(g1ExecuteMock).toHaveBeenCalledTimes(2);
+    } finally {
+      await restartedInstance.close();
+    }
+  });
+
 });

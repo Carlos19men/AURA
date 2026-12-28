@@ -2,6 +2,8 @@ import { API_BASE_PATH, REQUEST_TIMEOUT_MS } from '../constants/config';
 import { LlmErrorCode } from './chat-api.types';
 import type {
   ApiErrorPayload,
+  ConsultNotesInput,
+  ConsultNotesResponse,
   ConversationDetail,
   ConversationSummary,
   SendMessageResponse,
@@ -51,7 +53,7 @@ function mapStatusToErrorKind(status: number): ChatApiErrorKind {
   if (status === 401) {
     return ChatApiErrorKind.UNAUTHORIZED;
   }
-  if (status === 400) {
+  if (status === 400 || status === 413 || status === 415 || status === 422) {
     return ChatApiErrorKind.VALIDATION;
   }
   if (status === 404) {
@@ -184,3 +186,44 @@ export async function sendConversationMessage(
 
   return result;
 }
+
+/** Consults private SyncNotes notes through chat-api and returns persisted user and cited assistant messages. */
+export async function consultNotes(
+  conversationId: string,
+  input: ConsultNotesInput,
+): Promise<ConsultNotesResponse> {
+  const payload: ConsultNotesInput = {
+    question: input.question,
+    ...(input.subjectId !== undefined ? { subjectId: input.subjectId } : {}),
+    ...(input.periodId !== undefined ? { periodId: input.periodId } : {}),
+    ...(input.materialId !== undefined ? { materialId: input.materialId } : {}),
+    ...(input.maxCitations !== undefined ? { maxCitations: input.maxCitations } : {}),
+  };
+
+  const result = await request<ConsultNotesResponse>(
+    `/conversations/${encodeURIComponent(conversationId)}/g1/syncnotes/consultations`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+  if (
+    !result ||
+    typeof result.userMessage?.id !== 'string' ||
+    typeof result.assistantMessage?.id !== 'string' ||
+    typeof result.assistantMessage.content !== 'string' ||
+    result.assistantMessage.content.trim().length === 0
+  ) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: G1ErrorCode.G1_INVALID_OUTPUT,
+      message: 'Received an empty or incomplete notes consultation response from chat-api.',
+    });
+  }
+
+  return result;
+}
+
+const VALID_IMPORT_STATUSES = new Set<string>(Object.values(NotesImportStatus));
+

@@ -21,6 +21,8 @@ export function ConversationView() {
     isReconciling,
     needsReconciliation,
     sendError,
+    consultError,
+    importError,
     retryLoad,
     sendMessage,
     reconcilePendingSend,
@@ -53,10 +55,10 @@ export function ConversationView() {
           <LoadingState message={APP_COPY.LOADING_MESSAGES} />
         ) : null}
 
-        {sessionExpired && loadStatus !== LoadStatus.LOADING ? (
+        {effectiveSessionExpired && loadStatus !== LoadStatus.LOADING ? (
           <SessionExpiredState
             message={
-              isSessionExpiredWithDraft
+              isSessionExpiredWithAnyDraft
                 ? CONVERSATION_COPY.SESSION_EXPIRED_SEND
                 : CONVERSATION_COPY.SESSION_EXPIRED
             }
@@ -64,7 +66,7 @@ export function ConversationView() {
           />
         ) : null}
 
-        {loadStatus === LoadStatus.ERROR && !sessionExpired ? (
+        {loadStatus === LoadStatus.ERROR && !effectiveSessionExpired ? (
           <ErrorState message={CONVERSATION_COPY.LOAD_ERROR} onRetry={retryLoad} />
         ) : null}
 

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { HttpStatus, INestApplication } from '@nestjs/common';
+import { HttpStatus, INestApplication, NotFoundException } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
@@ -16,6 +16,7 @@ import {
 import { AuthModule } from '../src/auth/auth.module.js';
 import type { GoogleIdentityProviderPort } from '../src/auth/application/google-identity-provider.port.js';
 import type { SessionRepositoryPort } from '../src/auth/application/session.repository.port.js';
+import { DelegatedAudience } from '../src/auth/domain/delegated-token.types.js';
 import type { CreateSessionInput, StoredSessionWithUser } from '../src/auth/domain/session.types.js';
 import { hashSessionToken } from '../src/auth/domain/session.validator.js';
 import {
@@ -25,14 +26,6 @@ import {
   SWAGGER_DOCS_ROUTE,
 } from '../src/common/swagger/swagger.setup.js';
 import type { ConversationsRepositoryPort } from '../src/conversations/application/conversations.repository.port.js';
-import {
-  ChatMessageRole,
-  ChatUserRole,
-  CONVERSATIONS_REPOSITORY,
-  ConversationErrorCode,
-  INITIAL_MESSAGE_SEQUENCE,
-} from '../src/conversations/conversations.constants.js';
-import { ConversationsModule } from '../src/conversations/conversations.module.js';
 import type {
   AddMessageInput,
   ChatUser,
@@ -42,6 +35,30 @@ import type {
   CreateConversationInput,
   GetOrCreateUserInput,
 } from '../src/conversations/domain/conversations.types.js';
+import {
+  ChatMessageRole,
+  ChatUserRole,
+  CONVERSATIONS_REPOSITORY,
+  ConversationErrorCode,
+  INITIAL_MESSAGE_SEQUENCE,
+  NotesAnswerStatus,
+  NotesImportStatus,
+} from '../src/conversations/conversations.constants.js';
+import { DocumentsUseCase } from '../src/documents/application/documents.use-case.js';
+import {
+  DOCUMENT_ERROR_MESSAGES,
+  DocumentErrorCode,
+} from '../src/documents/documents.constants.js';
+import type { PublicStoredDocument } from '../src/documents/domain/documents.types.js';
+import { G1CatalogExecutorService } from '../src/g1-catalog/application/g1-catalog-executor.service.js';
+import { G1CatalogError } from '../src/g1-catalog/domain/g1-operation.types.js';
+import {
+  G1CallerContext,
+  G1CatalogErrorCode,
+  G1HttpMethod,
+  G1OperationId,
+} from '../src/g1-catalog/g1-catalog.constants.js';
+import { ConversationsModule } from '../src/conversations/conversations.module.js';
 import { PrismaModule } from '../src/prisma/prisma.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import type { LlmProviderPort } from '../src/providers/application/llm-provider.port.js';
@@ -86,6 +103,8 @@ describe('Private conversations endpoints (e2e)', () => {
   let messagesByConversation: Map<string, ConversationMessage[]>;
   let runsById: Map<string, AgentRunRecord>;
   let generateResponseMock: ReturnType<typeof vi.fn<LlmProviderPort['generateResponse']>>;
+  let g1ExecuteMock: ReturnType<typeof vi.fn<G1CatalogExecutorService['execute']>>;
+  let getDocumentMetadataMock: ReturnType<typeof vi.fn<DocumentsUseCase['getDocumentMetadata']>>;
 
   beforeEach(async () => {
     sessions = new Map<string, StoredSessionWithUser>();
@@ -100,6 +119,48 @@ describe('Private conversations endpoints (e2e)', () => {
           text: `Eco AURA: ${lastMessage}`,
           model: 'gemini-3.5-flash-lite',
         };
+      });
+    g1ExecuteMock = vi.fn<G1CatalogExecutorService['execute']>().mockResolvedValue({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+      service: DelegatedAudience.SYNCNOTES,
+      method: G1HttpMethod.POST,
+      resolvedPath: '/api/v1/syncnotes/consultas',
+      status: 200,
+      durationMs: 25,
+      data: {
+        answerStatus: NotesAnswerStatus.ANSWERED,
+        answer: 'Según tus apuntes, serverless delega la gestión de servidores.',
+        citations: [
+          {
+            materialId: '33333333-3333-4333-8333-333333333331',
+            fragmentId: '44444444-4444-4444-8444-444444444441',
+            blockId: '44444444-4444-4444-8444-444444444441',
+            versionId: '55555555-5555-4555-8555-555555555551',
+            versionNumber: 1,
+            title: 'Apuntes Nube',
+            subjectId: 'INF-101',
+            periodId: '2026-1',
+            locator: 'página 3',
+            excerpt: 'Serverless delega la gestión de servidores al proveedor.',
+            documentId: 'doc-nube-01',
+            url: '/api/v1/syncnotes/materials/33333333-3333-4333-8333-333333333331/content?version=1',
+          },
+        ],
+        limitations: [],
+      },
+    });
+
+    getDocumentMetadataMock = vi
+      .fn<DocumentsUseCase['getDocumentMetadata']>()
+      .mockImplementation(async (documentId: string, ownerId: string) => {
+        const stored = documentsByKey.get(`${ownerId}:${documentId}`);
+        if (!stored || stored.expiresAt.getTime() <= Date.now()) {
+          throw new NotFoundException({
+            code: DocumentErrorCode.DOCUMENT_NOT_FOUND,
+            message: DOCUMENT_ERROR_MESSAGES[DocumentErrorCode.DOCUMENT_NOT_FOUND],
+          });
+        }
+        return stored;
       });
 
     const ownerSession = createStoredSession(OWNER_SESSION_TOKEN, {
@@ -179,6 +240,9 @@ describe('Private conversations endpoints (e2e)', () => {
           role: input.role,
           content: input.content,
           sequence: nextSequence,
+          answerStatus: input.answerStatus ?? null,
+          citations: input.citations ?? null,
+          limitations: input.limitations ?? null,
           createdAt: now,
         };
 
@@ -300,6 +364,10 @@ describe('Private conversations endpoints (e2e)', () => {
       .useValue(fakeLlmProvider)
       .overrideProvider(AGENT_RUNS_REPOSITORY)
       .useValue(fakeAgentRunsRepository)
+      .overrideProvider(G1CatalogExecutorService)
+      .useValue({ execute: g1ExecuteMock })
+      .overrideProvider(DocumentsUseCase)
+      .useValue({ getDocumentMetadata: getDocumentMetadataMock })
       .overrideProvider(PrismaService)
       .useValue({})
       .overrideProvider(ConfigService)
@@ -329,6 +397,22 @@ describe('Private conversations endpoints (e2e)', () => {
     const runsResponse = await request(app.getHttpServer()).get(
       `${CONVERSATIONS_URL}/${MISSING_CONVERSATION_ID}/runs`,
     );
+    const consultResponse = await request(app.getHttpServer())
+      .post(`${CONVERSATIONS_URL}/${MISSING_CONVERSATION_ID}/g1/syncnotes/consultations`)
+      .send({ question: '¿Qué dice mi apunte?' });
+    const createImportResponse = await request(app.getHttpServer())
+      .post(`${CONVERSATIONS_URL}/${MISSING_CONVERSATION_ID}/g1/syncnotes/imports`)
+      .send({
+        documentId: '550e8400-e29b-41d4-a716-446655440001',
+        subjectId: 'INF-101',
+        periodId: '2026-1',
+      });
+    const listImportsResponse = await request(app.getHttpServer()).get(
+      `${CONVERSATIONS_URL}/${MISSING_CONVERSATION_ID}/g1/syncnotes/imports`,
+    );
+    const statusImportResponse = await request(app.getHttpServer()).get(
+      `${CONVERSATIONS_URL}/${MISSING_CONVERSATION_ID}/g1/syncnotes/imports/8a1c3f40-51a4-4f6a-8c3e-6b4e93db1a22/status`,
+    );
 
     for (const response of [
       createResponse,
@@ -336,10 +420,15 @@ describe('Private conversations endpoints (e2e)', () => {
       detailResponse,
       messageResponse,
       runsResponse,
+      consultResponse,
+      createImportResponse,
+      listImportsResponse,
+      statusImportResponse,
     ]) {
       expect(response.status).toBe(HttpStatus.UNAUTHORIZED);
       expect(response.body.code).toBe(AuthErrorCode.SESSION_REQUIRED);
     }
+    expect(g1ExecuteMock).not.toHaveBeenCalled();
   });
 
   it('should allow owner to create, list, send ordered messages with Gemini replies, and reload without re-executing', async () => {
@@ -634,4 +723,239 @@ describe('Private conversations endpoints (e2e)', () => {
     expect(schemas).toHaveProperty('ConversationDetailDto');
     expect(schemas).toHaveProperty('ApiErrorResponseDto');
   });
+
+  it('should consult SyncNotes with citations via G1 catalog without calling Gemini and return persisted citations on GET', async () => {
+    const created = await request(app.getHttpServer())
+      .post(CONVERSATIONS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({ title: 'Apuntes Nube' });
+    const conversationId = created.body.id as string;
+
+    const consultResponse = await request(app.getHttpServer())
+      .post(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/consultations`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({
+        question: '  ¿Qué es serverless?  ',
+        subjectId: 'INF-101',
+        periodId: '2026-1',
+        maxCitations: 3,
+      });
+
+    expect(consultResponse.status).toBe(HttpStatus.CREATED);
+    expect(consultResponse.body.userMessage).toMatchObject({
+      conversationId,
+      role: ChatMessageRole.USER,
+      content: '¿Qué es serverless?',
+      sequence: 1,
+      answerStatus: null,
+      citations: null,
+      limitations: null,
+    });
+    expect(consultResponse.body.assistantMessage).toMatchObject({
+      conversationId,
+      role: ChatMessageRole.ASSISTANT,
+      content: 'Según tus apuntes, serverless delega la gestión de servidores.',
+      sequence: 2,
+      answerStatus: NotesAnswerStatus.ANSWERED,
+      citations: [
+        {
+          materialId: '33333333-3333-4333-8333-333333333331',
+          fragmentId: '44444444-4444-4444-8444-444444444441',
+          versionNumber: 1,
+          title: 'Apuntes Nube',
+          subjectId: 'INF-101',
+          periodId: '2026-1',
+          locator: 'página 3',
+          excerpt: 'Serverless delega la gestión de servidores al proveedor.',
+          documentId: 'doc-nube-01',
+        },
+      ],
+      limitations: [],
+    });
+
+    expect(g1ExecuteMock).toHaveBeenCalledTimes(1);
+    expect(g1ExecuteMock).toHaveBeenCalledWith({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+      callerContext: G1CallerContext.AGENT,
+      user: expect.objectContaining({
+        userId: OWNER_ID,
+        role: ChatUserRole.USER,
+      }),
+      input: {
+        body: {
+          question: '¿Qué es serverless?',
+          subjectId: 'INF-101',
+          periodId: '2026-1',
+          maxCitations: 3,
+        },
+      },
+    });
+    expect(generateResponseMock).not.toHaveBeenCalled();
+
+    const detailResponse = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+
+    expect(detailResponse.status).toBe(HttpStatus.OK);
+    expect(detailResponse.body.messages).toHaveLength(2);
+    expect(detailResponse.body.messages[1].answerStatus).toBe(NotesAnswerStatus.ANSWERED);
+    expect(detailResponse.body.messages[1].citations).toHaveLength(1);
+    expect(detailResponse.body.messages[1].citations[0].title).toBe('Apuntes Nube');
+  });
+
+  it('should persist insufficient_evidence as a normal 201 consultation response distinct from technical errors', async () => {
+    const created = await request(app.getHttpServer())
+      .post(CONVERSATIONS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({ title: 'Sin evidencia' });
+    const conversationId = created.body.id as string;
+
+    g1ExecuteMock.mockResolvedValueOnce({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+      service: DelegatedAudience.SYNCNOTES,
+      method: G1HttpMethod.POST,
+      resolvedPath: '/api/v1/syncnotes/consultas',
+      status: 200,
+      durationMs: 15,
+      data: {
+        answerStatus: NotesAnswerStatus.INSUFFICIENT_EVIDENCE,
+        answer: 'No se encontró evidencia suficiente en tus apuntes.',
+        citations: [],
+        limitations: ['Ningún apunte coincide con los términos buscados.'],
+      },
+    });
+
+    const consultResponse = await request(app.getHttpServer())
+      .post(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/consultations`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({ question: '¿Qué dice sobre termodinámica?' });
+
+    expect(consultResponse.status).toBe(HttpStatus.CREATED);
+    expect(consultResponse.body.assistantMessage).toMatchObject({
+      role: ChatMessageRole.ASSISTANT,
+      content: 'No se encontró evidencia suficiente en tus apuntes.',
+      answerStatus: NotesAnswerStatus.INSUFFICIENT_EVIDENCE,
+      citations: [],
+      limitations: ['Ningún apunte coincide con los términos buscados.'],
+    });
+  });
+
+  it('should return 404 without invoking G1 when consulting notes on a foreign conversation', async () => {
+    const created = await request(app.getHttpServer())
+      .post(CONVERSATIONS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({ title: 'Conversacion privada' });
+    const conversationId = created.body.id as string;
+
+    const foreignConsult = await request(app.getHttpServer())
+      .post(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/consultations`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OTHER_SESSION_TOKEN}`)
+      .send({ question: 'Pregunta ajena' });
+
+    expect(foreignConsult.status).toBe(HttpStatus.NOT_FOUND);
+    expect(foreignConsult.body.code).toBe(ConversationErrorCode.CONVERSATION_NOT_FOUND);
+    expect(g1ExecuteMock).not.toHaveBeenCalled();
+  });
+
+  it('should reject invalid consultation payloads and non-whitelisted fields with 400 without calling G1', async () => {
+    const created = await request(app.getHttpServer())
+      .post(CONVERSATIONS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    const conversationId = created.body.id as string;
+
+    const invalidPayloads = [
+      { question: '   ' },
+      { question: 'a'.repeat(2001) },
+      { question: 'Válida', subjectId: 'https://evil.example/subj' },
+      { question: 'Válida', periodId: '../etc/passwd' },
+      { question: 'Válida', materialId: '' },
+      { question: 'Válida', maxCitations: 0 },
+      { question: 'Válida', maxCitations: 11 },
+      { question: 'Válida', maxCitations: 2.5 },
+      { question: 'Válida', ownerId: OTHER_USER_ID },
+      { question: 'Válida', url: 'https://evil.example' },
+    ];
+
+    for (const payload of invalidPayloads) {
+      const response = await request(app.getHttpServer())
+        .post(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/consultations`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+        .send(payload);
+
+      expect(response.status).toBe(HttpStatus.BAD_REQUEST);
+      expect(response.body.code).toBe(ConversationErrorCode.CONVERSATION_VALIDATION_ERROR);
+    }
+
+    const invalidUuid = await request(app.getHttpServer())
+      .post(`${CONVERSATIONS_URL}/not-a-uuid/g1/syncnotes/consultations`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({ question: 'Válida' });
+
+    expect(invalidUuid.status).toBe(HttpStatus.BAD_REQUEST);
+    expect(invalidUuid.body.code).toBe(ConversationErrorCode.CONVERSATION_INVALID_ID);
+    expect(g1ExecuteMock).not.toHaveBeenCalled();
+  });
+
+  it('should map G1CatalogError failures (403, 503, 504, 502) and persist no messages on error', async () => {
+    const created = await request(app.getHttpServer())
+      .post(CONVERSATIONS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    const conversationId = created.body.id as string;
+
+    const errorCases = [
+      {
+        error: new G1CatalogError(G1CatalogErrorCode.G1_UPSTREAM_ERROR, {
+          httpStatus: HttpStatus.FORBIDDEN,
+          details: { upstreamCode: 'ACCESS_DENIED' },
+        }),
+        expectedStatus: HttpStatus.FORBIDDEN,
+        expectedCode: G1CatalogErrorCode.G1_UPSTREAM_ERROR,
+      },
+      {
+        error: new G1CatalogError(G1CatalogErrorCode.G1_UPSTREAM_UNAVAILABLE, {
+          httpStatus: HttpStatus.SERVICE_UNAVAILABLE,
+          details: { service: DelegatedAudience.SYNCNOTES },
+        }),
+        expectedStatus: HttpStatus.SERVICE_UNAVAILABLE,
+        expectedCode: G1CatalogErrorCode.G1_UPSTREAM_UNAVAILABLE,
+      },
+      {
+        error: new G1CatalogError(G1CatalogErrorCode.G1_UPSTREAM_TIMEOUT, {
+          httpStatus: HttpStatus.GATEWAY_TIMEOUT,
+          details: { service: DelegatedAudience.SYNCNOTES },
+        }),
+        expectedStatus: HttpStatus.GATEWAY_TIMEOUT,
+        expectedCode: G1CatalogErrorCode.G1_UPSTREAM_TIMEOUT,
+      },
+      {
+        error: new G1CatalogError(G1CatalogErrorCode.G1_INVALID_OUTPUT, {
+          httpStatus: HttpStatus.BAD_GATEWAY,
+          details: { errors: ['output.citations must be an array.'] },
+        }),
+        expectedStatus: HttpStatus.BAD_GATEWAY,
+        expectedCode: G1CatalogErrorCode.G1_INVALID_OUTPUT,
+      },
+    ];
+
+    for (const testCase of errorCases) {
+      g1ExecuteMock.mockRejectedValueOnce(testCase.error);
+
+      const response = await request(app.getHttpServer())
+        .post(`${CONVERSATIONS_URL}/${conversationId}/g1/syncnotes/consultations`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+        .send({ question: 'Pregunta que falla en G1' });
+
+      expect(response.status).toBe(testCase.expectedStatus);
+      expect(response.body.code).toBe(testCase.expectedCode);
+      expect(response.body.details).toBeDefined();
+    }
+
+    const detailAfterErrors = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+
+    expect(detailAfterErrors.status).toBe(HttpStatus.OK);
+    expect(detailAfterErrors.body.messages).toEqual([]);
+  });
+
 });

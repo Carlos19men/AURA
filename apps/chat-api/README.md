@@ -164,6 +164,42 @@ en los contratos OpenAPI de Grupo 1, sin MCP ni URLs externas arbitrarias:
   `G1_SYNCNOTES_BASE_URL`.
 - **Especificación completa**: ver [docs/CATALOGO_OPERACIONES_G1.md](../../docs/CATALOGO_OPERACIONES_G1.md).
 
+## Consulta de apuntes privados con citas (CHAT-12)
+
+`chat-api` expone un endpoint autenticado dentro de conversaciones privadas para consultar apuntes
+autorizados en SyncNotes a través del catálogo cerrado de Grupo 1 (`syncnotes_consultar_apuntes`),
+sin invocar a Gemini ni fabricar una segunda respuesta:
+
+- **Endpoint**: `POST /conversations/:conversationId/g1/syncnotes/consultations` (`201 Created`).
+  - **Body (`ConsultNotesDto`)**:
+    - `question` (`string`, obligatorio, `trim`, `1..2000` caracteres).
+    - `subjectId`, `periodId`, `materialId` (`string`, opcionales, validados como identificadores
+      opacos seguros sin URLs ni traversal).
+    - `maxCitations` (`integer`, opcional, `1..10`).
+    - Rechaza cualquier propiedad no declarada (`forbidNonWhitelisted`), incluyendo `ownerId` o
+      `url`.
+  - **Autorización y flujo**:
+    - Deriva la identidad únicamente de `@CurrentUser()`.
+    - Verifica que la conversación pertenezca al usuario **antes** de invocar a Grupo 1 (`404`
+      `CONVERSATION_NOT_FOUND` si es ajena o inexistente, sin llamar a G1).
+    - Invoca siempre `G1CatalogExecutorService.execute` con `operationId: syncnotes_consultar_apuntes`
+      y `callerContext: agent`.
+    - Mapea `G1CatalogError` a `HttpException` preservando `httpStatus`, `code` y `details` (`403`,
+      `502`, `503`, `504`, etc.) y **no persiste mensajes** si la consulta a G1 falla.
+  - **Respuesta (`201 Created`)**: `{ userMessage, assistantMessage }`.
+    - El estado `insufficient_evidence` se persiste y retorna como `201` normal con `content`,
+      `answerStatus: "insufficient_evidence"`, `citations: []` y `limitations` (no es error técnico).
+- **Estructura saneada de citas y persistencia en `Message`**:
+  - La tabla `messages` añade las columnas opcionales `answer_status` (`TEXT`), `citations`
+    (`JSONB`) y `limitations` (`JSONB`), todas `NULL` en mensajes regulares.
+  - Cada elemento saneado de `citations` conserva únicamente los campos permitidos si existen:
+    `materialId`, `fragmentId`, `blockId`, `versionId`, `versionNumber`, `title`, `subjectId`,
+    `periodId`, `locator`, `excerpt`, `documentId` y `url` (solo rutas relativas seguras o
+    `http`/`https` sin credenciales). Nunca se persisten tokens ni HTML generado.
+  - `GET /conversations/:conversationId`, `POST /conversations/:conversationId/messages` y
+    `POST /conversations/:conversationId/g1/syncnotes/consultations` devuelven `answerStatus`,
+    `citations` y `limitations` (nullable) en cada `ConversationMessageDto`.
+
 ## Integración con Gemini mediante adaptador (CHAT-08)
 
 - **Interfaz sustituible**: `LlmProviderPort` (`LLM_PROVIDER`) desacopla el agente del proveedor
@@ -245,8 +281,9 @@ Todas las tablas pertenecen exclusivamente a `chat-api` (`aura_chat`):
   llave), `display_name`, `role` (`USER` | `ADMIN`) y marcas de tiempo.
 - **`sessions`**: sesiones por usuario con `token_hash` único, `expires_at` y `revoked_at`.
 - **`conversations`**: conversaciones por propietario (`owner_id`) con `title` opcional.
-- **`messages`**: mensajes ordenados por `sequence` único dentro de cada conversación y `role`
-  (`USER` | `ASSISTANT` | `SYSTEM` | `TOOL`).
+- **`messages`**: mensajes ordenados por `sequence` único dentro de cada conversación, `role`
+  (`USER` | `ASSISTANT` | `SYSTEM` | `TOOL`) y campos opcionales de consulta de apuntes
+  (`answer_status`, `citations`, `limitations`, `NULL` en mensajes regulares).
 - **`agent_runs`**: ejecuciones del agente asociadas a una conversación con estado (`QUEUED`,
   `RUNNING`, `SUCCEEDED`, `FAILED`, `CANCELLED`), marcas de inicio/fin y `error_code`.
 - **`confirmations`**: confirmaciones de operaciones sensibles con `parameters_hash`,

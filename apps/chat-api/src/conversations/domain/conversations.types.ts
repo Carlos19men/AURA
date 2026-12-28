@@ -33,6 +33,22 @@ export interface CreateConversationInput {
   title?: string | null;
 }
 
+/** Sanitized verifiable citation persisted alongside an assistant notes consultation reply. */
+export interface MessageCitation {
+  materialId: string;
+  fragmentId?: string;
+  blockId?: string;
+  versionId?: string;
+  versionNumber?: number;
+  title: string;
+  subjectId?: string;
+  periodId?: string;
+  locator?: string;
+  excerpt?: string;
+  documentId?: string | null;
+  url?: string;
+}
+
 /** Single ordered message within a conversation. */
 export interface ConversationMessage {
   id: string;
@@ -40,6 +56,9 @@ export interface ConversationMessage {
   role: ChatMessageRole;
   content: string;
   sequence: number;
+  answerStatus?: string | null;
+  citations?: MessageCitation[] | null;
+  limitations?: string[] | null;
   createdAt: Date;
 }
 
@@ -49,6 +68,9 @@ export interface AddMessageInput {
   ownerId: string;
   role: ChatMessageRole;
   content: string;
+  answerStatus?: string | null;
+  citations?: MessageCitation[] | null;
+  limitations?: string[] | null;
 }
 
 /** Conversation along with its messages ordered by sequence ascending. */

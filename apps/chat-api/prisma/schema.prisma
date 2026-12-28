@@ -92,6 +92,9 @@ model Message {
   role           MessageRole
   content        String
   sequence       Int
+  answerStatus   String?      @map("answer_status")
+  citations      Json?
+  limitations    Json?
   createdAt      DateTime     @default(now()) @map("created_at")
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 

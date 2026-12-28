@@ -1,6 +1,7 @@
 import { AgentRunStatus, ChatMessageRole, LlmErrorCode } from '../api/chat-api.types';
 import type {
   AgentRun,
+  ConsultNotesResponse,
   ConversationDetail,
   ConversationMessage,
   ConversationSummary,
@@ -39,7 +40,7 @@ export interface FakeChatApiOptions {
   initialConversations?: ConversationDetail[];
 }
 
-/** In-memory fetch double implementing the four chat-api endpoints used by chat-web. */
+/** In-memory fetch double implementing the chat-api endpoints used by chat-web. */
 export interface FakeChatApi {
   fetch: typeof globalThis.fetch;
   conversations: ConversationDetail[];
@@ -140,7 +141,11 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const method = (init?.method ?? 'GET').toUpperCase();
       const parsedBody: unknown =
-        typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+        typeof init?.body === 'string'
+          ? JSON.parse(init.body)
+          : init?.body instanceof FormData
+            ? init.body
+            : undefined;
 
       calls.push({ url, method, credentials: init?.credentials, body: parsedBody });
 

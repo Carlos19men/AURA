@@ -1,6 +1,17 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { HttpException, HttpStatus, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { AgentExecutionService } from '../../agent/application/agent-execution.service.js';
 import type { AgentRunRecord } from '../../agent/domain/agent.types.js';
+import type { AuthenticatedUser } from '../../auth/domain/session.types.js';
+import { DocumentsUseCase } from '../../documents/application/documents.use-case.js';
+import { G1CatalogExecutorService } from '../../g1-catalog/application/g1-catalog-executor.service.js';
+import { G1CatalogError } from '../../g1-catalog/domain/g1-operation.types.js';
+import {
+  G1_CATALOG_ERROR_MESSAGES,
+  G1CallerContext,
+  G1CatalogErrorCode,
+  G1OperationId,
+} from '../../g1-catalog/g1-catalog.constants.js';
 import {
   ChatMessageRole,
   CONVERSATION_ERROR_MESSAGES,
@@ -13,6 +24,16 @@ import type {
   ConversationSummary,
   ConversationWithMessages,
 } from '../domain/conversations.types.js';
+import {
+  normalizeConversationMessage,
+  sanitizeNotesConsultationOutput,
+} from '../domain/notes-consultation.sanitizer.js';
+import {
+  extractImportAcceptedOutput,
+  extractOperationStatusOutput,
+  resolveSyncnotesImportPurpose,
+  toPublicImportReference,
+} from '../domain/notes-import.mapper.js';
 import type { ConversationsRepositoryPort } from './conversations.repository.port.js';
 
 /** Input accepted by the use case when creating a conversation for an authenticated owner. */
@@ -35,11 +56,56 @@ export interface SendUserMessageResult {
   agentRun: AgentRunRecord;
 }
 
+/** Input accepted by the use case when consulting private SyncNotes notes inside a conversation. */
+export interface ConsultNotesUseCaseInput {
+  conversationId: string;
+  user: AuthenticatedUser;
+  question: string;
+  subjectId?: string;
+  periodId?: string;
+  materialId?: string;
+  maxCitations?: number;
+}
+
+/** Result of consulting private SyncNotes notes and persisting the question and cited answer. */
+export interface ConsultNotesResult {
+  userMessage: ConversationMessage;
+  assistantMessage: ConversationMessage;
+}
+
+/** Input accepted by the use case when registering a private SyncNotes material import. */
+export interface CreateNotesImportUseCaseInput {
+  conversationId: string;
+  user: AuthenticatedUser;
+  documentId: string;
+  subjectId: string;
+  periodId: string;
+  purpose?: string;
+}
+
+/** Input accepted by the use case when polling the status of a persisted SyncNotes import. */
+export interface RefreshNotesImportStatusUseCaseInput {
+  conversationId: string;
+  importId: string;
+  user: AuthenticatedUser;
+}
+
 function buildConversationError(code: ConversationErrorCode): ConversationErrorBody {
   return {
     code,
     message: CONVERSATION_ERROR_MESSAGES[code],
   };
+}
+
+function mapG1CatalogErrorToHttpException(error: G1CatalogError): HttpException {
+  return new HttpException(
+    {
+      code: error.code,
+      message: error.message,
+      ...(error.details ? { details: error.details } : {}),
+    },
+    error.httpStatus,
+  );
 }
 
 function normalizeTitle(title?: string | null): string | null {
@@ -58,6 +124,8 @@ export class ConversationsUseCase {
     @Inject(CONVERSATIONS_REPOSITORY)
     private readonly conversationsRepository: ConversationsRepositoryPort,
     private readonly agentExecutionService: AgentExecutionService,
+    private readonly g1CatalogExecutor: G1CatalogExecutorService,
+    private readonly documentsUseCase: DocumentsUseCase,
   ) {}
 
   /** Creates a new private conversation owned by the authenticated user. */
@@ -89,7 +157,10 @@ export class ConversationsUseCase {
       );
     }
 
-    return conversation;
+    return {
+      ...conversation,
+      messages: conversation.messages.map(normalizeConversationMessage),
+    };
   }
 
   /** Lists persisted agent execution runs for an owned conversation without re-executing the LLM. */
@@ -156,8 +227,8 @@ export class ConversationsUseCase {
     });
 
     return {
-      userMessage,
-      assistantMessage: execution.assistantMessage,
+      userMessage: normalizeConversationMessage(userMessage),
+      assistantMessage: normalizeConversationMessage(execution.assistantMessage),
       agentRun: execution.run,
     };
   }

@@ -91,6 +91,30 @@ La vista `/conversation` consume los endpoints reales de `chat-api` (CHAT-05 y C
   claves reales de Gemini y Google OAuth se configuran únicamente de forma local en
   `apps/chat-api/.env` y nunca se versionan en Git.
 
+## Consulta de apuntes privados con citas (CHAT-12)
+
+- **Formulario separado del chat Gemini**: la vista `/conversation` incluye una sección accesible
+  independiente con la etiqueta **Pregunta a tus apuntes** y el botón **Consultar apuntes**. Envía
+  únicamente `POST /api/conversations/:conversationId/g1/syncnotes/consultations` con
+  `credentials: 'same-origin'` (creando la conversación si aún no existe), sin invocar a Gemini ni
+  llamar directamente a Grupo 1 desde el navegador y sin exponer tokens.
+- **Visualización segura de citas, limitaciones y evidencia insuficiente**:
+  - `MessageList` muestra las citas persistidas (`citations`: título, ubicación/localizador,
+    metadatos disponibles como materia, período, versión y documento, y extracto literal) y las
+    limitaciones (`limitations`) como texto plano seguro, sin renderizar HTML crudo ni enlaces
+    inseguros.
+  - Cuando `answerStatus` es `insufficient_evidence`, se muestra un indicador visual diferenciado
+    (*Sin evidencia suficiente en tus apuntes*) y las limitaciones correspondientes, sin tratarlo
+    como un error técnico.
+  - Al recargar la página, las citas y limitaciones persisten intactas desde `GET /conversations/:id`.
+- **Bloqueo de duplicados, errores y privacidad `401`**:
+  - Comparte el bloqueo en curso (`isConsulting`) para evitar doble envío.
+  - Ante errores de Grupo 1 (`403`, `502`, `503`, `504`) o de validación (`400`), muestra un error
+    explícito en español y conserva la pregunta redactada para reintentar.
+  - Ante `401`, aplica el mismo aislamiento de privacidad: oculta el historial previo, bloquea
+    nuevos envíos, conserva la pregunta en modo solo lectura para copiarla y la descarta al
+    revalidar la sesión.
+
 ## Pruebas y verificación
 
 Desde `apps/chat-web`:

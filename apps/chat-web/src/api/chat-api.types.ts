@@ -8,6 +8,33 @@ export const ChatMessageRole = {
 
 export type ChatMessageRole = (typeof ChatMessageRole)[keyof typeof ChatMessageRole];
 
+/** Answer status values emitted by SyncNotes consultations. */
+export const NotesAnswerStatus = {
+  ANSWERED: 'answered',
+  INSUFFICIENT_EVIDENCE: 'insufficient_evidence',
+} as const;
+
+export type NotesAnswerStatus = (typeof NotesAnswerStatus)[keyof typeof NotesAnswerStatus];
+
+/** Maximum trimmed character length allowed for a SyncNotes consultation question. */
+export const CONSULT_QUESTION_MAX_LENGTH = 2_000;
+
+/** Sanitized citation attached to an assistant message returned by SyncNotes. */
+export interface MessageCitation {
+  materialId: string;
+  fragmentId?: string;
+  blockId?: string;
+  versionId?: string;
+  versionNumber?: number;
+  title: string;
+  subjectId?: string;
+  periodId?: string;
+  locator?: string;
+  excerpt?: string;
+  documentId?: string | null;
+  url?: string;
+}
+
 /** Summary representation of a private conversation. */
 export interface ConversationSummary {
   id: string;
@@ -24,6 +51,9 @@ export interface ConversationMessage {
   role: ChatMessageRole;
   content: string;
   sequence: number;
+  answerStatus?: string | null;
+  citations?: MessageCitation[] | null;
+  limitations?: string[] | null;
   createdAt: string;
 }
 
@@ -59,6 +89,21 @@ export interface SendMessageResponse {
   userMessage: ConversationMessage;
   assistantMessage: ConversationMessage;
   agentRun: AgentRun;
+}
+
+/** Request payload accepted by POST /conversations/:conversationId/g1/syncnotes/consultations. */
+export interface ConsultNotesInput {
+  question: string;
+  subjectId?: string;
+  periodId?: string;
+  materialId?: string;
+  maxCitations?: number;
+}
+
+/** Envelope returned by POST /conversations/:conversationId/g1/syncnotes/consultations. */
+export interface ConsultNotesResponse {
+  userMessage: ConversationMessage;
+  assistantMessage: ConversationMessage;
 }
 
 /** Machine-readable LLM and agent error codes returned by chat-api. */

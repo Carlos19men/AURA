@@ -163,4 +163,83 @@ describe('PrismaConversationsRepository persistence', () => {
 
     expect(sequences).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   });
+
+  it('should persist answerStatus, citations, and limitations while keeping regular messages null', async () => {
+    const user = await repository.getOrCreateUserByGoogleSub({
+      googleSub: `google-sub-${randomUUID()}`,
+      email: 'citations-db@example.com',
+    });
+    createdUserIds.push(user.id);
+
+    const conversation = await repository.createConversation({
+      ownerId: user.id,
+      title: 'Citations persistence test',
+    });
+
+    await repository.addMessage({
+      conversationId: conversation.id,
+      ownerId: user.id,
+      role: ChatMessageRole.USER,
+      content: '¿Qué es serverless?',
+    });
+    await repository.addMessage({
+      conversationId: conversation.id,
+      ownerId: user.id,
+      role: ChatMessageRole.ASSISTANT,
+      content: 'Serverless delega la gestión de servidores al proveedor.',
+      answerStatus: NotesAnswerStatus.ANSWERED,
+      citations: [
+        {
+          materialId: '33333333-3333-4333-8333-333333333331',
+          fragmentId: '44444444-4444-4444-8444-444444444441',
+          versionNumber: 1,
+          title: 'Apuntes Nube',
+          subjectId: 'INF-101',
+          periodId: '2026-1',
+          locator: 'página 2',
+          excerpt: 'Serverless delega la gestión de servidores al proveedor.',
+          documentId: 'doc-1',
+        },
+      ],
+      limitations: ['Respuesta basada en apuntes de INF-101.'],
+    });
+
+    const freshPrisma = new PrismaService();
+    await freshPrisma.$connect();
+    const freshRepository = new PrismaConversationsRepository(freshPrisma);
+
+    try {
+      const persisted = await freshRepository.getConversationWithMessages(conversation.id, user.id);
+
+      expect(persisted).not.toBeNull();
+      expect(persisted?.messages).toHaveLength(2);
+      expect(persisted?.messages[0]).toMatchObject({
+        role: ChatMessageRole.USER,
+        answerStatus: null,
+        citations: null,
+        limitations: null,
+      });
+      expect(persisted?.messages[1]).toMatchObject({
+        role: ChatMessageRole.ASSISTANT,
+        answerStatus: NotesAnswerStatus.ANSWERED,
+        citations: [
+          {
+            materialId: '33333333-3333-4333-8333-333333333331',
+            fragmentId: '44444444-4444-4444-8444-444444444441',
+            versionNumber: 1,
+            title: 'Apuntes Nube',
+            subjectId: 'INF-101',
+            periodId: '2026-1',
+            locator: 'página 2',
+            excerpt: 'Serverless delega la gestión de servidores al proveedor.',
+            documentId: 'doc-1',
+          },
+        ],
+        limitations: ['Respuesta basada en apuntes de INF-101.'],
+      });
+    } finally {
+      await freshPrisma.$disconnect();
+    }
+  });
+
 });

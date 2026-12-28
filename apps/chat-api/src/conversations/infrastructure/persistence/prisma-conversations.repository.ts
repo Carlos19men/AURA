@@ -11,6 +11,19 @@ import {
   CreateConversationInput,
   GetOrCreateUserInput,
 } from '../../domain/conversations.types.js';
+function mapPrismaMessage(row: PrismaMessage): ConversationMessage {
+  return {
+    id: row.id,
+    conversationId: row.conversationId,
+    role: row.role,
+    content: row.content,
+    sequence: row.sequence,
+    answerStatus: row.answerStatus ?? null,
+    citations: normalizeStoredCitations(row.citations),
+    limitations: normalizeStoredLimitations(row.limitations),
+    createdAt: row.createdAt,
+  };
+}
 
 /** Prisma implementation of the conversations repository port. */
 @Injectable()
@@ -69,14 +82,28 @@ export class PrismaConversationsRepository implements ConversationsRepositoryPor
       });
 
       const nextSequence = (lastMessage._max.sequence ?? 0) + INITIAL_MESSAGE_SEQUENCE;
-      return transaction.message.create({
+      const citationsData: Prisma.InputJsonValue | Prisma.NullableJsonNullValueInput =
+        input.citations !== undefined && input.citations !== null
+          ? (input.citations as unknown as Prisma.InputJsonValue)
+          : Prisma.DbNull;
+      const limitationsData: Prisma.InputJsonValue | Prisma.NullableJsonNullValueInput =
+        input.limitations !== undefined && input.limitations !== null
+          ? (input.limitations as unknown as Prisma.InputJsonValue)
+          : Prisma.DbNull;
+
+      const created = await transaction.message.create({
         data: {
           conversationId: input.conversationId,
           role: input.role,
           content: input.content,
           sequence: nextSequence,
+          answerStatus: input.answerStatus ?? null,
+          citations: citationsData,
+          limitations: limitationsData,
         },
       });
+
+      return mapPrismaMessage(created);
     });
   }
 
@@ -84,7 +111,7 @@ export class PrismaConversationsRepository implements ConversationsRepositoryPor
     conversationId: string,
     ownerId: string,
   ): Promise<ConversationWithMessages | null> {
-    return this.prisma.conversation.findFirst({
+    const conversation = await this.prisma.conversation.findFirst({
       where: {
         id: conversationId,
         ownerId,

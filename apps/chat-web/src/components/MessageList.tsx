@@ -1,5 +1,5 @@
-import { ChatMessageRole } from '../api/chat-api.types';
-import type { ConversationMessage } from '../api/chat-api.types';
+import { ChatMessageRole, NotesAnswerStatus } from '../api/chat-api.types';
+import type { ConversationMessage, MessageCitation } from '../api/chat-api.types';
 import { CONVERSATION_COPY } from '../constants/copy';
 
 const MESSAGE_ITEM_CLASS: Record<ChatMessageRole, string> = {
@@ -16,12 +16,38 @@ const MESSAGE_AUTHOR_LABEL: Record<ChatMessageRole, string> = {
   [ChatMessageRole.TOOL]: CONVERSATION_COPY.AUTHOR_SYSTEM,
 };
 
+function formatCitationMetadata(citation: MessageCitation): string[] {
+  const metadata: string[] = [];
+
+  if (citation.locator) {
+    metadata.push(`${CONVERSATION_COPY.CITATION_LOCATOR_LABEL}: ${citation.locator}`);
+  }
+  if (citation.subjectId) {
+    metadata.push(`${CONVERSATION_COPY.CITATION_SUBJECT_LABEL}: ${citation.subjectId}`);
+  }
+  if (citation.periodId) {
+    metadata.push(`${CONVERSATION_COPY.CITATION_PERIOD_LABEL}: ${citation.periodId}`);
+  }
+  if (typeof citation.versionNumber === 'number') {
+    metadata.push(`${CONVERSATION_COPY.CITATION_VERSION_LABEL}: v${citation.versionNumber}`);
+  }
+  if (citation.documentId) {
+    metadata.push(`${CONVERSATION_COPY.CITATION_DOCUMENT_LABEL}: ${citation.documentId}`);
+  }
+
+  return metadata;
+}
+
+function getCitationKey(citation: MessageCitation, index: number): string {
+  return `${citation.materialId}-${citation.fragmentId ?? citation.blockId ?? index}`;
+}
+
 /** Props for the {@link MessageList} component. */
 export interface MessageListProps {
   messages: ConversationMessage[];
 }
 
-/** Renders persisted conversation messages styled by role, or an empty notice. */
+/** Renders persisted conversation messages styled by role, including citations and limitations safely as plain text. */
 export function MessageList({ messages }: MessageListProps) {
   if (messages.length === 0) {
     return <p className="helper-text">{CONVERSATION_COPY.EMPTY}</p>;
@@ -29,12 +55,76 @@ export function MessageList({ messages }: MessageListProps) {
 
   return (
     <ul className="message-list" aria-label={CONVERSATION_COPY.MESSAGE_LIST_LABEL}>
-      {messages.map((message) => (
-        <li key={message.id} className={MESSAGE_ITEM_CLASS[message.role]}>
-          <span className="message-author">{MESSAGE_AUTHOR_LABEL[message.role]}</span>
-          <p className="message-content">{message.content}</p>
-        </li>
-      ))}
+      {messages.map((message) => {
+        const citations = Array.isArray(message.citations) ? message.citations : [];
+        const limitations = Array.isArray(message.limitations)
+          ? message.limitations.filter(
+              (item): item is string => typeof item === 'string' && item.trim().length > 0,
+            )
+          : [];
+        const isInsufficient = message.answerStatus === NotesAnswerStatus.INSUFFICIENT_EVIDENCE;
+        const isAnsweredNotes = message.answerStatus === NotesAnswerStatus.ANSWERED;
+
+        return (
+          <li key={message.id} className={MESSAGE_ITEM_CLASS[message.role]}>
+            <div className="message-header">
+              <span className="message-author">{MESSAGE_AUTHOR_LABEL[message.role]}</span>
+              {isInsufficient ? (
+                <span className="message-status-badge message-status-insufficient">
+                  {CONVERSATION_COPY.ANSWER_STATUS_INSUFFICIENT}
+                </span>
+              ) : null}
+              {isAnsweredNotes ? (
+                <span className="message-status-badge message-status-answered">
+                  {CONVERSATION_COPY.ANSWER_STATUS_ANSWERED}
+                </span>
+              ) : null}
+            </div>
+
+            <p className="message-content">{message.content}</p>
+
+            {citations.length > 0 ? (
+              <section
+                className="message-citations"
+                aria-label={CONVERSATION_COPY.CITATIONS_HEADING}
+              >
+                <h3 className="message-section-heading">{CONVERSATION_COPY.CITATIONS_HEADING}</h3>
+                <div className="citations-grid">
+                  {citations.map((citation, index) => {
+                    const metadata = formatCitationMetadata(citation);
+
+                    return (
+                      <article key={getCitationKey(citation, index)} className="citation-card">
+                        <p className="citation-title">{citation.title || citation.materialId}</p>
+                        {metadata.length > 0 ? (
+                          <p className="citation-meta">{metadata.join(' · ')}</p>
+                        ) : null}
+                        {citation.excerpt ? (
+                          <blockquote className="citation-excerpt">{citation.excerpt}</blockquote>
+                        ) : null}
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            ) : null}
+
+            {limitations.length > 0 ? (
+              <section
+                className="message-limitations"
+                aria-label={CONVERSATION_COPY.LIMITATIONS_HEADING}
+              >
+                <h3 className="message-section-heading">{CONVERSATION_COPY.LIMITATIONS_HEADING}</h3>
+                {limitations.map((limitation, index) => (
+                  <p key={`${message.id}-lim-${index}`} className="message-limitation-item">
+                    {limitation}
+                  </p>
+                ))}
+              </section>
+            ) : null}
+          </li>
+        );
+      })}
     </ul>
   );
 }

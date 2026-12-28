@@ -19,6 +19,31 @@ export const CONVERSATION_MESSAGES_ROUTE = `:${CONVERSATION_ID_PARAM}/messages`;
 /** Route segment for listing persisted agent runs of a conversation. */
 export const CONVERSATION_RUNS_ROUTE = `:${CONVERSATION_ID_PARAM}/runs`;
 
+/** Route segment for consulting private SyncNotes notes within a conversation. */
+export const CONVERSATION_SYNCNOTES_CONSULTATIONS_ROUTE = `:${CONVERSATION_ID_PARAM}/g1/syncnotes/consultations`;
+
+/** Route segment for creating and listing private SyncNotes import references within a conversation. */
+export const CONVERSATION_SYNCNOTES_IMPORTS_ROUTE = `:${CONVERSATION_ID_PARAM}/g1/syncnotes/imports`;
+
+/** Route segment for refreshing the status of a persisted SyncNotes import reference. */
+export const CONVERSATION_SYNCNOTES_IMPORT_STATUS_ROUTE = `:${CONVERSATION_ID_PARAM}/g1/syncnotes/imports/:${IMPORT_ID_PARAM}/status`;
+
+/** Service identifier recorded on SyncNotes import references. */
+export const IMPORT_SERVICE_SYNCNOTES = 'g1.syncnotes';
+
+/** Fallback SyncNotes purpose when a document was uploaded with a non-SyncNotes purpose. */
+export const DEFAULT_NOTES_IMPORT_PURPOSE = 'study';
+
+/** Normalized asynchronous status values for SyncNotes material imports. */
+export const NotesImportStatus = {
+  QUEUED: 'queued',
+  PROCESSING: 'processing',
+  SUCCEEDED: 'succeeded',
+  FAILED: 'failed',
+} as const;
+
+export type NotesImportStatus = (typeof NotesImportStatus)[keyof typeof NotesImportStatus];
+
 /** OpenAPI tag grouping private conversation endpoints. */
 export const CONVERSATIONS_SWAGGER_TAG = 'Conversations';
 
@@ -30,6 +55,26 @@ export const MESSAGE_CONTENT_MIN_LENGTH = 1;
 
 /** Maximum trimmed character length accepted for a user message. */
 export const MESSAGE_CONTENT_MAX_LENGTH = 10_000;
+
+/** Minimum trimmed character length required for a SyncNotes consultation question. */
+export const SYNCNOTES_QUESTION_MIN_LENGTH = 1;
+
+/** Maximum trimmed character length accepted for a SyncNotes consultation question. */
+export const SYNCNOTES_QUESTION_MAX_LENGTH = 2_000;
+
+/** Minimum value accepted for maxCitations when consulting SyncNotes. */
+export const SYNCNOTES_MAX_CITATIONS_MIN = 1;
+
+/** Maximum value accepted for maxCitations when consulting SyncNotes. */
+export const SYNCNOTES_MAX_CITATIONS_MAX = 10;
+
+/** Answer status values emitted by SyncNotes consultations. */
+export const NotesAnswerStatus = {
+  ANSWERED: 'answered',
+  INSUFFICIENT_EVIDENCE: 'insufficient_evidence',
+} as const;
+
+export type NotesAnswerStatus = (typeof NotesAnswerStatus)[keyof typeof NotesAnswerStatus];
 
 /** Roles assignable to a chat user. */
 export const ChatUserRole = {

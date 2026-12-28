@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChatApiError,
   ChatApiErrorKind,
+  consultNotes as consultNotesApi,
   createConversation,
   getConversation,
   listConversations,
@@ -45,6 +46,19 @@ function getExplicitLlmErrorMessage(error: unknown): string | null {
   return LLM_ERROR_COPY_BY_CODE[error.code] ?? null;
 }
 
+const CONSULT_ERROR_COPY_BY_CODE: Record<string, string> = {
+  [G1ErrorCode.G1_INVALID_INPUT]: CONVERSATION_COPY.CONSULT_VALIDATION_ERROR,
+  [G1ErrorCode.G1_OPERATION_NOT_ALLOWED]: CONVERSATION_COPY.CONSULT_FORBIDDEN,
+  [G1ErrorCode.G1_OPERATION_FORBIDDEN_FOR_CALLER]: CONVERSATION_COPY.CONSULT_FORBIDDEN,
+  [G1ErrorCode.DELEGATED_SCOPE_FORBIDDEN]: CONVERSATION_COPY.CONSULT_FORBIDDEN,
+  [G1ErrorCode.G1_UPSTREAM_TIMEOUT]: CONVERSATION_COPY.CONSULT_TIMEOUT,
+  [G1ErrorCode.G1_UPSTREAM_UNAVAILABLE]: CONVERSATION_COPY.CONSULT_UNAVAILABLE,
+  [G1ErrorCode.G1_OPERATION_NOT_ENABLED]: CONVERSATION_COPY.CONSULT_UNAVAILABLE,
+  [G1ErrorCode.G1_INVALID_OUTPUT]: CONVERSATION_COPY.CONSULT_INVALID_OUTPUT,
+  [G1ErrorCode.G1_DESTINATION_NOT_CONFIGURED]: CONVERSATION_COPY.CONSULT_NOT_CONFIGURED,
+  [G1ErrorCode.DELEGATED_AUTH_NOT_CONFIGURED]: CONVERSATION_COPY.CONSULT_NOT_CONFIGURED,
+};
+
 /** Public state and actions exposed by {@link useConversation}. */
 export interface UseConversationResult {
   loadStatus: LoadStatus;
@@ -54,6 +68,8 @@ export interface UseConversationResult {
   isReconciling: boolean;
   needsReconciliation: boolean;
   sendError: string | null;
+  consultError: string | null;
+  importError: string | null;
   retryLoad: () => void;
   sendMessage: (content: string) => Promise<boolean>;
   reconcilePendingSend: () => Promise<boolean>;
@@ -104,6 +120,8 @@ export function useConversation(): UseConversationResult {
   const [isReconciling, setIsReconciling] = useState(false);
   const [needsReconciliation, setNeedsReconciliation] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [consultError, setConsultError] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
 
   const conversationIdRef = useRef<string | null>(null);
@@ -155,6 +173,8 @@ export function useConversation(): UseConversationResult {
     const load = async (): Promise<void> => {
       setLoadStatus(LoadStatus.LOADING);
       setSendError(null);
+      setConsultError(null);
+      setImportError(null);
       clearPendingReconciliation();
 
       try {
@@ -389,6 +409,8 @@ export function useConversation(): UseConversationResult {
     isReconciling,
     needsReconciliation,
     sendError,
+    consultError,
+    importError,
     retryLoad,
     sendMessage,
     reconcilePendingSend,
