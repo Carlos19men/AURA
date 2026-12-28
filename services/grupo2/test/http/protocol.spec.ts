@@ -80,8 +80,17 @@ describe('HTTP protocol', () => {
     expect((await start(body)).status).toBe(202);
   });
 
-  it('rejects text over the contract limit, an oversized body and malformed JSON', async () => {
-    expect((await start(pasted('a'.repeat(200_001)))).status).toBe(422);
+  it('answers 413 to pasted text over the contract limit, and 422 to any other long field', async () => {
+    const long = await start(pasted('a'.repeat(200_001)));
+    expect([long.status, long.body.code]).toEqual([413, 'PAYLOAD_TOO_LARGE']);
+    expect(contractError(START, 413, long.body)).toBeNull();
+    const label = await start({ ...pasted('a'), label: 'a'.repeat(201) });
+    expect([label.status, label.body.errors?.[0]?.path]).toEqual([422, '/label']);
+    expect((await start(pasted(''))).status).toBe(422);
+    expect(app.world.effects).toEqual([]);
+  });
+
+  it('rejects an oversized body and malformed JSON', async () => {
     const oversized = await start(pasted('a'.repeat(2_600_000)));
     expect([oversized.status, oversized.body.code]).toEqual([413, 'PAYLOAD_TOO_LARGE']);
     const malformed = await start('{"secret-value"');

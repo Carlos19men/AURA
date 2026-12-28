@@ -29,6 +29,9 @@ interface Validators {
 const CONTRACTS = join(import.meta.dirname, '../../../../contracts/grupo2');
 const DOCUMENTS = { 'g2.boomerang': 'boomerang.openapi.json', 'g2.refcheck': 'refcheck.openapi.json' } as const;
 
+// Document text whose length limit is a payload limit (413). Any other long field is invalid input (422).
+const DOCUMENT_TEXT: Partial<Record<OperationId, string>> = { refcheck_iniciar_auditoria: '/source/text' };
+
 const escapePointer = (token: string) => encodeURIComponent(token.replaceAll('~', '~0').replaceAll('/', '~1'));
 
 // Ajv messages quote the schema and never the received value.
@@ -98,7 +101,9 @@ export class ContractValidator {
     if (infinite) throw new ProblemException('INVALID_OR_INSUFFICIENT_INPUT', { errors: [{ path: `/${infinite}`, message: 'must be finite' }] });
     if (!validators.body) return { path, query, body: undefined };
     if (!validators.body(raw.body)) {
-      throw new ProblemException('INVALID_OR_INSUFFICIENT_INPUT', { errors: (validators.body.errors ?? []).map(toFieldError) });
+      const errors = validators.body.errors ?? [];
+      if (errors.some((error) => error.keyword === 'maxLength' && error.instancePath === DOCUMENT_TEXT[id])) throw new ProblemException('PAYLOAD_TOO_LARGE');
+      throw new ProblemException('INVALID_OR_INSUFFICIENT_INPUT', { errors: errors.map(toFieldError) });
     }
     return { path, query, body: raw.body };
   }
