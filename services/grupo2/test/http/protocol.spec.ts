@@ -80,6 +80,12 @@ describe('HTTP protocol', () => {
     expect((await start(body)).status).toBe(202);
   });
 
+  it('rejects a NUL before a database write', async () => {
+    const reply = await start(pasted('before\u0000after'));
+    expect(reply.status).toBe(422);
+    expect(app.world.effects).toEqual([]);
+  });
+
   it('answers 413 to pasted text over the contract limit, and 422 to any other long field', async () => {
     const long = await start(pasted('a'.repeat(200_001)));
     expect([long.status, long.body.code]).toEqual([413, 'PAYLOAD_TOO_LARGE']);

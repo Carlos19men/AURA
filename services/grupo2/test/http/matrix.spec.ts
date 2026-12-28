@@ -3,7 +3,7 @@ import { isWrite, OPERATIONS, type OperationId, policyOf } from '../../src/share
 import { type App, contractError, DOCUMENTS, OPERATION_IDS, specOf, startApp, tokenFor, validUrl } from './harness.js';
 
 /** Contract operations without a real controller. Remove each one when its task adds the route. */
-const PENDING: OperationId[] = OPERATION_IDS;
+const PENDING = OPERATION_IDS.filter((id) => !id.endsWith('_consultar_operacion'));
 
 const declares = (id: OperationId, status: number) => String(status) in specOf(id).responses;
 const writes = OPERATION_IDS.filter((id) => isWrite(policyOf(id)));
@@ -119,6 +119,18 @@ describe('every operation over HTTP, with test-only handlers', () => {
 });
 
 describe('real application', () => {
+  it('checks both real polling routes before revealing any job', async () => {
+    const app = await startApp({ doubles: false, limited: false });
+    try {
+      for (const id of ['boomerang_consultar_operacion', 'refcheck_consultar_operacion'] as const) {
+        expect((await app.call(id)).status).toBe(401);
+        expect((await app.call(id, app.validHeaders(id))).status).toBe(404);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
   it('has no route yet for the pending operations', async () => {
     const app = await startApp({ doubles: false, limited: false });
     try {
