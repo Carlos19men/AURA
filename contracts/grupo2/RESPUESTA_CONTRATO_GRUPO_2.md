@@ -1,7 +1,7 @@
 # Respuesta del Grupo 2 al contrato marco v0.1
 
-**Versión:** 0.1.0 - 2026-12-09. **Estado:** propuesta de G2 para revisión de PM y líderes; nada implementado ni acordado con otros grupos.  
-**Marco:** [CONTRATO_MARCO_INTEGRACION_V0_1.md](CONTRATO_MARCO_INTEGRACION_V0_1.md). **Origen de los requisitos:** documento «CicloSaber UCAB y RefCheck UCAB» del Grupo 2. **Nombre:** CicloSaber pasa a llamarse Boomerang (g2.boomerang).
+**Versión:** 0.1.0 - 2026-12-09. **Estado:** propuesta de G2 para revisión de PM y líderes; nada implementado. Con G3 hay acuerdo sobre el reparto de responsabilidades (sección 4.2); ninguna interfaz técnica está acordada.  
+**Marco:** [CONTRATO_MARCO_INTEGRACION_V0_1.md](../../docs/CONTRATO_MARCO_INTEGRACION_V0_1.md). **Origen de los requisitos:** documento «CicloSaber UCAB y RefCheck UCAB» del Grupo 2. **Nombre:** CicloSaber pasa a llamarse Boomerang (g2.boomerang).
 
 ## 1. Qué se entrega
 
@@ -76,7 +76,7 @@ Cambios que este contrato introduce respecto del documento de G2. Son propuestas
 
 ## 4. Dependencias y decisiones pendientes
 
-No hay ningún acuerdo cerrado con plataforma ni con otros grupos. Mientras un pendiente afecte un campo obligatorio de una operación, esa operación no puede pasar de declarada a integrable; las demás no se bloquean.
+No hay ninguna interfaz técnica acordada con plataforma ni con otros grupos. Con G3 solo está aceptado el reparto de responsabilidades (sección 4.2). Mientras un pendiente afecte un campo obligatorio de una operación, esa operación no puede pasar de declarada a integrable; las demás no se bloquean.
 
 ### 4.1 Plataforma común (marco, sección 11)
 
@@ -95,7 +95,20 @@ No hay ningún acuerdo cerrado con plataforma ni con otros grupos. Mientras un p
 
 ### 4.2 Otros grupos
 
-Este análisis solo contó con las fichas y contratos de G1; no con los de G3 y G4 ni con el catálogo `CONTRATOS_SERVICIOS_V0_1.md`. Nada de lo siguiente se ha solicitado ni pactado.
+El análisis original (2026-12-09) solo contó con las fichas y contratos de G1. El 2026-12-28 se añadieron los acuerdos A-03 y A-04 con G3. Siguen sin revisarse los contratos de G4 y el catálogo `CONTRATOS_SERVICIOS_V0_1.md`.
+
+#### Acuerdos con G3
+
+El reparto funcional consta en el [registro de G3](https://github.com/Carlos19men/AURA/blob/39854fc/docs/REQUERIMIENTOS_GRUPO_3.md#L58-L59). Lo pendiente impide declarar integrable cualquiera de los dos recorridos; las simulaciones de G3 no lo sustituyen.
+
+| ID | Aceptado: reparto de responsabilidades | Pendiente: interfaz técnica |
+| --- | --- | --- |
+| A-03 · RefCheck y VeritasAcademia | RefCheck verifica existencia y metadatos de las obras, cruza citas y referencias y prepara la bibliografía. VeritasAcademia contrasta afirmaciones, revisa avisos de retiro y sugiere estudios. El estudiante podrá autorizar la reutilización de una auditoría; la revisión independiente de G3 se conserva. | Cómo acreditar que la auditoría terminó (el trabajo caduca a los 7 días y la auditoría a los 90), su vigencia y versión, la finalidad y revocación del permiso, y el orden, las omisiones y los avisos de la bibliografía exportada. |
+| A-04 · Boomerang y ChronoStudy | Boomerang busca horarios comunes para tutorías y acepta compartir disponibilidad. ChronoStudy organiza el estudio individual. | Permisos, franjas que se comparten, conversión de estados de intercambio y sesión, y cómo informar una cancelación. |
+
+#### Otros asuntos
+
+Nada de lo siguiente se ha solicitado ni pactado.
 
 | # | Con quién | Asunto | Estado en el contrato de G2 |
 | --- | --- | --- | --- |
@@ -103,7 +116,7 @@ Este análisis solo contó con las fichas y contratos de G1; no con los de G3 y 
 | G-2 | G1 (g1.syncacademia) | Usar su catálogo orientativo de espacios para sugerir aulas. | No se consume. El aula es texto libre sin garantía. |
 | G-3 | G1 y quien calcule disponibilidad | Boomerang lee Google Calendar free/busy; G1 lista Google Calendar como ampliación condicionada y remite el cálculo de disponibilidad total a un acuerdo con G3. El marco pide acordar quién provee qué cuando una responsabilidad se comparte. | Sin resolver. Boomerang declara su lectura propia; si otro servicio ofreciera disponibilidad, habría que decidir cuál es la fuente. |
 | G-4 | Posibles consumidores (p. ej. un planificador) | Interés en sesiones agendadas de Boomerang. | Evento publicado solo hacia plataforma; ningún otro consumidor declarado. |
-| G-5 | G3 y G4 | Solapes o consumos con sus servicios. | Sin revisar: G2 debe leer sus fichas antes de la reunión de integración. |
+| G-5 | G4 | Solapes o consumos con sus servicios. | Sin revisar: G2 debe leer sus fichas antes de la reunión de integración. Lo relativo a G3 pasó a A-03 y A-04. |
 | G-6 | Quien responda por el servicio de subida de material (en los contratos disponibles, g1.syncnotes; G2 mencionó hablar con Franklin) | Acreditar puntos cuando un estudiante aporta material: consumir `syncnotes.material.indexado.v1` o el cambio de audiencia; autorización de G2 como suscriptor; consulta de reconciliación; qué hecho da puntos. Además, si habrá un mercado o canje de puntos compartido y quién sería dueño del saldo. | Consumo declarado como reservado en `grupo2.asyncapi.json`; `pointsPerMaterialContribution=null`. Nada pactado: es una conversación por tener. |
 
 ### 4.3 Institucionales y externas
@@ -135,10 +148,12 @@ Este análisis solo contó con las fichas y contratos de G1; no con los de G3 y 
 - Simular las interfaces con los ejemplos de OpenAPI y construir adaptadores.
 - Desarrollar el optimizador y el clasificador contra datos sintéticos.
 - Gestionar E-1 y E-2, que tienen plazos ajenos al proyecto.
-- Leer las fichas de G3 y G4 y cerrar G-1 a G-6 antes de enlazar servicios.
+- Leer las fichas de G4, resolver lo pendiente de A-03 y A-04 y cerrar G-1 a G-6 antes de enlazar servicios.
 
 ## 6. Validación realizada y sus límites
 
 Se comprobó de forma automática que: ambos documentos son OpenAPI 3.1 válidos; el documento de mensajes cumple el esquema de AsyncAPI 3.0.0; todos los ejemplos de solicitud, respuesta, error y evento validan contra sus esquemas (219 en OpenAPI y 6 en AsyncAPI); toda referencia interna resuelve; cada operación explícita exige la cabecera de confirmación y cada escritura la clave de idempotencia; y cada operación de OpenAPI tiene su ficha con la misma ruta.
+
+Lo anterior describe la revisión del paquete original. La comprobación repetible sobre este repositorio está en [verificacion/INFORME.md](verificacion/INFORME.md), con comandos, versiones, resultados y defectos abiertos.
 
 No se comprobó nada contra un servidor: no hay implementación, identidad, acceso a Google ni a las fuentes bibliográficas. Los estados de preparación siguen siendo «declarada» para todas las operaciones.
