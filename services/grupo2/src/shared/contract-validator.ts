@@ -7,14 +7,17 @@ import type { CallInput } from './http.js';
 import { OPERATIONS, type OperationId, policyOf } from './operations.js';
 import { type FieldError, ProblemException } from './problem.js';
 
-function containsNul(value: unknown): boolean {
+/** PostgreSQL stores neither NUL nor unpaired surrogates. */
+const UNSTORABLE = /\0|\p{Surrogate}/u;
+
+function containsUnstorable(value: unknown): boolean {
   const pending: unknown[] = [value];
   while (pending.length) {
     const item = pending.pop();
-    if (typeof item === 'string' && item.includes('\0')) return true;
+    if (typeof item === 'string' && UNSTORABLE.test(item)) return true;
     if (item && typeof item === 'object') {
       for (const [key, child] of Object.entries(item)) {
-        if (key.includes('\0')) return true;
+        if (UNSTORABLE.test(key)) return true;
         pending.push(child);
       }
     }
@@ -101,7 +104,7 @@ export class ContractValidator {
   }
 
   validate(id: OperationId, raw: CallInput): CallInput {
-    if (containsNul(raw)) {
+    if (containsUnstorable(raw)) {
       throw new ProblemException('INVALID_OR_INSUFFICIENT_INPUT');
     }
     const validators = this.validators.get(id);
