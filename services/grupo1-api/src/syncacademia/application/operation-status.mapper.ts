@@ -3,7 +3,7 @@ import {
   isOperationConfirmed,
   mapPrismaStatusToPublicStatus,
 } from '../domain/import-operation-state.js';
-import type { ImportDraftSummary } from '../domain/import-draft.types.js';
+import type { ImportDraft, ImportDraftSummary } from '../domain/import-draft.types.js';
 import {
   ImportDraftLifecycle,
   ImportJobChannel,
@@ -74,6 +74,19 @@ function readDraftSummary(value: unknown): ImportDraftSummary | null {
   };
 }
 
+function readDraft(value: unknown): ImportDraft | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const candidate = value as Record<string, unknown>;
+  if (
+    typeof candidate.draftId !== 'string' ||
+    candidate.confirmed !== false ||
+    !Array.isArray(candidate.items) ||
+    !Array.isArray(candidate.issues) ||
+    !Array.isArray(candidate.conflicts)
+  ) return null;
+  return value as ImportDraft;
+}
+
 /** Merges warning lists while preserving order and removing duplicates. */
 export function mergeWarnings(
   existing: readonly string[],
@@ -109,6 +122,7 @@ export function mapOperationToStatusResult(
     typeof metadata.sourceVersion === 'number'
       ? metadata.sourceVersion
       : INITIAL_SOURCE_VERSION;
+  const draft = readDraft(metadata.draft);
 
   return {
     data: {
@@ -120,6 +134,7 @@ export function mapOperationToStatusResult(
       confirmed,
       resultRefs,
       draftSummary: readDraftSummary(metadata.draftSummary),
+      ...(draft ? { draft } : {}),
       source: {
         sourceType: operation.sourceType,
         documentId: operation.sourceDocumentId,

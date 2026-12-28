@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AcademicSourceType } from '@prisma/client';
 import { ResponseCompleteness } from '../../../common/constants/http.constants.js';
+import type { ImportDraft } from '../../domain/import-draft.types.js';
 import {
   ImportDraftLifecycle,
   ImportJobChannel,
@@ -165,6 +166,13 @@ export class OperationStatusDataDto {
     description: SyncacademiaSwaggerText.OPERATION_DRAFT_SUMMARY_DESCRIPTION,
   })
   draftSummary!: OperationDraftSummaryDto | null;
+
+  @ApiPropertyOptional({
+    type: 'object',
+    additionalProperties: true,
+    description: 'Unconfirmed import draft with class fields, locators, issues and conflicts for review.',
+  })
+  draft?: ImportDraft;
 
   @ApiProperty({ type: OperationSourceSummaryDto })
   source!: OperationSourceSummaryDto;

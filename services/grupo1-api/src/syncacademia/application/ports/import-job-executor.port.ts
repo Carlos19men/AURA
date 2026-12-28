@@ -2,6 +2,7 @@ import type {
   ImportExecutionOutcome,
   ImportJobChannel,
 } from '../../domain/syncacademia.enums.js';
+import type { ImportDraft, ImportDraftSummary } from '../../domain/import-draft.types.js';
 
 /** Injection token for the deferred SyncAcademia import job executor port. */
 export const IMPORT_JOB_EXECUTOR_PORT = Symbol('IMPORT_JOB_EXECUTOR_PORT');
@@ -31,6 +32,8 @@ export interface ExecuteImportJobResult {
   resultRefs: ImportResultRef[];
   warnings: string[];
   missingFields: string[];
+  draft?: ImportDraft;
+  draftSummary?: ImportDraftSummary;
   errorCode?: string;
   errorMessage?: string;
 }

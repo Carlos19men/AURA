@@ -183,6 +183,8 @@ export class ImportOperationRunnerService implements OnModuleDestroy {
         resultRefs: isSucceeded ? result.resultRefs : [],
         warnings: mergeWarnings(existingWarnings, result.warnings),
         missingFields: result.missingFields,
+        ...(result.draft ? { draft: result.draft } : {}),
+        ...(result.draftSummary ? { draftSummary: result.draftSummary } : {}),
         extractionStarted: true,
       },
     });

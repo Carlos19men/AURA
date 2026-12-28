@@ -30,6 +30,7 @@ import {
   UNVERIFIED_SOURCE_WARNING,
 } from './syncacademia.constants.js';
 import { SyncacademiaModule } from './syncacademia.module.js';
+import { LocalDocumentStorageAdapter } from './infrastructure/adapters/local-document-storage.adapter.js';
 
 interface StoredOperation {
   id: string;
@@ -253,6 +254,7 @@ async function createTestApp(store: SharedStore) {
     app,
     runner: moduleFixture.get(ImportOperationRunnerService),
     executor: moduleFixture.get(LocalImportJobExecutorAdapter),
+    storage: moduleFixture.get(LocalDocumentStorageAdapter),
   };
 }
 
@@ -261,6 +263,7 @@ describe('SyncAcademia Async Import Operations (SA-06)', () => {
   let app: INestApplication<App>;
   let runner: ImportOperationRunnerService;
   let executor: LocalImportJobExecutorAdapter;
+  let storage: LocalDocumentStorageAdapter;
 
   beforeEach(async () => {
     store = createSharedStore();
@@ -268,6 +271,7 @@ describe('SyncAcademia Async Import Operations (SA-06)', () => {
     app = ctx.app;
     runner = ctx.runner;
     executor = ctx.executor;
+    storage = ctx.storage;
     executor.reset();
   });
 
@@ -467,10 +471,67 @@ describe('SyncAcademia Async Import Operations (SA-06)', () => {
 
     expect(recovered.body.data).toMatchObject({
       operationId: accepted.body.data.operationId,
-      status: ScheduleOperationResponseStatus.SUCCEEDED,
+      status: ScheduleOperationResponseStatus.NEEDS_INPUT,
       correlationId: 'corr-sa06-restart',
-      confirmed: true,
+      confirmed: false,
+      resultRefs: [],
+      draftSummary: { requiresReview: true, canConfirm: false },
+      draft: { confirmed: false, requiresReview: true },
     });
+  });
+
+  it('should persist an ambiguous PDF draft from the HTTP import and request review without confirming an agenda', async () => {
+    const base = await storage.getDocumentDescriptor('doc-horario-2026-01');
+    if (!base) throw new Error('Missing local schedule fixture');
+    const stream = 'BT (PERIODO: 2026-1) Tj ET\nBT (Materia: Historia | Dia: Jueves | Hora: 14:00 - 16:00) Tj ET';
+    const pdf = Buffer.from([
+      '%PDF-1.4',
+      '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj',
+      '2 0 obj\n<< /Type /Pages /Count 1 >>\nendobj',
+      '3 0 obj\n<< /Type /Page /Contents 4 0 R >>\nendobj',
+      `4 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj`,
+      ' '.repeat(1200),
+      '%%EOF',
+    ].join('\n'), 'latin1');
+    storage.registerDocument({
+      ...base,
+      documentId: 'doc-sa08-ambiguous',
+      fileName: 'sa08-ambiguous.pdf',
+      sizeBytes: pdf.length,
+      checksumSha256: 'synthetic-sa08-ambiguous',
+    }, pdf);
+
+    const accepted = await request(app.getHttpServer())
+      .post('/api/v1/syncacademia/importaciones/horario')
+      .set('Authorization', 'Bearer local-student-001')
+      .send({
+        documentId: 'doc-sa08-ambiguous',
+        periodId: '2026-1',
+        purpose: 'academic_schedule_import',
+        declaredFormat: 'application/pdf',
+      })
+      .expect(202);
+    await runner.flushPendingJobs();
+
+    const response = await request(app.getHttpServer())
+      .get(accepted.body.data.statusUrl)
+      .set('Authorization', 'Bearer local-student-001')
+      .expect(200);
+    expect(response.body.data).toMatchObject({
+      status: ScheduleOperationResponseStatus.NEEDS_INPUT,
+      confirmed: false,
+      resultRefs: [],
+      draftSummary: { requiresReview: true, canConfirm: false },
+      draft: { confirmed: false, requiresReview: true },
+    });
+    expect(response.body.data.draft.items[0].subjectId).toBeNull();
+    expect(response.body.data.draft.issues.length).toBeGreaterThan(0);
+    expect(store.operations.get(accepted.body.data.operationId)?.metadata?.draft).toBeDefined();
+
+    await request(app.getHttpServer())
+      .get(accepted.body.data.statusUrl)
+      .set('Authorization', 'Bearer local-student-002')
+      .expect(403);
   });
 
   it('should support canvas_sync jobs through the same async operation runner', async () => {

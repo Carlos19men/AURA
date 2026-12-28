@@ -1,4 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { DigitalPdfExtractionService } from '../../application/digital-pdf-extraction.service.js';
+import { ImportDraftService } from '../../application/import-draft.service.js';
+import {
+  DOCUMENT_STORAGE_PORT,
+  type DocumentStoragePort,
+} from '../../application/ports/document-storage.port.js';
 import type {
   ExecuteImportJobInput,
   ExecuteImportJobResult,
@@ -25,19 +31,26 @@ export type LocalExecutorHandler = (
 ) => Promise<ExecuteImportJobResult> | ExecuteImportJobResult;
 
 /**
- * Controlled local executor double simulating deferred PDF and Canvas sync
- * processing without an external message broker or real extraction pipeline.
+ * Local executor: builds an unconfirmed PDF draft; Canvas remains a test double.
+ * A real document storage adapter and OCR transport are separate integrations.
  */
 @Injectable()
 export class LocalImportJobExecutorAdapter implements ImportJobExecutorPort {
   private handler: LocalExecutorHandler | null = null;
+
+  constructor(
+    @Inject(DOCUMENT_STORAGE_PORT)
+    private readonly documents: DocumentStoragePort,
+    private readonly pdfExtraction: DigitalPdfExtractionService,
+    private readonly drafts: ImportDraftService,
+  ) {}
 
   /** Overrides execution behavior for deterministic unit/integration tests. */
   setHandler(handler: LocalExecutorHandler | null): void {
     this.handler = handler;
   }
 
-  /** Restores the default successful synthetic execution behavior. */
+  /** Restores the default PDF draft flow and synthetic Canvas behavior. */
   reset(): void {
     this.handler = null;
   }
@@ -45,6 +58,42 @@ export class LocalImportJobExecutorAdapter implements ImportJobExecutorPort {
   async execute(input: ExecuteImportJobInput): Promise<ExecuteImportJobResult> {
     if (this.handler) {
       return this.handler(input);
+    }
+
+    if (input.channel === ImportJobChannel.PDF_SCHEDULE) {
+      const content = input.documentId && this.documents.getDocumentContent
+        ? await this.documents.getDocumentContent(input.documentId)
+        : null;
+      if (!content || !input.documentId) {
+        return {
+          outcome: ImportExecutionOutcome.FAILED,
+          resultRefs: [],
+          warnings: [],
+          missingFields: [],
+          errorCode: 'DOCUMENT_CONTENT_UNAVAILABLE',
+          errorMessage: 'Authorized schedule PDF content is unavailable.',
+        };
+      }
+
+      const extraction = this.pdfExtraction.extractDraft({
+        documentId: input.documentId,
+        buffer: content,
+        sourceVersion: input.sourceVersion,
+        requestId: input.requestId,
+      });
+      const review = this.drafts.buildReviewDraft(extraction);
+      return {
+        // A parsed schedule remains a draft until the student confirms it.
+        outcome: ImportExecutionOutcome.NEEDS_INPUT,
+        resultRefs: [],
+        warnings: review.draft.warnings,
+        missingFields: review.summary.missingFields,
+        draft: review.draft,
+        draftSummary: review.summary,
+        errorMessage: review.draft.requiresReview
+          ? IMPORT_AMBIGUOUS_INPUT_DETAIL
+          : 'Review and confirm the extracted schedule draft.',
+      };
     }
 
     const resultKind =
