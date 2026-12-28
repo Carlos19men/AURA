@@ -5,6 +5,7 @@ import { LoadingState } from '../components/LoadingState';
 import { MessageForm } from '../components/MessageForm';
 import { MessageList } from '../components/MessageList';
 import { PageLayout } from '../components/PageLayout';
+import { PrivateDocumentUpload } from '../components/PrivateDocumentUpload';
 import { SessionExpiredState } from '../components/SessionExpiredState';
 import { APP_COPY, CONVERSATION_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
@@ -41,10 +42,28 @@ export function ConversationView() {
     retryLoad();
   };
 
-  const isSessionExpiredWithDraft = sessionExpired && draft.length > 0;
-  const isReady = loadStatus === LoadStatus.READY && !sessionExpired;
-  const showComposer = isReady || isSessionExpiredWithDraft;
-  const isComposerBlocked = sessionExpired || needsReconciliation || isReconciling;
+  const handleUploadSessionExpired = (): void => {
+    setUploadSessionExpired(true);
+  };
+
+  const handleDocumentUploaded = (storedDocument: StoredDocument): void => {
+    setImportDocumentId(storedDocument.documentId);
+    if (isNotesImportPurpose(storedDocument.purpose)) {
+      setImportPurpose(storedDocument.purpose);
+    }
+  };
+
+  const effectiveSessionExpired = sessionExpired || uploadSessionExpired;
+  const isSessionExpiredWithAnyDraft =
+    effectiveSessionExpired && (draft.length > 0 || consultDraft.length > 0);
+  const isReady = loadStatus === LoadStatus.READY && !effectiveSessionExpired;
+  const showComposer = isReady || (effectiveSessionExpired && draft.length > 0);
+  const showNotesConsultForm = isReady || (effectiveSessionExpired && consultDraft.length > 0);
+  const isComposerBlocked =
+    effectiveSessionExpired || needsReconciliation || isReconciling || isConsulting;
+  const isConsultBlocked =
+    effectiveSessionExpired || needsReconciliation || isReconciling || isSending;
+  const isUploadBlocked = effectiveSessionExpired || needsReconciliation || isReconciling;
 
   return (
     <PageLayout>

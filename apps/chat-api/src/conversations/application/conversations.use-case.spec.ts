@@ -20,11 +20,15 @@ import {
   ChatMessageRole,
   ChatUserRole,
   ConversationErrorCode,
+  IMPORT_SERVICE_SYNCNOTES,
+  NotesAnswerStatus,
+  NotesImportStatus,
 } from '../conversations.constants.js';
 import type {
   ConversationMessage,
   ConversationSummary,
   ConversationWithMessages,
+  ImportReferenceRecord,
 } from '../domain/conversations.types.js';
 import type { ConversationsRepositoryPort } from './conversations.repository.port.js';
 import { ConversationsUseCase } from './conversations.use-case.js';
@@ -60,6 +64,18 @@ describe('ConversationsUseCase', () => {
   let addMessageMock: ReturnType<typeof vi.fn<ConversationsRepositoryPort['addMessage']>>;
   let getConversationWithMessagesMock: ReturnType<
     typeof vi.fn<ConversationsRepositoryPort['getConversationWithMessages']>
+  >;
+  let createImportReferenceMock: ReturnType<
+    typeof vi.fn<ConversationsRepositoryPort['createImportReference']>
+  >;
+  let listImportReferencesByConversationMock: ReturnType<
+    typeof vi.fn<ConversationsRepositoryPort['listImportReferencesByConversation']>
+  >;
+  let findImportReferenceByIdMock: ReturnType<
+    typeof vi.fn<ConversationsRepositoryPort['findImportReferenceById']>
+  >;
+  let updateImportReferenceStatusMock: ReturnType<
+    typeof vi.fn<ConversationsRepositoryPort['updateImportReferenceStatus']>
   >;
   let executeTurnMock: ReturnType<typeof vi.fn<AgentExecutionService['executeTurn']>>;
   let listRunsForConversationMock: ReturnType<
@@ -596,4 +612,232 @@ describe('ConversationsUseCase', () => {
     expect(executeTurnMock).not.toHaveBeenCalled();
   });
 
+  it('should create a SyncNotes import via PLATFORM_INTERNAL with server idempotencyKey and persist ImportReference', async () => {
+    const documentId = '550e8400-e29b-41d4-a716-446655440001';
+    const importId = '8a1c3f40-51a4-4f6a-8c3e-6b4e93db1a22';
+    const now = new Date('2026-12-28T16:00:00.000Z');
+    const expiresAt = new Date('2027-01-04T16:00:00.000Z');
+
+    getConversationWithMessagesMock.mockResolvedValue({
+      id: CONVERSATION_ID,
+      ownerId: OWNER_ID,
+      title: 'Importaciones',
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+    });
+
+    const storedDocument: PublicStoredDocument = {
+      documentId,
+      fileName: 'apuntes-nube.pdf',
+      mediaType: 'application/pdf',
+      extension: '.pdf',
+      sizeBytes: 4_096,
+      checksumSha256: 'a'.repeat(64),
+      purpose: 'academic_schedule_import',
+      createdAt: now,
+      expiresAt,
+    };
+    getDocumentMetadataMock.mockResolvedValue(storedDocument);
+
+    g1ExecuteMock.mockResolvedValue({
+      operationId: G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
+      service: DelegatedAudience.SYNCNOTES,
+      method: G1HttpMethod.POST,
+      resolvedPath: '/api/v1/syncnotes/materials/import',
+      status: 202,
+      durationMs: 31,
+      data: {
+        operationId: 'op-sync-1',
+        status: 'queued',
+        statusUrl: '/api/v1/syncnotes/operations/op-sync-1',
+        materialId: 'mat-sync-1',
+        expiresAt: expiresAt.toISOString(),
+      },
+    });
+
+    const persistedRecord: ImportReferenceRecord = {
+      id: importId,
+      ownerId: OWNER_ID,
+      conversationId: CONVERSATION_ID,
+      documentId,
+      documentName: 'apuntes-nube.pdf',
+      service: IMPORT_SERVICE_SYNCNOTES,
+      operationId: 'op-sync-1',
+      statusUrl: '/api/v1/syncnotes/operations/op-sync-1',
+      materialId: 'mat-sync-1',
+      status: NotesImportStatus.QUEUED,
+      errorCode: null,
+      errorMessage: null,
+      expiresAt,
+      createdAt: now,
+      updatedAt: now,
+    };
+    createImportReferenceMock.mockResolvedValue(persistedRecord);
+
+    const result = await useCase.createNotesImport({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      documentId,
+      subjectId: 'INF-101',
+      periodId: '2026-1',
+    });
+
+    expect(getDocumentMetadataMock).toHaveBeenCalledWith(documentId, OWNER_ID);
+    expect(g1ExecuteMock).toHaveBeenCalledWith({
+      operationId: G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
+      callerContext: G1CallerContext.PLATFORM_INTERNAL,
+      user: OWNER_USER,
+      idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/i),
+      input: {
+        body: {
+          documentId,
+          subjectId: 'INF-101',
+          periodId: '2026-1',
+          purpose: 'study',
+          fileName: 'apuntes-nube.pdf',
+          fileSize: 4_096,
+          mediaType: 'application/pdf',
+          extension: '.pdf',
+        },
+      },
+    });
+    expect(createImportReferenceMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerId: OWNER_ID,
+        conversationId: CONVERSATION_ID,
+        documentId,
+        documentName: 'apuntes-nube.pdf',
+        service: IMPORT_SERVICE_SYNCNOTES,
+        operationId: 'op-sync-1',
+        status: NotesImportStatus.QUEUED,
+      }),
+    );
+    expect(result).toEqual({
+      importId,
+      documentId,
+      documentName: 'apuntes-nube.pdf',
+      operationId: 'op-sync-1',
+      statusUrl: '/api/v1/syncnotes/operations/op-sync-1',
+      materialId: 'mat-sync-1',
+      status: NotesImportStatus.QUEUED,
+      errorCode: null,
+      errorMessage: null,
+      expiresAt,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  it('should not call G1 or persist ImportReference when document is foreign or expired', async () => {
+    const now = new Date('2026-12-28T16:00:00.000Z');
+    getConversationWithMessagesMock.mockResolvedValue({
+      id: CONVERSATION_ID,
+      ownerId: OWNER_ID,
+      title: 'Importaciones',
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+    });
+    getDocumentMetadataMock.mockRejectedValue(
+      new NotFoundException({
+        code: DocumentErrorCode.DOCUMENT_NOT_FOUND,
+        message: 'Document was not found.',
+      }),
+    );
+
+    await expect(
+      useCase.createNotesImport({
+        conversationId: CONVERSATION_ID,
+        user: OWNER_USER,
+        documentId: '550e8400-e29b-41d4-a716-446655440099',
+        subjectId: 'INF-101',
+        periodId: '2026-1',
+      }),
+    ).rejects.toThrow(NotFoundException);
+
+    expect(g1ExecuteMock).not.toHaveBeenCalled();
+    expect(createImportReferenceMock).not.toHaveBeenCalled();
+  });
+
+  it('should refresh import status using only syncnotes_consultar_operacion and persist failure details', async () => {
+    const importId = '8a1c3f40-51a4-4f6a-8c3e-6b4e93db1a22';
+    const now = new Date('2026-12-28T16:00:00.000Z');
+    const updatedAt = new Date('2026-12-28T16:01:00.000Z');
+
+    getConversationWithMessagesMock.mockResolvedValue({
+      id: CONVERSATION_ID,
+      ownerId: OWNER_ID,
+      title: 'Importaciones',
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+    });
+
+    const existing: ImportReferenceRecord = {
+      id: importId,
+      ownerId: OWNER_ID,
+      conversationId: CONVERSATION_ID,
+      documentId: '550e8400-e29b-41d4-a716-446655440001',
+      documentName: 'apuntes.pdf',
+      service: IMPORT_SERVICE_SYNCNOTES,
+      operationId: 'op-sync-1',
+      statusUrl: '/api/v1/syncnotes/operations/op-sync-1',
+      materialId: 'mat-sync-1',
+      status: NotesImportStatus.QUEUED,
+      errorCode: null,
+      errorMessage: null,
+      expiresAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    findImportReferenceByIdMock.mockResolvedValue(existing);
+
+    g1ExecuteMock.mockResolvedValue({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_OPERACION,
+      service: DelegatedAudience.SYNCNOTES,
+      method: G1HttpMethod.GET,
+      resolvedPath: '/api/v1/syncnotes/operations/op-sync-1',
+      status: 200,
+      durationMs: 14,
+      data: {
+        operationId: 'op-sync-1',
+        status: 'failed',
+        statusUrl: '/api/v1/syncnotes/operations/op-sync-1',
+        materialId: 'mat-sync-1',
+        error: {
+          code: 'INGESTION_FAILED',
+          message: 'No se pudo extraer texto del PDF.',
+        },
+      },
+    });
+
+    updateImportReferenceStatusMock.mockResolvedValue({
+      ...existing,
+      status: NotesImportStatus.FAILED,
+      errorCode: 'INGESTION_FAILED',
+      errorMessage: 'No se pudo extraer texto del PDF.',
+      updatedAt,
+    });
+
+    const result = await useCase.refreshNotesImportStatus({
+      conversationId: CONVERSATION_ID,
+      importId,
+      user: OWNER_USER,
+    });
+
+    expect(g1ExecuteMock).toHaveBeenCalledWith({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_OPERACION,
+      callerContext: G1CallerContext.PLATFORM_INTERNAL,
+      user: OWNER_USER,
+      input: {
+        pathParams: {
+          operationId: 'op-sync-1',
+        },
+      },
+    });
+    expect(result.status).toBe(NotesImportStatus.FAILED);
+    expect(result.errorCode).toBe('INGESTION_FAILED');
+    expect(result.errorMessage).toBe('No se pudo extraer texto del PDF.');
+  });
 });

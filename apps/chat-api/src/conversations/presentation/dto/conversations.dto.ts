@@ -27,6 +27,12 @@ import {
   CONVERSATION_TITLE_MAX_LENGTH,
   MESSAGE_CONTENT_MAX_LENGTH,
   MESSAGE_CONTENT_MIN_LENGTH,
+  NotesAnswerStatus,
+  NotesImportStatus,
+  SYNCNOTES_MAX_CITATIONS_MAX,
+  SYNCNOTES_MAX_CITATIONS_MIN,
+  SYNCNOTES_QUESTION_MAX_LENGTH,
+  SYNCNOTES_QUESTION_MIN_LENGTH,
 } from '../../conversations.constants.js';
 
 @ValidatorConstraint({ name: 'isSafeOpaqueId', async: false })

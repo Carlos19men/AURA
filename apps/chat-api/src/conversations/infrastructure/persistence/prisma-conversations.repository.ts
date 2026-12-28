@@ -122,5 +122,102 @@ export class PrismaConversationsRepository implements ConversationsRepositoryPor
         },
       },
     });
+
+    if (!conversation) {
+      return null;
+    }
+
+    return {
+      ...conversation,
+      messages: conversation.messages.map(mapPrismaMessage),
+    };
+  }
+
+  async createImportReference(input: CreateImportReferenceInput): Promise<ImportReferenceRecord> {
+    const created = await this.prisma.importReference.create({
+      data: {
+        ownerId: input.ownerId,
+        conversationId: input.conversationId,
+        documentId: input.documentId,
+        documentName: input.documentName,
+        service: input.service,
+        operationId: input.operationId,
+        statusUrl: input.statusUrl,
+        materialId: input.materialId,
+        status: input.status,
+        errorCode: input.errorCode,
+        errorMessage: input.errorMessage,
+        expiresAt: input.expiresAt,
+      },
+    });
+
+    return mapPrismaImportReference(created);
+  }
+
+  async listImportReferencesByConversation(
+    conversationId: string,
+    ownerId: string,
+  ): Promise<ImportReferenceRecord[]> {
+    const rows = await this.prisma.importReference.findMany({
+      where: {
+        conversationId,
+        ownerId,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return rows.map(mapPrismaImportReference);
+  }
+
+  async findImportReferenceById(
+    importId: string,
+    conversationId: string,
+    ownerId: string,
+  ): Promise<ImportReferenceRecord | null> {
+    const row = await this.prisma.importReference.findFirst({
+      where: {
+        id: importId,
+        conversationId,
+        ownerId,
+      },
+    });
+
+    return row ? mapPrismaImportReference(row) : null;
+  }
+
+  async updateImportReferenceStatus(
+    input: UpdateImportReferenceStatusInput,
+  ): Promise<ImportReferenceRecord | null> {
+    return this.prisma.$transaction(async (transaction) => {
+      const updated = await transaction.importReference.updateMany({
+        where: {
+          id: input.id,
+          conversationId: input.conversationId,
+          ownerId: input.ownerId,
+        },
+        data: {
+          status: input.status,
+          statusUrl: input.statusUrl,
+          materialId: input.materialId,
+          errorCode: input.errorCode,
+          errorMessage: input.errorMessage,
+          expiresAt: input.expiresAt,
+        },
+      });
+
+      if (updated.count === 0) {
+        return null;
+      }
+
+      const row = await transaction.importReference.findFirst({
+        where: {
+          id: input.id,
+          conversationId: input.conversationId,
+          ownerId: input.ownerId,
+        },
+      });
+
+      return row ? mapPrismaImportReference(row) : null;
+    });
   }
 }

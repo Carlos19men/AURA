@@ -18,11 +18,13 @@ import {
   CONVERSATIONS_REPOSITORY,
   ConversationErrorBody,
   ConversationErrorCode,
+  IMPORT_SERVICE_SYNCNOTES,
 } from '../conversations.constants.js';
 import type {
   ConversationMessage,
   ConversationSummary,
   ConversationWithMessages,
+  PublicImportReference,
 } from '../domain/conversations.types.js';
 import {
   normalizeConversationMessage,

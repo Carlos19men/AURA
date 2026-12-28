@@ -837,4 +837,174 @@ describe('ConversationView', () => {
     expect(api.sendMessagePostCount).toBe(0);
   });
 
+  it('should upload a private PDF document, display opaque documentId without public links, and not re-upload on reload', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    const { container } = renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const fileInput = screen.getByLabelText(
+      CONVERSATION_COPY.UPLOAD_FILE_LABEL,
+    ) as HTMLInputElement;
+    const purposeSelect = screen.getByLabelText(
+      CONVERSATION_COPY.UPLOAD_PURPOSE_LABEL,
+    ) as HTMLSelectElement;
+    const uploadButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.UPLOAD_BUTTON,
+    }) as HTMLButtonElement;
+
+    expect(fileInput.accept).toBe(
+      '.pdf,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    expect(uploadButton.disabled).toBe(true);
+
+    const pdfFile = new File(['%PDF-1.7\nhorario'], 'horario-ucab.pdf', {
+      type: 'application/pdf',
+    });
+    fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+    fireEvent.change(purposeSelect, { target: { value: 'academic_schedule_import' } });
+    expect(uploadButton.disabled).toBe(false);
+
+    fireEvent.click(uploadButton);
+
+    await screen.findByText('550e8400-e29b-41d4-a716-446655440001');
+    expect(screen.getByText(CONVERSATION_COPY.UPLOAD_SUCCESS_TITLE)).toBeTruthy();
+    expect(screen.getByText('horario-ucab.pdf')).toBeTruthy();
+    expect(screen.getByText(`${pdfFile.size} B`)).toBeTruthy();
+    expect(container.querySelectorAll('.document-upload-result a')).toHaveLength(0);
+    expect(api.uploadDocumentPostCount).toBe(1);
+    expect(api.uploadedDocuments[0]?.purpose).toBe('academic_schedule_import');
+
+    // Reloading the view must never automatically re-POST the uploaded file.
+    cleanup();
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+    expect(api.uploadDocumentPostCount).toBe(1);
+  });
+
+  it('should display explicit format and size upload errors while preserving the selected file', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const fileInput = screen.getByLabelText(
+      CONVERSATION_COPY.UPLOAD_FILE_LABEL,
+    ) as HTMLInputElement;
+    const uploadButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.UPLOAD_BUTTON,
+    }) as HTMLButtonElement;
+
+    const badFile = new File(['plain text'], 'notas.txt', { type: 'text/plain' });
+    fireEvent.change(fileInput, { target: { files: [badFile] } });
+
+    api.setNextUploadFailure('unsupported-415');
+    fireEvent.click(uploadButton);
+
+    const unsupportedAlert = await screen.findByRole('alert');
+    expect(unsupportedAlert.textContent).toContain(CONVERSATION_COPY.UPLOAD_ERROR_UNSUPPORTED);
+    // Selected file is preserved, so submit remains enabled for inspection/retry.
+    expect(uploadButton.disabled).toBe(false);
+
+    api.setNextUploadFailure('too-large-413');
+    fireEvent.click(uploadButton);
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain(
+        CONVERSATION_COPY.UPLOAD_ERROR_TOO_LARGE,
+      );
+    });
+    expect(uploadButton.disabled).toBe(false);
+    expect(api.uploadDocumentPostCount).toBe(2);
+  });
+
+  it('should block double submission while a private document upload is in flight', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const fileInput = screen.getByLabelText(
+      CONVERSATION_COPY.UPLOAD_FILE_LABEL,
+    ) as HTMLInputElement;
+    const uploadButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.UPLOAD_BUTTON,
+    }) as HTMLButtonElement;
+    const form = fileInput.closest('form')!;
+
+    const xlsxFile = new File(['PK\x03\x04sheet'], 'calendario.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    fireEvent.change(fileInput, { target: { files: [xlsxFile] } });
+
+    const deferred = api.deferNextUpload();
+    fireEvent.click(uploadButton);
+    await deferred.started;
+
+    const busyButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.UPLOAD_BUTTON_BUSY,
+    }) as HTMLButtonElement;
+    expect(busyButton.disabled).toBe(true);
+    expect(screen.getByRole('status').textContent).toBe(CONVERSATION_COPY.UPLOADING);
+
+    fireEvent.click(busyButton);
+    fireEvent.submit(form);
+    expect(api.uploadDocumentPostCount).toBe(1);
+
+    deferred.resolve();
+
+    await screen.findByText('550e8400-e29b-41d4-a716-446655440001');
+    expect(api.uploadDocumentPostCount).toBe(1);
+  });
+
+  it('should enforce 401 session-expired privacy isolation during private document upload and hide section until revalidated', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const fileInput = screen.getByLabelText(
+      CONVERSATION_COPY.UPLOAD_FILE_LABEL,
+    ) as HTMLInputElement;
+    const uploadButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.UPLOAD_BUTTON,
+    }) as HTMLButtonElement;
+
+    const pdfFile = new File(['%PDF-1.7\nprivado'], 'privado.pdf', { type: 'application/pdf' });
+    fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+
+    api.setNextUploadFailure('unauthorized');
+    fireEvent.click(uploadButton);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(CONVERSATION_COPY.SESSION_EXPIRED);
+    expect(screen.queryByText('Buenas tardes AURA')).toBeNull();
+    expect(screen.queryByRole('list')).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
+
+    api.replaceConversations([SECOND_USER_CONVERSATION]);
+    fireEvent.click(screen.getByRole('button', { name: APP_COPY.RETRY_BUTTON }));
+
+    await screen.findByText('Mensaje privado de sesión B');
+    expect(screen.getByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeTruthy();
+    expect(screen.queryByText('privado.pdf')).toBeNull();
+  });
+
+  it('should not render PrivateDocumentUpload when initial session load returns 401', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    api.setUnauthorized(true);
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByRole('alert');
+
+    expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
+    expect(screen.queryByRole('button', { name: CONVERSATION_COPY.UPLOAD_BUTTON })).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
+  });
+
 });

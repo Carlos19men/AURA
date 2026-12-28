@@ -115,6 +115,25 @@ La vista `/conversation` consume los endpoints reales de `chat-api` (CHAT-05 y C
     nuevos envíos, conserva la pregunta en modo solo lectura para copiarla y la descarta al
     revalidar la sesión.
 
+## Subida de archivos privados de plataforma (CHAT-13 / AUR-76)
+
+- **Sección separada solo con sesión activa**: `PrivateDocumentUpload` se muestra dentro de
+  `/conversation` únicamente cuando la sesión está lista (`isReady`). Permite seleccionar un
+  archivo PDF (`.pdf`) o Excel (`.xlsx`), elegir opcionalmente la finalidad (`purpose`, por defecto
+  `study`) y pulsar **Subir archivo privado**.
+- **Envío `multipart/form-data` mismo origen**: `uploadDocument(file, purpose?)` envía `FormData`
+  a `POST /api/documents` con `credentials: 'same-origin'` sin fijar manualmente la cabecera
+  `Content-Type` y nunca llama a Grupo 1 desde el navegador.
+- **Resultado opaco y sin enlaces públicos**: tras una subida exitosa muestra únicamente el
+  `documentId` generado en servidor, nombre del archivo, tamaño y fecha de vencimiento (sin rutas
+  internas ni enlaces públicos). Recargar la página no reenvía ningún archivo automáticamente.
+- **Bloqueo de doble envío, errores y privacidad `401`**:
+  - Deshabilita el formulario y usa un candado síncrono mientras la subida está en curso.
+  - Ante errores de formato (`415`), firma (`422`), tamaño (`413`) o validación (`400`), muestra un
+    error explícito en español conservando el archivo seleccionado.
+  - Ante `401`, activa inmediatamente el estado de sesión expirada y oculta el historial previo y
+    la sección de subida hasta revalidar la sesión.
+
 ## Pruebas y verificación
 
 Desde `apps/chat-web`:

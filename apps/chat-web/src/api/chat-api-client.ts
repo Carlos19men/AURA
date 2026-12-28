@@ -7,10 +7,14 @@ import type {
   ConversationDetail,
   ConversationSummary,
   SendMessageResponse,
+  StoredDocument,
 } from './chat-api.types';
 
 /** Extended timeout for message sends to allow backend Gemini execution (default 20s) to settle. */
 const SEND_MESSAGE_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 30_000);
+
+/** Extended timeout for private document multipart uploads. */
+const UPLOAD_DOCUMENT_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 30_000);
 
 /** High-level error categories produced by the chat API client. */
 export const ChatApiErrorKind = {
@@ -227,3 +231,116 @@ export async function consultNotes(
 
 const VALID_IMPORT_STATUSES = new Set<string>(Object.values(NotesImportStatus));
 
+export async function uploadDocument(
+  file: File,
+  purpose?: DocumentPurpose,
+): Promise<StoredDocument> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => {
+    controller.abort();
+  }, UPLOAD_DOCUMENT_TIMEOUT_MS);
+
+  const formData = new FormData();
+  formData.append('file', file);
+  if (purpose) {
+    formData.append('purpose', purpose);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_PATH}/documents`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        Accept: 'application/json',
+      },
+      body: formData,
+      signal: controller.signal,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Network request failed.';
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.NETWORK,
+      message,
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  if (!response.ok) {
+    const payload = await readErrorPayload(response);
+    throw new ChatApiError({
+      kind: mapStatusToErrorKind(response.status),
+      status: response.status,
+      code: payload?.code,
+      message: payload?.message ?? `Request failed with status ${response.status}.`,
+    });
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = await response.json();
+  } catch {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      status: response.status,
+      message: 'Received an invalid JSON response from chat-api.',
+    });
+  }
+
+  const candidate = parsed as Partial<StoredDocument> | null;
+  if (
+    !candidate ||
+    typeof candidate.documentId !== 'string' ||
+    candidate.documentId.trim().length === 0 ||
+    typeof candidate.fileName !== 'string' ||
+    typeof candidate.sizeBytes !== 'number' ||
+    typeof candidate.expiresAt !== 'string'
+  ) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      status: response.status,
+      message: 'Received an incomplete document metadata response from chat-api.',
+    });
+  }
+
+  return candidate as StoredDocument;
+}
+
+/** Deletes a private document owned by the authenticated session user. */
+export async function deleteDocument(documentId: string): Promise<void> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => {
+    controller.abort();
+  }, REQUEST_TIMEOUT_MS);
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_PATH}/documents/${encodeURIComponent(documentId)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: {
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Network request failed.';
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.NETWORK,
+      message,
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  if (!response.ok) {
+    const payload = await readErrorPayload(response);
+    throw new ChatApiError({
+      kind: mapStatusToErrorKind(response.status),
+      status: response.status,
+      code: payload?.code,
+      message: payload?.message ?? `Request failed with status ${response.status}.`,
+    });
+  }
+}

@@ -6,6 +6,7 @@ import type {
   ConversationMessage,
   ConversationSummary,
   SendMessageResponse,
+  StoredDocument,
 } from '../api/chat-api.types';
 
 /** Deferred handle used to pause and later resolve or reject an in-flight POST request. */
@@ -94,6 +95,8 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
 
   const api: FakeChatApi = {
     conversations,
+    uploadedDocuments,
+    importsByConversation,
     calls,
     createConversationPostCount: 0,
     sendMessagePostCount: 0,

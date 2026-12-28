@@ -72,6 +72,13 @@ No se requiere ningún archivo `.env` ni credenciales para arrancar en desarroll
   validación `http`/`https` sin credenciales, query ni fragmento).
 - `G1_HTTP_TIMEOUT_MS`: techo de tiempo de espera HTTP en milisegundos hacia Grupo 1 (opcional,
   entero entre `500` y `30000`, por defecto `5000`).
+- `CHAT_DOCUMENT_STORAGE_DIR`: directorio local/volumen donde se guardan los archivos privados
+  subidos y sus sidecars JSON de metadatos, resuelto con `path.resolve` desde el directorio de
+  trabajo de `chat-api` (opcional, por defecto `.data/documents`).
+- `CHAT_MAX_DOCUMENT_BYTES`: tamaño máximo permitido por archivo en bytes (opcional, entero entre
+  `1024` [1 KiB] y `104857600` [100 MiB], por defecto `20971520` = 20 MiB).
+- `CHAT_DOCUMENT_RETENTION_DAYS`: vigencia en días antes de que un archivo privado expire
+  (opcional, entero entre `1` y `365`, por defecto `30`).
 
 ## Autenticación con Google (CHAT-04)
 
@@ -200,6 +207,60 @@ sin invocar a Gemini ni fabricar una segunda respuesta:
     `POST /conversations/:conversationId/g1/syncnotes/consultations` devuelven `answerStatus`,
     `citations` y `limitations` (nullable) en cada `ConversationMessageDto`.
 
+## Almacenamiento privado de archivos de plataforma (CHAT-13 / AUR-76)
+
+`DocumentsModule` gestiona la subida, consulta, descarga autenticada y eliminación de archivos
+privados de plataforma sin exponer rutas internas ni enlaces públicos:
+
+- **Endpoints autenticados (`SessionGuard` + `@CurrentUser()`)**:
+  - `POST /documents` (`201 Created`): recibe `multipart/form-data` con el campo `file` y el campo
+    opcional `purpose`. Genera el `documentId` (UUID) en el servidor y devuelve únicamente metadatos
+    saneados (`documentId`, `fileName`, `mediaType`, `extension`, `sizeBytes`, `checksumSha256`,
+    `purpose`, `createdAt`, `expiresAt`), nunca `storageKey`, rutas absolutas ni URLs públicas.
+  - `GET /documents/:documentId` (`200 OK`): devuelve los mismos metadatos saneados únicamente al
+    propietario. Si el documento no existe, pertenece a otro usuario o expiró, responde `404`
+    (`DOCUMENT_NOT_FOUND`).
+  - `GET /documents/:documentId/content` (`200 OK`): entrega los bytes únicamente al propietario
+    con cabeceras endurecidas (`Content-Type`, `Content-Disposition: attachment` con nombre
+    saneado, `X-Content-Type-Options: nosniff` y `Cache-Control: no-store`). Otro usuario recibe
+    `404`; si el documento del propietario expiró, responde `410 Gone` (`DOCUMENT_EXPIRED`) sin
+    filtrar bytes.
+  - `DELETE /documents/:documentId` (`204 No Content`): elimina permanentemente el archivo binario,
+    su sidecar `.meta.json` y la fila en `stored_documents` solo si pertenece al usuario; para otro
+    usuario responde `404` sin efecto.
+- **Formatos, límites y validación estricta**:
+  - Solo acepta **PDF** (`application/pdf`, `.pdf`, firma mágica `%PDF-`) y **XLSX**
+    (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `.xlsx`, firma ZIP
+    `PK\x03\x04`).
+  - Límite de tamaño controlado por `CHAT_MAX_DOCUMENT_BYTES` (por defecto `20 MiB`).
+  - Finalidades permitidas (`purpose`): `academic_schedule_import`, `study` (por defecto),
+    `private_study`, `academic_notes`, `course_material`.
+  - Errores documentados: `400` (`DOCUMENT_REQUIRED`, `DOCUMENT_EMPTY`, `DOCUMENT_INVALID_ID`,
+    `DOCUMENT_INVALID_FILENAME`, `DOCUMENT_INVALID_PURPOSE`, `DOCUMENT_VALIDATION_ERROR`),
+    `401` (sesión inválida/ausente), `404` (`DOCUMENT_NOT_FOUND`), `410` (`DOCUMENT_EXPIRED`),
+    `413` (`DOCUMENT_TOO_LARGE`), `415` (`DOCUMENT_UNSUPPORTED_MEDIA_TYPE`) y `422`
+    (`DOCUMENT_SIGNATURE_MISMATCH`).
+- **Persistencia, Docker/volúmenes y Git**:
+  - PostgreSQL (`stored_documents`) almacena únicamente metadatos, hash SHA-256, `expires_at` y una
+    clave relativa segura (`storage_key` derivada exclusivamente del UUID + extensión); nunca se
+    guardan bytes en la base de datos.
+  - Los bytes y el sidecar JSON (`<documentId>.meta.json`) se escriben de forma atómica (`tmp` +
+    `rename`) en `CHAT_DOCUMENT_STORAGE_DIR` (por defecto `apps/chat-api/.data/documents`). Si
+    falla el almacenamiento o PostgreSQL, se revierte para no dejar archivos ni registros huérfanos.
+  - `apps/chat-api/.data/` está ignorado en `.gitignore` para que ningún archivo subido se versione
+    en Git.
+  - En despliegues Docker, montar un volumen persistente dedicado en el directorio configurado en
+    `CHAT_DOCUMENT_STORAGE_DIR` (por ejemplo `/var/lib/aura/chat-documents` o
+    `/app/apps/chat-api/.data/documents`) con permisos restringidos al usuario del contenedor.
+- **Retención, borrado y frontera con Grupo 1**:
+  - Cada documento recibe `expiresAt = createdAt + CHAT_DOCUMENT_RETENTION_DAYS` (por defecto 30
+    días). Al vencer deja de servirse (`404` en metadata, `410` en contenido) y el propietario puede
+    eliminarlo inmediatamente con `DELETE /documents/:documentId` (o en cascada al borrar el
+    usuario).
+  - Los servicios de Grupo 1 (`SyncNotes` y `SyncAcademia`) reciben únicamente el `documentId`
+    opaco autorizado y sus metadatos cuando el usuario decide integrarlos, nunca rutas del sistema
+    de archivos ni enlaces públicos.
+
 ## Integración con Gemini mediante adaptador (CHAT-08)
 
 - **Interfaz sustituible**: `LlmProviderPort` (`LLM_PROVIDER`) desacopla el agente del proveedor
@@ -291,6 +352,15 @@ Todas las tablas pertenecen exclusivamente a `chat-api` (`aura_chat`):
   resolución.
 - **`document_references`**: referencias ligeras a documentos externos (`external_document_id`,
   `provider`: `SYNCACADEMIA` | `STUDY_HUB` | `EXTERNAL`, `purpose`).
+- **`stored_documents`**: metadatos de archivos privados almacenados en plataforma (`id` UUID como
+  `documentId`, `owner_id`, `original_name`, `media_type`, `extension`, `size_bytes`,
+  `checksum_sha256`, `purpose`, `storage_key` relativo, `created_at`, `expires_at`). Los bytes se
+  almacenan fuera de PostgreSQL en `CHAT_DOCUMENT_STORAGE_DIR`.
+- **`import_references`**: referencias persistidas de importaciones asíncronas de Grupo 1
+  (`id` UUID, `owner_id`, `conversation_id`, `document_id`, `document_name`, `service`,
+  `operation_id` único, `status_url`, `material_id`, `status`: `queued` | `processing` |
+  `succeeded` | `failed`, `error_code`, `error_message`, `expires_at`, `created_at`, `updated_at`).
+  No guarda tokens ni secretos.
 
 ### Datos propios vs. referencias a Grupo 1
 

@@ -33,7 +33,10 @@ import type {
   ConversationSummary,
   ConversationWithMessages,
   CreateConversationInput,
+  CreateImportReferenceInput,
   GetOrCreateUserInput,
+  ImportReferenceRecord,
+  UpdateImportReferenceStatusInput,
 } from '../src/conversations/domain/conversations.types.js';
 import {
   ChatMessageRole,
@@ -101,6 +104,8 @@ describe('Private conversations endpoints (e2e)', () => {
   let sessions: Map<string, StoredSessionWithUser>;
   let conversations: Map<string, ConversationSummary>;
   let messagesByConversation: Map<string, ConversationMessage[]>;
+  let importsById: Map<string, ImportReferenceRecord>;
+  let documentsByKey: Map<string, PublicStoredDocument>;
   let runsById: Map<string, AgentRunRecord>;
   let generateResponseMock: ReturnType<typeof vi.fn<LlmProviderPort['generateResponse']>>;
   let g1ExecuteMock: ReturnType<typeof vi.fn<G1CatalogExecutorService['execute']>>;
@@ -678,6 +683,13 @@ describe('Private conversations endpoints (e2e)', () => {
     expect(document.paths).toHaveProperty('/conversations/{conversationId}');
     expect(document.paths).toHaveProperty('/conversations/{conversationId}/messages');
     expect(document.paths).toHaveProperty('/conversations/{conversationId}/runs');
+    expect(document.paths).toHaveProperty(
+      '/conversations/{conversationId}/g1/syncnotes/consultations',
+    );
+    expect(document.paths).toHaveProperty('/conversations/{conversationId}/g1/syncnotes/imports');
+    expect(document.paths).toHaveProperty(
+      '/conversations/{conversationId}/g1/syncnotes/imports/{importId}/status',
+    );
 
     expect(document.paths['/conversations']?.post?.responses).toMatchObject({
       '201': expect.any(Object),
@@ -717,6 +729,11 @@ describe('Private conversations endpoints (e2e)', () => {
     expect(schemas).toHaveProperty('CreateConversationDto');
     expect(schemas).toHaveProperty('SendMessageDto');
     expect(schemas).toHaveProperty('SendMessageResponseDto');
+    expect(schemas).toHaveProperty('ConsultNotesDto');
+    expect(schemas).toHaveProperty('ConsultNotesResponseDto');
+    expect(schemas).toHaveProperty('CreateNotesImportDto');
+    expect(schemas).toHaveProperty('ImportReferenceDto');
+    expect(schemas).toHaveProperty('MessageCitationDto');
     expect(schemas).toHaveProperty('AgentRunDto');
     expect(schemas).toHaveProperty('ConversationSummaryDto');
     expect(schemas).toHaveProperty('ConversationMessageDto');

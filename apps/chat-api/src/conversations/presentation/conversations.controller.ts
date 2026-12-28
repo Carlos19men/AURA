@@ -46,6 +46,7 @@ import {
   CONVERSATIONS_SWAGGER_TAG,
   ConversationErrorBody,
   ConversationErrorCode,
+  IMPORT_ID_PARAM,
 } from '../conversations.constants.js';
 import {
   AgentRunDto,
@@ -55,6 +56,8 @@ import {
   ConversationDetailDto,
   ConversationSummaryDto,
   CreateConversationDto,
+  CreateNotesImportDto,
+  ImportReferenceDto,
   SendMessageDto,
   SendMessageResponseDto,
 } from './dto/conversations.dto.js';
@@ -300,6 +303,247 @@ export class ConversationsController {
       conversationId,
       ownerId: user.userId,
       content: body.content,
+    });
+  }
+
+  /** Consults authorized private SyncNotes notes via G1 catalog and persists the cited answer. */
+  @Post(CONVERSATION_SYNCNOTES_CONSULTATIONS_ROUTE)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Consult private SyncNotes notes with verifiable citations',
+    description:
+      'Verifies conversation ownership, invokes SyncNotes through the closed Grupo 1 catalog (syncnotes_consultar_apuntes) using delegated identity without calling Gemini, and persists USER and ASSISTANT messages with answerStatus, citations, and limitations only on success.',
+  })
+  @ApiParam({
+    name: CONVERSATION_ID_PARAM,
+    description: 'UUID of the target conversation.',
+    format: 'uuid',
+    example: '2f7f3822-2ce4-4b2c-9881-51a653924c72',
+  })
+  @ApiBody({ type: ConsultNotesDto })
+  @ApiCreatedResponse({
+    description:
+      'Consultation succeeded (including answered and insufficient_evidence) and both messages were persisted.',
+    type: ConsultNotesResponseDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'Conversation ID is invalid or consultation payload failed validation.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Session cookie is missing, invalid, expired, or revoked.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiForbiddenResponse({
+    description: 'Grupo 1 denied access to the requested notes or operation.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiNotFoundResponse({
+    description: 'Conversation was not found for the authenticated user, or requested material was not found.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiTooManyRequestsResponse({
+    description: 'Grupo 1 rate limit exceeded.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiBadGatewayResponse({
+    description: 'Grupo 1 returned an upstream error or invalid output payload.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'Grupo 1 service or delegated identity configuration is unavailable.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiGatewayTimeoutResponse({
+    description: 'Grupo 1 service did not respond within the configured timeout.',
+    type: ApiErrorResponseDto,
+  })
+  async consultNotes(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param(CONVERSATION_ID_PARAM, createConversationIdPipe()) conversationId: string,
+    @Body() body: ConsultNotesDto,
+  ): Promise<ConsultNotesResponseDto> {
+    return this.conversationsUseCase.consultNotes({
+      conversationId,
+      user,
+      question: body.question,
+      subjectId: body.subjectId,
+      periodId: body.periodId,
+      materialId: body.materialId,
+      maxCitations: body.maxCitations,
+    });
+  }
+
+  /** Registers an asynchronous SyncNotes material import for an owned private document. */
+  @Post(CONVERSATION_SYNCNOTES_IMPORTS_ROUTE)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Register an asynchronous SyncNotes material import from a private document',
+    description:
+      'Verifies conversation and private document ownership, invokes SyncNotes through the closed Grupo 1 catalog (syncnotes_incorporar_material) with a server-generated Idempotency-Key, and persists an ImportReference only when Grupo 1 accepts the operation.',
+  })
+  @ApiParam({
+    name: CONVERSATION_ID_PARAM,
+    description: 'UUID of the target conversation.',
+    format: 'uuid',
+    example: '2f7f3822-2ce4-4b2c-9881-51a653924c72',
+  })
+  @ApiBody({ type: CreateNotesImportDto })
+  @ApiCreatedResponse({
+    description: 'Import operation accepted by Grupo 1 and persisted as an ImportReference.',
+    type: ImportReferenceDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'Conversation ID is invalid or import payload failed validation.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Session cookie is missing, invalid, expired, or revoked.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiForbiddenResponse({
+    description: 'Grupo 1 denied access to the import operation.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiNotFoundResponse({
+    description:
+      'Conversation or private document was not found, belongs to another user, or has expired.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiTooManyRequestsResponse({
+    description: 'Grupo 1 rate limit exceeded.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiBadGatewayResponse({
+    description: 'Grupo 1 returned an upstream error or invalid output payload.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'Grupo 1 service or delegated identity configuration is unavailable.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiGatewayTimeoutResponse({
+    description: 'Grupo 1 service did not respond within the configured timeout.',
+    type: ApiErrorResponseDto,
+  })
+  async createNotesImport(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param(CONVERSATION_ID_PARAM, createConversationIdPipe()) conversationId: string,
+    @Body() body: CreateNotesImportDto,
+  ): Promise<ImportReferenceDto> {
+    return this.conversationsUseCase.createNotesImport({
+      conversationId,
+      user,
+      documentId: body.documentId,
+      subjectId: body.subjectId,
+      periodId: body.periodId,
+      purpose: body.purpose,
+    });
+  }
+
+  /** Lists persisted SyncNotes import references for an owned conversation without invoking Grupo 1. */
+  @Get(CONVERSATION_SYNCNOTES_IMPORTS_ROUTE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'List persisted SyncNotes import references for a private conversation',
+    description:
+      'Returns all persisted import references belonging to the authenticated user within the conversation ordered by most recent first. Never invokes Grupo 1.',
+  })
+  @ApiParam({
+    name: CONVERSATION_ID_PARAM,
+    description: 'UUID of the target conversation.',
+    format: 'uuid',
+    example: '2f7f3822-2ce4-4b2c-9881-51a653924c72',
+  })
+  @ApiOkResponse({
+    description: 'Persisted import references owned by the authenticated user.',
+    type: ImportReferenceDto,
+    isArray: true,
+  })
+  @ApiBadRequestResponse({
+    description: 'Conversation ID is not a valid UUID.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Session cookie is missing, invalid, expired, or revoked.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiNotFoundResponse({
+    description: 'Conversation was not found for the authenticated user.',
+    type: ApiErrorResponseDto,
+  })
+  async listNotesImports(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param(CONVERSATION_ID_PARAM, createConversationIdPipe()) conversationId: string,
+  ): Promise<ImportReferenceDto[]> {
+    return this.conversationsUseCase.listNotesImports(conversationId, user.userId);
+  }
+
+  /** Refreshes the persisted status of a SyncNotes import via syncnotes_consultar_operacion. */
+  @Get(CONVERSATION_SYNCNOTES_IMPORT_STATUS_ROUTE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Refresh the status of a persisted SyncNotes import operation',
+    description:
+      'Verifies conversation and import ownership, polls Grupo 1 exclusively via syncnotes_consultar_operacion (never re-invoking syncnotes_incorporar_material), updates the persisted ImportReference, and returns its latest state.',
+  })
+  @ApiParam({
+    name: CONVERSATION_ID_PARAM,
+    description: 'UUID of the target conversation.',
+    format: 'uuid',
+    example: '2f7f3822-2ce4-4b2c-9881-51a653924c72',
+  })
+  @ApiParam({
+    name: IMPORT_ID_PARAM,
+    description: 'UUID of the persisted import reference to refresh.',
+    format: 'uuid',
+    example: '8a1c3f40-51a4-4f6a-8c3e-6b4e93db1a22',
+  })
+  @ApiOkResponse({
+    description: 'Updated import reference status retrieved from Grupo 1.',
+    type: ImportReferenceDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'Conversation ID or Import ID is not a valid UUID.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Session cookie is missing, invalid, expired, or revoked.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiForbiddenResponse({
+    description: 'Grupo 1 denied access while polling the operation status.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiNotFoundResponse({
+    description: 'Conversation or import reference was not found for the authenticated user.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiTooManyRequestsResponse({
+    description: 'Grupo 1 rate limit exceeded.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiBadGatewayResponse({
+    description: 'Grupo 1 returned an upstream error or invalid operation status payload.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'Grupo 1 service or delegated identity configuration is unavailable.',
+    type: ApiErrorResponseDto,
+  })
+  @ApiGatewayTimeoutResponse({
+    description: 'Grupo 1 service did not respond within the configured timeout.',
+    type: ApiErrorResponseDto,
+  })
+  async refreshNotesImportStatus(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param(CONVERSATION_ID_PARAM, createConversationIdPipe()) conversationId: string,
+    @Param(IMPORT_ID_PARAM, createImportIdPipe()) importId: string,
+  ): Promise<ImportReferenceDto> {
+    return this.conversationsUseCase.refreshNotesImportStatus({
+      conversationId,
+      importId,
+      user,
     });
   }
 }

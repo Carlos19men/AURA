@@ -12,6 +12,8 @@ import { EnvKey } from '../src/common/constants/app.constants.js';
 import {
   ChatMessageRole,
   ConversationErrorCode,
+  NotesAnswerStatus,
+  NotesImportStatus,
 } from '../src/conversations/conversations.constants.js';
 import { DocumentsUseCase } from '../src/documents/application/documents.use-case.js';
 import { G1CatalogExecutorService } from '../src/g1-catalog/application/g1-catalog-executor.service.js';

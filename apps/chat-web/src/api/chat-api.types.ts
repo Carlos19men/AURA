@@ -120,6 +120,109 @@ export const LlmErrorCode = {
 
 export type LlmErrorCode = (typeof LlmErrorCode)[keyof typeof LlmErrorCode];
 
+/** Machine-readable Grupo 1 catalog and delegated auth error codes returned by chat-api. */
+export const G1ErrorCode = {
+  G1_OPERATION_NOT_ALLOWED: 'G1_OPERATION_NOT_ALLOWED',
+  G1_OPERATION_FORBIDDEN_FOR_CALLER: 'G1_OPERATION_FORBIDDEN_FOR_CALLER',
+  G1_OPERATION_NOT_ENABLED: 'G1_OPERATION_NOT_ENABLED',
+  G1_INVALID_INPUT: 'G1_INVALID_INPUT',
+  G1_INVALID_OUTPUT: 'G1_INVALID_OUTPUT',
+  G1_DESTINATION_NOT_CONFIGURED: 'G1_DESTINATION_NOT_CONFIGURED',
+  G1_UPSTREAM_TIMEOUT: 'G1_UPSTREAM_TIMEOUT',
+  G1_UPSTREAM_UNAVAILABLE: 'G1_UPSTREAM_UNAVAILABLE',
+  G1_UPSTREAM_ERROR: 'G1_UPSTREAM_ERROR',
+  DELEGATED_AUTH_NOT_CONFIGURED: 'DELEGATED_AUTH_NOT_CONFIGURED',
+  DELEGATED_SCOPE_FORBIDDEN: 'DELEGATED_SCOPE_FORBIDDEN',
+} as const;
+
+export type G1ErrorCode = (typeof G1ErrorCode)[keyof typeof G1ErrorCode];
+
+/** Allowed platform purposes accepted by POST /documents. */
+export const DocumentPurpose = {
+  STUDY: 'study',
+  ACADEMIC_SCHEDULE_IMPORT: 'academic_schedule_import',
+  PRIVATE_STUDY: 'private_study',
+  ACADEMIC_NOTES: 'academic_notes',
+  COURSE_MATERIAL: 'course_material',
+} as const;
+
+export type DocumentPurpose = (typeof DocumentPurpose)[keyof typeof DocumentPurpose];
+
+/** Machine-readable private document error codes returned by chat-api. */
+export const DocumentErrorCode = {
+  DOCUMENT_REQUIRED: 'DOCUMENT_REQUIRED',
+  DOCUMENT_EMPTY: 'DOCUMENT_EMPTY',
+  DOCUMENT_INVALID_ID: 'DOCUMENT_INVALID_ID',
+  DOCUMENT_INVALID_FILENAME: 'DOCUMENT_INVALID_FILENAME',
+  DOCUMENT_INVALID_PURPOSE: 'DOCUMENT_INVALID_PURPOSE',
+  DOCUMENT_VALIDATION_ERROR: 'DOCUMENT_VALIDATION_ERROR',
+  DOCUMENT_TOO_LARGE: 'DOCUMENT_TOO_LARGE',
+  DOCUMENT_UNSUPPORTED_MEDIA_TYPE: 'DOCUMENT_UNSUPPORTED_MEDIA_TYPE',
+  DOCUMENT_SIGNATURE_MISMATCH: 'DOCUMENT_SIGNATURE_MISMATCH',
+  DOCUMENT_NOT_FOUND: 'DOCUMENT_NOT_FOUND',
+  DOCUMENT_EXPIRED: 'DOCUMENT_EXPIRED',
+  DOCUMENT_STORAGE_ERROR: 'DOCUMENT_STORAGE_ERROR',
+} as const;
+
+export type DocumentErrorCode = (typeof DocumentErrorCode)[keyof typeof DocumentErrorCode];
+
+/** Sanitized private document metadata returned by chat-api (never contains storageKey or public URLs). */
+export interface StoredDocument {
+  documentId: string;
+  fileName: string;
+  mediaType: string;
+  extension: string;
+  sizeBytes: number;
+  checksumSha256: string;
+  purpose: DocumentPurpose;
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** Normalized asynchronous status values for SyncNotes material imports. */
+export const NotesImportStatus = {
+  QUEUED: 'queued',
+  PROCESSING: 'processing',
+  SUCCEEDED: 'succeeded',
+  FAILED: 'failed',
+} as const;
+
+export type NotesImportStatus = (typeof NotesImportStatus)[keyof typeof NotesImportStatus];
+
+/** Allowed purposes accepted by SyncNotes material import endpoints. */
+export const NOTES_IMPORT_PURPOSES = [
+  DocumentPurpose.STUDY,
+  DocumentPurpose.PRIVATE_STUDY,
+  DocumentPurpose.ACADEMIC_NOTES,
+  DocumentPurpose.COURSE_MATERIAL,
+] as const;
+
+export type NotesImportPurpose = (typeof NOTES_IMPORT_PURPOSES)[number];
+
+/** Request payload accepted by POST /conversations/:conversationId/g1/syncnotes/imports. */
+export interface NotesImportInput {
+  documentId: string;
+  subjectId: string;
+  periodId: string;
+  purpose?: NotesImportPurpose;
+}
+
+/** Public import reference returned by SyncNotes import and status endpoints. */
+export interface ImportReference {
+  importId: string;
+  documentId: string;
+  documentName: string;
+  operationId: string;
+  statusUrl: string;
+  materialId: string | null;
+  status: NotesImportStatus;
+  errorCode: string | null;
+  errorMessage: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 /** Standardized error payload returned by chat-api. */
 export interface ApiErrorPayload {
   code?: string;

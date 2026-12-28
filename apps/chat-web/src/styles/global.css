@@ -549,6 +549,10 @@ body {
     align-items: center;
   }
 
+  .notes-import-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
   .actions {
     flex-direction: row;
     flex-wrap: wrap;

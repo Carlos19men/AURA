@@ -7,6 +7,7 @@ import {
   getConversation,
   listConversations,
   sendConversationMessage,
+  uploadDocument,
 } from './chat-api-client';
 
 afterEach(() => {
@@ -409,6 +410,81 @@ describe('chat-api-client', () => {
       kind: ChatApiErrorKind.SERVER,
       code: 'G1_INVALID_OUTPUT',
     });
+  });
+
+  it('should upload a private document via FormData without setting Content-Type manually', async () => {
+    const stored = {
+      documentId: '550e8400-e29b-41d4-a716-446655440001',
+      fileName: 'horario.pdf',
+      mediaType: 'application/pdf',
+      extension: '.pdf',
+      sizeBytes: 16,
+      checksumSha256: 'a'.repeat(64),
+      purpose: DocumentPurpose.ACADEMIC_SCHEDULE_IMPORT,
+      createdAt: '2026-12-28T16:00:00.000Z',
+      expiresAt: '2027-01-27T16:00:00.000Z',
+    };
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(JSON.stringify(stored), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const file = new File(['%PDF-1.7\ncontent'], 'horario.pdf', { type: 'application/pdf' });
+    const result = await uploadDocument(file, DocumentPurpose.ACADEMIC_SCHEDULE_IMPORT);
+
+    expect(result).toEqual(stored);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [calledUrl, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(calledUrl).toBe('/api/documents');
+    expect(init.method).toBe('POST');
+    expect(init.credentials).toBe('same-origin');
+    expect(init.body).toBeInstanceOf(FormData);
+    expect((init.body as FormData).get('file')).toBe(file);
+    expect((init.body as FormData).get('purpose')).toBe(DocumentPurpose.ACADEMIC_SCHEDULE_IMPORT);
+    expect((init.headers as Record<string, string>)['Content-Type']).toBeUndefined();
+  });
+
+  it('should map document upload error statuses (401, 413, 415, 422) and deleteDocument (204)', async () => {
+    for (const [status, code, expectedKind] of [
+      [401, 'SESSION_EXPIRED', ChatApiErrorKind.UNAUTHORIZED],
+      [413, DocumentErrorCode.DOCUMENT_TOO_LARGE, ChatApiErrorKind.VALIDATION],
+      [415, DocumentErrorCode.DOCUMENT_UNSUPPORTED_MEDIA_TYPE, ChatApiErrorKind.VALIDATION],
+      [422, DocumentErrorCode.DOCUMENT_SIGNATURE_MISMATCH, ChatApiErrorKind.VALIDATION],
+    ] as const) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValueOnce(
+          new Response(JSON.stringify({ code, message: 'Upload failed' }), {
+            status,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        ),
+      );
+
+      const file = new File(['%PDF-1.7'], 'test.pdf', { type: 'application/pdf' });
+      await expect(uploadDocument(file)).rejects.toMatchObject({
+        kind: expectedKind,
+        status,
+        code,
+      });
+    }
+
+    const deleteFetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', deleteFetch);
+
+    await expect(
+      deleteDocument('550e8400-e29b-41d4-a716-446655440001'),
+    ).resolves.toBeUndefined();
+    expect(deleteFetch).toHaveBeenCalledWith(
+      '/api/documents/550e8400-e29b-41d4-a716-446655440001',
+      expect.objectContaining({
+        method: 'DELETE',
+        credentials: 'same-origin',
+      }),
+    );
   });
 
 });

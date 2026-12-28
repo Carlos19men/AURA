@@ -1,0 +1,518 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { HttpStatus, type INestApplication } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { Test, type TestingModule } from '@nestjs/testing';
+import request from 'supertest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  ErrorCode as AuthErrorCode,
+  GOOGLE_IDENTITY_PROVIDER,
+  SESSION_COOKIE_NAME,
+  SESSION_REPOSITORY,
+} from '../auth/auth.constants.js';
+import { AuthModule } from '../auth/auth.module.js';
+import type { GoogleIdentityProviderPort } from '../auth/application/google-identity-provider.port.js';
+import type { SessionRepositoryPort } from '../auth/application/session.repository.port.js';
+import type { CreateSessionInput, StoredSessionWithUser } from '../auth/domain/session.types.js';
+import { hashSessionToken } from '../auth/domain/session.validator.js';
+import { EnvKey } from '../common/constants/app.constants.js';
+import {
+  createSwaggerDocument,
+  SESSION_COOKIE_AUTH_NAME,
+  setupSwagger,
+} from '../common/swagger/swagger.setup.js';
+import { ChatUserRole } from '../conversations/conversations.constants.js';
+import { PrismaModule } from '../prisma/prisma.module.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import type { DocumentsRepositoryPort } from './application/documents.repository.port.js';
+import {
+  AllowedDocumentExtension,
+  AllowedDocumentMediaType,
+  DOCUMENTS_REPOSITORY,
+  DocumentErrorCode,
+  DocumentPurpose,
+} from './documents.constants.js';
+import { DocumentsModule } from './documents.module.js';
+import type { CreateStoredDocumentInput, StoredDocumentRecord } from './domain/documents.types.js';
+
+const DOCUMENTS_URL = '/documents';
+const OWNER_ID = '00000000-0000-4000-8000-000000000001';
+const OTHER_USER_ID = '00000000-0000-4000-8000-000000000002';
+const OWNER_SESSION_TOKEN = 'documents-owner-session-token';
+const OTHER_SESSION_TOKEN = 'documents-other-session-token';
+const MISSING_DOCUMENT_ID = '00000000-0000-4000-8000-000000000999';
+const TEST_MAX_BYTES = 2048;
+
+const VALID_PDF_BYTES = Buffer.concat([
+  Buffer.from('%PDF-1.7\n'),
+  Buffer.from('1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n'),
+]);
+const VALID_XLSX_BYTES = Buffer.concat([
+  Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+  Buffer.from('mock-xlsx-content-for-testing'),
+]);
+
+function createStoredSession(
+  rawToken: string,
+  user: { id: string; email: string; displayName: string },
+): StoredSessionWithUser {
+  return {
+    id: randomUUID(),
+    userId: user.id,
+    tokenHash: hashSessionToken(rawToken),
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    revokedAt: null,
+    createdAt: new Date(),
+    user: {
+      id: user.id,
+      email: user.email,
+      displayName: user.displayName,
+      role: ChatUserRole.USER,
+    },
+  };
+}
+
+describe('Private documents endpoints (e2e)', () => {
+  let app: INestApplication;
+  let tempDir: string;
+  let previousStorageDirEnv: string | undefined;
+  let sessions: Map<string, StoredSessionWithUser>;
+  let documents: Map<string, StoredDocumentRecord>;
+  let failNextRepoCreate = false;
+
+  beforeEach(async () => {
+    tempDir = mkdtempSync(path.join(os.tmpdir(), 'aura-chat-docs-e2e-'));
+    previousStorageDirEnv = process.env[EnvKey.CHAT_DOCUMENT_STORAGE_DIR];
+    delete process.env[EnvKey.CHAT_DOCUMENT_STORAGE_DIR];
+    sessions = new Map<string, StoredSessionWithUser>();
+    documents = new Map<string, StoredDocumentRecord>();
+    failNextRepoCreate = false;
+
+    const ownerSession = createStoredSession(OWNER_SESSION_TOKEN, {
+      id: OWNER_ID,
+      email: 'owner@est.ucab.edu.ve',
+      displayName: 'Owner Student',
+    });
+    const otherSession = createStoredSession(OTHER_SESSION_TOKEN, {
+      id: OTHER_USER_ID,
+      email: 'other@est.ucab.edu.ve',
+      displayName: 'Other Student',
+    });
+    sessions.set(ownerSession.tokenHash, ownerSession);
+    sessions.set(otherSession.tokenHash, otherSession);
+
+    const fakeProvider: GoogleIdentityProviderPort = {
+      isConfigured: () => false,
+      buildAuthorizationUrl: vi.fn(),
+      exchangeCodeAndVerifyIdToken: vi.fn(),
+    };
+
+    const fakeSessionRepository: SessionRepositoryPort = {
+      async createSession(input: CreateSessionInput): Promise<StoredSessionWithUser> {
+        throw new Error(`Unexpected createSession call for ${input.userId}`);
+      },
+      async findByTokenHash(tokenHash: string): Promise<StoredSessionWithUser | null> {
+        return sessions.get(tokenHash) ?? null;
+      },
+      async revokeByTokenHash(): Promise<void> {
+        return;
+      },
+    };
+
+    const fakeDocumentsRepository: DocumentsRepositoryPort = {
+      async create(input: CreateStoredDocumentInput): Promise<StoredDocumentRecord> {
+        if (failNextRepoCreate) {
+          failNextRepoCreate = false;
+          throw new Error('Simulated DB write failure');
+        }
+        const record: StoredDocumentRecord = { ...input };
+        documents.set(record.id, record);
+        return record;
+      },
+      async findByIdAndOwner(
+        documentId: string,
+        ownerId: string,
+      ): Promise<StoredDocumentRecord | null> {
+        const record = documents.get(documentId);
+        if (!record || record.ownerId !== ownerId) {
+          return null;
+        }
+        return record;
+      },
+      async deleteByIdAndOwner(documentId: string, ownerId: string): Promise<boolean> {
+        const record = documents.get(documentId);
+        if (!record || record.ownerId !== ownerId) {
+          return false;
+        }
+        return documents.delete(documentId);
+      },
+    };
+
+    const configValues: Record<string, unknown> = {
+      [EnvKey.CHAT_DOCUMENT_STORAGE_DIR]: tempDir,
+      [EnvKey.CHAT_MAX_DOCUMENT_BYTES]: TEST_MAX_BYTES,
+      [EnvKey.CHAT_DOCUMENT_RETENTION_DAYS]: 30,
+    };
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
+        PrismaModule,
+        AuthModule,
+        DocumentsModule,
+      ],
+    })
+      .overrideProvider(GOOGLE_IDENTITY_PROVIDER)
+      .useValue(fakeProvider)
+      .overrideProvider(SESSION_REPOSITORY)
+      .useValue(fakeSessionRepository)
+      .overrideProvider(DOCUMENTS_REPOSITORY)
+      .useValue(fakeDocumentsRepository)
+      .overrideProvider(PrismaService)
+      .useValue({})
+      .overrideProvider(ConfigService)
+      .useValue({ get: (key: string) => configValues[key] })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    setupSwagger(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+    if (previousStorageDirEnv === undefined) {
+      delete process.env[EnvKey.CHAT_DOCUMENT_STORAGE_DIR];
+    } else {
+      process.env[EnvKey.CHAT_DOCUMENT_STORAGE_DIR] = previousStorageDirEnv;
+    }
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('should reject unauthenticated requests to all document endpoints with 401', async () => {
+    const uploadResponse = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .attach('file', VALID_PDF_BYTES, {
+        filename: 'apunte.pdf',
+        contentType: AllowedDocumentMediaType.PDF,
+      });
+    const metadataResponse = await request(app.getHttpServer()).get(
+      `${DOCUMENTS_URL}/${MISSING_DOCUMENT_ID}`,
+    );
+    const contentResponse = await request(app.getHttpServer()).get(
+      `${DOCUMENTS_URL}/${MISSING_DOCUMENT_ID}/content`,
+    );
+    const deleteResponse = await request(app.getHttpServer()).delete(
+      `${DOCUMENTS_URL}/${MISSING_DOCUMENT_ID}`,
+    );
+
+    for (const response of [uploadResponse, metadataResponse, contentResponse, deleteResponse]) {
+      expect(response.status).toBe(HttpStatus.UNAUTHORIZED);
+      expect(response.body.code).toBe(AuthErrorCode.SESSION_REQUIRED);
+    }
+  });
+
+  it('should upload valid PDF and XLSX, write sidecar JSON, allow owner read/download/delete, and never leak storageKey or absolute paths', async () => {
+    const pdfUpload = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .field('purpose', DocumentPurpose.ACADEMIC_NOTES)
+      .attach('file', VALID_PDF_BYTES, {
+        filename: 'Apuntes Nube.pdf',
+        contentType: AllowedDocumentMediaType.PDF,
+      });
+
+    expect(pdfUpload.status).toBe(HttpStatus.CREATED);
+    const pdfDocId = pdfUpload.body.documentId as string;
+    expect(pdfDocId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    );
+    expect(pdfUpload.body).toEqual({
+      documentId: pdfDocId,
+      fileName: 'Apuntes Nube.pdf',
+      mediaType: AllowedDocumentMediaType.PDF,
+      extension: AllowedDocumentExtension.PDF,
+      sizeBytes: VALID_PDF_BYTES.length,
+      checksumSha256: createHash('sha256').update(VALID_PDF_BYTES).digest('hex'),
+      purpose: DocumentPurpose.ACADEMIC_NOTES,
+      createdAt: expect.any(String),
+      expiresAt: expect.any(String),
+    });
+    expect(JSON.stringify(pdfUpload.body)).not.toContain('storageKey');
+    expect(JSON.stringify(pdfUpload.body)).not.toContain(tempDir);
+
+    // Sidecar JSON exists on disk with UUID-derived filename and required metadata.
+    const sidecarPath = path.join(tempDir, `${pdfDocId}.meta.json`);
+    const sidecar = JSON.parse(readFileSync(sidecarPath, 'utf8')) as Record<string, unknown>;
+    expect(sidecar).toMatchObject({
+      ownerId: OWNER_ID,
+      documentId: pdfDocId,
+      purpose: DocumentPurpose.ACADEMIC_NOTES,
+      mediaType: AllowedDocumentMediaType.PDF,
+      extension: AllowedDocumentExtension.PDF,
+      checksumSha256: pdfUpload.body.checksumSha256,
+      expiresAt: pdfUpload.body.expiresAt,
+    });
+
+    // Valid XLSX upload defaults purpose to "study".
+    const xlsxUpload = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .attach('file', VALID_XLSX_BYTES, {
+        filename: 'horario-semestre.xlsx',
+        contentType: AllowedDocumentMediaType.XLSX,
+      });
+
+    expect(xlsxUpload.status).toBe(HttpStatus.CREATED);
+    expect(xlsxUpload.body).toMatchObject({
+      fileName: 'horario-semestre.xlsx',
+      mediaType: AllowedDocumentMediaType.XLSX,
+      extension: AllowedDocumentExtension.XLSX,
+      sizeBytes: VALID_XLSX_BYTES.length,
+      purpose: DocumentPurpose.STUDY,
+    });
+    expect(JSON.stringify(xlsxUpload.body)).not.toContain('storageKey');
+    expect(JSON.stringify(xlsxUpload.body)).not.toContain(tempDir);
+
+    // Owner reads metadata.
+    const ownerMeta = await request(app.getHttpServer())
+      .get(`${DOCUMENTS_URL}/${pdfDocId}`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+
+    expect(ownerMeta.status).toBe(HttpStatus.OK);
+    expect(ownerMeta.body).toEqual(pdfUpload.body);
+    expect(ownerMeta.body).not.toHaveProperty('storageKey');
+    expect(JSON.stringify(ownerMeta.body)).not.toContain(tempDir);
+
+    // Owner downloads raw bytes with hardened headers.
+    const ownerContent = await request(app.getHttpServer())
+      .get(`${DOCUMENTS_URL}/${pdfDocId}/content`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .buffer(true)
+      .parse((res, callback) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => callback(null, Buffer.concat(chunks)));
+      });
+
+    expect(ownerContent.status).toBe(HttpStatus.OK);
+    expect(ownerContent.headers['content-type']).toContain(AllowedDocumentMediaType.PDF);
+    expect(ownerContent.headers['content-disposition']).toMatch(
+      /^attachment; filename="Apuntes Nube\.pdf"/,
+    );
+    expect(ownerContent.headers['x-content-type-options']).toBe('nosniff');
+    expect(ownerContent.headers['cache-control']).toBe('no-store');
+    expect(Buffer.compare(ownerContent.body as Buffer, VALID_PDF_BYTES)).toBe(0);
+
+    // Another user receives 404 for metadata, content, and delete without affecting the owner.
+    const otherMeta = await request(app.getHttpServer())
+      .get(`${DOCUMENTS_URL}/${pdfDocId}`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OTHER_SESSION_TOKEN}`);
+    const otherContent = await request(app.getHttpServer())
+      .get(`${DOCUMENTS_URL}/${pdfDocId}/content`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OTHER_SESSION_TOKEN}`);
+    const otherDelete = await request(app.getHttpServer())
+      .delete(`${DOCUMENTS_URL}/${pdfDocId}`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OTHER_SESSION_TOKEN}`);
+
+    for (const res of [otherMeta, otherContent, otherDelete]) {
+      expect(res.status).toBe(HttpStatus.NOT_FOUND);
+      expect(res.body.code).toBe(DocumentErrorCode.DOCUMENT_NOT_FOUND);
+    }
+
+    // Owner deletes the document (204) and subsequent reads return 404; files removed from disk.
+    const ownerDelete = await request(app.getHttpServer())
+      .delete(`${DOCUMENTS_URL}/${pdfDocId}`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    expect(ownerDelete.status).toBe(HttpStatus.NO_CONTENT);
+
+    const remainingFiles = readdirSync(tempDir);
+    expect(remainingFiles.some((name) => name.startsWith(pdfDocId))).toBe(false);
+
+    const metaAfterDelete = await request(app.getHttpServer())
+      .get(`${DOCUMENTS_URL}/${pdfDocId}`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    const contentAfterDelete = await request(app.getHttpServer())
+      .get(`${DOCUMENTS_URL}/${pdfDocId}/content`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+
+    expect(metaAfterDelete.status).toBe(HttpStatus.NOT_FOUND);
+    expect(contentAfterDelete.status).toBe(HttpStatus.NOT_FOUND);
+  });
+
+  it('should reject invalid format, size, MIME/signature mismatch, empty file, bad purpose, and spoofed body fields', async () => {
+    const missingFile = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    expect(missingFile.status).toBe(HttpStatus.BAD_REQUEST);
+    expect(missingFile.body.code).toBe(DocumentErrorCode.DOCUMENT_REQUIRED);
+
+    const emptyFile = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .attach('file', Buffer.alloc(0), {
+        filename: 'vacio.pdf',
+        contentType: AllowedDocumentMediaType.PDF,
+      });
+    expect(emptyFile.status).toBe(HttpStatus.BAD_REQUEST);
+    expect(emptyFile.body.code).toBe(DocumentErrorCode.DOCUMENT_EMPTY);
+
+    const oversizedPdf = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(TEST_MAX_BYTES + 100, 0x41)]);
+    const tooLarge = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .attach('file', oversizedPdf, {
+        filename: 'enorme.pdf',
+        contentType: AllowedDocumentMediaType.PDF,
+      });
+    expect(tooLarge.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+    expect(tooLarge.body.code).toBe(DocumentErrorCode.DOCUMENT_TOO_LARGE);
+
+    const unsupportedFormat = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .attach('file', Buffer.from('plain text'), {
+        filename: 'notas.txt',
+        contentType: 'text/plain',
+      });
+    expect(unsupportedFormat.status).toBe(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+    expect(unsupportedFormat.body.code).toBe(DocumentErrorCode.DOCUMENT_UNSUPPORTED_MEDIA_TYPE);
+
+    const badSignature = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .attach('file', Buffer.from('not a pdf header'), {
+        filename: 'falso.pdf',
+        contentType: AllowedDocumentMediaType.PDF,
+      });
+    expect(badSignature.status).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
+    expect(badSignature.body.code).toBe(DocumentErrorCode.DOCUMENT_SIGNATURE_MISMATCH);
+
+    const badPurpose = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .field('purpose', 'arbitrary_purpose')
+      .attach('file', VALID_PDF_BYTES, {
+        filename: 'valido.pdf',
+        contentType: AllowedDocumentMediaType.PDF,
+      });
+    expect(badPurpose.status).toBe(HttpStatus.BAD_REQUEST);
+    expect(badPurpose.body.code).toBe(DocumentErrorCode.DOCUMENT_INVALID_PURPOSE);
+
+    const spoofedBody = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .field('ownerId', OTHER_USER_ID)
+      .attach('file', VALID_PDF_BYTES, {
+        filename: 'valido.pdf',
+        contentType: AllowedDocumentMediaType.PDF,
+      });
+    expect(spoofedBody.status).toBe(HttpStatus.BAD_REQUEST);
+    expect(spoofedBody.body.code).toBe(DocumentErrorCode.DOCUMENT_VALIDATION_ERROR);
+
+    const invalidUuid = await request(app.getHttpServer())
+      .get(`${DOCUMENTS_URL}/not-a-uuid`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    expect(invalidUuid.status).toBe(HttpStatus.BAD_REQUEST);
+    expect(invalidUuid.body.code).toBe(DocumentErrorCode.DOCUMENT_INVALID_ID);
+  });
+
+  it('should return 404 on metadata and 410 without leaking bytes on content for an expired owner document, while returning 404 to another user', async () => {
+    const uploaded = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .attach('file', VALID_PDF_BYTES, {
+        filename: 'expirado.pdf',
+        contentType: AllowedDocumentMediaType.PDF,
+      });
+    expect(uploaded.status).toBe(HttpStatus.CREATED);
+    const documentId = uploaded.body.documentId as string;
+
+    const stored = documents.get(documentId)!;
+    documents.set(documentId, {
+      ...stored,
+      expiresAt: new Date(Date.now() - 60_000),
+    });
+
+    const ownerMeta = await request(app.getHttpServer())
+      .get(`${DOCUMENTS_URL}/${documentId}`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    expect(ownerMeta.status).toBe(HttpStatus.NOT_FOUND);
+    expect(ownerMeta.body.code).toBe(DocumentErrorCode.DOCUMENT_NOT_FOUND);
+
+    const ownerContent = await request(app.getHttpServer())
+      .get(`${DOCUMENTS_URL}/${documentId}/content`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+    expect(ownerContent.status).toBe(HttpStatus.GONE);
+    expect(ownerContent.body.code).toBe(DocumentErrorCode.DOCUMENT_EXPIRED);
+    expect(ownerContent.text).not.toContain('%PDF-');
+
+    const otherContent = await request(app.getHttpServer())
+      .get(`${DOCUMENTS_URL}/${documentId}/content`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OTHER_SESSION_TOKEN}`);
+    expect(otherContent.status).toBe(HttpStatus.NOT_FOUND);
+    expect(otherContent.body.code).toBe(DocumentErrorCode.DOCUMENT_NOT_FOUND);
+  });
+
+  it('should roll back stored files when database persistence fails so no orphan files remain', async () => {
+    failNextRepoCreate = true;
+
+    const failedUpload = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .attach('file', VALID_PDF_BYTES, {
+        filename: 'rollback.pdf',
+        contentType: AllowedDocumentMediaType.PDF,
+      });
+
+    expect(failedUpload.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+    expect(failedUpload.body.code).toBe(DocumentErrorCode.DOCUMENT_STORAGE_ERROR);
+    expect(readdirSync(tempDir)).toEqual([]);
+    expect(documents.size).toBe(0);
+  });
+
+  it('should document all private document routes, DTOs, and error status codes in Swagger', () => {
+    const document = createSwaggerDocument(app);
+
+    expect(document.components?.securitySchemes).toHaveProperty(SESSION_COOKIE_AUTH_NAME);
+    expect(document.paths).toHaveProperty('/documents');
+    expect(document.paths).toHaveProperty('/documents/{documentId}');
+    expect(document.paths).toHaveProperty('/documents/{documentId}/content');
+
+    expect(document.paths['/documents']?.post?.responses).toMatchObject({
+      '201': expect.any(Object),
+      '400': expect.any(Object),
+      '401': expect.any(Object),
+      '413': expect.any(Object),
+      '415': expect.any(Object),
+      '422': expect.any(Object),
+    });
+    expect(document.paths['/documents/{documentId}']?.get?.responses).toMatchObject({
+      '200': expect.any(Object),
+      '400': expect.any(Object),
+      '401': expect.any(Object),
+      '404': expect.any(Object),
+    });
+    expect(document.paths['/documents/{documentId}/content']?.get?.responses).toMatchObject({
+      '200': expect.any(Object),
+      '400': expect.any(Object),
+      '401': expect.any(Object),
+      '404': expect.any(Object),
+      '410': expect.any(Object),
+    });
+    expect(document.paths['/documents/{documentId}']?.delete?.responses).toMatchObject({
+      '204': expect.any(Object),
+      '400': expect.any(Object),
+      '401': expect.any(Object),
+      '404': expect.any(Object),
+    });
+
+    const schemas = document.components?.schemas ?? {};
+    expect(schemas).toHaveProperty('UploadDocumentMultipartDto');
+    expect(schemas).toHaveProperty('StoredDocumentDto');
+    expect(schemas).toHaveProperty('DocumentErrorResponseDto');
+  });
+});

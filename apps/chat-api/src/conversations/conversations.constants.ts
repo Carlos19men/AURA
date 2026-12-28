@@ -99,6 +99,8 @@ export const ConversationErrorCode = {
   CONVERSATION_NOT_FOUND: 'CONVERSATION_NOT_FOUND',
   CONVERSATION_INVALID_ID: 'CONVERSATION_INVALID_ID',
   CONVERSATION_VALIDATION_ERROR: 'CONVERSATION_VALIDATION_ERROR',
+  IMPORT_NOT_FOUND: 'IMPORT_NOT_FOUND',
+  IMPORT_INVALID_ID: 'IMPORT_INVALID_ID',
 } as const;
 
 export type ConversationErrorCode =
@@ -109,6 +111,8 @@ export const CONVERSATION_ERROR_MESSAGES: Record<ConversationErrorCode, string> 
   [ConversationErrorCode.CONVERSATION_NOT_FOUND]: 'Conversation was not found.',
   [ConversationErrorCode.CONVERSATION_INVALID_ID]: 'Conversation ID must be a valid UUID.',
   [ConversationErrorCode.CONVERSATION_VALIDATION_ERROR]: 'Request payload validation failed.',
+  [ConversationErrorCode.IMPORT_NOT_FOUND]: 'Import reference was not found.',
+  [ConversationErrorCode.IMPORT_INVALID_ID]: 'Import ID must be a valid UUID.',
 };
 
 /** Standardized error response payload for conversations failures. */

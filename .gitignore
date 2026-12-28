@@ -18,6 +18,7 @@ coverage/
 *.db
 data/
 uploads/
+apps/chat-api/.data/
 
 # Editors and operating systems
 .vscode/

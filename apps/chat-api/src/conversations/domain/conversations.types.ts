@@ -77,3 +77,67 @@ export interface AddMessageInput {
 export interface ConversationWithMessages extends ConversationSummary {
   messages: ConversationMessage[];
 }
+
+/** Persisted import reference tracking an asynchronous Grupo 1 SyncNotes import operation. */
+export interface ImportReferenceRecord {
+  id: string;
+  ownerId: string;
+  conversationId: string;
+  documentId: string;
+  documentName: string;
+  service: string;
+  operationId: string;
+  statusUrl: string;
+  materialId: string | null;
+  status: NotesImportStatus;
+  errorCode: string | null;
+  errorMessage: string | null;
+  expiresAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** Sanitized public import reference returned by conversation SyncNotes import endpoints. */
+export interface PublicImportReference {
+  importId: string;
+  documentId: string;
+  documentName: string;
+  operationId: string;
+  statusUrl: string;
+  materialId: string | null;
+  status: NotesImportStatus;
+  errorCode: string | null;
+  errorMessage: string | null;
+  expiresAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** Input required to persist a newly accepted SyncNotes import reference. */
+export interface CreateImportReferenceInput {
+  ownerId: string;
+  conversationId: string;
+  documentId: string;
+  documentName: string;
+  service: string;
+  operationId: string;
+  statusUrl: string;
+  materialId: string | null;
+  status: NotesImportStatus;
+  errorCode: string | null;
+  errorMessage: string | null;
+  expiresAt: Date | null;
+}
+
+/** Input required to persist refreshed status fields for an owned import reference. */
+export interface UpdateImportReferenceStatusInput {
+  id: string;
+  conversationId: string;
+  ownerId: string;
+  status: NotesImportStatus;
+  statusUrl: string;
+  materialId: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  expiresAt: Date | null;
+}
