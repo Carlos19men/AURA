@@ -12,6 +12,8 @@ import {
   PermissionRole,
   Prisma,
 } from '@prisma/client';
+import { DelegatedAudience } from '../../common/auth/delegated-auth.constants.js';
+import { PlatformDelegatedTokenVerifierService } from '../../common/auth/platform-delegated-token-verifier.service.js';
 import {
   SyncnotesAccessRole,
   SyncnotesErrorCode,
@@ -48,12 +50,24 @@ export { normalizeClientScopes };
 
 @Injectable()
 export class MaterialAccessService {
+  private readonly tokenVerifier: PlatformDelegatedTokenVerifierService;
+
   constructor(
     private readonly repository: MaterialAccessRepository,
     @Optional()
     @Inject(SYNCNOTES_ACTOR_IDENTITY_RESOLVER)
     private readonly actorIdentityResolver?: SyncnotesActorIdentityResolver,
-  ) {}
+    @Optional()
+    tokenVerifier?: PlatformDelegatedTokenVerifierService,
+  ) {
+    this.tokenVerifier =
+      tokenVerifier ?? new PlatformDelegatedTokenVerifierService();
+  }
+
+  /** Returns true when SyncNotes is running in strict integrated auth mode. */
+  isIntegratedMode(): boolean {
+    return this.tokenVerifier.isIntegratedMode();
+  }
 
   getDefaultVisibility(): MaterialVisibility {
     return MaterialVisibility.PRIVATE;
@@ -72,10 +86,10 @@ export class MaterialAccessService {
   ): Promise<SyncnotesResolvedActor> {
     const unauthorizedCode =
       options?.unauthorizedCode ?? SyncnotesErrorCode.MATERIAL_NOT_AUTHORIZED;
-    const candidateId = extractCandidateActorId(input, unauthorizedCode);
-    const scopes = normalizeClientScopes(input.scopes);
 
     if (this.actorIdentityResolver) {
+      const candidateId = extractCandidateActorId(input, unauthorizedCode);
+      const scopes = normalizeClientScopes(input.scopes);
       const resolved = await this.actorIdentityResolver.resolveActor({
         ...input,
         actorId: candidateId ?? undefined,
@@ -99,6 +113,20 @@ export class MaterialAccessService {
       throw createUnauthorizedResourceException(unauthorizedCode);
     }
 
+    const bearerToken = this.tokenVerifier.extractBearerToken(
+      input.authorizationHeader ?? undefined,
+    );
+    if (this.tokenVerifier.isIntegratedMode() || bearerToken !== null) {
+      return this.resolveActorFromDelegatedToken(
+        input,
+        bearerToken,
+        unauthorizedCode,
+      );
+    }
+
+    const candidateId = extractCandidateActorId(input, unauthorizedCode);
+    const scopes = normalizeClientScopes(input.scopes);
+
     if (candidateId === null) {
       throw createAuthenticationRequiredException();
     }
@@ -114,6 +142,82 @@ export class MaterialAccessService {
       displayName: owner.displayName ?? null,
       scopes,
     };
+  }
+
+  private async resolveActorFromDelegatedToken(
+    input: SyncnotesActorIdentityInput,
+    bearerToken: string | null,
+    unauthorizedCode: UnauthorizedResourceCode,
+  ): Promise<SyncnotesResolvedActor> {
+    if (!bearerToken) {
+      throw createAuthenticationRequiredException();
+    }
+
+    const verification = this.tokenVerifier.verifyBearerToken(
+      bearerToken,
+      DelegatedAudience.SYNCNOTES,
+    );
+    if (!verification.ok) {
+      throw createAuthenticationRequiredException();
+    }
+
+    const requiredScopes = input.requiredScopes ?? [];
+    const hasRequiredScopes = requiredScopes.every((scope) =>
+      verification.identity.scopes.includes(scope),
+    );
+    if (!hasRequiredScopes) {
+      throw createUnauthorizedResourceException(unauthorizedCode);
+    }
+
+    const owner = await this.findOwnerByIdentifier(
+      verification.identity.subject,
+    );
+    if (!owner) {
+      throw createUnauthorizedResourceException(unauthorizedCode);
+    }
+
+    this.assertNoConflictingUntrustedIdentity(
+      input,
+      owner,
+      verification.identity.subject,
+      unauthorizedCode,
+    );
+
+    return {
+      ownerId: owner.id,
+      externalId: owner.externalId,
+      displayName: owner.displayName ?? null,
+      scopes: verification.identity.scopes,
+    };
+  }
+
+  private assertNoConflictingUntrustedIdentity(
+    input: SyncnotesActorIdentityInput,
+    owner: { id: string; externalId: string },
+    verifiedSubject: string,
+    unauthorizedCode: UnauthorizedResourceCode,
+  ): void {
+    const untrustedCandidateIds = [
+      input.actorId,
+      input.ownerId,
+      input.queryActorId,
+      input.headerActorId,
+    ]
+      .filter(
+        (value): value is string =>
+          typeof value === 'string' && value.trim().length > 0,
+      )
+      .map((value) => value.trim());
+
+    for (const candidate of untrustedCandidateIds) {
+      const matchesAuthenticatedOwner =
+        candidate === owner.id ||
+        candidate === owner.externalId ||
+        candidate === verifiedSubject;
+      if (!matchesAuthenticatedOwner) {
+        throw createUnauthorizedResourceException(unauthorizedCode);
+      }
+    }
   }
 
   /**

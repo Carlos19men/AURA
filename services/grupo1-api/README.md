@@ -104,6 +104,14 @@ Plantilla completa en [.env.example](.env.example). Valores por defecto definido
 | `SYNCNOTES_MAX_CONCURRENT_OPERATIONS` | `4` | Concurrencia máxima del worker local. |
 | `SYNCNOTES_CLEANUP_BATCH_SIZE` | `100` | Tamaño de lote para limpieza de temporales/artefactos vencidos. |
 | `SYNCNOTES_CLEANUP_INTERVAL_MS` | `0` | Intervalo de limpieza periódica (`0` desactiva el timer automático). |
+| `G1_AUTH_MODE` | `local_double` (plantilla: `integrated`) | Modo de autenticación: `integrated` / `platform_auth` exige JWT delegado firmado desde `chat-api`; `local_double` solo para pruebas locales aisladas. |
+| `AURA_DELEGATED_TOKEN_SECRET` | *(requerida en `integrated`)* | Secreto compartido HS256 (mínimo 32 caracteres) para verificar JWT delegados de `chat-api`; nunca versionar un secreto real. |
+| `AURA_DELEGATED_TOKEN_ISSUER` | `aura.chat-api` | Emisor esperado (`iss`) de los JWT delegados. |
+| `AURA_DELEGATED_TOKEN_CLOCK_SKEW_SECONDS` | `5` | Tolerancia de desfase horario en segundos (`0`–`60`) al validar `exp` y `nbf`. |
+
+### Identidad delegada verificable en modo integrado (`CHAT-09`)
+
+Cuando `G1_AUTH_MODE=integrated` (o `platform_auth`), tanto SyncAcademia (`aud: g1.syncacademia`) como SyncNotes (`aud: g1.syncnotes`) exigen `Authorization: Bearer <jwt>` firmado con HS256 usando `AURA_DELEGATED_TOKEN_SECRET` y emitido por `AURA_DELEGATED_TOKEN_ISSUER`. En este modo se rechazan con `401` tokens ausentes, vencidos, mal firmados, de otra audiencia, sintéticos locales y solicitudes que solo envían `x-owner-id`, y con `403` accesos cruzados, scopes insuficientes o `x-owner-id` conflictivo. Ver [docs/IDENTIDAD_DELEGADA_CHAT_G1.md](../../docs/IDENTIDAD_DELEGADA_CHAT_G1.md).
 
 ### Decisiones pendientes (no ratificadas aún)
 

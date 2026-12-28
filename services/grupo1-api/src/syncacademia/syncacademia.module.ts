@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { PlatformDelegatedTokenVerifierService } from '../common/auth/platform-delegated-token-verifier.service.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { DigitalPdfExtractionService } from './application/digital-pdf-extraction.service.js';
 import { ImportDraftService } from './application/import-draft.service.js';
@@ -12,6 +13,7 @@ import { SyncacademiaService } from './application/syncacademia.service.js';
 import { LocalActorContextAdapter } from './infrastructure/adapters/local-actor-context.adapter.js';
 import { LocalDocumentStorageAdapter } from './infrastructure/adapters/local-document-storage.adapter.js';
 import { LocalImportJobExecutorAdapter } from './infrastructure/adapters/local-import-job-executor.adapter.js';
+import { PlatformActorContextAdapter } from './infrastructure/adapters/platform-actor-context.adapter.js';
 import { PdfValidationConfig } from './infrastructure/config/pdf-validation.config.js';
 import { PrismaScheduleImportRepository } from './infrastructure/persistence/prisma-schedule-import.repository.js';
 import { ActorContextGuard } from './presentation/guards/actor-context.guard.js';
@@ -29,8 +31,10 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     ImportOperationRunnerService,
     SyncacademiaService,
     ActorContextGuard,
+    PlatformDelegatedTokenVerifierService,
     LocalDocumentStorageAdapter,
     LocalActorContextAdapter,
+    PlatformActorContextAdapter,
     LocalImportJobExecutorAdapter,
     PrismaScheduleImportRepository,
     {
@@ -39,7 +43,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     },
     {
       provide: ACTOR_CONTEXT_PORT,
-      useExisting: LocalActorContextAdapter,
+      useExisting: PlatformActorContextAdapter,
     },
     {
       provide: IMPORT_JOB_EXECUTOR_PORT,

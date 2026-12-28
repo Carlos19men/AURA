@@ -101,6 +101,9 @@ export const ErrorCode = {
   SESSION_INVALID: 'SESSION_INVALID',
   SESSION_EXPIRED: 'SESSION_EXPIRED',
   SESSION_REVOKED: 'SESSION_REVOKED',
+  DELEGATED_AUTH_NOT_CONFIGURED: 'DELEGATED_AUTH_NOT_CONFIGURED',
+  DELEGATED_SCOPE_FORBIDDEN: 'DELEGATED_SCOPE_FORBIDDEN',
+  DELEGATED_AUDIENCE_INVALID: 'DELEGATED_AUDIENCE_INVALID',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
@@ -121,6 +124,11 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   [ErrorCode.SESSION_INVALID]: 'Authentication session is invalid.',
   [ErrorCode.SESSION_EXPIRED]: 'Authentication session has expired.',
   [ErrorCode.SESSION_REVOKED]: 'Authentication session has been revoked.',
+  [ErrorCode.DELEGATED_AUTH_NOT_CONFIGURED]:
+    'Delegated service identity signing is not configured.',
+  [ErrorCode.DELEGATED_SCOPE_FORBIDDEN]:
+    'Requested delegated scopes are not allowed for this user or target service.',
+  [ErrorCode.DELEGATED_AUDIENCE_INVALID]: 'Target delegated audience is not supported.',
 };
 
 /** Standardized error response payload for auth failures. */

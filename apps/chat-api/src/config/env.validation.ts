@@ -5,6 +5,7 @@ import {
   IsString,
   Max,
   Min,
+  MinLength,
   Validate,
   ValidatorConstraint,
   ValidatorConstraintInterface,
@@ -12,6 +13,9 @@ import {
 } from 'class-validator';
 import {
   DEFAULT_CHAT_WEB_URL,
+  DEFAULT_DELEGATED_TOKEN_ISSUER,
+  DEFAULT_DELEGATED_TOKEN_KEY_ID,
+  DEFAULT_DELEGATED_TOKEN_TTL_SECONDS,
   DEFAULT_GEMINI_MAX_CONTEXT_CHARS,
   DEFAULT_GEMINI_MAX_CONTEXT_MESSAGES,
   DEFAULT_GEMINI_MAX_OUTPUT_TOKENS,
@@ -20,12 +24,15 @@ import {
   DEFAULT_GEMINI_TIMEOUT_MS,
   DEFAULT_PORT,
   ENV_ERROR_MESSAGES,
+  MAX_DELEGATED_TOKEN_TTL_SECONDS,
   MAX_GEMINI_MAX_CONTEXT_CHARS,
   MAX_GEMINI_MAX_CONTEXT_MESSAGES,
   MAX_GEMINI_MAX_OUTPUT_TOKENS,
   MAX_GEMINI_MAX_STEPS,
   MAX_GEMINI_TIMEOUT_MS,
   MAX_PORT,
+  MIN_DELEGATED_TOKEN_SECRET_LENGTH,
+  MIN_DELEGATED_TOKEN_TTL_SECONDS,
   MIN_GEMINI_MAX_CONTEXT_CHARS,
   MIN_GEMINI_MAX_CONTEXT_MESSAGES,
   MIN_GEMINI_MAX_OUTPUT_TOKENS,
@@ -116,6 +123,19 @@ function parseOptionalNonEmptyString(
     if (typeof value === 'string') {
       const trimmed = value.trim();
       return trimmed.length > 0 ? trimmed : defaultValue;
+    }
+    return value;
+  };
+}
+
+function parseOptionalTrimmedString(): (params: { value: unknown }) => unknown {
+  return ({ value }: { value: unknown }) => {
+    if (value === undefined || value === null) {
+      return undefined;
+    }
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      return trimmed.length > 0 ? trimmed : undefined;
     }
     return value;
   };
@@ -235,6 +255,35 @@ export class EnvironmentVariables {
   @IsOptional()
   @IsString()
   RUN_REAL_GEMINI_TEST?: string;
+
+  @IsOptional()
+  @Transform(parseOptionalTrimmedString())
+  @IsString({ message: ENV_ERROR_MESSAGES.INVALID_DELEGATED_TOKEN_SECRET })
+  @MinLength(MIN_DELEGATED_TOKEN_SECRET_LENGTH, {
+    message: ENV_ERROR_MESSAGES.INVALID_DELEGATED_TOKEN_SECRET,
+  })
+  AURA_DELEGATED_TOKEN_SECRET?: string;
+
+  @IsOptional()
+  @Transform(parseOptionalNonEmptyString(DEFAULT_DELEGATED_TOKEN_ISSUER))
+  @IsString()
+  AURA_DELEGATED_TOKEN_ISSUER: string = DEFAULT_DELEGATED_TOKEN_ISSUER;
+
+  @IsOptional()
+  @Transform(parseOptionalInt(DEFAULT_DELEGATED_TOKEN_TTL_SECONDS))
+  @IsInt({ message: ENV_ERROR_MESSAGES.INVALID_DELEGATED_TOKEN_TTL_SECONDS })
+  @Min(MIN_DELEGATED_TOKEN_TTL_SECONDS, {
+    message: ENV_ERROR_MESSAGES.INVALID_DELEGATED_TOKEN_TTL_SECONDS,
+  })
+  @Max(MAX_DELEGATED_TOKEN_TTL_SECONDS, {
+    message: ENV_ERROR_MESSAGES.INVALID_DELEGATED_TOKEN_TTL_SECONDS,
+  })
+  AURA_DELEGATED_TOKEN_TTL_SECONDS: number = DEFAULT_DELEGATED_TOKEN_TTL_SECONDS;
+
+  @IsOptional()
+  @Transform(parseOptionalNonEmptyString(DEFAULT_DELEGATED_TOKEN_KEY_ID))
+  @IsString()
+  AURA_DELEGATED_TOKEN_KEY_ID: string = DEFAULT_DELEGATED_TOKEN_KEY_ID;
 }
 
 /**

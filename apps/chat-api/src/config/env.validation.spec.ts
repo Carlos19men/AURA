@@ -1,5 +1,8 @@
 import {
   DEFAULT_CHAT_WEB_URL,
+  DEFAULT_DELEGATED_TOKEN_ISSUER,
+  DEFAULT_DELEGATED_TOKEN_KEY_ID,
+  DEFAULT_DELEGATED_TOKEN_TTL_SECONDS,
   DEFAULT_GEMINI_MAX_CONTEXT_CHARS,
   DEFAULT_GEMINI_MAX_CONTEXT_MESSAGES,
   DEFAULT_GEMINI_MAX_OUTPUT_TOKENS,
@@ -29,6 +32,33 @@ describe('validateEnvironment', () => {
     expect(result.GEMINI_MAX_STEPS).toBe(DEFAULT_GEMINI_MAX_STEPS);
     expect(result.GEMINI_MAX_OUTPUT_TOKENS).toBe(DEFAULT_GEMINI_MAX_OUTPUT_TOKENS);
     expect(result.RUN_REAL_GEMINI_TEST).toBeUndefined();
+    expect(result.AURA_DELEGATED_TOKEN_SECRET).toBeUndefined();
+    expect(result.AURA_DELEGATED_TOKEN_ISSUER).toBe(DEFAULT_DELEGATED_TOKEN_ISSUER);
+    expect(result.AURA_DELEGATED_TOKEN_TTL_SECONDS).toBe(DEFAULT_DELEGATED_TOKEN_TTL_SECONDS);
+    expect(result.AURA_DELEGATED_TOKEN_KEY_ID).toBe(DEFAULT_DELEGATED_TOKEN_KEY_ID);
+  });
+
+  it('should validate delegated token secret minimum length and TTL bounds', () => {
+    const valid = validateEnvironment({
+      AURA_DELEGATED_TOKEN_SECRET: 'a'.repeat(32),
+      AURA_DELEGATED_TOKEN_ISSUER: 'aura.chat-api',
+      AURA_DELEGATED_TOKEN_TTL_SECONDS: '90',
+      AURA_DELEGATED_TOKEN_KEY_ID: 'kid-2026',
+    });
+
+    expect(valid.AURA_DELEGATED_TOKEN_SECRET).toBe('a'.repeat(32));
+    expect(valid.AURA_DELEGATED_TOKEN_TTL_SECONDS).toBe(90);
+    expect(valid.AURA_DELEGATED_TOKEN_KEY_ID).toBe('kid-2026');
+
+    expect(() => validateEnvironment({ AURA_DELEGATED_TOKEN_SECRET: 'too-short' })).toThrow(
+      ENV_ERROR_MESSAGES.INVALID_DELEGATED_TOKEN_SECRET,
+    );
+    expect(() => validateEnvironment({ AURA_DELEGATED_TOKEN_TTL_SECONDS: '10' })).toThrow(
+      ENV_ERROR_MESSAGES.INVALID_DELEGATED_TOKEN_TTL_SECONDS,
+    );
+    expect(() => validateEnvironment({ AURA_DELEGATED_TOKEN_TTL_SECONDS: '600' })).toThrow(
+      ENV_ERROR_MESSAGES.INVALID_DELEGATED_TOKEN_TTL_SECONDS,
+    );
   });
 
   it('should accept custom Gemini model, RUN_REAL_GEMINI_TEST, and numeric limit values within bounds', () => {

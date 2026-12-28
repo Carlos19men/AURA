@@ -53,6 +53,16 @@ No se requiere ningún archivo `.env` ni credenciales para arrancar en desarroll
   defecto `1024`).
 - `RUN_REAL_GEMINI_TEST`: opcional; establecer en `true` únicamente para ejecutar la prueba manual
   real `npm run test:gemini:real`.
+- `AURA_DELEGATED_TOKEN_SECRET`: secreto HMAC-SHA256 compartido con `grupo1-api` para firmar
+  credenciales delegadas (opcional para arranque, mínimo 32 caracteres cuando se define; nunca se
+  versiona en Git ni se expone al navegador o al modelo LLM). Sin este secreto, emitir tokens
+  delegados responde `503` (`DELEGATED_AUTH_NOT_CONFIGURED`).
+- `AURA_DELEGATED_TOKEN_ISSUER`: emisor (`iss`/`azp`) de los JWT delegados (opcional, por defecto
+  `aura.chat-api`).
+- `AURA_DELEGATED_TOKEN_TTL_SECONDS`: vigencia en segundos de cada JWT delegado (opcional, entero
+  entre `30` y `300`, por defecto `120`).
+- `AURA_DELEGATED_TOKEN_KEY_ID`: identificador de clave (`kid`) incluido en la cabecera JWS
+  (opcional, por defecto `aura-delegated-v1`).
 
 ## Autenticación con Google (CHAT-04)
 
@@ -113,6 +123,21 @@ Tras completar `GET /auth/google/callback`, el servicio emite una sesión opaca 
   `SESSION_EXPIRED` o `SESSION_REVOKED`). Para abrir una ruta explícitamente se usa el decorador
   `@Public()` (actualmente aplicado a `/health`, `/auth/google` y `/auth/google/callback`). Los
   controladores protegidos obtienen el usuario autenticado con `@CurrentUser()`.
+
+## Identidad verificable delegada hacia Grupo 1 (CHAT-09)
+
+`AuthModule` exporta `DelegatedIdentityService` para que el futuro catálogo/cliente hacia Grupo 1
+(`CHAT-10`) emita credenciales HS256 JWT de vida corta (`30`–`300` s, defecto `120` s) tomando como
+única fuente de identidad la sesión autenticada (`AuthenticatedUser.userId` y `role`):
+
+- **Audiencias y permisos**: soporta `g1.syncacademia` (`syncacademia:read`, `syncacademia:write`,
+  y `syncacademia:admin` solo para `ADMIN`) y `g1.syncnotes` (`syncnotes:read`, `syncnotes:write`,
+  y `syncnotes:admin` solo para `ADMIN`). Rechaza scopes cruzados o administrativos de usuarios
+  regulares con `403` (`DELEGATED_SCOPE_FORBIDDEN`).
+- **Propagación segura**: `buildAuthorizedHeaders()` emite `Authorization: Bearer <jwt>` y cabeceras
+  de trazabilidad (`X-Request-Id`, `X-Correlation-Id`), sin propagar nunca `x-owner-id` ni exponer
+  el secreto compartido.
+- **Especificación completa**: ver [docs/IDENTIDAD_DELEGADA_CHAT_G1.md](../../docs/IDENTIDAD_DELEGADA_CHAT_G1.md).
 
 ## Integración con Gemini mediante adaptador (CHAT-08)
 

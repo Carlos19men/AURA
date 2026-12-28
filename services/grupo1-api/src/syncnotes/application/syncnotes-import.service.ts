@@ -8,6 +8,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { DelegatedScope } from '../../common/auth/delegated-auth.constants.js';
 import {
   SyncnotesCorrelationPrefix,
   SyncnotesErrorCode,
@@ -68,19 +69,15 @@ export class SyncnotesImportService {
     options?: {
       idempotencyKey?: string | string[];
       correlationId?: string | string[];
+      authorizationHeader?: string | string[];
+      headerActorId?: string;
     },
   ): Promise<ImportMaterialAcceptedDto> {
     const idempotencyKey = parseWriteIdempotencyKey(options?.idempotencyKey);
     const validated = validateImportMaterialInput(dto);
 
     try {
-      const owner = await this.access.findOwnerByIdentifier(validated.ownerId);
-      if (!owner) {
-        throw new ForbiddenException({
-          code: SyncnotesErrorCode.DOCUMENT_NOT_AUTHORIZED,
-          message: SyncnotesErrorMessage.DOCUMENT_NOT_OWNED,
-        });
-      }
+      const owner = await this.resolveImportOwner(validated.ownerId, options);
 
       const existingSource = await this.repository.findSourceWithMaterialOwner(
         validated.documentId,
@@ -202,6 +199,45 @@ export class SyncnotesImportService {
     } catch (error) {
       rethrowSyncnotesDependencyError(error);
     }
+  }
+
+  private async resolveImportOwner(
+    declaredOwnerId: string,
+    options?: {
+      authorizationHeader?: string | string[];
+      headerActorId?: string;
+    },
+  ): Promise<{
+    id: string;
+    externalId: string;
+    displayName: string | null;
+  }> {
+    if (
+      this.access.isIntegratedMode() ||
+      options?.authorizationHeader !== undefined
+    ) {
+      const resolvedActor = await this.access.resolveActor({
+        authorizationHeader: options?.authorizationHeader,
+        ownerId: declaredOwnerId,
+        headerActorId: options?.headerActorId,
+        requiredScopes: [DelegatedScope.SYNCNOTES_WRITE],
+      });
+      return {
+        id: resolvedActor.ownerId,
+        externalId: resolvedActor.externalId,
+        displayName: resolvedActor.displayName,
+      };
+    }
+
+    const owner = await this.access.findOwnerByIdentifier(declaredOwnerId);
+    if (!owner) {
+      throw new ForbiddenException({
+        code: SyncnotesErrorCode.DOCUMENT_NOT_AUTHORIZED,
+        message: SyncnotesErrorMessage.DOCUMENT_NOT_OWNED,
+      });
+    }
+
+    return owner;
   }
 
   private async resolveExistingImportIdempotency(
