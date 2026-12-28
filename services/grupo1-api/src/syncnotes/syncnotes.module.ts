@@ -9,8 +9,9 @@ import { PrismaService } from './infrastructure/prisma.service.js';
 import {
   SYNCNOTES_IMPORT_JOB_EXECUTOR,
   SyncnotesImportWorker,
-  defaultExecuteImportJob,
 } from './infrastructure/import-worker.service.js';
+import { SyncnotesImportPipelineExecutor } from './import-pipeline-executor.service.js';
+import { SyncnotesChatCatalogService } from './chat-client.service.js';
 import { PdfExtractionService } from './application/pdf-extraction.service.js';
 import { ExtractionRepository } from './infrastructure/persistence/extraction.repository.js';
 import { SYNCNOTES_PDF_DOCUMENT_READER } from './domain/pdf-extraction.types.js';
@@ -62,8 +63,9 @@ import {
     MaterialAccessService,
     {
       provide: SYNCNOTES_IMPORT_JOB_EXECUTOR,
-      useValue: { execute: defaultExecuteImportJob },
+      useExisting: SyncnotesImportPipelineExecutor,
     },
+    SyncnotesImportPipelineExecutor,
     SyncnotesImportWorker,
     {
       provide: SYNCNOTES_PDF_DOCUMENT_READER,
@@ -78,6 +80,7 @@ import {
     XlsxExtractionService,
     NormalizationRepository,
     ContentNormalizationService,
+    SyncnotesChatCatalogService,
   ],
   exports: [
     SyncnotesRepository,
@@ -93,11 +96,13 @@ import {
     SyncnotesRetentionCleanupService,
     MaterialAccessRepository,
     MaterialAccessService,
+    SyncnotesImportPipelineExecutor,
     SyncnotesImportWorker,
     PdfExtractionService,
     XlsxExtractionService,
     NormalizationRepository,
     ContentNormalizationService,
+    SyncnotesChatCatalogService,
   ],
 })
-export class SyncnotesModule {}
+export class SyncnotesModule { }
