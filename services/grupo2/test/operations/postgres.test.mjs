@@ -5,7 +5,7 @@ import { exercise } from './scenarios.mjs';
 
 test('API-04: PostgreSQL aislado, dos ejecutores y reinicio', async () => {
   const url = process.env.G2_TEST_DATABASE_URL;
-  assert.ok(url && /_test$/.test(new URL(url).pathname) && new URL(url).searchParams.get('schema') === 'grupo2',
+  assert.ok(url && new URL(url).pathname.endsWith('_test') && new URL(url).searchParams.get('schema') === 'grupo2',
     'Use una base desechable cuyo nombre termine en _test y schema=grupo2');
   const { PrismaClient } = createRequire(import.meta.url)('../../prisma/client/index.js');
   const db = new PrismaClient({datasourceUrl:url});

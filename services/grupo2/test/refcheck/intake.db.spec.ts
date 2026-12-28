@@ -1,0 +1,211 @@
+import { randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Jobs } from '../../src/operations/jobs.js';
+import { REFERENCE_ANALYZER, type ReferenceAnalyzer } from '../../src/refcheck/intake/analyzer.js';
+import { IntakeWorker } from '../../src/refcheck/intake/worker.js';
+import { contractError, NOW, startApp, tokenFor } from '../http/harness.js';
+
+const START = 'refcheck_iniciar_auditoria';
+const POLL = 'refcheck_consultar_operacion';
+const HOUR = 60 * 60 * 1000;
+
+const url = process.env.G2_TEST_DATABASE_URL;
+if (!url || !new URL(url).pathname.endsWith('_test')) throw new Error('G2_TEST_DATABASE_URL must name a disposable database ending in _test');
+
+const { app, clock, send, close } = await startApp({ env: { GRUPO2_MODE: 'local', DATABASE_URL: url }, doubles: false, limited: false });
+const jobs = app.get(Jobs);
+const worker = app.get(IntakeWorker);
+const analyzer = app.get<ReferenceAnalyzer>(REFERENCE_ANALYZER);
+
+const run = `rc01-${randomUUID()}`;
+let student = '';
+
+const bearer = (id: typeof START | typeof POLL, sub: string) => {
+  const iat = Math.floor(clock.now.getTime() / 1000);
+  return { authorization: `Bearer ${tokenFor(id, { sub, iat, nbf: iat, exp: iat + 120 })}` };
+};
+const list = (length: number) => Array.from({ length }, (_, i) => `Autor, A. (2020). Obra ${i + 1}.`).join('\n');
+const start = (text: string, { key = randomUUID() as string, sub = student } = {}) =>
+  send('POST', '/api/v1/refcheck/auditorias', { ...bearer(START, sub), 'idempotency-key': key }, { label: null, styleHint: 'auto', source: { kind: 'pasted_references', text } });
+const jobOf = (reply: { body: { data?: unknown } }) => reply.body.data as { operationId: string; status: string; statusUrl: string };
+interface Polled {
+  status: string;
+  progress: { completed: number; total: number | null; unit: string };
+  resultRefs: { kind: string; resourceId: string }[];
+  error: { code: string; retryable: boolean } | null;
+}
+const poll = async (statusUrl: string, sub = student) => {
+  const reply = await send('GET', statusUrl, bearer(POLL, sub));
+  if (reply.status === 200) expect(contractError(POLL, 200, reply.body)).toBeNull();
+  return { status: reply.status, data: reply.body.data as Polled };
+};
+const count = async (table: 'jobs' | 'audits' | 'audit_inputs', sub = student) => {
+  const rows = await jobs.transaction((db) => {
+    if (table === 'jobs') return db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM grupo2.jobs WHERE owner=${sub}`;
+    if (table === 'audits') return db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM grupo2.audits WHERE owner=${sub}`;
+    return db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM grupo2.audit_inputs i JOIN grupo2.jobs j ON j.id=i.job_id WHERE j.owner=${sub}`;
+  });
+  return rows[0]?.n;
+};
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  clock.now = NOW;
+  student = `${run}-${randomUUID()}`;
+});
+
+afterAll(async () => {
+  await jobs.transaction(async (db) => {
+    await db.$executeRaw`DELETE FROM grupo2.audits WHERE starts_with(owner, ${run})`;
+    await db.$executeRaw`DELETE FROM grupo2.receipts WHERE starts_with(subject, ${run})`;
+    await db.$executeRaw`DELETE FROM grupo2.jobs WHERE starts_with(owner, ${run})`;
+  });
+  await close();
+});
+
+describe('starting an audit from pasted text', () => {
+  it('accepts three entries, reports progress and ends in one audit', async () => {
+    const reply = await start(list(3));
+    expect(reply.status).toBe(202);
+    expect(contractError(START, 202, reply.body)).toBeNull();
+    const { statusUrl } = jobOf(reply);
+    expect((await poll(statusUrl)).data).toMatchObject({ status: 'queued', progress: { completed: 0, total: null, unit: 'references' } });
+
+    vi.spyOn(analyzer, 'analyze').mockImplementationOnce(async (_entries, _style, report) => {
+      await report(1);
+      clock.now = new Date(clock.now.getTime() + 2000);
+      expect((await poll(statusUrl)).data).toMatchObject({ status: 'processing', progress: { completed: 1, total: 3 }, resultRefs: [] });
+      await report(2);
+      clock.now = new Date(clock.now.getTime() + 2000);
+      expect((await poll(statusUrl)).data.progress.completed).toBe(2);
+    });
+    expect(await worker.tick()).toBe(true);
+
+    const { data } = await poll(statusUrl);
+    expect(data).toMatchObject({ status: 'succeeded', progress: { completed: 3, total: 3 }, error: null });
+    expect(data.resultRefs).toMatchObject([{ kind: 'audit' }]);
+    const auditId = data.resultRefs[0]?.resourceId;
+    const audits = await jobs.transaction((db) => db.$queryRaw<unknown[]>`SELECT id, version, source_kind, citation_applicable, citations_without_reference, uncited_references FROM grupo2.audits WHERE owner=${student}`);
+    expect(audits).toEqual([{ id: auditId, version: 1, source_kind: 'pasted_references', citation_applicable: false, citations_without_reference: null, uncited_references: null }]);
+    const references = await jobs.transaction((db) => db.$queryRaw<{ position: number; raw_text: string }[]>`SELECT position, raw_text FROM grupo2.audit_references WHERE audit_id=${auditId} ORDER BY position`);
+    expect(references).toEqual(list(3).split('\n').map((raw_text, i) => ({ position: i + 1, raw_text })));
+    expect(await count('audit_inputs')).toBe(0);
+    expect(await worker.tick()).toBe(false);
+  });
+
+  it('returns the same job for the same key, before and after it ends', async () => {
+    const key = randomUUID();
+    const [first, second] = await Promise.all([start(list(1), { key }), start(list(1), { key })]);
+    expect(jobOf(second)).toEqual(jobOf(first));
+    await worker.tick();
+    expect(jobOf(await start(list(1), { key }))).toEqual(jobOf(first));
+    expect([await count('jobs'), await count('audits')]).toEqual([1, 1]);
+  });
+
+  it('hides the job from another student', async () => {
+    const { statusUrl } = jobOf(await start(list(1)));
+    expect((await poll(statusUrl, `${student}-other`)).status).toBe(404);
+    await worker.tick();
+  });
+
+  it('allows one audit in progress, also when different requests race', async () => {
+    const replies = await Promise.all(Array.from({ length: 4 }, (_, i) => start(list(i + 1))));
+    expect(replies.map((reply) => reply.status).sort((a, b) => a - b)).toEqual([202, 409, 409, 409]);
+    expect(replies.find((reply) => reply.status === 409)?.body.code).toBe('STATE_CONFLICT');
+    expect([await count('jobs'), await count('audit_inputs')]).toEqual([1, 1]);
+    await worker.tick();
+    expect((await start(list(1))).status).toBe(202);
+    await worker.tick();
+  });
+
+  it('allows five starts an hour and says when the next one is possible', async () => {
+    const key = randomUUID();
+    for (let i = 0; i < 5; i++) {
+      expect((await start(list(1), i === 0 ? { key } : {})).status).toBe(202);
+      await worker.tick();
+      clock.now = new Date(clock.now.getTime() + 60_000);
+    }
+    const sixth = await start(list(1));
+    expect([sixth.status, sixth.body.code, sixth.headers.get('retry-after')]).toEqual([429, 'RATE_LIMITED', String(55 * 60)]);
+    expect((await start(list(1), { key })).status).toBe(202);
+    expect((await start(list(1), { sub: `${student}-other` })).status).toBe(202);
+    await worker.tick();
+    clock.now = new Date(NOW.getTime() + HOUR);
+    expect((await start(list(1))).status).toBe(202);
+    await worker.tick();
+  });
+
+  it.each([
+    ['NO_PARSEABLE_REFERENCES', 'hola, ¿me ayudas?'],
+    ['TOO_MANY_REFERENCES', list(301)],
+  ])('fails the job with %s and creates no audit', async (code, text) => {
+    const { statusUrl } = jobOf(await start(text));
+    await worker.tick();
+    expect((await poll(statusUrl)).data).toMatchObject({ status: 'failed', resultRefs: [], error: { code, retryable: false } });
+    expect([await count('audits'), await count('audit_inputs')]).toEqual([0, 0]);
+  });
+
+  it('fails after 600 s, frees the student and drops the text', async () => {
+    const { statusUrl } = jobOf(await start(list(1)));
+    clock.now = new Date(NOW.getTime() + 600_000);
+    expect((await start(list(1))).status).toBe(202);
+    await worker.tick();
+    expect((await poll(statusUrl)).data.error?.code).toBe('PROCESSING_DEADLINE_EXCEEDED');
+    expect([await count('audits'), await count('audit_inputs')]).toEqual([1, 0]);
+  });
+
+  it('recovers a job whose worker stopped, without a second audit', async () => {
+    const { statusUrl } = jobOf(await start(list(2)));
+    let lost: unknown;
+    vi.spyOn(analyzer, 'analyze').mockImplementationOnce(async (_entries, _style, report) => {
+      clock.now = new Date(clock.now.getTime() + 31_000);
+      await worker.tick();
+      lost = await report(1).catch((error: unknown) => error);
+    });
+    await worker.tick();
+    expect(lost).toBeInstanceOf(Error);
+    expect((await poll(statusUrl)).data.status).toBe('succeeded');
+    expect(await count('audits')).toBe(1);
+  });
+
+  it('recovers a job that stopped after partial progress', async () => {
+    const { statusUrl } = jobOf(await start(list(3)));
+    const analyze = vi.spyOn(analyzer, 'analyze');
+    analyze.mockImplementationOnce(async (_entries, _style, report) => {
+      await report(2);
+      clock.now = new Date(clock.now.getTime() + 31_000);
+      analyze.mockImplementationOnce(async (_again, _hint, recovered) => {
+        await recovered(1);
+        expect((await poll(statusUrl)).data.progress).toMatchObject({ completed: 2, total: 3 });
+        await recovered(3);
+      });
+      await worker.tick();
+    });
+    await worker.tick();
+    expect((await poll(statusUrl)).data).toMatchObject({ status: 'succeeded', progress: { completed: 3, total: 3 } });
+    expect(await count('audits')).toBe(1);
+  });
+
+  it('hides the cause of an unexpected failure', async () => {
+    const { statusUrl } = jobOf(await start(list(1)));
+    vi.spyOn(analyzer, 'analyze').mockRejectedValueOnce(new Error('PRIVATE'));
+    const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    await worker.tick();
+    expect(log.mock.calls).toEqual([[`job=${statusUrl.split('/').at(-1)} type=Error`]]);
+    const { data } = await poll(statusUrl);
+    expect(data.error?.code).toBe('INTERNAL_ERROR');
+    expect(JSON.stringify(data)).not.toContain('PRIVATE');
+    expect(await count('audit_inputs')).toBe(0);
+  });
+
+  it('accepts 200 000 characters and rejects 200 001 or a blank list without a job', async () => {
+    expect((await start('a'.repeat(200_001))).status).toBe(413);
+    expect((await start(' \n\t ')).status).toBe(422);
+    expect(await count('jobs')).toBe(0);
+    const reference = 'Autor, A. (2020). ';
+    expect((await start(reference + 'a'.repeat(200_000 - reference.length))).status).toBe(202);
+    await worker.tick();
+    expect(await count('audits')).toBe(1);
+  });
+});

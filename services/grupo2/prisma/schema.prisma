@@ -25,6 +25,7 @@ model Job {
   lease     DateTime? @db.Timestamptz(3)
   result    Json?    @db.JsonB
   error     Json?    @db.JsonB
+  input     AuditInput?
 
   @@index([service, owner, status])
   @@index([expires])
@@ -52,5 +53,50 @@ model UsedConfirmation {
 
   @@index([expires])
   @@map("confirmations")
+  @@schema("grupo2")
+}
+
+model AuditInput {
+  jobId     String  @id @map("job_id")
+  job       Job     @relation(fields: [jobId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  label     String?
+  styleHint String  @map("style_hint")
+  text      String
+
+  @@map("audit_inputs")
+  @@schema("grupo2")
+}
+
+model Audit {
+  id                        String           @id
+  owner                     String
+  jobId                     String           @unique @map("job_id")
+  label                     String?
+  styleHint                 String           @map("style_hint")
+  sourceKind                String           @map("source_kind")
+  version                   Int
+  citationApplicable        Boolean          @map("citation_applicable")
+  citationsWithoutReference Int?             @map("citations_without_reference")
+  uncitedReferences         Int?             @map("uncited_references")
+  created                   DateTime         @db.Timestamptz(3)
+  updated                   DateTime         @db.Timestamptz(3)
+  expires                   DateTime         @db.Timestamptz(3)
+  references                AuditReference[]
+
+  @@index([owner, updated, id])
+  @@index([expires])
+  @@map("audits")
+  @@schema("grupo2")
+}
+
+model AuditReference {
+  auditId  String @map("audit_id")
+  audit    Audit  @relation(fields: [auditId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  position Int
+  id       String @unique
+  rawText  String @map("raw_text")
+
+  @@id([auditId, position])
+  @@map("audit_references")
   @@schema("grupo2")
 }
