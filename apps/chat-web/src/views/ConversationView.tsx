@@ -1,38 +1,95 @@
-import { Link, useSearchParams } from 'react-router';
+import { useState } from 'react';
+import { Link } from 'react-router';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/LoadingState';
 import { MessageForm } from '../components/MessageForm';
 import { MessageList } from '../components/MessageList';
 import { PageLayout } from '../components/PageLayout';
+import { SessionExpiredState } from '../components/SessionExpiredState';
 import { APP_COPY, CONVERSATION_COPY } from '../constants/copy';
-import { DEMO_QUERY, ROUTES } from '../constants/routes';
-import { LoadStatus, useSampleMessages } from '../hooks/useSampleMessages';
+import { ROUTES } from '../constants/routes';
+import { LoadStatus, useConversation } from '../hooks/useConversation';
 
-/** Conversation view displaying sample messages and a local-only message form. */
+/** Conversation view connected to the authenticated user's persisted chat-api history. */
 export function ConversationView() {
-  const [searchParams] = useSearchParams();
-  const shouldSimulateError = searchParams.get(DEMO_QUERY.PARAM) === DEMO_QUERY.ERROR_VALUE;
-  const { status, messages, retry, appendMessage } = useSampleMessages(shouldSimulateError);
+  const [draft, setDraft] = useState('');
+  const {
+    loadStatus,
+    messages,
+    sessionExpired,
+    isSending,
+    isReconciling,
+    needsReconciliation,
+    sendError,
+    retryLoad,
+    sendMessage,
+    reconcilePendingSend,
+  } = useConversation();
+
+  const handleReconcile = (): void => {
+    void reconcilePendingSend().then((wasPersisted) => {
+      if (wasPersisted) {
+        setDraft('');
+      }
+    });
+  };
+
+  const handleSessionRevalidate = (): void => {
+    setDraft('');
+    retryLoad();
+  };
+
+  const isSessionExpiredWithDraft = sessionExpired && draft.length > 0;
+  const isReady = loadStatus === LoadStatus.READY && !sessionExpired;
+  const showComposer = isReady || isSessionExpiredWithDraft;
+  const isComposerBlocked = sessionExpired || needsReconciliation || isReconciling;
 
   return (
     <PageLayout>
       <section className="card">
         <h1 className="heading">{CONVERSATION_COPY.TITLE}</h1>
-        <p className="notice">{CONVERSATION_COPY.DEMO_NOTICE}</p>
 
-        {status === LoadStatus.LOADING ? (
+        {loadStatus === LoadStatus.LOADING ? (
           <LoadingState message={APP_COPY.LOADING_MESSAGES} />
         ) : null}
 
-        {status === LoadStatus.ERROR ? (
-          <ErrorState message={CONVERSATION_COPY.LOAD_ERROR} onRetry={retry} />
+        {sessionExpired && loadStatus !== LoadStatus.LOADING ? (
+          <SessionExpiredState
+            message={
+              isSessionExpiredWithDraft
+                ? CONVERSATION_COPY.SESSION_EXPIRED_SEND
+                : CONVERSATION_COPY.SESSION_EXPIRED
+            }
+            onRetry={handleSessionRevalidate}
+          />
         ) : null}
 
-        {status === LoadStatus.READY ? (
-          <>
-            <MessageList messages={messages} />
-            <MessageForm onSubmit={appendMessage} />
-          </>
+        {loadStatus === LoadStatus.ERROR && !sessionExpired ? (
+          <ErrorState message={CONVERSATION_COPY.LOAD_ERROR} onRetry={retryLoad} />
+        ) : null}
+
+        {isReady ? <MessageList messages={messages} /> : null}
+
+        {isReady && sendError ? (
+          <ErrorState
+            message={sendError}
+            onRetry={needsReconciliation ? handleReconcile : undefined}
+            retryLabel={needsReconciliation ? CONVERSATION_COPY.CHECK_HISTORY_BUTTON : undefined}
+          />
+        ) : null}
+
+        {isReady && isSending ? <LoadingState message={CONVERSATION_COPY.SENDING} /> : null}
+
+        {isReady && isReconciling ? <LoadingState message={CONVERSATION_COPY.RECONCILING} /> : null}
+
+        {showComposer ? (
+          <MessageForm
+            draft={draft}
+            onDraftChange={setDraft}
+            onSubmit={sendMessage}
+            isSending={isSending}
+            isBlocked={isComposerBlocked}
+          />
         ) : null}
 
         <div className="actions">

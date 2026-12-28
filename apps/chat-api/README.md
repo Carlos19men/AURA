@@ -29,6 +29,10 @@ No se requiere ningún archivo `.env` ni credenciales para arrancar en desarroll
   pero las rutas `/auth/google*` responden `503`.
 - `GOOGLE_CLIENT_SECRET`: opcional; se mantiene únicamente en el backend.
 - `GOOGLE_REDIRECT_URI`: opcional, por defecto `http://localhost:3001/auth/google/callback`.
+- `CHAT_WEB_URL`: URL base de `chat-web` usada para construir el destino fijo tras login
+  (`${CHAT_WEB_URL}/conversation`). Opcional; debe ser una URL absoluta `http`/`https` sin
+  credenciales, query ni fragmento (por defecto `http://localhost:5173`). Si es inválida, el
+  servicio falla al arrancar y nunca redirige a destinos arbitrarios.
 - `GOOGLE_ALLOWED_HD`: dominio alojado (`hd`) exacto permitido para cuentas UCAB (sin valor por
   defecto). Si falta, el callback verifica el token pero lo rechaza incluyendo `receivedHd` en
   `details`.
@@ -50,6 +54,18 @@ scopes exactos `openid`, `email` y `profile`:
 5. Google redirige a `GET /auth/google/callback`, donde se valida `state` en tiempo constante, se
    intercambia el código, se verifica el ID token (firma, emisor, audiencia y expiración), se
    exige `nonce` coincidente, `email_verified: true` y `hd` igual a `GOOGLE_ALLOWED_HD`.
+6. El callback limpia siempre las cookies transitorias (`aura_oauth_state` y `aura_oauth_nonce`),
+   incluso si ocurre algún error. En caso de éxito emite/rota la cookie `aura_session` y responde
+   `302 Found` hacia el destino fijo `${CHAT_WEB_URL}/conversation` (sin cuerpo JSON, sin tokens ni
+   datos de usuario en el cuerpo o en `Location`, y sin aceptar parámetros `redirect`/`returnTo`).
+
+### Compatibilidad de hostname en desarrollo local
+
+En desarrollo local, `chat-api` emite `aura_session` en `localhost:3001` con `Path=/` y
+`SameSite=Lax`. Como las cookies se comparten por host (no por puerto), el proxy `/api` de Vite en
+`chat-web` (`http://localhost:5173`) reenvía esa cookie automáticamente siempre que **ambas
+aplicaciones se abran usando exactamente el hostname `localhost`** (no mezclar `localhost` con
+`127.0.0.1`).
 
 ### Verificar el valor real de `hd`
 
@@ -64,8 +80,8 @@ Para volver a comprobarlo, deja `GOOGLE_ALLOWED_HD` vacío: el callback responde
 Tras completar `GET /auth/google/callback`, el servicio emite una sesión opaca propia:
 
 - **Token y almacenamiento**: 32 bytes aleatorios en `base64url`. Solo se persiste su hash SHA-256
-  en la tabla `sessions`; el token nunca se incluye en el cuerpo JSON ni se envían tokens de Google
-  al cliente ni a Grupo 1.
+  en la tabla `sessions`; el token nunca se expone en el cuerpo ni en `Location` del callback `302`,
+  ni se envían tokens de Google al cliente ni a Grupo 1.
 - **Duración**: 8 horas (`SESSION_LIFETIME_HOURS`).
 - **Cookie `aura_session`**:
   - Local (`NODE_ENV !== 'production'`): `HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age=28800`.

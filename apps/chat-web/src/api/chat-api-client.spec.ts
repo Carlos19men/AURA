@@ -1,0 +1,198 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  ChatApiError,
+  ChatApiErrorKind,
+  createConversation,
+  getConversation,
+  listConversations,
+  sendConversationMessage,
+} from './chat-api-client';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('chat-api-client', () => {
+  it('should call all CHAT-06 conversation endpoints via /api with same-origin credentials', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 'conv-1',
+            ownerId: 'user-1',
+            title: null,
+            createdAt: '2026-12-28T10:00:00.000Z',
+            updatedAt: '2026-12-28T10:00:00.000Z',
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 'conv-1',
+            ownerId: 'user-1',
+            title: null,
+            createdAt: '2026-12-28T10:00:00.000Z',
+            updatedAt: '2026-12-28T10:00:00.000Z',
+            messages: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 'msg-1',
+            conversationId: 'conv-1',
+            role: 'USER',
+            content: 'Hola AURA',
+            sequence: 1,
+            createdAt: '2026-12-28T10:01:00.000Z',
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await listConversations();
+    await createConversation();
+    await getConversation('conv-1');
+    await sendConversationMessage('conv-1', 'Hola AURA');
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      '/api/conversations',
+      expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/conversations',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'same-origin',
+        body: '{}',
+      }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      '/api/conversations/conv-1',
+      expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      4,
+      '/api/conversations/conv-1/messages',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'same-origin',
+        body: JSON.stringify({ content: 'Hola AURA' }),
+      }),
+    );
+  });
+
+  it('should map 401 responses to UNAUTHORIZED with server error code', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            code: 'SESSION_EXPIRED',
+            message: 'Authentication session has expired.',
+          }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+
+    let caught: unknown;
+    try {
+      await listConversations();
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(ChatApiError);
+    expect((caught as ChatApiError).kind).toBe(ChatApiErrorKind.UNAUTHORIZED);
+    expect((caught as ChatApiError).status).toBe(401);
+    expect((caught as ChatApiError).code).toBe('SESSION_EXPIRED');
+  });
+
+  it('should map 400 responses to VALIDATION', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            code: 'CONVERSATION_VALIDATION_ERROR',
+            message: 'Request payload validation failed.',
+          }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+
+    await expect(sendConversationMessage('conv-1', 'Hola')).rejects.toMatchObject({
+      kind: ChatApiErrorKind.VALIDATION,
+      status: 400,
+      code: 'CONVERSATION_VALIDATION_ERROR',
+    });
+  });
+
+  it('should map 404 responses to NOT_FOUND', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            code: 'CONVERSATION_NOT_FOUND',
+            message: 'Conversation was not found.',
+          }),
+          { status: 404, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+
+    await expect(listConversations()).rejects.toMatchObject({
+      kind: ChatApiErrorKind.NOT_FOUND,
+      status: 404,
+      code: 'CONVERSATION_NOT_FOUND',
+    });
+  });
+
+  it('should map 500 responses and malformed success JSON to SERVER', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(new Response('Internal error', { status: 500 })),
+    );
+
+    await expect(listConversations()).rejects.toMatchObject({
+      kind: ChatApiErrorKind.SERVER,
+      status: 500,
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(new Response('<html>not json</html>', { status: 200 })),
+    );
+
+    await expect(listConversations()).rejects.toMatchObject({
+      kind: ChatApiErrorKind.SERVER,
+      status: 200,
+    });
+  });
+
+  it('should map rejected fetch calls to NETWORK', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+
+    await expect(listConversations()).rejects.toMatchObject({
+      kind: ChatApiErrorKind.NETWORK,
+    });
+  });
+});

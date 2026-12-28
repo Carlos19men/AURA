@@ -1,0 +1,484 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ChatMessageRole } from '../api/chat-api.types';
+import type { ConversationDetail } from '../api/chat-api.types';
+import { AppRoutes } from '../App';
+import { APP_COPY, CONVERSATION_COPY } from '../constants/copy';
+import { ROUTES } from '../constants/routes';
+import { createFakeChatApi } from '../test-utils/fake-chat-api';
+
+const EXISTING_CONVERSATION: ConversationDetail = {
+  id: 'conv-1',
+  ownerId: '00000000-0000-4000-8000-000000000001',
+  title: 'Consultas académicas',
+  createdAt: '2026-12-26T20:00:00.000Z',
+  updatedAt: '2026-12-26T20:05:00.000Z',
+  messages: [
+    {
+      id: 'msg-2',
+      conversationId: 'conv-1',
+      role: ChatMessageRole.ASSISTANT,
+      content: 'Hola, soy AURA. ¿En qué te ayudo?',
+      sequence: 2,
+      createdAt: '2026-12-26T20:05:00.000Z',
+    },
+    {
+      id: 'msg-1',
+      conversationId: 'conv-1',
+      role: ChatMessageRole.USER,
+      content: 'Buenas tardes AURA',
+      sequence: 1,
+      createdAt: '2026-12-26T20:04:00.000Z',
+    },
+  ],
+};
+
+const SECOND_USER_CONVERSATION: ConversationDetail = {
+  id: 'conv-b',
+  ownerId: '00000000-0000-4000-8000-000000000002',
+  title: 'Historial usuario B',
+  createdAt: '2026-12-27T10:00:00.000Z',
+  updatedAt: '2026-12-27T10:05:00.000Z',
+  messages: [
+    {
+      id: 'msg-b-1',
+      conversationId: 'conv-b',
+      role: ChatMessageRole.USER,
+      content: 'Mensaje privado de sesión B',
+      sequence: 1,
+      createdAt: '2026-12-27T10:05:00.000Z',
+    },
+  ],
+};
+
+function renderConversation() {
+  return render(
+    <MemoryRouter initialEntries={[ROUTES.CONVERSATION]}>
+      <AppRoutes />
+    </MemoryRouter>,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('ConversationView', () => {
+  it('should load real history ordered by sequence using same-origin credentials', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+
+    expect(screen.getByRole('status').textContent).toBe(APP_COPY.LOADING_MESSAGES);
+
+    const items = await screen.findAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[0].textContent).toContain('Buenas tardes AURA');
+    expect(items[1].textContent).toContain('Hola, soy AURA. ¿En qué te ayudo?');
+
+    expect(api.calls[0]).toMatchObject({
+      url: '/api/conversations',
+      method: 'GET',
+      credentials: 'same-origin',
+    });
+    expect(api.calls[1]).toMatchObject({
+      url: '/api/conversations/conv-1',
+      method: 'GET',
+      credentials: 'same-origin',
+    });
+  });
+
+  it('should persist sent messages across unmount and reload', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const input = screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL) as HTMLInputElement;
+    const submitButton = screen.getByRole('button', { name: CONVERSATION_COPY.SEND_BUTTON });
+
+    fireEvent.change(input, { target: { value: '¿Cuándo es el parcial?' } });
+    fireEvent.click(submitButton);
+
+    await screen.findByText('¿Cuándo es el parcial?');
+    await waitFor(() => {
+      expect(input.value).toBe('');
+    });
+
+    cleanup();
+    renderConversation();
+
+    await screen.findByText('¿Cuándo es el parcial?');
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('should block duplicate sends on double click, double submit, or Enter while in flight', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const input = screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL) as HTMLInputElement;
+    const submitButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.SEND_BUTTON,
+    }) as HTMLButtonElement;
+    const form = input.closest('form')!;
+
+    const deferred = api.deferNextSend();
+    fireEvent.change(input, { target: { value: 'Mensaje único' } });
+    fireEvent.click(submitButton);
+    await deferred.started;
+
+    const busyButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.SEND_BUTTON_BUSY,
+    }) as HTMLButtonElement;
+    expect(busyButton.disabled).toBe(true);
+    expect(input.readOnly).toBe(true);
+    expect(screen.getByRole('status').textContent).toBe(CONVERSATION_COPY.SENDING);
+
+    fireEvent.click(busyButton);
+    fireEvent.submit(form);
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+
+    expect(api.sendMessagePostCount).toBe(1);
+
+    deferred.resolve();
+
+    await screen.findByText('Mensaje único');
+    await waitFor(() => {
+      expect(input.value).toBe('');
+    });
+    expect(api.sendMessagePostCount).toBe(1);
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('should keep the drafted text on 500 error when reconciliation confirms non-persistence and allow a single retry', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const input = screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL) as HTMLInputElement;
+    const submitButton = screen.getByRole('button', { name: CONVERSATION_COPY.SEND_BUTTON });
+
+    api.setNextSendFailure('server-500');
+    fireEvent.change(input, { target: { value: 'Reintentar este texto' } });
+    fireEvent.click(submitButton);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(CONVERSATION_COPY.SEND_ERROR);
+    expect(input.value).toBe('Reintentar este texto');
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+
+    fireEvent.click(submitButton);
+
+    await screen.findByText('Reintentar este texto');
+    await waitFor(() => {
+      expect(input.value).toBe('');
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('should reconcile after a network failure when the message was already persisted', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const input = screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL) as HTMLInputElement;
+    const submitButton = screen.getByRole('button', { name: CONVERSATION_COPY.SEND_BUTTON });
+
+    api.setNextSendFailure('network-after-persist');
+    fireEvent.change(input, { target: { value: 'Mensaje persistido antes del corte' } });
+    fireEvent.click(submitButton);
+
+    await screen.findByText('Mensaje persistido antes del corte');
+    await waitFor(() => {
+      expect(input.value).toBe('');
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.sendMessagePostCount).toBe(1);
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('should not invent persistence on network failure before persist and should keep draft for retry', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const input = screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL) as HTMLInputElement;
+    const submitButton = screen.getByRole('button', { name: CONVERSATION_COPY.SEND_BUTTON });
+
+    api.setNextSendFailure('network-before-persist');
+    fireEvent.change(input, { target: { value: 'Mensaje no persistido' } });
+    fireEvent.click(submitButton);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(CONVERSATION_COPY.SEND_ERROR);
+    expect(input.value).toBe('Mensaje no persistido');
+    expect(screen.queryByText('Mensaje no persistido')).toBeNull();
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+
+    fireEvent.click(submitButton);
+
+    await screen.findByText('Mensaje no persistido');
+    await waitFor(() => {
+      expect(input.value).toBe('');
+    });
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('should block resends when reconciliation GET also fails after persist and clear draft once history check succeeds', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const input = screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL) as HTMLInputElement;
+    const submitButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.SEND_BUTTON,
+    }) as HTMLButtonElement;
+    const form = input.closest('form')!;
+
+    api.setNextSendFailure('network-after-persist');
+    api.setNextDetailFailure('network');
+    fireEvent.change(input, { target: { value: 'Mensaje incierto ya guardado' } });
+    fireEvent.click(submitButton);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(CONVERSATION_COPY.SEND_RECONCILIATION_UNCERTAIN);
+    expect(input.value).toBe('Mensaje incierto ya guardado');
+    expect(input.readOnly).toBe(true);
+    expect(submitButton.disabled).toBe(true);
+
+    // Attempting to submit while reconciliation is pending must not send another POST.
+    fireEvent.click(submitButton);
+    fireEvent.submit(form);
+    expect(api.sendMessagePostCount).toBe(1);
+
+    const checkHistoryButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.CHECK_HISTORY_BUTTON,
+    });
+    fireEvent.click(checkHistoryButton);
+
+    await screen.findByText('Mensaje incierto ya guardado');
+    await waitFor(() => {
+      expect(input.value).toBe('');
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.sendMessagePostCount).toBe(1);
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('should unblock resend only after reconciliation GET confirms message was not persisted', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const input = screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL) as HTMLInputElement;
+    const submitButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.SEND_BUTTON,
+    }) as HTMLButtonElement;
+    const form = input.closest('form')!;
+
+    api.setNextSendFailure('network-before-persist');
+    api.setNextDetailFailure('network');
+    fireEvent.change(input, { target: { value: 'Mensaje incierto no guardado' } });
+    fireEvent.click(submitButton);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(CONVERSATION_COPY.SEND_RECONCILIATION_UNCERTAIN);
+    expect(submitButton.disabled).toBe(true);
+
+    fireEvent.submit(form);
+    expect(api.sendMessagePostCount).toBe(1);
+
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.CHECK_HISTORY_BUTTON }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain(CONVERSATION_COPY.SEND_NOT_PERSISTED);
+    });
+    expect(input.value).toBe('Mensaje incierto no guardado');
+    expect(input.readOnly).toBe(false);
+    expect(submitButton.disabled).toBe(false);
+
+    fireEvent.click(submitButton);
+    await screen.findByText('Mensaje incierto no guardado');
+    await waitFor(() => {
+      expect(input.value).toBe('');
+    });
+    expect(api.sendMessagePostCount).toBe(2);
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('should show session expired alert on 401 load without OAuth link, hide composer, and recover on retry', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    api.setUnauthorized(true);
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(CONVERSATION_COPY.SESSION_EXPIRED);
+    expect(screen.queryByRole('link', { name: /google/i })).toBeNull();
+    expect(screen.queryByRole('list')).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.FORM_LABEL)).toBeNull();
+
+    const retryButton = screen.getByRole('button', { name: APP_COPY.RETRY_BUTTON });
+    api.setUnauthorized(false);
+    fireEvent.click(retryButton);
+
+    await screen.findByText('Buenas tardes AURA');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('should hide prior private history, keep draft, and block subsequent POSTs when sending returns 401', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const input = screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL) as HTMLInputElement;
+    const submitButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.SEND_BUTTON,
+    }) as HTMLButtonElement;
+    const form = input.closest('form')!;
+
+    api.setNextSendFailure('unauthorized');
+    fireEvent.change(input, { target: { value: 'Texto que no debe perderse' } });
+    fireEvent.click(submitButton);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(CONVERSATION_COPY.SESSION_EXPIRED_SEND);
+    expect(screen.queryByRole('link', { name: /google/i })).toBeNull();
+
+    // User A's private history must no longer be visible.
+    expect(screen.queryByText('Buenas tardes AURA')).toBeNull();
+    expect(screen.queryByText('Hola, soy AURA. ¿En qué te ayudo?')).toBeNull();
+    expect(screen.queryByRole('list')).toBeNull();
+
+    // Draft remains present in the input, while further sends are blocked.
+    expect(input.value).toBe('Texto que no debe perderse');
+    expect(input.readOnly).toBe(true);
+    expect(submitButton.disabled).toBe(true);
+
+    fireEvent.click(submitButton);
+    fireEvent.submit(form);
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+
+    expect(api.createConversationPostCount).toBe(0);
+    expect(api.sendMessagePostCount).toBe(1);
+
+    // Revalidating discards A's draft before loading B so private text cannot leak across accounts.
+    api.replaceConversations([SECOND_USER_CONVERSATION]);
+    fireEvent.click(screen.getByRole('button', { name: APP_COPY.RETRY_BUTTON }));
+
+    await screen.findByText('Mensaje privado de sesión B');
+    expect(screen.queryByText('Buenas tardes AURA')).toBeNull();
+    expect(screen.queryByText('Texto que no debe perderse')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    const restoredInput = screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL) as HTMLInputElement;
+    expect(restoredInput.value).toBe('');
+    expect(restoredInput.readOnly).toBe(false);
+
+    // Sending a new message as session B uses only B's newly typed text.
+    const restoredSubmitButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.SEND_BUTTON,
+    });
+    fireEvent.change(restoredInput, { target: { value: 'Consulta nueva de sesión B' } });
+    fireEvent.click(restoredSubmitButton);
+
+    await screen.findByText('Consulta nueva de sesión B');
+    expect(screen.queryByText('Texto que no debe perderse')).toBeNull();
+    expect(api.sendMessagePostCount).toBe(2);
+    expect(api.conversations[0].messages.map((message) => message.content)).toEqual([
+      'Mensaje privado de sesión B',
+      'Consulta nueva de sesión B',
+    ]);
+  });
+
+  it('should keep draft on 400 validation error and 404 gone conversation', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const input = screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL) as HTMLInputElement;
+    const submitButton = screen.getByRole('button', { name: CONVERSATION_COPY.SEND_BUTTON });
+
+    api.setNextSendFailure('validation-400');
+    fireEvent.change(input, { target: { value: 'Borrador con error de validación' } });
+    fireEvent.click(submitButton);
+
+    const validationAlert = await screen.findByRole('alert');
+    expect(validationAlert.textContent).toContain(CONVERSATION_COPY.SEND_VALIDATION_ERROR);
+    expect(input.value).toBe('Borrador con error de validación');
+
+    api.setNextSendFailure('not-found-404');
+    fireEvent.click(submitButton);
+
+    const goneAlert = await screen.findByRole('alert');
+    expect(goneAlert.textContent).toContain(CONVERSATION_COPY.CONVERSATION_GONE);
+    expect(input.value).toBe('Borrador con error de validación');
+
+    fireEvent.click(submitButton);
+    await screen.findByText('Borrador con error de validación');
+    expect(api.createConversationPostCount).toBe(1);
+  });
+
+  it('should show empty state when no conversations exist and create one on first send', async () => {
+    const api = createFakeChatApi({ initialConversations: [] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+
+    await screen.findByText(CONVERSATION_COPY.EMPTY);
+
+    const input = screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL) as HTMLInputElement;
+    const submitButton = screen.getByRole('button', { name: CONVERSATION_COPY.SEND_BUTTON });
+
+    fireEvent.change(input, { target: { value: 'Mi primera consulta' } });
+    fireEvent.click(submitButton);
+
+    await screen.findByText('Mi primera consulta');
+    expect(api.createConversationPostCount).toBe(1);
+    expect(api.sendMessagePostCount).toBe(1);
+  });
+
+  it('should ignore whitespace-only submissions', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const input = screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL);
+    const submitButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.SEND_BUTTON,
+    }) as HTMLButtonElement;
+
+    fireEvent.change(input, { target: { value: '   ' } });
+    expect(submitButton.disabled).toBe(true);
+    fireEvent.click(submitButton);
+    fireEvent.submit(input.closest('form')!);
+
+    expect(api.sendMessagePostCount).toBe(0);
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
+});

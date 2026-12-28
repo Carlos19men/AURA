@@ -1,24 +1,32 @@
+import { ChatMessageRole } from '../api/chat-api.types';
+import type { ConversationMessage } from '../api/chat-api.types';
 import { CONVERSATION_COPY } from '../constants/copy';
-import { MessageRole } from '../demo/sample-messages';
-import type { ChatMessage } from '../demo/sample-messages';
 
-const MESSAGE_ITEM_CLASS: Record<MessageRole, string> = {
-  [MessageRole.USER]: 'message-item message-item-user',
-  [MessageRole.ASSISTANT]: 'message-item message-item-assistant',
+const MESSAGE_ITEM_CLASS: Record<ChatMessageRole, string> = {
+  [ChatMessageRole.USER]: 'message-item message-item-user',
+  [ChatMessageRole.ASSISTANT]: 'message-item message-item-assistant',
+  [ChatMessageRole.SYSTEM]: 'message-item message-item-assistant',
+  [ChatMessageRole.TOOL]: 'message-item message-item-assistant',
 };
 
-const MESSAGE_AUTHOR_LABEL: Record<MessageRole, string> = {
-  [MessageRole.USER]: CONVERSATION_COPY.AUTHOR_USER,
-  [MessageRole.ASSISTANT]: CONVERSATION_COPY.AUTHOR_ASSISTANT,
+const MESSAGE_AUTHOR_LABEL: Record<ChatMessageRole, string> = {
+  [ChatMessageRole.USER]: CONVERSATION_COPY.AUTHOR_USER,
+  [ChatMessageRole.ASSISTANT]: CONVERSATION_COPY.AUTHOR_ASSISTANT,
+  [ChatMessageRole.SYSTEM]: CONVERSATION_COPY.AUTHOR_SYSTEM,
+  [ChatMessageRole.TOOL]: CONVERSATION_COPY.AUTHOR_SYSTEM,
 };
 
-/** Props for the MessageList component. */
+/** Props for the {@link MessageList} component. */
 export interface MessageListProps {
-  messages: ChatMessage[];
+  messages: ConversationMessage[];
 }
 
-/** Renders a list of chat messages styled by role. */
+/** Renders persisted conversation messages styled by role, or an empty notice. */
 export function MessageList({ messages }: MessageListProps) {
+  if (messages.length === 0) {
+    return <p className="helper-text">{CONVERSATION_COPY.EMPTY}</p>;
+  }
+
   return (
     <ul className="message-list" aria-label={CONVERSATION_COPY.MESSAGE_LIST_LABEL}>
       {messages.map((message) => (

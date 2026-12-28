@@ -22,6 +22,9 @@ export const SESSION_ROUTE = 'session';
 /** Route segment that revokes the current authenticated session. */
 export const LOGOUT_ROUTE = 'logout';
 
+/** Fixed chat-web route where successful Google OAuth logins are redirected. */
+export const CHAT_WEB_CONVERSATION_PATH = '/conversation';
+
 /** Cookie name storing the opaque AURA session token. */
 export const SESSION_COOKIE_NAME = 'aura_session';
 

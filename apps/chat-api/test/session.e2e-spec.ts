@@ -4,7 +4,9 @@ import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  CHAT_WEB_CONVERSATION_PATH,
   ErrorCode,
+  GOOGLE_AUTH_COOKIE_PATH,
   GOOGLE_IDENTITY_PROVIDER,
   GOOGLE_NONCE_COOKIE_NAME,
   GOOGLE_OAUTH_SCOPES,
@@ -23,7 +25,7 @@ import { SessionRepositoryPort } from '../src/auth/application/session.repositor
 import { GoogleIdTokenClaims } from '../src/auth/domain/google-claims.types.js';
 import { CreateSessionInput, StoredSessionWithUser } from '../src/auth/domain/session.types.js';
 import { hashSessionToken } from '../src/auth/domain/session.validator.js';
-import { EnvKey } from '../src/common/constants/app.constants.js';
+import { DEFAULT_CHAT_WEB_URL, EnvKey } from '../src/common/constants/app.constants.js';
 import { ConversationsRepositoryPort } from '../src/conversations/application/conversations.repository.port.js';
 import {
   ChatUserRole,
@@ -38,6 +40,7 @@ import { PrismaService } from '../src/prisma/prisma.service.js';
 const ALLOWED_HD = 'ucab.edu.ve';
 const AUTH_START_URL = '/auth/google';
 const AUTH_CALLBACK_URL = '/auth/google/callback';
+const DEFAULT_CONVERSATION_REDIRECT = `${DEFAULT_CHAT_WEB_URL}${CHAT_WEB_CONVERSATION_PATH}`;
 const SESSION_URL = '/auth/session';
 const LOGOUT_URL = '/auth/logout';
 const HEALTH_URL = '/health';
@@ -179,8 +182,8 @@ describe('Session lifecycle (e2e)', () => {
         `${GOOGLE_NONCE_COOKIE_NAME}=${nonce}`,
       ]);
 
-    expect(callback.status).toBe(HttpStatus.OK);
-    expect(callback.body).not.toHaveProperty('token');
+    expect(callback.status).toBe(HttpStatus.FOUND);
+    expect(callback.headers.location).toBe(DEFAULT_CONVERSATION_REDIRECT);
 
     const callbackCookies = callback.headers['set-cookie'] as unknown as string[];
     const setCookie = callbackCookies.find((cookie) =>
@@ -190,8 +193,22 @@ describe('Session lifecycle (e2e)', () => {
       throw new Error('Expected session cookie on callback response');
     }
 
+    const stateClear = callbackCookies.find((cookie) =>
+      cookie.startsWith(`${GOOGLE_STATE_COOKIE_NAME}=;`),
+    );
+    const nonceClear = callbackCookies.find((cookie) =>
+      cookie.startsWith(`${GOOGLE_NONCE_COOKIE_NAME}=;`),
+    );
+    expect(stateClear).toContain(`Path=${GOOGLE_AUTH_COOKIE_PATH}`);
+    expect(nonceClear).toContain(`Path=${GOOGLE_AUTH_COOKIE_PATH}`);
+
+    const token = extractCookieValue(callbackCookies, SESSION_COOKIE_NAME);
+    expect(callback.text).not.toContain(token);
+    expect(callback.text).not.toContain(TEST_EMAIL);
+    expect(callback.headers.location).not.toContain(token);
+
     return {
-      token: extractCookieValue(callbackCookies, SESSION_COOKIE_NAME),
+      token,
       setCookie,
     };
   }

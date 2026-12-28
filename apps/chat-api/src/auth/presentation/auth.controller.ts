@@ -2,8 +2,10 @@ import { Controller, Get, HttpCode, HttpStatus, Post, Query, Req, Res } from '@n
 import { ConfigService } from '@nestjs/config';
 import type { CookieOptions, Request, Response } from 'express';
 import { EnvKey, NODE_ENV_PRODUCTION } from '../../common/constants/app.constants.js';
+import { parseChatWebUrl } from '../../config/env.validation.js';
 import {
   AUTH_ROUTE_PREFIX,
+  CHAT_WEB_CONVERSATION_PATH,
   GOOGLE_AUTH_COOKIE_PATH,
   GOOGLE_AUTH_ROUTE,
   GOOGLE_CALLBACK_ROUTE,
@@ -18,10 +20,7 @@ import {
   SESSION_LIFETIME_MS,
   SESSION_ROUTE,
 } from '../auth.constants.js';
-import {
-  GoogleAuthCallbackResponse,
-  GoogleAuthUseCase,
-} from '../application/google-auth.use-case.js';
+import { GoogleAuthUseCase } from '../application/google-auth.use-case.js';
 import { SessionUseCase } from '../application/session.use-case.js';
 import type { AuthenticatedUser, SessionSummary } from '../domain/session.types.js';
 import { parseCookieHeader } from './cookie.helper.js';
@@ -38,6 +37,7 @@ interface GoogleCallbackQuery {
 @Controller(AUTH_ROUTE_PREFIX)
 export class AuthController {
   private readonly isProduction: boolean;
+  private readonly postLoginRedirectUrl: string;
 
   constructor(
     private readonly googleAuthUseCase: GoogleAuthUseCase,
@@ -45,6 +45,8 @@ export class AuthController {
     configService: ConfigService,
   ) {
     this.isProduction = configService.get<string>(EnvKey.NODE_ENV) === NODE_ENV_PRODUCTION;
+    const chatWebBaseUrl = parseChatWebUrl(configService.get<string>(EnvKey.CHAT_WEB_URL));
+    this.postLoginRedirectUrl = `${chatWebBaseUrl}${CHAT_WEB_CONVERSATION_PATH}`;
   }
 
   /** Initiates Google sign-in with transient HttpOnly state and nonce cookies. */
@@ -59,16 +61,19 @@ export class AuthController {
     response.redirect(HttpStatus.FOUND, authorizationUrl);
   }
 
-  /** Handles the Google OAuth callback, validates claims, issues a session cookie, and returns the user summary. */
+  /**
+   * Handles the Google OAuth callback, validates claims, issues/rotates the session cookie,
+   * clears transient OAuth cookies, and redirects to the fixed chat-web conversation URL.
+   */
   @Public()
   @Get(GOOGLE_CALLBACK_ROUTE)
-  @HttpCode(HttpStatus.OK)
   async handleGoogleCallback(
     @Query() query: GoogleCallbackQuery,
     @Req() request: Request,
-    @Res({ passthrough: true }) response: Response,
-  ): Promise<GoogleAuthCallbackResponse> {
+    @Res() response: Response,
+  ): Promise<void> {
     const cookies = parseCookieHeader(request.headers.cookie);
+    let issuedSessionToken: string;
 
     try {
       const user = await this.googleAuthUseCase.handleCallback({
@@ -85,14 +90,13 @@ export class AuthController {
       }
 
       const issuedSession = await this.sessionUseCase.createSession(user.userId);
-      response.cookie(SESSION_COOKIE_NAME, issuedSession.token, this.buildSessionCookieOptions());
-
-      return user;
+      issuedSessionToken = issuedSession.token;
     } finally {
-      const clearOptions = this.buildClearCookieOptions();
-      response.clearCookie(GOOGLE_STATE_COOKIE_NAME, clearOptions);
-      response.clearCookie(GOOGLE_NONCE_COOKIE_NAME, clearOptions);
+      this.clearTransientCookies(response);
     }
+
+    response.cookie(SESSION_COOKIE_NAME, issuedSessionToken, this.buildSessionCookieOptions());
+    response.redirect(HttpStatus.FOUND, this.postLoginRedirectUrl);
   }
 
   /** Returns the public user summary associated with the active session cookie. */
@@ -115,6 +119,12 @@ export class AuthController {
     const cookies = parseCookieHeader(request.headers.cookie);
     await this.sessionUseCase.revokeSession(cookies[SESSION_COOKIE_NAME]);
     response.clearCookie(SESSION_COOKIE_NAME, this.buildClearSessionCookieOptions());
+  }
+
+  private clearTransientCookies(response: Response): void {
+    const clearOptions = this.buildClearCookieOptions();
+    response.clearCookie(GOOGLE_STATE_COOKIE_NAME, clearOptions);
+    response.clearCookie(GOOGLE_NONCE_COOKIE_NAME, clearOptions);
   }
 
   private buildSessionCookieOptions(): CookieOptions {
