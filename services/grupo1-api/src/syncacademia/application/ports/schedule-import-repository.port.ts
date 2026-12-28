@@ -1,6 +1,8 @@
 import type {
   AcademicImportOperationStatus,
+  AcademicImportOperationType,
   AcademicPeriodStatus,
+  AcademicSourceType,
 } from '@prisma/client';
 
 /** Injection token for the SyncAcademia persistence repository port. */
@@ -27,6 +29,30 @@ export interface IdempotentImportOperationRecord {
   documentId: string | null;
 }
 
+/** Full recoverable import operation projection returned by status queries. */
+export interface ImportOperationDetailRecord {
+  id: string;
+  status: AcademicImportOperationStatus;
+  operationType: AcademicImportOperationType;
+  purpose: string | null;
+  declaredFormat: string | null;
+  requestId: string | null;
+  ownerExternalId: string | null;
+  periodExternalId: string | null;
+  periodName: string | null;
+  periodStartsAt: Date | null;
+  periodEndsAt: Date | null;
+  sourceType: AcademicSourceType;
+  sourceDocumentId: string | null;
+  sourceMetadata: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  createdAt: Date;
+  startedAt: Date | null;
+  completedAt: Date | null;
+}
+
 /** Parameters required to atomically persist a queued schedule import. */
 export interface CreateQueuedScheduleImportInput {
   actorId: string;
@@ -48,9 +74,34 @@ export interface CreatedImportOperationRecord {
   status: AcademicImportOperationStatus;
 }
 
+/** Parameters used when transitioning an operation to PROCESSING. */
+export interface MarkOperationProcessingInput {
+  operationId: string;
+  startedAt: Date;
+  progress: number;
+  metadataPatch: Record<string, unknown>;
+}
+
+/** Parameters used when persisting intermediate progress on an operation. */
+export interface UpdateOperationProgressInput {
+  operationId: string;
+  progress: number;
+  metadataPatch: Record<string, unknown>;
+}
+
+/** Parameters used when persisting a terminal import operation outcome. */
+export interface CompleteImportOperationInput {
+  operationId: string;
+  status: AcademicImportOperationStatus;
+  completedAt: Date;
+  metadataPatch: Record<string, unknown>;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+}
+
 /**
- * Persistence port encapsulating SyncAcademia academic period and schedule
- * import operation queries.
+ * Persistence port encapsulating SyncAcademia academic period and import
+ * operation queries and state transitions.
  */
 export interface ScheduleImportRepositoryPort {
   findAcademicPeriodByIdentifier(
@@ -61,7 +112,23 @@ export interface ScheduleImportRepositoryPort {
     idempotencyKey: string,
   ): Promise<IdempotentImportOperationRecord | null>;
 
+  findImportOperationById(
+    operationId: string,
+  ): Promise<ImportOperationDetailRecord | null>;
+
   createQueuedScheduleImport(
     input: CreateQueuedScheduleImportInput,
   ): Promise<CreatedImportOperationRecord>;
+
+  markOperationProcessing(
+    input: MarkOperationProcessingInput,
+  ): Promise<ImportOperationDetailRecord>;
+
+  updateOperationProgress(
+    input: UpdateOperationProgressInput,
+  ): Promise<ImportOperationDetailRecord>;
+
+  completeOperation(
+    input: CompleteImportOperationInput,
+  ): Promise<ImportOperationDetailRecord>;
 }

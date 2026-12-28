@@ -241,6 +241,7 @@ describe('SyncAcademia Schedule Import Reception (SA-04)', () => {
     });
     expect(response.body.meta.warnings).toEqual([
       expect.stringContaining('local_double'),
+      expect.stringContaining('UNVERIFIED_SOURCE'),
     ]);
 
     expect(prismaMock._state.sources).toHaveLength(1);

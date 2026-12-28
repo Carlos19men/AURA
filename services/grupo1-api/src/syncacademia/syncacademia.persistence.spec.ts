@@ -1,6 +1,9 @@
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LocalDocumentStorageAdapter } from './infrastructure/adapters/local-document-storage.adapter.js';
 import { SyncacademiaService } from './application/syncacademia.service.js';
+import { ImportOperationRunnerService } from './application/import-operation-runner.service.js';
+import { PdfValidationService } from './application/pdf-validation.service.js';
+import { PdfValidationConfig } from './infrastructure/config/pdf-validation.config.js';
 import { PrismaScheduleImportRepository } from './infrastructure/persistence/prisma-schedule-import.repository.js';
 
 const databaseSuite = process.env.DATABASE_URL ? describe : describe.skip;
@@ -196,9 +199,15 @@ databaseSuite('SyncAcademia persistence', () => {
     });
 
     const storageDouble = new LocalDocumentStorageAdapter();
+    const scheduleJob = vi.fn();
+    const runner = {
+      scheduleJob,
+    } as unknown as ImportOperationRunnerService;
     const service = new SyncacademiaService(
       new PrismaScheduleImportRepository(prisma),
       storageDouble,
+      new PdfValidationService(new PdfValidationConfig()),
+      runner,
     );
 
     const accepted = await service.receiveScheduleImport(
@@ -224,12 +233,16 @@ databaseSuite('SyncAcademia persistence', () => {
     );
 
     expect(accepted.data.status).toBe('queued');
+    expect(scheduleJob).toHaveBeenCalledOnce();
     expect(accepted.data.statusUrl).toBe(
       `/api/v1/syncacademia/operaciones/${accepted.data.operationId}`,
     );
-    expect(accepted.meta.warnings).toEqual([
-      expect.stringContaining('local_double'),
-    ]);
+    expect(accepted.meta.warnings).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('local_double'),
+        expect.stringContaining('UNVERIFIED_SOURCE'),
+      ]),
+    );
 
     const replayed = await service.receiveScheduleImport(
       {

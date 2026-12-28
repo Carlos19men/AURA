@@ -33,4 +33,5 @@ export interface DocumentStoragePort {
   getDocumentDescriptor(
     documentId: string,
   ): Promise<StoredDocumentDescriptor | null>;
+  getDocumentContent?(documentId: string): Promise<Buffer | null>;
 }

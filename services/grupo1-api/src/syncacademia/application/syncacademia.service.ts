@@ -2,10 +2,13 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   HealthStatus,
   MAX_HEADER_ID_LENGTH,
-  MimeType,
   ResponseCompleteness,
+  UUID_V1_TO_V5_PATTERN,
 } from '../../common/constants/http.constants.js';
 import { isArbitraryUrlOrUnsafeReference } from '../domain/document-reference.js';
+import {
+  canActorReadOperation,
+} from '../domain/import-operation-state.js';
 import {
   canActorAccessDocument,
   doesDocumentMatchAcademicPeriod,
@@ -17,23 +20,33 @@ import {
   type ScheduleImportCandidate,
 } from '../domain/schedule-import.policy.js';
 import {
+  ImportJobChannel,
+  PdfValidationRejectionReason,
   ScheduleOperationResponseStatus,
   StorageMode,
 } from '../domain/syncacademia.enums.js';
-import { SyncacademiaProblemException } from '../presentation/errors/syncacademia-problem.exception.js';
+import {
+  SyncacademiaProblemException,
+} from '../presentation/errors/syncacademia-problem.exception.js';
 import {
   DEFAULT_SYNCACADEMIA_SERVICE_NAME,
   ErrorCode,
   INITIAL_SOURCE_VERSION,
+  ImportProgress,
   LOCAL_STORAGE_DOUBLE_WARNING,
-  MAX_SCHEDULE_PDF_SIZE_BYTES,
   PDF_FILE_EXTENSION,
+  SCANNED_PDF_OCR_WARNING,
   SCHEDULE_SOURCE_ORIGIN,
   SYNCACADEMIA_MODULE_NAME,
   SYNCACADEMIA_OPERATIONS_BASE_PATH,
   SYNCACADEMIA_SERVICE_NAME_ENV,
   SyncacademiaErrorDetail,
+  UNVERIFIED_SOURCE_WARNING,
 } from '../syncacademia.constants.js';
+import { ImportOperationRunnerService } from './import-operation-runner.service.js';
+import type { OperationStatusResult } from './import-operation.types.js';
+import { mapOperationToStatusResult } from './operation-status.mapper.js';
+import { PdfValidationService } from './pdf-validation.service.js';
 import type { AuthenticatedActor } from './ports/actor-context.port.js';
 import {
   DOCUMENT_STORAGE_PORT,
@@ -74,6 +87,8 @@ export class SyncacademiaService {
     private readonly repository: ScheduleImportRepositoryPort,
     @Inject(DOCUMENT_STORAGE_PORT)
     private readonly documentStorage: DocumentStoragePort,
+    private readonly pdfValidationService: PdfValidationService,
+    private readonly importOperationRunner: ImportOperationRunnerService,
   ) {}
 
   getHealth(): SyncacademiaHealthResponse {
@@ -97,7 +112,11 @@ export class SyncacademiaService {
     context: ReceiveScheduleImportContext,
   ): Promise<ScheduleImportAcceptedResult> {
     const input = this.normalizeAndValidateInput(command, context);
-    const document = await this.resolveAuthorizedDocument(input, actor.actorId);
+    const document = await this.resolveAuthorizedDocument(
+      input,
+      actor.actorId,
+      context.requestId,
+    );
     const period = await this.resolveEligiblePeriod(
       input.periodInput,
       document.descriptor.periodId,
@@ -108,6 +127,7 @@ export class SyncacademiaService {
         idempotencyKey: input.idempotencyKey,
         requestId: context.requestId,
         storageMode: document.descriptor.storageMode,
+        requiresOcr: document.requiresOcr,
         candidate: {
           actorId: actor.actorId,
           documentId: document.descriptor.documentId,
@@ -129,12 +149,68 @@ export class SyncacademiaService {
       period,
     });
 
+    this.importOperationRunner.scheduleJob({
+      operationId: operation.id,
+      channel: ImportJobChannel.PDF_SCHEDULE,
+      correlationId: actor.correlationId,
+      requestId: context.requestId,
+      documentId: document.descriptor.documentId,
+      periodId: period.externalId,
+      sourceVersion: INITIAL_SOURCE_VERSION,
+      metadata: {
+        pdfKind: document.pdfKind,
+        requiresOcr: document.requiresOcr,
+        certified: document.certified,
+      },
+    });
+
     return this.buildAcceptedEnvelope({
       operationId: operation.id,
       status: ScheduleOperationResponseStatus.QUEUED,
       requestId: context.requestId,
       storageMode: document.descriptor.storageMode,
+      requiresOcr: document.requiresOcr,
     });
+  }
+
+  /**
+   * Retrieves the recoverable persisted status of an import operation owned
+   * by the authenticated actor.
+   */
+  async getOperationStatus(
+    operationId: string,
+    actor: AuthenticatedActor,
+    requestId: string,
+  ): Promise<OperationStatusResult> {
+    const normalizedId = operationId.trim();
+    if (!UUID_V1_TO_V5_PATTERN.test(normalizedId)) {
+      throw new SyncacademiaProblemException({
+        status: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.BAD_REQUEST,
+        detail: SyncacademiaErrorDetail.INVALID_OPERATION_ID,
+      });
+    }
+
+    const operation = await this.repository.findImportOperationById(
+      normalizedId,
+    );
+    if (!operation) {
+      throw new SyncacademiaProblemException({
+        status: HttpStatus.NOT_FOUND,
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        detail: SyncacademiaErrorDetail.OPERATION_NOT_FOUND,
+      });
+    }
+
+    if (!canActorReadOperation(actor.actorId, operation.ownerExternalId)) {
+      throw new SyncacademiaProblemException({
+        status: HttpStatus.FORBIDDEN,
+        code: ErrorCode.ACCESS_DENIED,
+        detail: SyncacademiaErrorDetail.OPERATION_OWNERSHIP_DENIED,
+      });
+    }
+
+    return mapOperationToStatusResult(operation, requestId);
   }
 
   private normalizeAndValidateInput(
@@ -178,10 +254,12 @@ export class SyncacademiaService {
     }
 
     if (!isSupportedScheduleFormat(declaredFormat)) {
-      throw new SyncacademiaProblemException({
+      this.pdfValidationService.logAndThrowRejection({
         status: HttpStatus.UNSUPPORTED_MEDIA_TYPE,
         code: ErrorCode.UNSUPPORTED_FORMAT,
         detail: SyncacademiaErrorDetail.UNSUPPORTED_DECLARED_FORMAT,
+        reason: PdfValidationRejectionReason.UNSUPPORTED_DECLARED_FORMAT,
+        requestId: context.requestId,
       });
     }
 
@@ -198,6 +276,7 @@ export class SyncacademiaService {
   private async resolveAuthorizedDocument(
     input: NormalizedScheduleImportInput,
     actorId: string,
+    requestId: string,
   ): Promise<ResolvedDocumentContext> {
     const descriptor = await this.documentStorage.getDocumentDescriptor(
       input.documentId,
@@ -226,24 +305,20 @@ export class SyncacademiaService {
       });
     }
 
-    const actualMimeType = descriptor.mimeType.trim().toLowerCase();
-    if (actualMimeType !== MimeType.APPLICATION_PDF) {
-      throw new SyncacademiaProblemException({
-        status: HttpStatus.UNSUPPORTED_MEDIA_TYPE,
-        code: ErrorCode.UNSUPPORTED_FORMAT,
-        detail: SyncacademiaErrorDetail.UNSUPPORTED_STORED_FORMAT,
-      });
-    }
+    const content = this.documentStorage.getDocumentContent
+      ? await this.documentStorage.getDocumentContent(input.documentId)
+      : null;
 
-    if (descriptor.sizeBytes > MAX_SCHEDULE_PDF_SIZE_BYTES) {
-      throw new SyncacademiaProblemException({
-        status: HttpStatus.PAYLOAD_TOO_LARGE,
-        code: ErrorCode.FILE_TOO_LARGE,
-        detail: SyncacademiaErrorDetail.SCHEDULE_PDF_TOO_LARGE,
-      });
-    }
+    const validated = this.pdfValidationService.validateSchedulePdf({
+      descriptor,
+      content,
+      requestId,
+    });
 
-    return { descriptor, actualMimeType };
+    return {
+      descriptor,
+      ...validated,
+    };
   }
 
   private async resolveEligiblePeriod(
@@ -283,6 +358,7 @@ export class SyncacademiaService {
     idempotencyKey: string;
     requestId: string;
     storageMode: StorageMode;
+    requiresOcr: boolean;
     candidate: ScheduleImportCandidate;
   }): Promise<ScheduleImportAcceptedResult | null> {
     const existing = await this.repository.findImportOperationByIdempotencyKey(
@@ -309,11 +385,13 @@ export class SyncacademiaService {
       status: mapImportStatusToResponseStatus(existing.status),
       requestId: params.requestId,
       storageMode: params.storageMode,
+      requiresOcr: params.requiresOcr,
     });
   }
 
   private enqueueScheduleImport(params: EnqueueScheduleImportParams) {
-    const { descriptor, actualMimeType } = params.document;
+    const { descriptor, actualMimeType, pdfKind, requiresOcr, pageCount, certified } =
+      params.document;
     const { actor, context, input, period } = params;
 
     return this.repository.createQueuedScheduleImport({
@@ -328,6 +406,7 @@ export class SyncacademiaService {
       requestId: context.requestId,
       sourceMetadata: {
         origin: SCHEDULE_SOURCE_ORIGIN,
+        certified,
         storageMode: descriptor.storageMode,
         authMode: actor.authMode,
         serviceId: actor.serviceId,
@@ -341,7 +420,9 @@ export class SyncacademiaService {
         extension: descriptor.extension ?? PDF_FILE_EXTENSION,
         fileName: descriptor.fileName,
         sizeBytes: descriptor.sizeBytes,
-        pageCount: descriptor.pageCount ?? null,
+        pageCount: pageCount ?? descriptor.pageCount ?? null,
+        pdfKind,
+        requiresOcr,
         uploadedAt: descriptor.uploadedAt,
         documentMetadata: descriptor.metadata ?? null,
         declaredMetadata: input.declaredMetadata ?? null,
@@ -350,19 +431,44 @@ export class SyncacademiaService {
         storageMode: descriptor.storageMode,
         authMode: actor.authMode,
         correlationId: actor.correlationId,
+        channel: ImportJobChannel.PDF_SCHEDULE,
+        progress: ImportProgress.QUEUED,
+        confirmed: false,
+        resultRefs: [],
+        warnings: this.buildInitialWarnings(
+          descriptor.storageMode,
+          requiresOcr,
+        ),
         sourceVersion: INITIAL_SOURCE_VERSION,
         extractionStarted: false,
+        pdfKind,
+        requiresOcr,
+        certified,
       },
     });
+  }
+
+  private buildInitialWarnings(
+    storageMode: StorageMode,
+    requiresOcr?: boolean,
+  ): string[] {
+    const warnings: string[] = [UNVERIFIED_SOURCE_WARNING];
+    if (storageMode === StorageMode.LOCAL_DOUBLE) {
+      warnings.unshift(LOCAL_STORAGE_DOUBLE_WARNING);
+    }
+    if (requiresOcr) {
+      warnings.push(SCANNED_PDF_OCR_WARNING);
+    }
+    return warnings;
   }
 
   private buildAcceptedEnvelope(
     params: BuildAcceptedEnvelopeParams,
   ): ScheduleImportAcceptedResult {
-    const warnings =
-      params.storageMode === StorageMode.LOCAL_DOUBLE
-        ? [LOCAL_STORAGE_DOUBLE_WARNING]
-        : [];
+    const warnings = this.buildInitialWarnings(
+      params.storageMode,
+      params.requiresOcr,
+    );
 
     return {
       data: {
