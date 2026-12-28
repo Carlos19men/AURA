@@ -168,6 +168,8 @@ export const G1ValidationBounds = {
   MIN_FILE_SIZE_BYTES: 1_024,
   MAX_FILE_SIZE_BYTES: 20 * 1024 * 1024,
   MIN_VERSION_NUMBER: 1,
+  MAX_RESOURCE_FILTER_LENGTH: 128,
+  MAX_CURSOR_LENGTH: 512,
 } as const;
 
 /** Safe opaque identifier pattern rejecting arbitrary URLs and path traversal. */
@@ -200,9 +202,25 @@ export const G1HttpHeader = {
   AUTHORIZATION: 'Authorization',
 } as const;
 
-/** Allowed values for SyncAcademia schedule import requests. */
+/** Allowed values for SyncAcademia schedule import and resource query requests. */
 export const SYNCACADEMIA_ALLOWED_PURPOSES = ['academic_schedule_import'] as const;
 export const SYNCACADEMIA_ALLOWED_FORMATS = ['application/pdf'] as const;
+export const SYNCACADEMIA_ALLOWED_RESOURCE_KINDS = [
+  'laboratory',
+  'library',
+  'study_room',
+] as const;
+export const SYNCACADEMIA_ALLOWED_VALIDATION_SCOPES = [
+  'project_review',
+  'institutional_document',
+] as const;
+export const SYNCACADEMIA_ALLOWED_COMPLETENESS = ['complete', 'partial'] as const;
+export const SYNCACADEMIA_ACADEMIC_TIMEZONE = 'America/Caracas';
+
+/** Route and Swagger constants for the authenticated G1 SyncAcademia controller in chat-api. */
+export const G1_SYNCACADEMIA_ROUTE_PREFIX = 'g1/syncacademia';
+export const G1_SYNCACADEMIA_RESOURCES_ROUTE = 'resources';
+export const G1_SYNCACADEMIA_SWAGGER_TAG = 'G1 SyncAcademia';
 
 /** Allowed values for SyncNotes material import and query requests (aligned with grupo1-api). */
 export const SYNCNOTES_ALLOWED_PURPOSES = [

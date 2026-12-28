@@ -13,6 +13,8 @@ import type { G1OperationDefinition } from './g1-operation.types.js';
 import {
   validateSyncacademiaImportScheduleInput,
   validateSyncacademiaImportScheduleOutput,
+  validateSyncacademiaListResourcesInput,
+  validateSyncacademiaListResourcesOutput,
   validateSyncnotesConsultNotesInput,
   validateSyncnotesConsultNotesOutput,
   validateSyncnotesGetMaterialContentInput,
@@ -180,8 +182,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       summary: 'List guidance-only institutional academic resources.',
       category: G1OperationCategory.AGENT_TOOL,
       agentExposed: true,
-      enabled: false,
-      implementationStatus: G1ImplementationStatus.PENDING_G1,
+      enabled: true,
+      implementationStatus: G1ImplementationStatus.IMPLEMENTED,
       effect: G1OperationEffect.QUERY,
       requiredScopes: [DelegatedScope.SYNCACADEMIA_READ],
       allowedRoles: USER_AND_ADMIN_ROLES,
@@ -190,6 +192,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       timeoutMs: 3_000,
       expectedSuccessStatus: 200,
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      validateInput: validateSyncacademiaListResourcesInput,
+      validateOutput: validateSyncacademiaListResourcesOutput,
     }),
 
     [G1OperationId.SYNCACADEMIA_MANTENER_REFERENCIA]: Object.freeze({

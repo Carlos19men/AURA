@@ -1,4 +1,5 @@
 import {
+  AcademicResourceKind,
   AgentRunStatus,
   ChatMessageRole,
   DocumentErrorCode,
@@ -7,6 +8,7 @@ import {
   LlmErrorCode,
   NotesAnswerStatus,
   NotesImportStatus,
+  ResourceValidationScope,
 } from '../api/chat-api.types';
 import type {
   AgentRun,
@@ -16,6 +18,8 @@ import type {
   ConversationSummary,
   ImportReference,
   MessageCitation,
+  ResourceItem,
+  ResourceQueryResponse,
   SendMessageResponse,
   StoredDocument,
 } from '../api/chat-api.types';
@@ -105,6 +109,19 @@ export interface FakeImportRefreshOutcome {
   errorMessage?: string | null;
 }
 
+/** Modes supported by {@link FakeChatApi} when querying SyncAcademia institutional resources. */
+export type FakeResourcesMode =
+  | 'success'
+  | 'unverified-warning'
+  | 'empty'
+  | 'forbidden'
+  | 'unavailable'
+  | 'timeout'
+  | 'validation-400'
+  | 'unauthorized'
+  | 'html-safety'
+  | 'network';
+
 /** Options controlling the in-memory fake chat-api double (tests only). */
 export interface FakeChatApiOptions {
   initialConversations?: ConversationDetail[];
@@ -126,6 +143,7 @@ export interface FakeChatApi {
   createImportPostCount: number;
   listImportsGetCount: number;
   refreshImportGetCount: number;
+  queryResourcesGetCount: number;
   setUnauthorized: (enabled: boolean) => void;
   setNextSendFailure: (mode: FakeSendFailureMode) => void;
   setNextDetailFailure: (mode: FakeDetailFailureMode) => void;
@@ -136,15 +154,80 @@ export interface FakeChatApi {
   setNextImportListFailure: (mode: FakeImportListFailureMode) => void;
   setNextImportRefreshFailure: (mode: FakeImportRefreshFailureMode) => void;
   setNextImportRefreshOutcome: (outcome: FakeImportRefreshOutcome) => void;
+  setNextResourcesMode: (mode: FakeResourcesMode) => void;
   replaceConversations: (next: ConversationDetail[]) => void;
   deferNextSend: () => DeferredResponse;
   deferNextConsult: () => DeferredResponse;
   deferNextUpload: () => DeferredResponse;
   deferNextCreateImport: () => DeferredResponse;
   deferNextRefreshImport: () => DeferredResponse;
+  deferNextQueryResources: () => DeferredResponse;
 }
 
 const OWNER_ID = '00000000-0000-4000-8000-000000000001';
+
+const DEFAULT_FAKE_RESOURCES: ResourceItem[] = [
+  {
+    resourceId: '00000000-0000-4000-8000-000000000108',
+    kind: AcademicResourceKind.LABORATORY,
+    name: 'Laboratorio de Computación 1',
+    campus: 'Guayana',
+    location: 'Módulo B, Piso 1',
+    capacity: 30,
+    capabilities: ['pc_linux', 'compiladores', 'proyector'],
+    weeklyWindows: [
+      {
+        dayOfWeek: 2,
+        startLocalTime: '14:00',
+        endLocalTime: '16:00',
+        timeZone: 'America/Caracas',
+      },
+    ],
+    conditions: ['Confirmar disponibilidad presencialmente con el encargado del laboratorio.'],
+    requiresOnSiteConfirmation: true,
+    knownExceptions: [],
+    source: {
+      sourceId: '00000000-0000-4000-8000-000000000105',
+      title: 'Guía referencial de laboratorios (fixture)',
+      documentId: 'fixture-library-manual-001',
+      version: 1,
+      reviewedAt: '2026-01-10T14:00:00.000Z',
+      validFrom: '2026-01-01',
+      validUntil: '2026-12-31',
+      validationScope: ResourceValidationScope.PROJECT_REVIEW,
+    },
+  },
+  {
+    resourceId: '00000000-0000-4000-8000-000000000104',
+    kind: AcademicResourceKind.LIBRARY,
+    name: 'Biblioteca Central',
+    campus: 'Guayana',
+    location: 'Edificio de Biblioteca, Campus Principal',
+    capacity: 120,
+    capabilities: ['consulta_sala', 'prestamo_libros', 'wifi'],
+    weeklyWindows: [
+      {
+        dayOfWeek: 1,
+        startLocalTime: '08:00',
+        endLocalTime: '18:00',
+        timeZone: 'America/Caracas',
+      },
+    ],
+    conditions: ['Presentar carnet institucional vigente.'],
+    requiresOnSiteConfirmation: true,
+    knownExceptions: [],
+    source: {
+      sourceId: '00000000-0000-4000-8000-000000000105',
+      title: 'Guía referencial de servicios de biblioteca (fixture)',
+      documentId: 'fixture-library-manual-001',
+      version: 2,
+      reviewedAt: '2026-01-10T14:00:00.000Z',
+      validFrom: '2026-01-01',
+      validUntil: '2026-12-31',
+      validationScope: ResourceValidationScope.INSTITUTIONAL_DOCUMENT,
+    },
+  },
+];
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -193,6 +276,7 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
   let nextImportRefreshOutcome: FakeImportRefreshOutcome = {
     status: NotesImportStatus.SUCCEEDED,
   };
+  let nextResourcesMode: FakeResourcesMode = 'success';
   let pendingDeferred: {
     notifyStarted: () => void;
     gate: Promise<void>;
@@ -210,6 +294,10 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
     gate: Promise<void>;
   } | null = null;
   let pendingRefreshImportDeferred: {
+    notifyStarted: () => void;
+    gate: Promise<void>;
+  } | null = null;
+  let pendingQueryResourcesDeferred: {
     notifyStarted: () => void;
     gate: Promise<void>;
   } | null = null;
@@ -232,6 +320,7 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
     createImportPostCount: 0,
     listImportsGetCount: 0,
     refreshImportGetCount: 0,
+    queryResourcesGetCount: 0,
     setUnauthorized(enabled) {
       unauthorized = enabled;
     },
@@ -261,6 +350,9 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
     },
     setNextImportRefreshOutcome(outcome) {
       nextImportRefreshOutcome = outcome;
+    },
+    setNextResourcesMode(mode) {
+      nextResourcesMode = mode;
     },
     replaceConversations(next) {
       conversations.splice(
@@ -376,6 +468,27 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
       });
 
       pendingRefreshImportDeferred = { notifyStarted, gate };
+
+      return {
+        started,
+        resolve: resolveGate,
+        reject: rejectGate,
+      };
+    },
+    deferNextQueryResources() {
+      let notifyStarted!: () => void;
+      let resolveGate!: () => void;
+      let rejectGate!: (reason: Error) => void;
+
+      const started = new Promise<void>((resolve) => {
+        notifyStarted = resolve;
+      });
+      const gate = new Promise<void>((resolve, reject) => {
+        resolveGate = resolve;
+        rejectGate = reject;
+      });
+
+      pendingQueryResourcesDeferred = { notifyStarted, gate };
 
       return {
         started,
@@ -1180,6 +1293,150 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
         list[index] = updated;
         importsByConversation.set(conversationId, list);
         return jsonResponse(updated, 200);
+      }
+
+      const parsedUrl = new URL(url, 'http://localhost');
+      if (
+        method === 'GET' &&
+        (parsedUrl.pathname === '/api/g1/syncacademia/resources' ||
+          parsedUrl.pathname === '/g1/syncacademia/resources')
+      ) {
+        api.queryResourcesGetCount += 1;
+        const mode = nextResourcesMode;
+        nextResourcesMode = 'success';
+
+        if (pendingQueryResourcesDeferred) {
+          const deferred = pendingQueryResourcesDeferred;
+          pendingQueryResourcesDeferred = null;
+          deferred.notifyStarted();
+          await deferred.gate;
+        }
+
+        if (mode === 'unauthorized') {
+          return jsonResponse(
+            { code: 'SESSION_EXPIRED', message: 'Authentication session has expired.' },
+            401,
+          );
+        }
+        if (mode === 'validation-400') {
+          return jsonResponse(
+            {
+              code: G1ErrorCode.G1_INVALID_INPUT,
+              message: 'The arguments provided for the Grupo 1 operation failed contract validation.',
+            },
+            400,
+          );
+        }
+        if (mode === 'forbidden') {
+          return jsonResponse(
+            {
+              code: G1ErrorCode.G1_UPSTREAM_ERROR,
+              message: 'The Grupo 1 service rejected the operation.',
+              details: { upstreamCode: 'ACCESS_DENIED' },
+            },
+            403,
+          );
+        }
+        if (mode === 'unavailable') {
+          return jsonResponse(
+            {
+              code: G1ErrorCode.G1_UPSTREAM_UNAVAILABLE,
+              message: 'The Grupo 1 service is temporarily unreachable.',
+            },
+            503,
+          );
+        }
+        if (mode === 'timeout') {
+          return jsonResponse(
+            {
+              code: G1ErrorCode.G1_UPSTREAM_TIMEOUT,
+              message: 'The Grupo 1 service did not respond within the configured timeout.',
+            },
+            504,
+          );
+        }
+        if (mode === 'network') {
+          throw new TypeError('Failed to fetch');
+        }
+        if (mode === 'empty') {
+          const emptyPayload: ResourceQueryResponse = {
+            data: {
+              items: [],
+              page: { nextCursor: null },
+            },
+            meta: {
+              requestId: 'req-fake-res-empty',
+              generatedAt: '2026-12-28T17:40:00.000Z',
+              completeness: 'complete',
+              warnings: [],
+              missingFields: [],
+            },
+          };
+          return jsonResponse(emptyPayload, 200);
+        }
+
+        if (mode === 'html-safety') {
+          const xssPayload: ResourceQueryResponse = {
+            data: {
+              items: [
+                {
+                  ...DEFAULT_FAKE_RESOURCES[0],
+                  name: '<script>alert("xss")</script> Lab Seguro',
+                  conditions: ['<img src=x onerror=alert(1)> Confirmar en sitio.'],
+                  source: {
+                    ...DEFAULT_FAKE_RESOURCES[0].source,
+                    title: '<b>Guía literal</b> sin HTML',
+                  },
+                },
+              ],
+              page: { nextCursor: null },
+            },
+            meta: {
+              requestId: 'req-fake-res-xss',
+              generatedAt: '2026-12-28T17:40:00.000Z',
+              completeness: 'complete',
+              warnings: [],
+              missingFields: [],
+            },
+          };
+          return jsonResponse(xssPayload, 200);
+        }
+
+        const kindParam = parsedUrl.searchParams.get('kind');
+        const campusParam = parsedUrl.searchParams.get('campus')?.toLowerCase();
+        const capabilityParam = parsedUrl.searchParams.get('capability')?.toLowerCase();
+
+        const filtered = DEFAULT_FAKE_RESOURCES.filter((item) => {
+          if (kindParam && item.kind !== kindParam) {
+            return false;
+          }
+          if (campusParam && !item.campus.toLowerCase().includes(campusParam)) {
+            return false;
+          }
+          if (
+            capabilityParam &&
+            !item.capabilities.some((cap) => cap.toLowerCase().includes(capabilityParam))
+          ) {
+            return false;
+          }
+          return true;
+        });
+
+        const warnings = mode === 'unverified-warning' ? ['UNVERIFIED_SOURCE'] : [];
+        const payload: ResourceQueryResponse = {
+          data: {
+            items: filtered,
+            page: { nextCursor: null },
+          },
+          meta: {
+            requestId: 'req-fake-res-ok',
+            generatedAt: '2026-12-28T17:40:00.000Z',
+            completeness: warnings.length > 0 ? 'partial' : 'complete',
+            warnings,
+            missingFields: warnings.length > 0 ? ['source'] : [],
+          },
+        };
+        return jsonResponse(payload, 200);
       }
 
       return jsonResponse({ code: 'NOT_FOUND', message: `Unhandled route: ${method} ${url}` }, 404);

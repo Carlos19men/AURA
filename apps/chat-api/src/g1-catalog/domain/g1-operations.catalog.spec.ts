@@ -15,6 +15,8 @@ import {
   validateConfiguredBaseUrl,
   validateSyncacademiaImportScheduleInput,
   validateSyncacademiaImportScheduleOutput,
+  validateSyncacademiaListResourcesInput,
+  validateSyncacademiaListResourcesOutput,
   validateSyncnotesImportMaterialInput,
 } from './g1-validators.js';
 
@@ -63,6 +65,7 @@ describe('G1 closed operations catalog and validators', () => {
 
     expect(agentTools.map((op) => op.operationId).sort()).toEqual(
       [
+        G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
         G1OperationId.SYNCACADEMIA_IMPORTAR_HORARIO,
         G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
         G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
@@ -175,5 +178,136 @@ describe('G1 closed operations catalog and validators', () => {
 
     const badOutput = validateSyncacademiaImportScheduleOutput({ unexpected: true });
     expect(badOutput.ok).toBe(false);
+  });
+
+  it('should validate syncacademia_consultar_recursos input query bounds and reject body or extra keys', () => {
+    const emptyOk = validateSyncacademiaListResourcesInput({});
+    expect(emptyOk).toEqual({ ok: true, value: { pathParams: {}, query: {} } });
+
+    const filteredOk = validateSyncacademiaListResourcesInput({
+      query: {
+        kind: 'laboratory',
+        campus: '  Guayana  ',
+        capability: 'pc_linux',
+        limit: 25,
+        cursor: 'opaque.cursor.sig',
+      },
+    });
+    expect(filteredOk).toEqual({
+      ok: true,
+      value: {
+        pathParams: {},
+        query: {
+          kind: 'laboratory',
+          campus: 'Guayana',
+          capability: 'pc_linux',
+          limit: '25',
+          cursor: 'opaque.cursor.sig',
+        },
+      },
+    });
+
+    const invalid = validateSyncacademiaListResourcesInput({
+      query: {
+        kind: 'auditorium',
+        campus: 'https://evil.example',
+        limit: 101,
+        extra: 'disallowed',
+        ownerId: 'spoofed',
+      },
+      body: { unexpected: true },
+    });
+    expect(invalid.ok).toBe(false);
+    if (!invalid.ok) {
+      expect(invalid.errors.some((e) => e.includes('query.kind'))).toBe(true);
+      expect(invalid.errors.some((e) => e.includes('query.campus'))).toBe(true);
+      expect(invalid.errors.some((e) => e.includes('query.limit'))).toBe(true);
+      expect(invalid.errors.some((e) => e.includes('query.extra'))).toBe(true);
+      expect(invalid.errors.some((e) => e.includes('query.ownerId'))).toBe(true);
+      expect(invalid.errors.some((e) => e.includes('body.unexpected'))).toBe(true);
+    }
+  });
+
+  it('should validate syncacademia_consultar_recursos output envelope, resource shape, source, and meta', () => {
+    const validPayload = {
+      data: {
+        items: [
+          {
+            resourceId: '00000000-0000-4000-8000-000000000108',
+            kind: 'laboratory',
+            name: 'Laboratorio de Computación 1',
+            campus: 'Guayana',
+            location: 'Módulo B, Piso 1',
+            capacity: 30,
+            capabilities: ['pc_linux'],
+            weeklyWindows: [
+              {
+                dayOfWeek: 2,
+                startLocalTime: '14:00',
+                endLocalTime: '16:00',
+                timeZone: 'America/Caracas',
+              },
+            ],
+            conditions: ['Confirmar presencialmente.'],
+            requiresOnSiteConfirmation: true,
+            knownExceptions: [],
+            source: {
+              sourceId: '00000000-0000-4000-8000-000000000105',
+              title: 'Guía referencial de laboratorios',
+              documentId: 'fixture-library-manual-001',
+              version: 1,
+              reviewedAt: '2026-01-10T14:00:00.000Z',
+              validFrom: '2026-01-01',
+              validUntil: '2026-12-31',
+              validationScope: 'project_review',
+            },
+          },
+        ],
+        page: { nextCursor: null },
+      },
+      meta: {
+        requestId: 'req-001',
+        generatedAt: '2026-12-28T17:00:00.000Z',
+        completeness: 'complete',
+        warnings: [],
+        missingFields: [],
+      },
+    };
+
+    expect(validateSyncacademiaListResourcesOutput(validPayload).ok).toBe(true);
+
+    const invalidConfirmation = validateSyncacademiaListResourcesOutput({
+      ...validPayload,
+      data: {
+        ...validPayload.data,
+        items: [
+          {
+            ...validPayload.data.items[0],
+            requiresOnSiteConfirmation: false,
+            weeklyWindows: [
+              {
+                dayOfWeek: 2,
+                startLocalTime: '14:00',
+                endLocalTime: '16:00',
+                timeZone: 'UTC',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(invalidConfirmation.ok).toBe(false);
+    if (!invalidConfirmation.ok) {
+      expect(
+        invalidConfirmation.errors.some((e) => e.includes('requiresOnSiteConfirmation')),
+      ).toBe(true);
+      expect(invalidConfirmation.errors.some((e) => e.includes('timeZone'))).toBe(true);
+    }
+
+    const missingMeta = validateSyncacademiaListResourcesOutput({
+      data: { items: [], page: { nextCursor: null } },
+      meta: { requestId: 'req-001' },
+    });
+    expect(missingMeta.ok).toBe(false);
   });
 });

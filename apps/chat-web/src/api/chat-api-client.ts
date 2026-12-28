@@ -1,5 +1,11 @@
 import { API_BASE_PATH, REQUEST_TIMEOUT_MS } from '../constants/config';
-import { G1ErrorCode, LlmErrorCode, NotesImportStatus } from './chat-api.types';
+import {
+  AcademicResourceKind,
+  G1ErrorCode,
+  LlmErrorCode,
+  NotesImportStatus,
+  ResourceValidationScope,
+} from './chat-api.types';
 import type {
   ApiErrorPayload,
   ConsultNotesInput,
@@ -9,6 +15,9 @@ import type {
   DocumentPurpose,
   ImportReference,
   NotesImportInput,
+  ResourceItem,
+  ResourceQueryInput,
+  ResourceQueryResponse,
   SendMessageResponse,
   StoredDocument,
 } from './chat-api.types';
@@ -324,6 +333,180 @@ export async function refreshNotesImportStatus(
       kind: ChatApiErrorKind.SERVER,
       code: G1ErrorCode.G1_INVALID_OUTPUT,
       message: 'Received an incomplete import status response from chat-api.',
+    });
+  }
+
+  return result;
+}
+
+const VALID_RESOURCE_KINDS = new Set<string>(Object.values(AcademicResourceKind));
+const VALID_VALIDATION_SCOPES = new Set<string>(Object.values(ResourceValidationScope));
+const VALID_COMPLETENESS = new Set<string>(['complete', 'partial']);
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
+}
+
+function isValidResourceItem(candidate: unknown): candidate is ResourceItem {
+  if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
+    return false;
+  }
+  const item = candidate as Partial<ResourceItem>;
+  if (
+    typeof item.resourceId !== 'string' ||
+    item.resourceId.trim().length === 0 ||
+    typeof item.kind !== 'string' ||
+    !VALID_RESOURCE_KINDS.has(item.kind) ||
+    typeof item.name !== 'string' ||
+    item.name.trim().length === 0 ||
+    typeof item.campus !== 'string' ||
+    typeof item.location !== 'string' ||
+    (item.capacity !== undefined &&
+      (typeof item.capacity !== 'number' || !Number.isInteger(item.capacity) || item.capacity < 0)) ||
+    !isStringArray(item.capabilities) ||
+    !isStringArray(item.conditions) ||
+    item.requiresOnSiteConfirmation !== true ||
+    !Array.isArray(item.weeklyWindows) ||
+    !Array.isArray(item.knownExceptions)
+  ) {
+    return false;
+  }
+
+  for (const rawWindow of item.weeklyWindows as unknown[]) {
+    if (typeof rawWindow !== 'object' || rawWindow === null || Array.isArray(rawWindow)) {
+      return false;
+    }
+    const window = rawWindow as Record<string, unknown>;
+    if (
+      typeof window.dayOfWeek !== 'number' ||
+      !Number.isInteger(window.dayOfWeek) ||
+      window.dayOfWeek < 1 ||
+      window.dayOfWeek > 7 ||
+      typeof window.startLocalTime !== 'string' ||
+      typeof window.endLocalTime !== 'string' ||
+      window.timeZone !== 'America/Caracas'
+    ) {
+      return false;
+    }
+  }
+
+  for (const rawException of item.knownExceptions as unknown[]) {
+    if (
+      typeof rawException !== 'object' ||
+      rawException === null ||
+      Array.isArray(rawException)
+    ) {
+      return false;
+    }
+    const exception = rawException as Record<string, unknown>;
+    if (
+      typeof exception.startAt !== 'string' ||
+      typeof exception.endAt !== 'string' ||
+      typeof exception.reason !== 'string'
+    ) {
+      return false;
+    }
+  }
+
+  const rawSource: unknown = item.source;
+  if (typeof rawSource !== 'object' || rawSource === null || Array.isArray(rawSource)) {
+    return false;
+  }
+  const source = rawSource as Record<string, unknown>;
+  if (
+    typeof source.sourceId !== 'string' ||
+    source.sourceId.trim().length === 0 ||
+    typeof source.title !== 'string' ||
+    source.title.trim().length === 0 ||
+    (source.documentId !== null && typeof source.documentId !== 'string') ||
+    typeof source.version !== 'number' ||
+    !Number.isInteger(source.version) ||
+    source.version < 1 ||
+    typeof source.reviewedAt !== 'string' ||
+    typeof source.validFrom !== 'string' ||
+    (source.validUntil !== null && typeof source.validUntil !== 'string') ||
+    typeof source.validationScope !== 'string' ||
+    !VALID_VALIDATION_SCOPES.has(source.validationScope)
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+function isValidResourceQueryResponse(candidate: unknown): candidate is ResourceQueryResponse {
+  if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
+    return false;
+  }
+  const root = candidate as Partial<ResourceQueryResponse>;
+  if (
+    typeof root.data !== 'object' ||
+    root.data === null ||
+    !Array.isArray(root.data.items) ||
+    !root.data.items.every(isValidResourceItem) ||
+    typeof root.data.page !== 'object' ||
+    root.data.page === null ||
+    (root.data.page.nextCursor !== null && typeof root.data.page.nextCursor !== 'string')
+  ) {
+    return false;
+  }
+
+  if (
+    typeof root.meta !== 'object' ||
+    root.meta === null ||
+    typeof root.meta.requestId !== 'string' ||
+    root.meta.requestId.trim().length === 0 ||
+    typeof root.meta.generatedAt !== 'string' ||
+    root.meta.generatedAt.trim().length === 0 ||
+    typeof root.meta.completeness !== 'string' ||
+    !VALID_COMPLETENESS.has(root.meta.completeness) ||
+    !isStringArray(root.meta.warnings) ||
+    !isStringArray(root.meta.missingFields)
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Queries guidance-only SyncAcademia institutional academic resources via
+ * same-origin GET /api/g1/syncacademia/resources with URL-encoded query parameters.
+ */
+export async function queryAcademicResources(
+  filters: ResourceQueryInput = {},
+): Promise<ResourceQueryResponse> {
+  const params = new URLSearchParams();
+  if (filters.kind) {
+    params.set('kind', filters.kind);
+  }
+  const trimmedCampus = filters.campus?.trim();
+  if (trimmedCampus) {
+    params.set('campus', trimmedCampus);
+  }
+  const trimmedCapability = filters.capability?.trim();
+  if (trimmedCapability) {
+    params.set('capability', trimmedCapability);
+  }
+  if (filters.limit !== undefined) {
+    params.set('limit', String(filters.limit));
+  }
+  const trimmedCursor = filters.cursor?.trim();
+  if (trimmedCursor) {
+    params.set('cursor', trimmedCursor);
+  }
+
+  const queryString = params.toString();
+  const path = queryString
+    ? `/g1/syncacademia/resources?${queryString}`
+    : '/g1/syncacademia/resources';
+
+  const result = await request<unknown>(path, { method: 'GET' });
+  if (!isValidResourceQueryResponse(result)) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: G1ErrorCode.G1_INVALID_OUTPUT,
+      message: 'Received an invalid academic resources response from chat-api.',
     });
   }
 

@@ -223,6 +223,97 @@ export interface ImportReference {
   updatedAt: string;
 }
 
+/** Institutional academic resource kinds exposed by SyncAcademia. */
+export const AcademicResourceKind = {
+  LABORATORY: 'laboratory',
+  LIBRARY: 'library',
+  STUDY_ROOM: 'study_room',
+} as const;
+
+export type AcademicResourceKind =
+  (typeof AcademicResourceKind)[keyof typeof AcademicResourceKind];
+
+/** Source validation scopes returned by SyncAcademia resources. */
+export const ResourceValidationScope = {
+  PROJECT_REVIEW: 'project_review',
+  INSTITUTIONAL_DOCUMENT: 'institutional_document',
+} as const;
+
+export type ResourceValidationScope =
+  (typeof ResourceValidationScope)[keyof typeof ResourceValidationScope];
+
+/** Ordinary weekly availability window in America/Caracas local time. */
+export interface ResourceWeeklyWindow {
+  dayOfWeek: number;
+  startLocalTime: string;
+  endLocalTime: string;
+  timeZone: 'America/Caracas';
+}
+
+/** Known extraordinary exception affecting an institutional resource. */
+export interface ResourceKnownException {
+  startAt: string;
+  endAt: string;
+  reason: string;
+}
+
+/** Source traceability metadata for an institutional academic resource. */
+export interface ResourceSource {
+  sourceId: string;
+  title: string;
+  documentId: string | null;
+  version: number;
+  reviewedAt: string;
+  validFrom: string;
+  validUntil: string | null;
+  validationScope: ResourceValidationScope;
+}
+
+/** Guidance-only institutional academic resource returned by chat-api / SyncAcademia. */
+export interface ResourceItem {
+  resourceId: string;
+  kind: AcademicResourceKind;
+  name: string;
+  campus: string;
+  location: string;
+  capacity?: number;
+  capabilities: string[];
+  weeklyWindows: ResourceWeeklyWindow[];
+  conditions: string[];
+  requiresOnSiteConfirmation: true;
+  knownExceptions: ResourceKnownException[];
+  source: ResourceSource;
+}
+
+/** Optional query filters accepted by GET /g1/syncacademia/resources. */
+export interface ResourceQueryInput {
+  kind?: AcademicResourceKind;
+  campus?: string;
+  capability?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+/** Metadata envelope returned alongside SyncAcademia resource listings. */
+export interface ResourceQueryMeta {
+  requestId: string;
+  generatedAt: string;
+  completeness: 'complete' | 'partial';
+  warnings: string[];
+  missingFields: string[];
+}
+
+/** Paginated `{ data, meta }` envelope returned by GET /g1/syncacademia/resources. */
+export interface ResourceQueryResponse {
+  data: {
+    items: ResourceItem[];
+    page: {
+      nextCursor: string | null;
+    };
+  };
+  meta: ResourceQueryMeta;
+}
+
 /** Standardized error payload returned by chat-api. */
 export interface ApiErrorPayload {
   code?: string;

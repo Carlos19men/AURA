@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { DocumentPurpose, NOTES_IMPORT_PURPOSES } from '../api/chat-api.types';
 import type { NotesImportPurpose, StoredDocument } from '../api/chat-api.types';
+import { AcademicResourcesPanel } from '../components/AcademicResourcesPanel';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/LoadingState';
 import { MessageForm } from '../components/MessageForm';
@@ -179,6 +180,13 @@ export function ConversationView() {
             isBlocked={isUploadBlocked}
             onCreateImport={createImport}
             onRefreshImport={refreshImport}
+          />
+        ) : null}
+
+        {isReady ? (
+          <AcademicResourcesPanel
+            onSessionExpired={handleUploadSessionExpired}
+            isBlocked={isUploadBlocked}
           />
         ) : null}
 

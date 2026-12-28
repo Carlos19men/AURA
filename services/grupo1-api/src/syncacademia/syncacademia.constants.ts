@@ -21,6 +21,7 @@ export const SyncacademiaRoute = {
   SCHEDULE_IMPORTS: 'importaciones/horario',
   OPERATIONS: 'operaciones',
   OPERATION_BY_ID: 'operaciones/:operationId',
+  RESOURCES: 'recursos',
 } as const;
 
 /** Route parameter names used by SyncAcademia HTTP endpoints. */
@@ -437,6 +438,11 @@ export const SyncacademiaErrorDetail = {
   IDEMPOTENCY_KEY_CONFLICT:
     'Idempotency-Key was already used with different schedule import ' +
     'parameters.',
+  INVALID_RESOURCE_QUERY:
+    'One or more resource query parameters are invalid or unsupported.',
+  INVALID_RESOURCE_CURSOR:
+    'The provided pagination cursor is malformed, expired, or does not match ' +
+    'the current resource filters.',
 } as const;
 
 /** Static validation error messages used by SyncAcademia request DTOs. */
@@ -494,10 +500,29 @@ export const LocalDoubleDefaults = {
 /** Swagger tag grouping SyncAcademia endpoints. */
 export const SYNCACADEMIA_SWAGGER_TAG = 'SyncAcademia';
 
+/** Warning code emitted when a resource has no verified institutional source. */
+export const RESOURCE_UNVERIFIED_SOURCE_WARNING = 'UNVERIFIED_SOURCE';
+
+/** Default fallback values for institutional resource catalog mapping. */
+export const ResourceCatalogDefaults = {
+  DEFAULT_LIMIT: 20,
+  MIN_LIMIT: 1,
+  MAX_LIMIT: 100,
+  MAX_FILTER_LENGTH: 128,
+  MAX_CURSOR_LENGTH: 512,
+  DEFAULT_CAMPUS: 'No especificado',
+  DEFAULT_LOCATION: 'No especificada',
+  UNVERIFIED_SOURCE_TITLE: 'Sin fuente verificada',
+  CURSOR_SECRET_ENV: 'SYNCACADEMIA_CURSOR_SECRET',
+  CURSOR_FALLBACK_SECRET: 'syncacademia-resources-cursor-v1',
+  CURSOR_VERSION: 1,
+} as const;
+
 /** Stable OpenAPI operationIds published in the SyncAcademia contract. */
 export const SyncacademiaOperationId = {
   IMPORT_SCHEDULE: 'syncacademia_importar_horario',
   GET_OPERATION_STATUS: 'syncacademia_obtener_operacion',
+  LIST_RESOURCES: 'syncacademia_consultar_recursos',
 } as const;
 
 /** English OpenAPI summaries and descriptions for SyncAcademia endpoints. */
@@ -592,6 +617,18 @@ export const SyncacademiaSwaggerText = {
     'True only when no mandatory blockers (such as unresolved subjectId) exist.',
   DRAFT_REQUIRES_REVIEW_DESCRIPTION:
     'True when manual review or input is required before any confirmation.',
+  LIST_RESOURCES_SUMMARY:
+    'List guidance-only institutional academic resources.',
+  LIST_RESOURCES_DESCRIPTION:
+    'Returns paginated guidance-only institutional resources (laboratories, ' +
+    'libraries, and study rooms) with active weekly availability windows in ' +
+    'America/Caracas, conditions, mandatory on-site confirmation notice, ' +
+    'and source traceability. Requires valid delegated Bearer identity with ' +
+    'syncacademia:read scope.',
+  LIST_RESOURCES_OK_DESCRIPTION:
+    'Paginated institutional resources envelope with completeness and warnings.',
+  LIST_RESOURCES_BAD_REQUEST_DESCRIPTION:
+    'Invalid kind, campus, capability, limit, cursor, or disallowed query parameter.',
 } as const;
 
 /** Reusable OpenAPI example values for SyncAcademia DTO properties. */

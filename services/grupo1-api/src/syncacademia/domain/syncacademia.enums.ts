@@ -160,3 +160,22 @@ export const PdfValidationRejectionReason = {
 export type PdfValidationRejectionReason =
   (typeof PdfValidationRejectionReason)[keyof typeof PdfValidationRejectionReason];
 
+/** Public lowercase institutional resource kinds exposed by GET /recursos. */
+export const AcademicResourceKind = {
+  LABORATORY: 'laboratory',
+  LIBRARY: 'library',
+  STUDY_ROOM: 'study_room',
+} as const;
+
+export type AcademicResourceKind =
+  (typeof AcademicResourceKind)[keyof typeof AcademicResourceKind];
+
+/** Source validation scopes declared in the SyncAcademia OpenAPI contract. */
+export const ResourceValidationScope = {
+  PROJECT_REVIEW: 'project_review',
+  INSTITUTIONAL_DOCUMENT: 'institutional_document',
+} as const;
+
+export type ResourceValidationScope =
+  (typeof ResourceValidationScope)[keyof typeof ResourceValidationScope];
+

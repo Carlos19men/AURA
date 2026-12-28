@@ -3,8 +3,12 @@ import {
   FORBIDDEN_INPUT_KEYS,
   G1ValidationBounds,
   SAFE_OPAQUE_ID_PATTERN,
+  SYNCACADEMIA_ACADEMIC_TIMEZONE,
+  SYNCACADEMIA_ALLOWED_COMPLETENESS,
   SYNCACADEMIA_ALLOWED_FORMATS,
   SYNCACADEMIA_ALLOWED_PURPOSES,
+  SYNCACADEMIA_ALLOWED_RESOURCE_KINDS,
+  SYNCACADEMIA_ALLOWED_VALIDATION_SCOPES,
   SYNCNOTES_ALLOWED_ACCESS_ROLES,
   SYNCNOTES_ALLOWED_EXTENSIONS,
   SYNCNOTES_ALLOWED_FORMATS,
@@ -248,6 +252,336 @@ export function validateSyncacademiaImportScheduleOutput(
   } else {
     requireNonEmptyString(meta, 'requestId', errors);
     requireNonEmptyString(meta, 'generatedAt', errors);
+  }
+
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: root.value };
+}
+
+const LOCAL_TIME_HHMM_PATTERN = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+
+function hasControlCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function validateStringArray(value: unknown, label: string, errors: string[]): void {
+  if (!Array.isArray(value) || !value.every((entry) => typeof entry === 'string')) {
+    errors.push(`${label} must be an array of strings.`);
+  }
+}
+
+function validateResourceWeeklyWindow(
+  window: unknown,
+  label: string,
+  errors: string[],
+): void {
+  if (!isPlainRecord(window)) {
+    errors.push(`${label} must be an object.`);
+    return;
+  }
+  if (
+    typeof window.dayOfWeek !== 'number' ||
+    !Number.isInteger(window.dayOfWeek) ||
+    window.dayOfWeek < 1 ||
+    window.dayOfWeek > 7
+  ) {
+    errors.push(`${label}.dayOfWeek must be an integer between 1 and 7.`);
+  }
+  if (
+    typeof window.startLocalTime !== 'string' ||
+    !LOCAL_TIME_HHMM_PATTERN.test(window.startLocalTime)
+  ) {
+    errors.push(`${label}.startLocalTime must match HH:MM.`);
+  }
+  if (
+    typeof window.endLocalTime !== 'string' ||
+    !LOCAL_TIME_HHMM_PATTERN.test(window.endLocalTime)
+  ) {
+    errors.push(`${label}.endLocalTime must match HH:MM.`);
+  }
+  if (window.timeZone !== SYNCACADEMIA_ACADEMIC_TIMEZONE) {
+    errors.push(`${label}.timeZone must be ${SYNCACADEMIA_ACADEMIC_TIMEZONE}.`);
+  }
+}
+
+function validateResourceKnownException(
+  exception: unknown,
+  label: string,
+  errors: string[],
+): void {
+  if (!isPlainRecord(exception)) {
+    errors.push(`${label} must be an object.`);
+    return;
+  }
+  if (typeof exception.startAt !== 'string' || exception.startAt.trim().length === 0) {
+    errors.push(`${label}.startAt must be a non-empty string.`);
+  }
+  if (typeof exception.endAt !== 'string' || exception.endAt.trim().length === 0) {
+    errors.push(`${label}.endAt must be a non-empty string.`);
+  }
+  if (typeof exception.reason !== 'string' || exception.reason.trim().length === 0) {
+    errors.push(`${label}.reason must be a non-empty string.`);
+  }
+}
+
+function validateResourceSource(source: unknown, label: string, errors: string[]): void {
+  if (!isPlainRecord(source)) {
+    errors.push(`${label} must be an object.`);
+    return;
+  }
+  if (typeof source.sourceId !== 'string' || source.sourceId.trim().length === 0) {
+    errors.push(`${label}.sourceId must be a non-empty string.`);
+  }
+  if (typeof source.title !== 'string' || source.title.trim().length === 0) {
+    errors.push(`${label}.title must be a non-empty string.`);
+  }
+  if (
+    source.documentId !== null &&
+    (typeof source.documentId !== 'string' || source.documentId.trim().length === 0)
+  ) {
+    errors.push(`${label}.documentId must be a non-empty string or null.`);
+  }
+  if (
+    typeof source.version !== 'number' ||
+    !Number.isInteger(source.version) ||
+    source.version < 1
+  ) {
+    errors.push(`${label}.version must be an integer >= 1.`);
+  }
+  if (typeof source.reviewedAt !== 'string' || source.reviewedAt.trim().length === 0) {
+    errors.push(`${label}.reviewedAt must be a non-empty string.`);
+  }
+  if (typeof source.validFrom !== 'string' || source.validFrom.trim().length === 0) {
+    errors.push(`${label}.validFrom must be a non-empty string.`);
+  }
+  if (
+    source.validUntil !== null &&
+    (typeof source.validUntil !== 'string' || source.validUntil.trim().length === 0)
+  ) {
+    errors.push(`${label}.validUntil must be a non-empty string or null.`);
+  }
+  if (
+    typeof source.validationScope !== 'string' ||
+    !(SYNCACADEMIA_ALLOWED_VALIDATION_SCOPES as readonly string[]).includes(
+      source.validationScope,
+    )
+  ) {
+    errors.push(
+      `${label}.validationScope must be one of: ${SYNCACADEMIA_ALLOWED_VALIDATION_SCOPES.join(', ')}.`,
+    );
+  }
+}
+
+function validateResourceItem(item: unknown, index: number, errors: string[]): void {
+  const prefix = `output.data.items[${index}]`;
+  if (!isPlainRecord(item)) {
+    errors.push(`${prefix} must be an object.`);
+    return;
+  }
+
+  if (typeof item.resourceId !== 'string' || item.resourceId.trim().length === 0) {
+    errors.push(`${prefix}.resourceId must be a non-empty string.`);
+  }
+  if (
+    typeof item.kind !== 'string' ||
+    !(SYNCACADEMIA_ALLOWED_RESOURCE_KINDS as readonly string[]).includes(item.kind)
+  ) {
+    errors.push(
+      `${prefix}.kind must be one of: ${SYNCACADEMIA_ALLOWED_RESOURCE_KINDS.join(', ')}.`,
+    );
+  }
+  if (typeof item.name !== 'string' || item.name.trim().length === 0) {
+    errors.push(`${prefix}.name must be a non-empty string.`);
+  }
+  if (typeof item.campus !== 'string') {
+    errors.push(`${prefix}.campus must be a string.`);
+  }
+  if (typeof item.location !== 'string') {
+    errors.push(`${prefix}.location must be a string.`);
+  }
+  if (
+    item.capacity !== undefined &&
+    (typeof item.capacity !== 'number' || !Number.isInteger(item.capacity) || item.capacity < 0)
+  ) {
+    errors.push(`${prefix}.capacity must be a non-negative integer when provided.`);
+  }
+
+  validateStringArray(item.capabilities, `${prefix}.capabilities`, errors);
+  validateStringArray(item.conditions, `${prefix}.conditions`, errors);
+
+  if (!Array.isArray(item.weeklyWindows)) {
+    errors.push(`${prefix}.weeklyWindows must be an array.`);
+  } else {
+    item.weeklyWindows.forEach((window, windowIdx) => {
+      validateResourceWeeklyWindow(
+        window,
+        `${prefix}.weeklyWindows[${windowIdx}]`,
+        errors,
+      );
+    });
+  }
+
+  if (item.requiresOnSiteConfirmation !== true) {
+    errors.push(`${prefix}.requiresOnSiteConfirmation must be true.`);
+  }
+
+  if (!Array.isArray(item.knownExceptions)) {
+    errors.push(`${prefix}.knownExceptions must be an array.`);
+  } else {
+    item.knownExceptions.forEach((exception, exceptionIdx) => {
+      validateResourceKnownException(
+        exception,
+        `${prefix}.knownExceptions[${exceptionIdx}]`,
+        errors,
+      );
+    });
+  }
+
+  validateResourceSource(item.source, `${prefix}.source`, errors);
+}
+
+/** Validates input for syncacademia_consultar_recursos (GET /api/v1/syncacademia/recursos). */
+export function validateSyncacademiaListResourcesInput(
+  input: G1OperationInput,
+): G1ValidationResult<ValidatedG1HttpInput> {
+  const allowedQuery = ['kind', 'campus', 'capability', 'limit', 'cursor'] as const;
+  const errors: string[] = [
+    ...collectDisallowedKeys(input.pathParams, [], 'pathParams'),
+    ...collectDisallowedKeys(input.query, allowedQuery, 'query'),
+    ...collectDisallowedKeys(input.body, [], 'body'),
+  ];
+
+  const query: Record<string, string> = {};
+
+  if (input.query?.kind !== undefined) {
+    const kind = validateEnumString(
+      input.query.kind,
+      SYNCACADEMIA_ALLOWED_RESOURCE_KINDS,
+      'query.kind',
+      errors,
+    );
+    if (kind) {
+      query.kind = kind;
+    }
+  }
+
+  for (const filterKey of ['campus', 'capability'] as const) {
+    const raw = input.query?.[filterKey];
+    if (raw !== undefined) {
+      if (typeof raw !== 'string') {
+        errors.push(`query.${filterKey} must be a non-empty string.`);
+      } else {
+        const trimmed = raw.trim();
+        if (
+          trimmed.length === 0 ||
+          trimmed.length > G1ValidationBounds.MAX_RESOURCE_FILTER_LENGTH ||
+          hasControlCharacter(trimmed) ||
+          UNSAFE_URL_SCHEME_PATTERN.test(trimmed)
+        ) {
+          errors.push(
+            `query.${filterKey} must be a safe non-empty string up to ${G1ValidationBounds.MAX_RESOURCE_FILTER_LENGTH} characters.`,
+          );
+        } else {
+          query[filterKey] = trimmed;
+        }
+      }
+    }
+  }
+
+  if (input.query?.limit !== undefined) {
+    const limit = validatePositiveInt(
+      input.query.limit,
+      G1ValidationBounds.MIN_LIST_LIMIT,
+      G1ValidationBounds.MAX_LIST_LIMIT,
+      'query.limit',
+      errors,
+    );
+    if (limit !== undefined) {
+      query.limit = String(limit);
+    }
+  }
+
+  if (input.query?.cursor !== undefined) {
+    const rawCursor = input.query.cursor;
+    if (typeof rawCursor !== 'string') {
+      errors.push('query.cursor must be a non-empty string.');
+    } else {
+      const trimmed = rawCursor.trim();
+      if (
+        trimmed.length === 0 ||
+        trimmed.length > G1ValidationBounds.MAX_CURSOR_LENGTH ||
+        hasControlCharacter(trimmed)
+      ) {
+        errors.push(
+          `query.cursor must be a non-empty string up to ${G1ValidationBounds.MAX_CURSOR_LENGTH} characters.`,
+        );
+      } else {
+        query.cursor = trimmed;
+      }
+    }
+  }
+
+  return errors.length > 0
+    ? { ok: false, errors }
+    : { ok: true, value: { pathParams: {}, query } };
+}
+
+/** Validates output for syncacademia_consultar_recursos (200 ResourcePage + Meta envelope). */
+export function validateSyncacademiaListResourcesOutput(
+  payload: unknown,
+): G1ValidationResult<Record<string, unknown>> {
+  const root = requireObjectPayload(payload);
+  if (!root.ok) {
+    return root;
+  }
+
+  const errors: string[] = [];
+  const data = root.value.data;
+  const meta = root.value.meta;
+
+  if (!isPlainRecord(data)) {
+    errors.push('output.data must be an object.');
+  } else {
+    if (!Array.isArray(data.items)) {
+      errors.push('output.data.items must be an array.');
+    } else {
+      data.items.forEach((item, index) => {
+        validateResourceItem(item, index, errors);
+      });
+    }
+
+    if (!isPlainRecord(data.page)) {
+      errors.push('output.data.page must be an object.');
+    } else if (
+      data.page.nextCursor !== null &&
+      typeof data.page.nextCursor !== 'string'
+    ) {
+      errors.push('output.data.page.nextCursor must be a string or null.');
+    }
+  }
+
+  if (!isPlainRecord(meta)) {
+    errors.push('output.meta must be an object.');
+  } else {
+    requireNonEmptyString(meta, 'requestId', errors);
+    requireNonEmptyString(meta, 'generatedAt', errors);
+    if (
+      typeof meta.completeness !== 'string' ||
+      !(SYNCACADEMIA_ALLOWED_COMPLETENESS as readonly string[]).includes(
+        meta.completeness,
+      )
+    ) {
+      errors.push(
+        `output.meta.completeness must be one of: ${SYNCACADEMIA_ALLOWED_COMPLETENESS.join(', ')}.`,
+      );
+    }
+    validateStringArray(meta.warnings, 'output.meta.warnings', errors);
+    validateStringArray(meta.missingFields, 'output.meta.missingFields', errors);
   }
 
   return errors.length > 0 ? { ok: false, errors } : { ok: true, value: root.value };

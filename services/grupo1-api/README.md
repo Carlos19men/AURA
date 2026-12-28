@@ -308,3 +308,24 @@ Fixtures sintéticos reproducibles en [src/syncnotes/testing/sn19-fixtures.ts](s
 - AsyncAPI lógico: [contracts/grupo1/grupo1.asyncapi.json](../../contracts/grupo1/grupo1.asyncapi.json)
 
 **Aclaración contractual (`CHAT-10`):** `SyncnotesController` mantiene las rutas en inglés existentes (`/materials`, `/materials/import`, `/materials/:materialId`, `/materials/:materialId/content`, `/operations/:operationId`) y expone en paralelo los alias en español declarados en `contracts/grupo1/syncnotes.openapi.json` (`GET/POST /materiales`, `GET/DELETE /materiales/:materialId`, `GET /materiales/:materialId/contenido`, `GET /operaciones/:operationId`), conservando la autenticación delegada (`CHAT-09`) y compatibilidad hacia atrás. Ver [docs/CATALOGO_OPERACIONES_G1.md](../../docs/CATALOGO_OPERACIONES_G1.md).
+
+---
+
+## 8. SyncAcademia — Recursos institucionales orientativos (`CHAT-11` / `AUR-73`)
+
+`SyncacademiaModule` expone el endpoint de solo lectura para consultar recursos institucionales orientativos (laboratorios, bibliotecas y salas de estudio) con trazabilidad de fuente y confirmación presencial obligatoria:
+
+- **Ruta:** `GET /api/v1/syncacademia/recursos` (`operationId: syncacademia_consultar_recursos`).
+- **Autenticación y autorización (`CHAT-09`):** protegida por `ActorContextGuard` + `@RequireSyncacademiaScopes('syncacademia:read')`. Exige un Bearer delegado válido para la audiencia `g1.syncacademia` con scope `syncacademia:read` (`401 AUTHENTICATION_REQUIRED` si falta o es inválido; `403 ACCESS_DENIED` si carece del scope).
+- **Parámetros de consulta (validados con `whitelist` y `forbidNonWhitelisted`):**
+  - `kind`: `laboratory` | `library` | `study_room` (opcional).
+  - `campus`: filtro de texto opcional por sede/campus (coincidencia insensible a mayúsculas, máximo 128 caracteres, sin caracteres de control ni esquemas URL).
+  - `capability`: filtro de texto opcional por capacidad/equipamiento (coincidencia insensible a mayúsculas, máximo 128 caracteres, sin caracteres de control ni esquemas URL).
+  - `limit`: entero entre `1` y `100` (opcional, por defecto `20`).
+  - `cursor`: cursor opaco HMAC-SHA256 vinculado a los filtros activos y al orden determinístico `(name ASC, id ASC)`. Un cursor manipulado o reutilizado con filtros distintos responde `400 BAD_REQUEST` (`application/problem+json`).
+- **Respuesta (`200 OK`, sobre `{ data: { items, page: { nextCursor } }, meta }`):**
+  - Cada recurso incluye `resourceId`, `kind`, `name`, `campus`, `location`, `capacity` (si existe), `capabilities`, `weeklyWindows` (horarios ordinarios en zona `America/Caracas`), `conditions`, `requiresOnSiteConfirmation: true`, `knownExceptions` y `source` (`sourceId`, `title`, `documentId`, `version`, `reviewedAt`, `validFrom`, `validUntil`, `validationScope`).
+  - Una consulta sin coincidencias devuelve `200 OK` con `items: []`, `page: { nextCursor: null }` y `meta.completeness: "complete"`.
+  - Si un recurso carece de fuente verificada, `meta.warnings` incluye `UNVERIFIED_SOURCE`, `meta.missingFields` incluye `"source"` y `meta.completeness` pasa a `"partial"`.
+- **Migración y seed:** la migración `20261228160000_add_institutional_resource_catalog_fields` amplía `institutional_resources` y `resource_availability` conservando valores por defecto compatibles, y `prisma/seed.mjs` carga fixtures sintéticos de biblioteca, laboratorio y sala de estudio.
+- **Alcance real y límites de `CHAT-11`:** el corte real de `CHAT-11` cubre exclusivamente recursos institucionales orientativos (sin reservas ni disponibilidad en tiempo real). Los endpoints de **agenda académica** y **evaluaciones** de SyncAcademia (`GET /api/v1/syncacademia/agenda`, `GET /api/v1/syncacademia/evaluaciones/:evaluationId`) aún no existen en `services/grupo1-api` y requieren la implementación de `SA-10`, `SA-12` y `SA-14` en Grupo 1.

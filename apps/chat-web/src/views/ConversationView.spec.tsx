@@ -1005,6 +1005,7 @@ describe('ConversationView', () => {
     expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
     expect(screen.queryByRole('button', { name: CONVERSATION_COPY.UPLOAD_BUTTON })).toBeNull();
     expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.RESOURCES_KIND_LABEL)).toBeNull();
   });
 
   it('should upload PDF, prefill documentId, create queued import, preserve it across reload without extra POST, and refresh status to succeeded or failed', async () => {
@@ -1242,5 +1243,150 @@ describe('ConversationView', () => {
     await screen.findByText('op-syncnotes-1');
     expect(api.createConversationPostCount).toBe(1);
     expect(api.createImportPostCount).toBe(1);
+  });
+
+  it('should query guidance academic resources with filters, display source/on-site confirmation/warnings, and render plain text safely', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    const { container } = renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const kindSelect = screen.getByLabelText(
+      CONVERSATION_COPY.RESOURCES_KIND_LABEL,
+    ) as HTMLSelectElement;
+    const campusInput = screen.getByLabelText(
+      CONVERSATION_COPY.RESOURCES_CAMPUS_LABEL,
+    ) as HTMLInputElement;
+    const capabilityInput = screen.getByLabelText(
+      CONVERSATION_COPY.RESOURCES_CAPABILITY_LABEL,
+    ) as HTMLInputElement;
+    const queryButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.RESOURCES_BUTTON,
+    });
+
+    fireEvent.change(kindSelect, { target: { value: 'laboratory' } });
+    fireEvent.change(campusInput, { target: { value: 'Guayana' } });
+    fireEvent.change(capabilityInput, { target: { value: 'pc_linux' } });
+
+    api.setNextResourcesMode('unverified-warning');
+    fireEvent.click(queryButton);
+
+    await screen.findByText('Laboratorio de Computación 1');
+    expect(screen.getByText('Módulo B, Piso 1')).toBeTruthy();
+    expect(screen.getByText('30')).toBeTruthy();
+    expect(screen.getByText('pc_linux, compiladores, proyector')).toBeTruthy();
+    expect(screen.getByText('Martes: 14:00–16:00 (America/Caracas)')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Confirmar disponibilidad presencialmente con el encargado del laboratorio.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(CONVERSATION_COPY.RESOURCES_CONFIRMATION_NOTICE)).toBeTruthy();
+    expect(screen.getByText('Guía referencial de laboratorios (fixture)')).toBeTruthy();
+    expect(screen.getByText('v1')).toBeTruthy();
+    expect(screen.getByText('2026-01-01 a 2026-12-31')).toBeTruthy();
+    expect(screen.getByText(CONVERSATION_COPY.RESOURCES_WARNING_UNVERIFIED_SOURCE)).toBeTruthy();
+    expect(container.querySelectorAll('.academic-resources-section a')).toHaveLength(0);
+    expect(api.queryResourcesGetCount).toBe(1);
+    expect(api.calls.at(-1)).toMatchObject({
+      method: 'GET',
+      url: '/api/g1/syncacademia/resources?kind=laboratory&campus=Guayana&capability=pc_linux',
+      credentials: 'same-origin',
+    });
+
+    // HTML safety check: script/img tags must be rendered strictly as plain text.
+    api.setNextResourcesMode('html-safety');
+    fireEvent.click(queryButton);
+
+    await screen.findByText('<script>alert("xss")</script> Lab Seguro');
+    expect(screen.getByText('<img src=x onerror=alert(1)> Confirmar en sitio.')).toBeTruthy();
+    expect(screen.getByText('<b>Guía literal</b> sin HTML')).toBeTruthy();
+    expect(container.querySelectorAll('script')).toHaveLength(0);
+  });
+
+  it('should render empty academic resources state distinct from errors', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    api.setNextResourcesMode('empty');
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.RESOURCES_BUTTON }));
+
+    await screen.findByText(CONVERSATION_COPY.RESOURCES_EMPTY);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('Laboratorio de Computación 1')).toBeNull();
+  });
+
+  it('should show distinct errors for 403 forbidden vs 503 unavailable without displaying resource data and prevent double submit', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const queryButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.RESOURCES_BUTTON,
+    }) as HTMLButtonElement;
+
+    // 403 Forbidden
+    api.setNextResourcesMode('forbidden');
+    fireEvent.click(queryButton);
+
+    const forbiddenAlert = await screen.findByRole('alert');
+    expect(forbiddenAlert.textContent).toContain(CONVERSATION_COPY.RESOURCES_ERROR_FORBIDDEN);
+    expect(screen.queryByText('Laboratorio de Computación 1')).toBeNull();
+
+    // 503 Unavailable (distinct message, no resource data)
+    api.setNextResourcesMode('unavailable');
+    fireEvent.click(queryButton);
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain(
+        CONVERSATION_COPY.RESOURCES_ERROR_UNAVAILABLE,
+      );
+    });
+    expect(screen.queryByText('Laboratorio de Computación 1')).toBeNull();
+
+    // Double submit prevention while in flight
+    const deferred = api.deferNextQueryResources();
+    fireEvent.click(queryButton);
+    await deferred.started;
+
+    const busyButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.RESOURCES_BUTTON_BUSY,
+    }) as HTMLButtonElement;
+    expect(busyButton.disabled).toBe(true);
+    fireEvent.click(busyButton);
+    fireEvent.submit(busyButton.closest('form')!);
+    expect(api.queryResourcesGetCount).toBe(3);
+
+    deferred.resolve();
+    await screen.findByText('Laboratorio de Computación 1');
+    expect(api.queryResourcesGetCount).toBe(3);
+  });
+
+  it('should enforce 401 session expiration from AcademicResourcesPanel and hide private sections until revalidated', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    api.setNextResourcesMode('unauthorized');
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.RESOURCES_BUTTON }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(CONVERSATION_COPY.SESSION_EXPIRED);
+    expect(screen.queryByText('Buenas tardes AURA')).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.RESOURCES_KIND_LABEL)).toBeNull();
+
+    api.replaceConversations([SECOND_USER_CONVERSATION]);
+    fireEvent.click(screen.getByRole('button', { name: APP_COPY.RETRY_BUTTON }));
+
+    await screen.findByText('Mensaje privado de sesión B');
+    expect(screen.getByLabelText(CONVERSATION_COPY.RESOURCES_KIND_LABEL)).toBeTruthy();
   });
 });

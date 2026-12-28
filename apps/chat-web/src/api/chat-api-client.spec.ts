@@ -9,11 +9,18 @@ import {
   getConversation,
   listConversations,
   listNotesImports,
+  queryAcademicResources,
   refreshNotesImportStatus,
   sendConversationMessage,
   uploadDocument,
 } from './chat-api-client';
-import { DocumentErrorCode, DocumentPurpose, NotesImportStatus } from './chat-api.types';
+import {
+  AcademicResourceKind,
+  DocumentErrorCode,
+  DocumentPurpose,
+  NotesImportStatus,
+  ResourceValidationScope,
+} from './chat-api.types';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -627,5 +634,128 @@ describe('chat-api-client', () => {
       status: 404,
       code: DocumentErrorCode.DOCUMENT_NOT_FOUND,
     });
+  });
+
+  it('should call GET /api/g1/syncacademia/resources with encoded query filters and validate response shape', async () => {
+    const validResponse = {
+      data: {
+        items: [
+          {
+            resourceId: '00000000-0000-4000-8000-000000000108',
+            kind: AcademicResourceKind.LABORATORY,
+            name: 'Laboratorio de Computación 1',
+            campus: 'Guayana',
+            location: 'Módulo B, Piso 1',
+            capacity: 30,
+            capabilities: ['pc_linux'],
+            weeklyWindows: [
+              {
+                dayOfWeek: 2,
+                startLocalTime: '14:00',
+                endLocalTime: '16:00',
+                timeZone: 'America/Caracas',
+              },
+            ],
+            conditions: ['Confirmar presencialmente.'],
+            requiresOnSiteConfirmation: true,
+            knownExceptions: [],
+            source: {
+              sourceId: '00000000-0000-4000-8000-000000000105',
+              title: 'Guía referencial de laboratorios',
+              documentId: 'fixture-library-manual-001',
+              version: 1,
+              reviewedAt: '2026-01-10T14:00:00.000Z',
+              validFrom: '2026-01-01',
+              validUntil: '2026-12-31',
+              validationScope: ResourceValidationScope.PROJECT_REVIEW,
+            },
+          },
+        ],
+        page: { nextCursor: null },
+      },
+      meta: {
+        requestId: 'req-res-01',
+        generatedAt: '2026-12-28T17:40:00.000Z',
+        completeness: 'complete',
+        warnings: [],
+        missingFields: [],
+      },
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(validResponse), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(validResponse), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const unfiltered = await queryAcademicResources();
+    expect(unfiltered).toEqual(validResponse);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      '/api/g1/syncacademia/resources',
+      expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),
+    );
+
+    const filtered = await queryAcademicResources({
+      kind: AcademicResourceKind.LABORATORY,
+      campus: 'Puerto Ordaz',
+      capability: 'pc_linux',
+      limit: 10,
+    });
+    expect(filtered).toEqual(validResponse);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/g1/syncacademia/resources?kind=laboratory&campus=Puerto+Ordaz&capability=pc_linux&limit=10',
+      expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),
+    );
+  });
+
+  it('should reject malformed queryAcademicResources payloads as G1_INVALID_OUTPUT and map 401/403/503', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: { items: [{ broken: true }], page: {} }, meta: {} }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+
+    await expect(queryAcademicResources()).rejects.toMatchObject({
+      kind: ChatApiErrorKind.SERVER,
+      code: 'G1_INVALID_OUTPUT',
+    });
+
+    for (const [status, code, expectedKind] of [
+      [401, 'SESSION_EXPIRED', ChatApiErrorKind.UNAUTHORIZED],
+      [403, 'G1_UPSTREAM_ERROR', ChatApiErrorKind.SERVER],
+      [503, 'G1_UPSTREAM_UNAVAILABLE', ChatApiErrorKind.SERVER],
+    ] as const) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValueOnce(
+          new Response(JSON.stringify({ code, message: 'Resources error' }), {
+            status,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        ),
+      );
+
+      await expect(queryAcademicResources()).rejects.toMatchObject({
+        kind: expectedKind,
+        status,
+        code,
+      });
+    }
   });
 });

@@ -162,6 +162,32 @@ La vista `/conversation` consume los endpoints reales de `chat-api` (CHAT-05 y C
     SyncNotes) y aplica aislamiento de privacidad ante `401` (oculta historial e importaciones y
     limpia los campos al revalidar sesión).
 
+## Consulta de recursos institucionales orientativos (CHAT-11 / AUR-73)
+
+- **Sección separada solo con sesión activa**: `AcademicResourcesPanel` se muestra dentro de
+  `/conversation` únicamente cuando la sesión está lista (`isReady`). Permite filtrar por tipo
+  (`Todos` / `Laboratorio` / `Biblioteca` / `Sala de estudio`), campus opcional y capacidad o
+  equipamiento opcional, y ejecutar la consulta mediante **Consultar recursos**.
+- **Consulta de mismo origen sin enlaces externos ni HTML crudo**: `queryAcademicResources(filters)`
+  invoca `GET /api/g1/syncacademia/resources` con query string codificada y
+  `credentials: 'same-origin'`, validando la forma del sobre `{ data: { items, page }, meta }`.
+  Renderiza únicamente texto plano seguro con nombre, tipo, campus, ubicación, capacidad (si
+  existe), capacidades, ventanas semanales en `America/Caracas`, condiciones, advertencia
+  obligatoria de confirmación presencial (`requiresOnSiteConfirmation`), metadatos de fuente
+  (título, versión, vigencia y alcance) y advertencias de `meta` (como `UNVERIFIED_SOURCE`), sin
+  inventar horarios ni prometer disponibilidad.
+- **Estados diferenciados y privacidad `401`**:
+  - Estado vacío explícito (*No hay recursos para los filtros*) diferenciado de errores.
+  - Mensajes de error explícitos y diferenciados para permiso denegado (`403`), indisponibilidad o
+    tiempo agotado de SyncAcademia (`502`/`503`/`504`) y errores de validación (`400`), limpiando
+    resultados previos para no mezclar datos con errores.
+  - Bloquea dobles envíos mientras la consulta está en curso y ante `401` expira la sesión y
+    oculta el historial y los paneles privados de la misma forma que `PrivateDocumentUpload`.
+- **Alcance real de `CHAT-11`**: esta entrega cubre la consulta de recursos institucionales
+  orientativos reales de SyncAcademia. La visualización de **agenda** y **evaluaciones** requiere
+  que primero se implementen los endpoints correspondientes en Grupo 1 (`SA-10`, `SA-12` y
+  `SA-14`).
+
 ## Pruebas y verificación
 
 Desde `apps/chat-web`:

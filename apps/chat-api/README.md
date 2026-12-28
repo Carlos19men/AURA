@@ -171,6 +171,38 @@ en los contratos OpenAPI de Grupo 1, sin MCP ni URLs externas arbitrarias:
   `G1_SYNCNOTES_BASE_URL`.
 - **Especificación completa**: ver [docs/CATALOGO_OPERACIONES_G1.md](../../docs/CATALOGO_OPERACIONES_G1.md).
 
+## Consulta de recursos institucionales orientativos SyncAcademia (CHAT-11 / AUR-73)
+
+`G1CatalogModule` habilita la operación `syncacademia_consultar_recursos` (`AGENT_TOOL`,
+`agentExposed: true`, `enabled: true`, `implementationStatus: implemented`, scope delegado
+`syncacademia:read`, `GET /api/v1/syncacademia/recursos`) y expone un endpoint autenticado en
+`chat-api` sin invocar a Gemini ni inventar horarios:
+
+- **Endpoint autenticado (`SessionGuard` + `@CurrentUser()`)**: `GET /g1/syncacademia/resources`
+  (`200 OK`).
+  - **Query (`QueryAcademicResourcesDto`, `whitelist` + `forbidNonWhitelisted`)**:
+    - `kind`: `laboratory` | `library` | `study_room` (opcional).
+    - `campus` y `capability`: filtros opcionales de texto (hasta `128` caracteres, sin esquemas
+      URL ni caracteres de control).
+    - `limit`: entero entre `1` y `100` (opcional, defecto `20` en G1).
+    - `cursor`: cursor opaco de paginación (opcional, hasta `512` caracteres).
+  - **Flujo y validación**: ejecuta `G1CatalogExecutorService.execute` con
+    `operationId: syncacademia_consultar_recursos`, `callerContext: agent` y el usuario autenticado
+    de sesión. Valida estrictamente la entrada (`validateSyncacademiaListResourcesInput`) y el sobre
+    completo de salida (`validateSyncacademiaListResourcesOutput`: `data.items`, `data.page.nextCursor`,
+    `meta.requestId/generatedAt/completeness/warnings/missingFields`, `requiresOnSiteConfirmation: true`,
+    `weeklyWindows` en `America/Caracas` y `source`).
+  - **Respuesta y manejo de errores**: devuelve `{ data: { items, page }, meta }` (incluyendo lista
+    vacía `200` y advertencias como `UNVERIFIED_SOURCE`). Mapea `G1CatalogError` a `HttpException`
+    preservando `httpStatus`, `code` y `details` (`400` validación, `403` permiso denegado,
+    `502`/`503`/`504` error de salida/caída/timeout), sin filtrar tokens delegados ni URLs internas
+    de Grupo 1.
+- **Alcance real y límite documentado**: `CHAT-11` se cubre con la consulta real de recursos
+  institucionales orientativos de SyncAcademia. Las consultas de **agenda** y **evaluaciones**
+  (`syncacademia_consultar_agenda` y `syncacademia_consultar_evaluacion`) permanecen deshabilitadas
+  en el catálogo (`pending_g1`) hasta que se implementen `SA-10`, `SA-12` y `SA-14` en
+  `services/grupo1-api`.
+
 ## Consulta de apuntes privados con citas (CHAT-12)
 
 `chat-api` expone un endpoint autenticado dentro de conversaciones privadas para consultar apuntes

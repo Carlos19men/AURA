@@ -172,6 +172,54 @@ export const CONVERSATION_COPY = {
     'La integración de importación con SyncNotes no está configurada en el servidor en este momento.',
   IMPORT_CONVERSATION_GONE:
     'No se encontró la conversación actual. Tus datos se conservaron; intenta de nuevo para iniciar otra.',
+  RESOURCES_SECTION_TITLE: 'Recursos institucionales orientativos',
+  RESOURCES_SECTION_DESCRIPTION:
+    'Consulta laboratorios, bibliotecas y salas de estudio registrados en SyncAcademia. Los horarios son únicamente orientativos y no garantizan disponibilidad ni reservas.',
+  RESOURCES_KIND_LABEL: 'Tipo de recurso',
+  RESOURCES_KIND_ALL: 'Todos',
+  RESOURCES_KIND_LABORATORY: 'Laboratorio',
+  RESOURCES_KIND_LIBRARY: 'Biblioteca',
+  RESOURCES_KIND_STUDY_ROOM: 'Sala de estudio',
+  RESOURCES_CAMPUS_LABEL: 'Sede / campus (opcional)',
+  RESOURCES_CAMPUS_PLACEHOLDER: 'Ej. Guayana',
+  RESOURCES_CAPABILITY_LABEL: 'Capacidad o equipamiento (opcional)',
+  RESOURCES_CAPABILITY_PLACEHOLDER: 'Ej. pc_linux, wifi, pizarra',
+  RESOURCES_BUTTON: 'Consultar recursos',
+  RESOURCES_BUTTON_BUSY: 'Consultando recursos…',
+  RESOURCES_LOADING: 'Consultando recursos institucionales…',
+  RESOURCES_EMPTY: 'No hay recursos para los filtros',
+  RESOURCES_RESULTS_HEADING: 'Resultados orientativos',
+  RESOURCES_CAMPUS_FIELD: 'Campus',
+  RESOURCES_LOCATION_FIELD: 'Ubicación',
+  RESOURCES_CAPACITY_FIELD: 'Capacidad',
+  RESOURCES_CAPABILITIES_FIELD: 'Capacidades',
+  RESOURCES_WINDOWS_FIELD: 'Horarios semanales orientativos',
+  RESOURCES_WINDOWS_EMPTY: 'Sin horario semanal registrado.',
+  RESOURCES_CONDITIONS_FIELD: 'Condiciones de uso',
+  RESOURCES_EXCEPTIONS_FIELD: 'Excepciones conocidas',
+  RESOURCES_CONFIRMATION_NOTICE:
+    'Aviso obligatorio: confirma presencialmente el horario y la disponibilidad real en el sitio antes de asistir.',
+  RESOURCES_SOURCE_HEADING: 'Fuente de referencia',
+  RESOURCES_SOURCE_TITLE_FIELD: 'Documento / guía',
+  RESOURCES_SOURCE_VERSION_FIELD: 'Versión',
+  RESOURCES_SOURCE_VALIDITY_FIELD: 'Vigencia',
+  RESOURCES_SOURCE_VALIDITY_OPEN: 'Sin fecha de cierre',
+  RESOURCES_SOURCE_SCOPE_FIELD: 'Alcance de validación',
+  RESOURCES_SOURCE_SCOPE_PROJECT: 'Revisión de proyecto',
+  RESOURCES_SOURCE_SCOPE_INSTITUTIONAL: 'Documento institucional',
+  RESOURCES_WARNINGS_HEADING: 'Advertencias de la consulta',
+  RESOURCES_WARNING_UNVERIFIED_SOURCE:
+    'Fuente no verificada institucionalmente (UNVERIFIED_SOURCE): trata esta ficha solo como referencia preliminar.',
+  RESOURCES_ERROR_FORBIDDEN:
+    'No tienes permiso para consultar los recursos institucionales en SyncAcademia.',
+  RESOURCES_ERROR_UNAVAILABLE:
+    'El servicio SyncAcademia no está disponible temporalmente. Intenta más tarde.',
+  RESOURCES_ERROR_TIMEOUT:
+    'La consulta a SyncAcademia tardó demasiado en responder. Intenta de nuevo en unos momentos.',
+  RESOURCES_ERROR_VALIDATION:
+    'Los filtros ingresados no son válidos. Revisa los campos e intenta de nuevo.',
+  RESOURCES_ERROR_GENERIC:
+    'No se pudieron consultar los recursos institucionales. Verifica tu conexión e intenta de nuevo.',
 } as const;
 
 export const NOT_FOUND_COPY = {

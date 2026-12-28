@@ -126,7 +126,7 @@ describe('G1CatalogExecutorService', () => {
     const adminOps = executor.listAdminOperations();
 
     expect(allOps).toHaveLength(21);
-    expect(agentTools).toHaveLength(6);
+    expect(agentTools).toHaveLength(7);
     expect(internalOps).toHaveLength(2);
     expect(adminOps).toHaveLength(1);
 
@@ -338,6 +338,104 @@ describe('G1CatalogExecutorService', () => {
     expect(claims.aud).toBe(DelegatedAudience.SYNCACADEMIA);
     expect(claims.sub).toBe(STUDENT_USER.userId);
     expect(claims.scope).toBe('syncacademia:write');
+  });
+
+  it('should execute syncacademia_consultar_recursos with delegated read JWT and validate full resource envelope', async () => {
+    const resourcePayload = {
+      data: {
+        items: [
+          {
+            resourceId: '00000000-0000-4000-8000-000000000108',
+            kind: 'laboratory',
+            name: 'Laboratorio de Computación 1',
+            campus: 'Guayana',
+            location: 'Módulo B, Piso 1',
+            capacity: 30,
+            capabilities: ['pc_linux', 'proyector'],
+            weeklyWindows: [
+              {
+                dayOfWeek: 2,
+                startLocalTime: '14:00',
+                endLocalTime: '16:00',
+                timeZone: 'America/Caracas',
+              },
+            ],
+            conditions: ['Confirmar disponibilidad presencialmente con el encargado.'],
+            requiresOnSiteConfirmation: true,
+            knownExceptions: [],
+            source: {
+              sourceId: '00000000-0000-4000-8000-000000000105',
+              title: 'Guía referencial de laboratorios',
+              documentId: 'fixture-library-manual-001',
+              version: 1,
+              reviewedAt: '2026-01-10T14:00:00.000Z',
+              validFrom: '2026-01-01',
+              validUntil: '2026-12-31',
+              validationScope: 'project_review',
+            },
+          },
+        ],
+        page: { nextCursor: null },
+      },
+      meta: {
+        requestId: 'req-res-01',
+        generatedAt: '2026-12-28T17:00:00.000Z',
+        completeness: 'complete',
+        warnings: [],
+        missingFields: [],
+      },
+    };
+
+    nextHandler = (_req, _body, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(resourcePayload));
+    };
+
+    const result = await executor.execute({
+      operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
+      callerContext: G1CallerContext.AGENT,
+      user: STUDENT_USER,
+      input: {
+        query: {
+          kind: 'laboratory',
+          campus: 'Guayana',
+          capability: 'pc_linux',
+          limit: 10,
+        },
+      },
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.resolvedPath).toBe('/api/v1/syncacademia/recursos');
+    expect(result.data).toEqual(resourcePayload);
+    expect(captured).toHaveLength(1);
+    expect(captured[0].method).toBe('GET');
+    expect(captured[0].url).toBe(
+      '/api/v1/syncacademia/recursos?kind=laboratory&campus=Guayana&capability=pc_linux&limit=10',
+    );
+    expect(captured[0].headers['x-owner-id']).toBeUndefined();
+
+    const claims = decodeJwtPayload(captured[0].headers.authorization);
+    expect(claims.aud).toBe(DelegatedAudience.SYNCACADEMIA);
+    expect(claims.sub).toBe(STUDENT_USER.userId);
+    expect(claims.scope).toBe('syncacademia:read');
+
+    // Invalid upstream payload must be rejected with 502 G1_INVALID_OUTPUT
+    nextHandler = (_req, _body, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ data: { items: [{ broken: true }], page: { nextCursor: null } }, meta: {} }));
+    };
+
+    await expect(
+      executor.execute({
+        operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
+        callerContext: G1CallerContext.AGENT,
+        user: STUDENT_USER,
+      }),
+    ).rejects.toMatchObject({
+      code: G1CatalogErrorCode.G1_INVALID_OUTPUT,
+      httpStatus: 502,
+    });
   });
 
   it('should execute internal SyncNotes operation with PLATFORM_INTERNAL context and propagate upstream Problem Details', async () => {
