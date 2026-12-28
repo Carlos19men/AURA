@@ -32,11 +32,131 @@ export const ScheduleImportPurpose = {
 export type ScheduleImportPurpose =
   (typeof ScheduleImportPurpose)[keyof typeof ScheduleImportPurpose];
 
-/** Public operation statuses exposed by the accepted schedule import response. */
+/** Public operation statuses exposed by SyncAcademia import endpoints. */
 export const ScheduleOperationResponseStatus = {
   QUEUED: 'queued',
   PROCESSING: 'processing',
+  NEEDS_INPUT: 'needs_input',
+  SUCCEEDED: 'succeeded',
+  FAILED: 'failed',
 } as const;
 
 export type ScheduleOperationResponseStatus =
   (typeof ScheduleOperationResponseStatus)[keyof typeof ScheduleOperationResponseStatus];
+
+/** Logical ingestion channels handled by the async SyncAcademia runner. */
+export const ImportJobChannel = {
+  PDF_SCHEDULE: 'pdf_schedule',
+  CANVAS_SYNC: 'canvas_sync',
+} as const;
+
+export type ImportJobChannel =
+  (typeof ImportJobChannel)[keyof typeof ImportJobChannel];
+
+/** Terminal outcomes produced by an asynchronous import job executor. */
+export const ImportExecutionOutcome = {
+  SUCCEEDED: 'succeeded',
+  NEEDS_INPUT: 'needs_input',
+  FAILED: 'failed',
+} as const;
+
+export type ImportExecutionOutcome =
+  (typeof ImportExecutionOutcome)[keyof typeof ImportExecutionOutcome];
+
+/** Extraction status recorded for every field in a schedule draft. */
+export const ExtractedFieldStatus = {
+  EXTRACTED: 'extracted',
+  MISSING: 'missing',
+  AMBIGUOUS: 'ambiguous',
+} as const;
+
+export type ExtractedFieldStatus =
+  (typeof ExtractedFieldStatus)[keyof typeof ExtractedFieldStatus];
+
+/** Severity assigned to issues discovered during digital PDF extraction. */
+export const ExtractionIssueSeverity = {
+  INFO: 'info',
+  WARNING: 'warning',
+  ERROR: 'error',
+} as const;
+
+export type ExtractionIssueSeverity =
+  (typeof ExtractionIssueSeverity)[keyof typeof ExtractionIssueSeverity];
+
+/** Stable issue codes emitted when lines or fields cannot be parsed cleanly. */
+export const ExtractionIssueCode = {
+  OCR_REQUIRED_NOT_EXECUTED: 'OCR_REQUIRED_NOT_EXECUTED',
+  NO_EXTRACTABLE_TEXT: 'NO_EXTRACTABLE_TEXT',
+  ILLEGIBLE_TEXT_LINE: 'ILLEGIBLE_TEXT_LINE',
+  AMBIGUOUS_SCHEDULE_LINE: 'AMBIGUOUS_SCHEDULE_LINE',
+  INVALID_TIME_RANGE: 'INVALID_TIME_RANGE',
+  CROSSES_MIDNIGHT: 'CROSSES_MIDNIGHT',
+  UNKNOWN_WEEKDAY: 'UNKNOWN_WEEKDAY',
+  MISSING_PERIOD_CONTEXT: 'MISSING_PERIOD_CONTEXT',
+} as const;
+
+export type ExtractionIssueCode =
+  (typeof ExtractionIssueCode)[keyof typeof ExtractionIssueCode];
+
+/** Lifecycle state distinguishing an unconfirmed draft from ready-to-review. */
+export const ImportDraftLifecycle = {
+  NEEDS_INPUT: 'needs_input',
+  DRAFT_READY: 'draft_ready',
+} as const;
+
+export type ImportDraftLifecycle =
+  (typeof ImportDraftLifecycle)[keyof typeof ImportDraftLifecycle];
+
+/** Stable blocking reasons that prevent automatic schedule confirmation. */
+export const DraftBlockingReason = {
+  MISSING_SUBJECT_ID: 'MISSING_SUBJECT_ID',
+  MISSING_PERIOD: 'MISSING_PERIOD',
+  MISSING_WEEKDAY: 'MISSING_WEEKDAY',
+  INVALID_OR_MISSING_TIME: 'INVALID_OR_MISSING_TIME',
+  AMBIGUOUS_VALUE: 'AMBIGUOUS_VALUE',
+  TIME_CONFLICT: 'TIME_CONFLICT',
+  DUPLICATE_CLASS: 'DUPLICATE_CLASS',
+  OCR_REQUIRED: 'OCR_REQUIRED',
+  NO_CLASSES_EXTRACTED: 'NO_CLASSES_EXTRACTED',
+} as const;
+
+export type DraftBlockingReason =
+  (typeof DraftBlockingReason)[keyof typeof DraftBlockingReason];
+
+/** Conflict categories detected deterministically between draft class items. */
+export const DraftConflictType = {
+  TIME_OVERLAP: 'TIME_OVERLAP',
+  DUPLICATE_CLASS: 'DUPLICATE_CLASS',
+} as const;
+
+export type DraftConflictType =
+  (typeof DraftConflictType)[keyof typeof DraftConflictType];
+
+/** Detected PDF content kind without performing text extraction. */
+export const PdfDocumentKind = {
+  DIGITAL: 'digital',
+  SCANNED: 'scanned',
+} as const;
+
+export type PdfDocumentKind =
+  (typeof PdfDocumentKind)[keyof typeof PdfDocumentKind];
+
+/** Stable machine-readable reasons recorded when rejecting a PDF input. */
+export const PdfValidationRejectionReason = {
+  UNSUPPORTED_DECLARED_FORMAT: 'unsupported_declared_format',
+  UNSUPPORTED_STORED_FORMAT: 'unsupported_stored_format',
+  INVALID_EXTENSION: 'invalid_extension',
+  FAKE_PDF_SIGNATURE: 'fake_pdf_signature',
+  FILE_TOO_LARGE: 'file_too_large',
+  EMPTY_DOCUMENT: 'empty_document',
+  CORRUPT_PDF_STRUCTURE: 'corrupt_pdf_structure',
+  ENCRYPTED_PDF: 'encrypted_pdf',
+  INVALID_PAGE_COUNT: 'invalid_page_count',
+  PAGE_LIMIT_EXCEEDED: 'page_limit_exceeded',
+  SCANNED_PDF_DISABLED: 'scanned_pdf_disabled',
+  MISSING_REQUIRED_METADATA: 'missing_required_metadata',
+} as const;
+
+export type PdfValidationRejectionReason =
+  (typeof PdfValidationRejectionReason)[keyof typeof PdfValidationRejectionReason];
+

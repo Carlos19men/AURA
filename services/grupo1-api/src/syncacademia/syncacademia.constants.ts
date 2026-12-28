@@ -1,7 +1,4 @@
-import {
-  BYTES_PER_MIB,
-  MimeType,
-} from '../common/constants/http.constants.js';
+import { MimeType } from '../common/constants/http.constants.js';
 import {
   ScheduleImportPurpose,
   ScheduleOperationResponseStatus,
@@ -23,6 +20,12 @@ export const SYNCACADEMIA_BASE_PATH = 'api/v1/syncacademia';
 export const SyncacademiaRoute = {
   SCHEDULE_IMPORTS: 'importaciones/horario',
   OPERATIONS: 'operaciones',
+  OPERATION_BY_ID: 'operaciones/:operationId',
+} as const;
+
+/** Route parameter names used by SyncAcademia HTTP endpoints. */
+export const SyncacademiaParam = {
+  OPERATION_ID: 'operationId',
 } as const;
 
 /** Base relative path used to build operation status polling URLs. */
@@ -58,12 +61,56 @@ export const MAX_IDENTIFIER_LENGTH = 128;
 /** Maximum length for declared import purpose strings. */
 export const MAX_PURPOSE_LENGTH = 64;
 
-/** Maximum allowed schedule PDF file size in mebibytes. */
+/** Default maximum allowed schedule PDF file size in mebibytes. */
 export const MAX_SCHEDULE_PDF_SIZE_MIB = 20;
 
-/** Maximum allowed schedule PDF file size in bytes (20 MiB). */
-export const MAX_SCHEDULE_PDF_SIZE_BYTES =
-  MAX_SCHEDULE_PDF_SIZE_MIB * BYTES_PER_MIB;
+/** Default minimum allowed number of pages in a schedule PDF. */
+export const DEFAULT_MIN_SCHEDULE_PDF_PAGES = 1;
+
+/** Default maximum allowed number of pages in a schedule PDF. */
+export const DEFAULT_MAX_SCHEDULE_PDF_PAGES = 50;
+
+/** Default policy allowing scanned PDFs destined for OCR processing. */
+export const DEFAULT_ALLOW_SCANNED_PDF = true;
+
+/** Environment variable names configuring SyncAcademia PDF validation limits. */
+export const SyncacademiaPdfEnv = {
+  MAX_SIZE_MIB: 'SYNCACADEMIA_MAX_PDF_SIZE_MIB',
+  MAX_PAGES: 'SYNCACADEMIA_MAX_PDF_PAGES',
+  MIN_PAGES: 'SYNCACADEMIA_MIN_PDF_PAGES',
+  ALLOW_SCANNED_PDF: 'SYNCACADEMIA_ALLOW_SCANNED_PDF',
+} as const;
+
+/** Regular expression matching strict unsigned base-10 integer env values. */
+export const POSITIVE_INTEGER_PATTERN = /^\d+$/;
+
+/** Byte encoding used to scan PDF structural markers without text decoding. */
+export const PDF_BUFFER_ENCODING: BufferEncoding = 'latin1';
+
+/** Structured log event emitted when a PDF candidate is rejected. */
+export const PDF_VALIDATION_REJECTED_EVENT = 'pdf_validation_rejected';
+
+/** Structural tokens used for non-extracting PDF validation and classification. */
+export const PdfStructureToken = {
+  HEADER_PREFIX: '%PDF-',
+  EOF_MARKER: '%%EOF',
+  OBJ_MARKER: ' obj',
+  ENDOBJ_MARKER: 'endobj',
+  ENCRYPT_KEY_PATTERN: /\/Encrypt\s+(?:\d+\s+\d+\s+R|<<)/,
+  PAGE_TYPE_PATTERN: /\/Type\s*\/Page\b(?!s)/g,
+  IMAGE_SUBTYPE_PATTERN: /\/Subtype\s*\/Image\b/,
+  TEXT_OPERATOR_PATTERN: /\bBT\b[\s\S]{0,2048}?\bET\b/,
+  FONT_KEY_PATTERN: /\/Font\b/,
+} as const;
+
+/** Number of trailing bytes scanned for the PDF end-of-file marker. */
+export const PDF_EOF_SCAN_TAIL_BYTES = 1024;
+
+/** Boolean string literals recognized when parsing environment flags. */
+export const EnvBooleanLiteral = {
+  TRUE: ['true', '1', 'yes'] as readonly string[],
+  FALSE: ['false', '0', 'no'] as readonly string[],
+} as const;
 
 /** Allowed import purposes for the schedule import endpoint. */
 export const SYNCACADEMIA_SCHEDULE_IMPORT_PURPOSES = [
@@ -80,6 +127,209 @@ export const SCHEDULE_OPERATION_RESPONSE_STATUSES = [
   ScheduleOperationResponseStatus.QUEUED,
   ScheduleOperationResponseStatus.PROCESSING,
 ] as const;
+
+/** All public statuses returned when polling an import operation. */
+export const IMPORT_OPERATION_PUBLIC_STATUSES = [
+  ScheduleOperationResponseStatus.QUEUED,
+  ScheduleOperationResponseStatus.PROCESSING,
+  ScheduleOperationResponseStatus.NEEDS_INPUT,
+  ScheduleOperationResponseStatus.SUCCEEDED,
+  ScheduleOperationResponseStatus.FAILED,
+] as const;
+
+/** Milestone percentages persisted as an import operation advances. */
+export const ImportProgress = {
+  QUEUED: 0,
+  PROCESSING: 50,
+  COMPLETED: 100,
+} as const;
+
+/** Structured log events emitted during asynchronous import processing. */
+export const ImportJobLogEvent = {
+  SCHEDULED: 'import_job_scheduled',
+  STARTED: 'import_job_started',
+  COMPLETED: 'import_job_completed',
+  FAILED: 'import_job_failed',
+} as const;
+
+/** Structured log events emitted during digital PDF class extraction. */
+export const ExtractionLogEvent = {
+  COMPLETED: 'digital_pdf_extraction_completed',
+  OCR_REQUIRED: 'digital_pdf_extraction_ocr_required',
+} as const;
+
+/** Structured log events emitted when building an ImportDraft for review. */
+export const DraftLogEvent = {
+  BUILT: 'import_draft_built',
+} as const;
+
+/** Confidence floor below which extracted fields require human review. */
+export const REVIEW_CONFIDENCE_THRESHOLD = 0.7;
+
+/** Prefix used for deterministic synthetic draft and item identifiers. */
+export const DRAFT_ID_PREFIX = 'draft-';
+
+/** Prefix used for individual class rows inside an ImportDraft. */
+export const DRAFT_ITEM_ID_PREFIX = 'draft-item-';
+
+/** Canonical field names reported in missingFields and blocking issues. */
+export const DraftFieldName = {
+  SUBJECT_ID: 'subjectId',
+  COURSE_OFFERING_ID: 'courseOfferingId',
+  PERIOD: 'period',
+  DAY_OF_WEEK_ISO: 'dayOfWeekIso',
+  START_TIME: 'startTime',
+  END_TIME: 'endTime',
+  CLASSROOM: 'classroom',
+  INSTRUCTOR: 'instructor',
+} as const;
+
+/** Static human-readable messages for ImportDraft blocking issues/conflicts. */
+export const DraftIssueMessage = {
+  MISSING_SUBJECT_ID:
+    'subjectId could not be resolved explicitly and blocks confirmation.',
+  MISSING_PERIOD: 'Academic period is missing and blocks confirmation.',
+  MISSING_WEEKDAY: 'ISO weekday is missing or ambiguous and blocks confirmation.',
+  INVALID_OR_MISSING_TIME:
+    'Start or end time is missing or invalid and blocks confirmation.',
+  LOW_CONFIDENCE_VALUE:
+    'Field confidence is below the review threshold and requires verification.',
+  TIME_CONFLICT:
+    'Two draft classes overlap on the same ISO weekday and require review.',
+  DUPLICATE_CLASS:
+    'Duplicate class entry detected in draft; automatic resolution is disabled.',
+  NO_CLASSES_EXTRACTED:
+    'No class drafts were extracted; manual review or input is required.',
+} as const;
+
+/** Canonical academic timezone used when normalizing schedule times. */
+export const ACADEMIC_TIMEZONE = 'America/Caracas';
+
+/** Minimum and maximum values for time parsing and ISO weekday checks. */
+export const ScheduleTimeBounds = {
+  HOURS_MAX: 23,
+  MINUTES_MAX: 59,
+  MINUTES_PER_HOUR: 60,
+  MIN_ISO_WEEKDAY: 1,
+  MAX_ISO_WEEKDAY: 7,
+} as const;
+
+/** Confidence scores assigned to extracted, ambiguous, and missing fields. */
+export const ExtractionConfidence = {
+  HIGH: 0.95,
+  MEDIUM: 0.85,
+  AMBIGUOUS: 0.4,
+  NONE: 0,
+} as const;
+
+/** Threshold for flagging a PDF text line as containing illegible characters. */
+export const ILLEGIBLE_NON_PRINTABLE_RATIO = 0.25;
+
+/** Mapping from normalized Spanish/English weekday tokens to ISO 1..7. */
+export const ISO_WEEKDAY_BY_TOKEN: Readonly<Record<string, number>> = {
+  lunes: 1,
+  lun: 1,
+  monday: 1,
+  mon: 1,
+  martes: 2,
+  mar: 2,
+  tuesday: 2,
+  tue: 2,
+  miercoles: 3,
+  mie: 3,
+  wednesday: 3,
+  wed: 3,
+  jueves: 4,
+  jue: 4,
+  thursday: 4,
+  thu: 4,
+  viernes: 5,
+  vie: 5,
+  friday: 5,
+  fri: 5,
+  sabado: 6,
+  sab: 6,
+  saturday: 6,
+  sat: 6,
+  domingo: 7,
+  dom: 7,
+  sunday: 7,
+  sun: 7,
+};
+
+/** Regular expressions used to read uncompressed PDF text stream operators. */
+export const DigitalPdfPattern = {
+  OBJECT_BLOCK: /(\d+)\s+\d+\s+obj\b([\s\S]*?)endobj/g,
+  TEXT_BLOCK: /\bBT\b([\s\S]*?)\bET\b/g,
+  TJ_LITERAL: /\(((?:\\.|[^\\()])*)\)\s*Tj\b/g,
+  TJ_ARRAY: /\[((?:\\.|[^[\]])*)\]\s*TJ\b/g,
+  PAREN_STRING: /\(((?:\\.|[^\\()])*)\)/g,
+  PAGE_OBJECT: /\/Type\s*\/Page\b(?!s)/,
+  PERIOD_HEADER: /\b(?:PERIODO|PERIOD)\s*[:=-]?\s*([0-9]{4}-[1-4A-Z0-9]+)\b/i,
+  TIME_RANGE: /\b(\d{1,2}):(\d{2})\s*(?:-|–|a|to)\s*(\d{1,2}):(\d{2})\b/i,
+  FIELD_SEPARATOR: /\s*\|\s*/,
+  LABELED_FIELD: /^([a-záéíóúñ\s]+?)\s*:\s*(.+)$/i,
+} as const;
+
+/** Normalized label aliases recognized inside structured schedule lines. */
+export const ScheduleFieldLabel = {
+  SUBJECT: ['materia', 'subject', 'asignatura'] as readonly string[],
+  COURSE: ['curso', 'course', 'codigo', 'code'] as readonly string[],
+  SECTION: ['seccion', 'section', 'sec'] as readonly string[],
+  DAY: ['dia', 'day'] as readonly string[],
+  TIME: ['hora', 'horario', 'time'] as readonly string[],
+  PERIOD: ['periodo', 'period'] as readonly string[],
+  CLASSROOM: ['aula', 'salon', 'room', 'classroom'] as readonly string[],
+  INSTRUCTOR: ['docente', 'profesor', 'instructor', 'teacher'] as readonly string[],
+} as const;
+
+/** Static human-readable messages for digital PDF extraction issues. */
+export const ExtractionIssueMessage = {
+  OCR_REQUIRED_NOT_EXECUTED:
+    'Scanned PDF requires OCR processing; digital extraction was skipped.',
+  NO_EXTRACTABLE_TEXT: 'No extractable text lines were found in the PDF.',
+  ILLEGIBLE_TEXT_LINE:
+    'Line contains illegible or corrupted characters and was not parsed.',
+  AMBIGUOUS_SCHEDULE_LINE:
+    'Line could not be mapped unambiguously to a schedule class draft.',
+  INVALID_TIME_RANGE:
+    'Time range is missing or outside the valid 24-hour clock bounds.',
+  CROSSES_MIDNIGHT:
+    'Schedule time range crosses midnight in America/Caracas local time.',
+  UNKNOWN_WEEKDAY: 'Weekday token could not be mapped to an ISO weekday (1-7).',
+  MISSING_PERIOD_CONTEXT:
+    'Academic period was not found in the document and was left missing.',
+} as const;
+
+/** Default warning emitted when an async executor double simulates work. */
+export const LOCAL_EXECUTOR_DOUBLE_WARNING =
+  'EXECUTOR_DOUBLE_ACTIVE: Deferred import executed via controlled local ' +
+  'double; real extraction and Canvas transport are not connected yet.';
+
+/** Default warning emitted when an import requires human disambiguation. */
+export const IMPORT_NEEDS_INPUT_WARNING =
+  'NEEDS_INPUT: Ambiguous or incomplete academic data detected; no changes ' +
+  'were confirmed.';
+
+/** Default error code recorded when an async executor fails unexpectedly. */
+export const IMPORT_EXECUTION_ERROR_CODE = 'IMPORT_PROCESSING_FAILED';
+
+/** Default static error detail when an async executor throws unexpectedly. */
+export const IMPORT_EXECUTION_ERROR_DETAIL =
+  'Asynchronous import processing failed before confirming academic data.';
+
+/** Default detail when ambiguous input prevents automatic confirmation. */
+export const IMPORT_AMBIGUOUS_INPUT_DETAIL =
+  'Imported content requires manual review before confirming academic data.';
+
+/** Prefix used when generating synthetic result reference IDs in doubles. */
+export const SYNTHETIC_RESULT_REF_PREFIX = 'res-academia-';
+
+/** Resource kind reported in synthetic schedule result references. */
+export const IMPORT_RESULT_KIND_SCHEDULE = 'academic_schedule';
+
+/** Resource kind reported in synthetic Canvas sync result references. */
+export const IMPORT_RESULT_KIND_CANVAS = 'canvas_sync';
 
 /** Default file extension recorded for PDF schedule sources. */
 export const PDF_FILE_EXTENSION = '.pdf';
@@ -121,7 +371,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   [ErrorCode.VERSION_OR_IDEMPOTENCY_CONFLICT]:
     'Idempotency-Key was already used with different schedule import parameters.',
   [ErrorCode.FILE_TOO_LARGE]:
-    'Schedule PDF exceeds the maximum allowed size of 20 MiB.',
+    'Schedule PDF exceeds the maximum allowed file size.',
   [ErrorCode.UNSUPPORTED_FORMAT]:
     'Only application/pdf schedule documents are supported.',
   [ErrorCode.INVALID_OR_INSUFFICIENT_INPUT]:
@@ -149,13 +399,34 @@ export const SyncacademiaErrorDetail = {
   UNSUPPORTED_DECLARED_FORMAT:
     'Only application/pdf schedule documents are supported.',
   UNSUPPORTED_STORED_FORMAT: 'Stored document format is not application/pdf.',
+  UNSUPPORTED_FILE_EXTENSION:
+    'Only documents with the .pdf extension are supported.',
+  FAKE_PDF_SIGNATURE:
+    'Document binary signature does not match a valid PDF header.',
+  EMPTY_PDF_DOCUMENT: 'Document payload is empty and cannot be validated.',
+  CORRUPT_PDF_STRUCTURE:
+    'The PDF structure is corrupt, truncated, or unreadable.',
+  ENCRYPTED_PDF_NOT_ALLOWED:
+    'Password-protected or encrypted PDF documents are not supported.',
+  INVALID_PDF_PAGE_COUNT:
+    'The PDF page count does not meet the minimum required pages.',
+  PDF_PAGE_LIMIT_EXCEEDED:
+    'The PDF exceeds the maximum allowed page count.',
+  SCANNED_PDF_NOT_ALLOWED:
+    'Scanned PDF documents requiring OCR are currently disabled.',
+  MISSING_DOCUMENT_METADATA:
+    'Required document metadata is missing for validation.',
   DOCUMENT_NOT_FOUND: 'The referenced document does not exist.',
   DOCUMENT_OWNERSHIP_DENIED:
     'The document does not belong to the authenticated actor.',
+  OPERATION_NOT_FOUND: 'The requested import operation does not exist.',
+  OPERATION_OWNERSHIP_DENIED:
+    'The import operation does not belong to the authenticated actor.',
+  INVALID_OPERATION_ID: 'operationId must be a valid RFC 4122 UUID.',
   DOCUMENT_PURPOSE_DENIED:
     'The document reference is not authorized for this purpose.',
   SCHEDULE_PDF_TOO_LARGE:
-    'Schedule PDF exceeds the maximum allowed size of 20 MiB.',
+    'Schedule PDF exceeds the maximum allowed file size.',
   ACADEMIC_PERIOD_NOT_FOUND: 'The referenced academic period does not exist.',
   ACADEMIC_PERIOD_INACTIVE:
     'The academic period is closed or archived and cannot receive schedule ' +
@@ -195,6 +466,16 @@ export const LOCAL_STORAGE_DOUBLE_WARNING =
   'STORAGE_DOUBLE_ACTIVE: Reference verified through controlled local double ' +
   '(local_double); real platform storage and extraction were not executed.';
 
+/** Warning stating that uploaded PDFs are not institutionally certified sources. */
+export const UNVERIFIED_SOURCE_WARNING =
+  'UNVERIFIED_SOURCE: Uploaded PDF is user-provided and is not an ' +
+  'institutionally certified academic document.';
+
+/** Warning indicating that a valid scanned PDF will require OCR processing. */
+export const SCANNED_PDF_OCR_WARNING =
+  'OCR_REQUIRED: Scanned PDF detected without an embedded text layer; OCR ' +
+  'processing will be required during extraction.';
+
 /** Constants used by controlled local authentication and storage doubles. */
 export const LocalDoubleDefaults = {
   SERVICE_ID: 'platform-local-double',
@@ -216,6 +497,7 @@ export const SYNCACADEMIA_SWAGGER_TAG = 'SyncAcademia';
 /** Stable OpenAPI operationIds published in the SyncAcademia contract. */
 export const SyncacademiaOperationId = {
   IMPORT_SCHEDULE: 'syncacademia_importar_horario',
+  GET_OPERATION_STATUS: 'syncacademia_obtener_operacion',
 } as const;
 
 /** English OpenAPI summaries and descriptions for SyncAcademia endpoints. */
@@ -226,8 +508,13 @@ export const SyncacademiaSwaggerText = {
     'Register a PDF schedule import request using an authorized documentId.',
   IMPORT_DESCRIPTION:
     'Validates actor identity from the authenticated context, document ' +
-    'existence, ownership, academic period, purpose, and PDF format without ' +
-    'executing extraction or accepting arbitrary URLs.',
+    'existence, ownership, academic period, purpose, configurable file size ' +
+    'and page limits, MIME/extension, binary PDF signature, corruption, ' +
+    'encryption, and digital vs. scanned (OCR candidate) classification ' +
+    'without executing extraction or persisting invalid inputs. Uploaded PDFs ' +
+    'are never treated as institutionally certified documents. Note: missing ' +
+    'periodId currently returns 400 Bad Request pending contractual review of ' +
+    'the needs_input alternative.',
   IDEMPOTENCY_HEADER_DESCRIPTION:
     'Optional deduplication key (1-128 characters) to replay identical ' +
     'requests or detect parameter conflicts.',
@@ -235,11 +522,12 @@ export const SyncacademiaSwaggerText = {
     'Optional request correlation identifier (1-128 characters).',
   VALID_PDF_EXAMPLE_SUMMARY: 'Valid PDF schedule import request',
   ACCEPTED_DESCRIPTION:
-    'Request validated and queued; poll statusUrl while extraction has not ' +
-    'yet started.',
+    'Digital or scanned PDF validated and queued; warnings indicate ' +
+    'non-certified user origin and whether OCR is required. Poll statusUrl ' +
+    'while extraction has not yet started.',
   BAD_REQUEST_DESCRIPTION:
-    'Malformed payload, arbitrary URL in documentId, or disallowed property ' +
-    '(such as studentId).',
+    'Malformed payload, missing periodId (pending needs_input review), ' +
+    'arbitrary URL in documentId, or disallowed property (such as studentId).',
   UNAUTHORIZED_DESCRIPTION:
     'Missing or invalid Bearer authentication context.',
   FORBIDDEN_DESCRIPTION:
@@ -250,12 +538,14 @@ export const SyncacademiaSwaggerText = {
   CONFLICT_DESCRIPTION:
     'Idempotency-Key conflict with different schedule import parameters.',
   PAYLOAD_TOO_LARGE_DESCRIPTION:
-    'Schedule PDF exceeds the 20 MiB maximum size limit.',
+    'Schedule PDF exceeds the environment-configured maximum file size limit.',
   UNSUPPORTED_MEDIA_TYPE_DESCRIPTION:
-    'Declared or stored MIME format is different from application/pdf.',
+    'Declared/stored MIME format is not application/pdf, extension is not ' +
+    '.pdf, or binary header fails PDF signature validation (fake MIME).',
   UNPROCESSABLE_ENTITY_DESCRIPTION:
-    'Unsupported import purpose or closed, archived, or mismatched academic ' +
-    'period.',
+    'Unsupported import purpose, closed/archived/mismatched academic period, ' +
+    'empty/corrupt/encrypted PDF, page count outside configured bounds, ' +
+    'missing required metadata, or scanned PDF when OCR ingestion is disabled.',
   DOCUMENT_ID_DESCRIPTION:
     'Authorized opaque identifier of the PDF document in storage. Rejects ' +
     'arbitrary URLs and file paths.',
@@ -268,9 +558,40 @@ export const SyncacademiaSwaggerText = {
   OPERATION_ID_DESCRIPTION:
     'Unique identifier of the registered asynchronous import operation.',
   OPERATION_STATUS_DESCRIPTION:
-    'Initial processing state of the registered operation.',
+    'Current processing state of the import operation.',
   STATUS_URL_DESCRIPTION:
     'Relative path used to poll the status of the operation.',
+  GET_OPERATION_SUMMARY:
+    'Retrieve the persisted status and metadata of an import operation.',
+  GET_OPERATION_DESCRIPTION:
+    'Returns the recoverable state of a queued, processing, needs_input, ' +
+    'succeeded, or failed import operation owned by the authenticated actor. ' +
+    'Only succeeded operations set confirmed to true and populate resultRefs.',
+  OPERATION_ID_PARAM_DESCRIPTION:
+    'UUID identifier returned in the 202 Accepted response.',
+  GET_OPERATION_OK_DESCRIPTION:
+    'Persisted operation state, progress, correlation, source metadata, ' +
+    'warnings, and terminal resultRefs when succeeded.',
+  OPERATION_PROGRESS_DESCRIPTION:
+    'Coarse processing progress percentage from 0 to 100.',
+  OPERATION_CONFIRMED_DESCRIPTION:
+    'True only when processing succeeded and academic data was confirmed.',
+  OPERATION_RESULT_REFS_DESCRIPTION:
+    'References to confirmed academic outputs; empty on non-succeeded states.',
+  OPERATION_CHANNEL_DESCRIPTION:
+    'Ingestion channel processed by the async runner (PDF or Canvas sync).',
+  OPERATION_CORRELATION_DESCRIPTION:
+    'Correlation identifier preserved from request reception to completion.',
+  OPERATION_SOURCE_VERSION_DESCRIPTION:
+    'Version number of the source record linked to this operation.',
+  OPERATION_DRAFT_SUMMARY_DESCRIPTION:
+    'Optional summary of ambiguity, conflicts, and review blockers for the draft.',
+  DRAFT_LIFECYCLE_DESCRIPTION:
+    'Draft lifecycle state distinguishing needs_input from draft_ready.',
+  DRAFT_CAN_CONFIRM_DESCRIPTION:
+    'True only when no mandatory blockers (such as unresolved subjectId) exist.',
+  DRAFT_REQUIRES_REVIEW_DESCRIPTION:
+    'True when manual review or input is required before any confirmation.',
 } as const;
 
 /** Reusable OpenAPI example values for SyncAcademia DTO properties. */

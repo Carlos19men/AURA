@@ -2,7 +2,11 @@ import type {
   HealthStatus,
   ResponseCompleteness,
 } from '../../common/constants/http.constants.js';
-import type { ScheduleOperationResponseStatus, StorageMode } from '../domain/syncacademia.enums.js';
+import type {
+  PdfDocumentKind,
+  ScheduleOperationResponseStatus,
+  StorageMode,
+} from '../domain/syncacademia.enums.js';
 import type { SYNCACADEMIA_MODULE_NAME } from '../syncacademia.constants.js';
 import type { AuthenticatedActor } from './ports/actor-context.port.js';
 import type { StoredDocumentDescriptor } from './ports/document-storage.port.js';
@@ -58,6 +62,10 @@ export interface NormalizedScheduleImportInput {
 export interface ResolvedDocumentContext {
   descriptor: StoredDocumentDescriptor;
   actualMimeType: string;
+  pdfKind: PdfDocumentKind;
+  requiresOcr: boolean;
+  pageCount: number | null;
+  certified: false;
 }
 
 export interface EnqueueScheduleImportParams {
@@ -73,4 +81,5 @@ export interface BuildAcceptedEnvelopeParams {
   status: ScheduleOperationResponseStatus;
   requestId: string;
   storageMode: StorageMode;
+  requiresOcr?: boolean;
 }

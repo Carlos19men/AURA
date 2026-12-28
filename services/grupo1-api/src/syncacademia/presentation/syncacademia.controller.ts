@@ -5,6 +5,7 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  Param,
   Post,
   Req,
   UseFilters,
@@ -23,6 +24,7 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiParam,
   ApiPayloadTooLargeResponse,
   ApiResponse,
   ApiTags,
@@ -49,6 +51,7 @@ import {
   SYNCACADEMIA_SWAGGER_TAG,
   SyncacademiaErrorDetail,
   SyncacademiaOperationId,
+  SyncacademiaParam,
   SyncacademiaRoute,
   SyncacademiaSwaggerExample,
   SyncacademiaSwaggerText,
@@ -58,6 +61,7 @@ import {
   ScheduleImportAcceptedEnvelopeDto,
   SyncacademiaProblemDto,
 } from './dto/import-schedule.dto.js';
+import { OperationStatusEnvelopeDto } from './dto/operation-status.dto.js';
 import { SyncacademiaProblemException } from './errors/syncacademia-problem.exception.js';
 import { SyncacademiaProblemExceptionFilter } from './filters/syncacademia-problem.filter.js';
 import {
@@ -177,5 +181,64 @@ export class SyncacademiaController {
       requestId,
       idempotencyKey,
     });
+  }
+
+  @Get(SyncacademiaRoute.OPERATION_BY_ID)
+  @UseGuards(ActorContextGuard)
+  @RequireSyncacademiaScopes(SyncacademiaScope.READ)
+  @ApiBearerAuth(SWAGGER_BEARER_AUTH_NAME)
+  @ApiOperation({
+    operationId: SyncacademiaOperationId.GET_OPERATION_STATUS,
+    summary: SyncacademiaSwaggerText.GET_OPERATION_SUMMARY,
+    description: SyncacademiaSwaggerText.GET_OPERATION_DESCRIPTION,
+  })
+  @ApiParam({
+    name: SyncacademiaParam.OPERATION_ID,
+    description: SyncacademiaSwaggerText.OPERATION_ID_PARAM_DESCRIPTION,
+    example: SyncacademiaSwaggerExample.OPERATION_ID,
+  })
+  @ApiHeader({
+    name: HttpHeader.REQUEST_ID,
+    required: false,
+    description: SyncacademiaSwaggerText.REQUEST_ID_HEADER_DESCRIPTION,
+  })
+  @ApiOkResponse({
+    type: OperationStatusEnvelopeDto,
+    description: SyncacademiaSwaggerText.GET_OPERATION_OK_DESCRIPTION,
+  })
+  @ApiBadRequestResponse({
+    type: SyncacademiaProblemDto,
+    description: SyncacademiaSwaggerText.BAD_REQUEST_DESCRIPTION,
+  })
+  @ApiUnauthorizedResponse({
+    type: SyncacademiaProblemDto,
+    description: SyncacademiaSwaggerText.UNAUTHORIZED_DESCRIPTION,
+  })
+  @ApiForbiddenResponse({
+    type: SyncacademiaProblemDto,
+    description: SyncacademiaSwaggerText.FORBIDDEN_DESCRIPTION,
+  })
+  @ApiNotFoundResponse({
+    type: SyncacademiaProblemDto,
+    description: SyncacademiaSwaggerText.NOT_FOUND_DESCRIPTION,
+  })
+  async getOperationStatus(
+    @Param(SyncacademiaParam.OPERATION_ID) operationId: string,
+    @Req() request: SyncacademiaAuthenticatedRequest,
+  ): Promise<OperationStatusEnvelopeDto> {
+    if (!request.actor) {
+      throw new SyncacademiaProblemException({
+        status: HttpStatus.UNAUTHORIZED,
+        code: ErrorCode.AUTHENTICATION_REQUIRED,
+        detail: SyncacademiaErrorDetail.MISSING_ACTOR_CONTEXT,
+      });
+    }
+
+    const requestId = request.requestId ?? randomUUID();
+    return this.syncacademiaService.getOperationStatus(
+      operationId,
+      request.actor,
+      requestId,
+    );
   }
 }

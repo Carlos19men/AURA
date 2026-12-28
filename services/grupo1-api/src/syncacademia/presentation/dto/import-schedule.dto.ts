@@ -22,12 +22,14 @@ import {
   MAX_PURPOSE_LENGTH,
   MIN_IDENTIFIER_LENGTH,
   SAFE_DOCUMENT_ID_PATTERN_SOURCE,
+  SCANNED_PDF_OCR_WARNING,
   SCHEDULE_OPERATION_RESPONSE_STATUSES,
   SYNCACADEMIA_ALLOWED_SCHEDULE_FORMATS,
   SYNCACADEMIA_SCHEDULE_IMPORT_PURPOSES,
   SyncacademiaErrorDetail,
   SyncacademiaSwaggerExample,
   SyncacademiaSwaggerText,
+  UNVERIFIED_SOURCE_WARNING,
   ValidationMessage,
 } from '../../syncacademia.constants.js';
 import { IsSafeDocumentReference } from '../validators/is-safe-document-reference.validator.js';
@@ -146,7 +148,11 @@ export class SyncacademiaResponseMetaDto {
 
   @ApiProperty({
     type: [String],
-    example: [LOCAL_STORAGE_DOUBLE_WARNING],
+    example: [
+      LOCAL_STORAGE_DOUBLE_WARNING,
+      UNVERIFIED_SOURCE_WARNING,
+      SCANNED_PDF_OCR_WARNING,
+    ],
   })
   warnings!: string[];
 

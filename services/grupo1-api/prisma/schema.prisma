@@ -110,6 +110,7 @@ enum AcademicImportOperationType {
 enum AcademicImportOperationStatus {
   QUEUED
   PROCESSING
+  NEEDS_INPUT
   SUCCEEDED
   FAILED
 }
