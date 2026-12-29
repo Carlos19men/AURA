@@ -35,7 +35,7 @@ for (const [id, expected] of Object.entries(controls)) {
 test('RC-07 · keeps conflicting contributors for review, not as authors', () => {
   const preview = read(samples['71393'], '71393');
   assert.deepEqual(preview.pending, ['Filacchione Mc Master, Eduardo']);
-  assert.deepEqual([...preview.warnings].sort(), ['language_conflict', 'role_missing_700']);
+  assert.deepEqual([...preview.warnings].sort((a, b) => a.localeCompare(b)), ['language_conflict', 'role_missing_700']);
   assert.equal(preview.language, 'spa');
   assert.equal(read(xml).linkCount, 2);
   assert.equal(read(xml).extent, '2 v.');

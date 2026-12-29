@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import formats from 'ajv-formats';
 import { splitDocument, LocalDocuments } from '../../dist/refcheck/documents/reader.js';
-import { crossCheck } from '../../dist/refcheck/citations/check.js';
+import { crossCheck, inspectCitations } from '../../dist/refcheck/citations/check.js';
 import { parse } from '../../dist/refcheck/analysis/parse.js';
 
 const spec = JSON.parse(readFileSync(new URL('../../../../contracts/grupo2/refcheck.openapi.json', import.meta.url), 'utf8'));
@@ -49,4 +49,58 @@ test('document authorization binds owner, connection and selected file', () => {
   assert.throws(() => reader.read('student-a', { ...selection, externalDocumentId: 'https://example.org' }), /EXTERNAL_AUTHORIZATION_REQUIRED/);
   reader.revoke();
   assert.throws(() => reader.read('student-a', selection), /EXTERNAL_AUTHORIZATION_REQUIRED/);
+});
+
+const examples = ['Vega, A. (2020). Uno.', 'Paz, B. (2021). Dos.', 'Ríos, C. (2022). Tres.']
+  .map((raw, i) => ({ referenceId: 'example-' + i, position: i + 1, parsed: parse(raw) }));
+
+test('RC-05 recognizes grouped IEEE positions, inclusive ranges and locators', () => {
+  for (const body of ['[1, 2] y [1-3]', '[1, 2–3]', '[1]–[3]', '[1, p. 4] y [2, 3]']) {
+    const result = crossCheck(body, 'ieee', examples);
+    assert.ok(validate(result));
+    assert.deepEqual(result.uncitedReferences, [], body);
+    assert.deepEqual(result.citationsWithoutReference, [], body);
+  }
+  const result = crossCheck('PRIVADO [1, 4] [1, 4] [2–3]', 'ieee', examples);
+  assert.deepEqual(result.citationsWithoutReference, [{ marker: '[1, 4]', occurrences: 2 }]);
+  assert.deepEqual(result.uncitedReferences, []);
+  assert.equal(JSON.stringify(result).includes('PRIVADO'), false);
+});
+
+test('RC-05 checks each APA work and disambiguates coauthors without counting pages as years', () => {
+  for (const [body, uncited] of [
+    ['(Vega, 2020; Paz, 2021)', [3]], ['(Vega & Paz, 2020)', [2, 3]],
+    ['(Vega, 2020, p. 4)', [2, 3]], ['(Vega, 2020, pp. 4–6; Paz, 2021; Rios, 2022)', []],
+    ['Vega y Paz (2020) y Ríos (2022, p. 9)', [2]], ['(Vega et al., 2020)', [2, 3]],
+  ]) {
+    const result = crossCheck(body, 'apa', examples);
+    assert.ok(validate(result));
+    assert.deepEqual(result.uncitedReferences.map(x => x.position), uncited, body);
+    assert.deepEqual(result.citationsWithoutReference, [], body);
+  }
+  const both = ['Vega, A. & Paz, B. (2020). Uno.', 'Vega, A. & Ríos, C. (2020). Dos.']
+    .map((raw, i) => ({ referenceId: 'both-' + i, position: i + 1, parsed: parse(raw) }));
+  assert.deepEqual(crossCheck('(Vega & Ríos, 2020)', 'apa', both).uncitedReferences, [{ referenceId: 'both-0', position: 1 }]);
+  const missing = crossCheck('PRIVADO (Vega, 2020; Sol, 2024, p. 6)', 'apa', examples);
+  assert.deepEqual(missing.citationsWithoutReference, [{ marker: 'Sol, 2024, p. 6', occurrences: 1 }]);
+});
+
+test('RC-05 bounds oversized ranges and grouped markers and never emits oversized excerpts', () => {
+  const huge = crossCheck('[1-99999]', 'ieee', examples);
+  assert.ok(validate(huge));
+  assert.equal(huge.truncated, true);
+  const exact = crossCheck('[1,2]'.repeat(2500), 'ieee', examples);
+  assert.equal(exact.truncated, true);
+  assert.ok(validate(crossCheck('[' + '1,'.repeat(350) + '9]', 'unknown', examples)));
+});
+
+test('RC-05 flags partial coverage for unsupported, ambiguous or truncated markers only', () => {
+  assert.equal(inspectCitations('[1, 2] [1–3]', 'ieee', examples).incomplete, false);
+  assert.equal(inspectCitations('(Vega, 2020; Paz, 2021, p. 5)', 'apa', examples).incomplete, false);
+  assert.equal(inspectCitations('(Vega & Paz, 2020)', 'apa', examples).incomplete, true);
+  assert.equal(inspectCitations('[3–1]', 'ieee', examples).incomplete, true);
+  assert.equal(inspectCitations('[1-99999]', 'ieee', examples).incomplete, true);
+  const unknown = inspectCitations('[1, 2] (Vega, 2020; Ríos, 2022)', 'unknown', examples);
+  assert.deepEqual(unknown.report.uncitedReferences, []);
+  assert.equal(unknown.incomplete, false);
 });
