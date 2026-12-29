@@ -2,7 +2,7 @@
 
 API del Grupo 2. Un solo proceso NestJS con dos módulos de negocio: RefCheck, que verifica referencias, y Boomerang, que organiza intercambios de tutorías.
 
-**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. RC-05 añade el cruce de citas. Las otras 31 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
+**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. RC-04 añade la resolución y la exportación. RC-05 añade el cruce de citas. Las otras 29 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
 
 ## Arranque local
 
@@ -87,11 +87,32 @@ Sondear `statusUrl`. Con el ID de auditoría en `resultRefs` y permiso `refcheck
 
 Se reconocen marcadores IEEE individuales por posición y APA simples por primer apellido y año. Un marcador ambiguo queda sin vincular. A los 5000 se indica truncamiento y el resultado es parcial. No se conservan párrafos del cuerpo. El lector rechaza más de un millón de caracteres o la ausencia de una sección de referencias.
 
+### Decisiones y exportación local · RC-04
+
+La resolución y la bibliografía usan las filas de RC-02. No dependen de las rutas de consulta de RC-03 para las pruebas. La interfaz necesitará esas rutas para mostrar las versiones y los candidatos.
+
+| Acción | Condiciones | Resultado |
+| --- | --- | --- |
+| `PUT /api/v1/refcheck/auditorias/{auditId}/referencias/{referenceId}/resolucion` | Propietario, `refcheck:write`, `Idempotency-Key` y `X-Confirmation-Id` confirmado para la ruta, decisión y versión | `ReferenceResult` actualizado. Solo acepta referencias dudosas o resueltas antes por el estudiante. |
+| `GET /api/v1/refcheck/auditorias/{auditId}/bibliografia?style=apa` | Propietario, `refcheck:read` y estilo obligatorio `apa` o `ieee` | `Bibliography` con versión, entradas, texto y duplicados omitidos. |
+
+Ejemplo de decisión. Usar la versión y el ID de candidato de la referencia que se muestra al propietario.
+
+```json
+{"expectedVersion":1,"decision":{"kind":"select_candidate","candidateId":"crossref-10.9999/datos-a"}}
+```
+
+Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{"kind":"no_candidate_matches"}}` con la versión que corresponda y una confirmación nueva. Una versión desactualizada da 409. Una opción ajena a la referencia da 422. La transacción bloquea la auditoría, actualiza el diagnóstico y vuelve a calcular los conteos. La auditoría y la referencia incrementan su versión solo al confirmar un cambio. La prueba de integración emite permisos locales con `LocalConfirmations`. No hay una ruta que permita al cliente autoconfirmarse.
+
+`test/refcheck/resolution.test.mjs` fija los ejemplos Pérez, entrada sin resolver, Díaz y duplicado. Los perfiles locales `g2-apa7-es-v1` y `g2-ieee-es-v1` usan campos CSL-JSON y producen texto plano. El primero ordena alfabéticamente en español y el segundo respeta la posición original. Los registros verificados o elegidos aportan sus metadatos. Para el resto se usan los campos escritos o la línea original si no pudo extraerse título. Ninguna salida modifica el documento.
+
+**Pendiente de validación con Grupo 3 y plataforma.** Los perfiles locales cubren los campos de `BibRecord`. Faltan las hojas CSL oficiales y su motor, la ratificación de edición y orden, la vista previa y descarga en la interfaz, la autorización integrada y la lectura compartida de RC-06. Las auditorías antiguas de RC-01 sin diagnóstico requieren repetir el análisis.
+
 ### Relevo a Ricardo · RC-03
 
 1. Aplicar las cuatro migraciones de G2 en orden y ejecutar `npm run check -w grupo2-api` sin `DATABASE_URL` para las pruebas sin base. Para `test:db` utilizar exclusivamente la base desechable indicada arriba. `npm run test:analysis -w grupo2-api` permite repetir la muestra tras compilar.
 2. Leer `audits.analysis` con `summary`, `detectedStyle`, `scoring` y `sourceCoverage`. Los conteos de citas se guardan en las columnas de RC-01 y el detalle en `audits.citations`. Las auditorías previas tienen diagnóstico nulo. No presentar esos nulos como verificaciones correctas.
-3. Para cada fila de `audit_references` combinar `diagnosis` con `id` como `referenceId`, `raw_text` como `rawText` y `position`. Ordenar por posición, conservar la versión y validar propietario y vencimiento antes de paginar. Reservar para RC-03 las rutas de historial, detalle y referencias.
+3. Para cada fila de `audit_references` combinar `diagnosis` con `id` como `referenceId`, `raw_text` como `rawText` y `position`. Ordenar por posición, conservar la versión y validar propietario y vencimiento antes de paginar. Reservar para RC-03 las rutas de historial, detalle y referencias. Después de una resolución, devolver la versión nueva de la auditoría y de la referencia, el resumen y el diagnóstico actualizado. Una segunda página no debe mezclar versiones.
 4. Para revertir, detener nuevas admisiones y vaciar la cola de documentos antes de volver al ejecutor de RC-01, que requiere texto. Conservar copia de las columnas nuevas. Quitarlas perdería diagnósticos y marcadores.
 
 ## Comprobaciones
