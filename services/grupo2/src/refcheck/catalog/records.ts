@@ -57,8 +57,8 @@ export function keys(record: BibRecord): string[] {
 }
 
 export function filters(query: Record<string, unknown>) {
-  const q = fold(String(query.q ?? ''));
-  if ([...q].length < 2) invalid();
+  const q = fold(typeof query.q === 'string' ? query.q : '');
+  if (Array.from(q).length < 2) invalid();
   return { q, kind: query.kind ?? null, year: query.year ?? null, limit: Number(query.limit ?? 20) };
 }
 

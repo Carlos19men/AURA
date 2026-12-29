@@ -74,7 +74,7 @@ it('RC-07 protects publication, versions and cursor consistency, and preserves p
   const before = await analyze();
   const retire = { ...draft, expectedVersion: 1, state: 'retired' };
   const race = await Promise.all([put(a, retire), put(a, retire)]);
-  expect(race.map(r => r.status).sort()).toEqual([200, 409]);
+  expect(race.map(r => r.status).sort((a, b) => a - b)).toEqual([200, 409]);
   expect((await get(q + cursor)).status).toBe(422);
   expect((await get('q=rios')).body.data).toMatchObject({ items: [{ recordId: b }] });
   expect((await analyze()).results[0]?.matchedRecord).toBeNull();

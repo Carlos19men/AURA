@@ -36,7 +36,7 @@ interface Element {
 function readRecord(bytes: Uint8Array) {
   if (!bytes.byteLength || bytes.byteLength > maxBytes) return invalid();
   const xml = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  if (/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(xml)) return invalid();
+  if (/[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(xml)) return invalid();
   let offset = 0;
   let nodes = 0;
   function take(pattern: RegExp) {
