@@ -3,7 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { validator } from '../contracts.js';
 import { refCheckStamp } from '../shared/access.js';
 import { Fault } from '../shared/http.js';
-import { readJson, validPathId, type ScopedGet } from '../shared/provider-read.js';
+import { readJson, timedRead, validPathId, type ScopedGet } from '../shared/provider-read.js';
 import { uniqueCitationDois } from './documents.js';
 import type { Extraction } from './extraction.js';
 import { VeritasReview } from './review.js';
@@ -180,7 +180,7 @@ async function readAudit(
     } catch (error) {
       throw stop(error instanceof Fault && [401, 403].includes(error.status) ? 403 : 503);
     }
-    if (!consent?.signal) throw stop(403);
+    if (!consent?.signal || !Number.isFinite(consent.expiresAt)) throw stop(403);
     return consent;
   }
   let grant = await authorize();
@@ -213,20 +213,25 @@ async function readAudit(
       throw stop(403);
     if (!(expiresAt > time)) throw stop(409);
   };
-  async function read(fn: () => Promise<unknown>) {
+  // The earliest deadline also applies while waiting for a page, consent refresh or external lookup.
+  function whileValid<T>(work: (active: AbortSignal) => Promise<T>) {
     check();
-    let response;
-    try {
-      response = await fn();
-    } catch (error) {
-      if (signal.aborted || (error instanceof Fault && [401, 403].includes(error.status))) throw stop(403);
-      throw stop(503);
-    }
-    check();
-    return response;
+    const remaining = Math.min(approvedUntil, expiresAt) - (now ?? Date.now());
+    return timedRead(work, signal, Math.min(remaining, 2_147_483_647), () =>
+      stop(approvedUntil <= expiresAt ? 403 : 409),
+    ).finally(check);
+  }
+  function read(fn: (active: AbortSignal) => Promise<unknown>) {
+    return whileValid(async (active) => {
+      try {
+        return await fn(active);
+      } catch (error) {
+        throw stop(error instanceof Fault && [401, 403].includes(error.status) ? 403 : 503);
+      }
+    });
   }
   // Until a longer-lived platform receipt is agreed, require G2's own completion proof.
-  const job = await read(() => reader.operation(operationId, signal));
+  const job = await read((active) => reader.operation(operationId, active));
   if (!validOperation(job)) throw stop(503);
   if (
     job.meta.completeness !== 'complete' ||
@@ -241,7 +246,7 @@ async function readAudit(
 
   let coverage: ReturnType<typeof catalogCoverage> | undefined;
   async function header() {
-    const response = await read(() => reader.audit(auditId, signal));
+    const response = await read((active) => reader.audit(auditId, active));
     if (!validAudit(response)) throw stop(503);
     const { data } = response;
     if (data.ownerId !== ownerId || data.access !== 'owner') throw stop(403);
@@ -259,7 +264,7 @@ async function readAudit(
   let cursor: string | null = null;
   do {
     const query = { limit: 50, ...(cursor ? { cursor } : {}) };
-    const response = await read(() => reader.references(auditId, query, signal));
+    const response = await read((active) => reader.references(auditId, query, active));
     if (!validPage(response)) throw stop(503);
     const { meta, data } = response;
     if (meta.completeness !== 'complete' || meta.missingFields.length || data.items.length > 50)
@@ -274,8 +279,7 @@ async function readAudit(
   } while (cursor !== null);
   // A notification can be delayed. Refresh central consent and the version missing from ReferencePage.
   async function recheck() {
-    check();
-    grant = await authorize();
+    grant = await whileValid(authorize);
     if (grant.signal !== permission) signal = AbortSignal.any([signal, grant.signal]);
     if ((await header()) !== total) throw stop(409);
     return coverage;
@@ -284,7 +288,7 @@ async function readAudit(
   await recheck();
   const links = match(dois, refs);
   if (!links.some(Boolean)) throw stop(409);
-  return { result: { auditId, version, links }, signal, check, recheck };
+  return { result: { auditId, version, links }, whileValid, check, recheck };
 }
 
 // The preview exposes only the minimal handoff, never the authorization or the full records.
@@ -301,7 +305,7 @@ export async function reviewWithRefCheck(
   send: Send,
   options: { now?: number; binding?: Binding; review?: VeritasReview; includeRelated?: boolean } = {},
 ) {
-  const { result, signal, check, recheck } = await readAudit(
+  const { result, whileValid, check, recheck } = await readAudit(
     ownerId,
     documentId,
     draft.citations,
@@ -310,13 +314,13 @@ export async function reviewWithRefCheck(
     options.binding,
   );
   const keys = result.links.map((link) => link && { doi: link.doi });
-  const authorized: Send = (url, init) => {
-    check();
-    return send(url, { ...init, signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal });
-  };
-  const review = await (options.review ?? new VeritasReview())
-    .analyze(draft, keys, authorized, options.includeRelated)
-    .finally(check);
+  const review = await whileValid((signal) => {
+    const authorized: Send = (url, init) => {
+      check();
+      return send(url, { ...init, signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal });
+    };
+    return (options.review ?? new VeritasReview()).analyze(draft, keys, authorized, options.includeRelated);
+  });
   const coverage = await recheck();
   if (coverage !== 'synced') {
     review.partial = true;

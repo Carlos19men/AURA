@@ -53,12 +53,17 @@ it('checks owner and version around pagination and returns only the matched iden
   const result = await run();
   expect(reader.authorize).toHaveBeenCalledWith(ownerId, 'selected-draft', 'refcheck:read');
   expect(reader.audit).toHaveBeenCalledTimes(2);
-  expect(reader.references).toHaveBeenNthCalledWith(1, consent.auditId, { limit: 50 }, consent.signal);
+  expect(reader.references).toHaveBeenNthCalledWith(
+    1,
+    consent.auditId,
+    { limit: 50 },
+    expect.any(AbortSignal),
+  );
   expect(reader.references).toHaveBeenNthCalledWith(
     2,
     consent.auditId,
     { limit: 50, cursor: 'page-2' },
-    consent.signal,
+    expect.any(AbortSignal),
   );
   expect(result).toEqual({
     auditId: consent.auditId,
@@ -162,6 +167,51 @@ it('discards every link after revocation, a page loop, missing data, a version r
   await expect(run()).rejects.toMatchObject({ status: 403 });
 });
 
+it('requires live completion proof even when the 90-day audit and consent are still valid', async () => {
+  const { operation, header, reader, consent, ownerId, citations } = fixture();
+  const day = 86_400_000;
+  const cutoff = now + 7 * day;
+  operation.data.expiresAt = new Date(cutoff).toISOString();
+  header.data.expiresAt = new Date(now + 90 * day).toISOString();
+  consent.expiresAt = now + 10 * day;
+  const read = (time: number) => refCheckLinks(ownerId, consent.draftId, citations, reader, time);
+  await expect(read(cutoff - 1)).resolves.toMatchObject({ auditId: consent.auditId });
+  for (const time of [cutoff, cutoff + day]) {
+    await expect(read(time)).rejects.toMatchObject({ status: 409, code: 'CONFIRM_INDEPENDENT_REVIEW' });
+  }
+  expect(reader.references).toHaveBeenCalledTimes(1);
+});
+
+it.each(['expiry', 'revocation'])('interrupts a page on %s before the transport timeout', async (reason) => {
+  vi.useFakeTimers({ now });
+  try {
+    const { operation, reader, header, consent, ownerId, citations, task } = fixture();
+    operation.data.expiresAt = new Date(now + 120).toISOString();
+    const get = vi.fn(async (path: string, _init: RequestInit) => {
+      if (path.includes('/operaciones/')) return Response.json(operation);
+      if (path.includes('/referencias?')) return new Response(new ReadableStream());
+      return Response.json(header);
+    });
+    const result = refCheckLinks(
+      ownerId,
+      consent.draftId,
+      citations,
+      refCheckReader(reader.authorize, get),
+    ).catch((error) => error);
+    await vi.advanceTimersByTimeAsync(119);
+    expect(get.mock.calls[2]![1].signal?.aborted).toBe(false);
+    if (reason === 'revocation') task.abort();
+    else await vi.advanceTimersByTimeAsync(1);
+    expect(get.mock.calls[2]![1].signal?.aborted).toBe(true);
+    expect(await result).toMatchObject({
+      status: reason === 'expiry' ? 409 : 403,
+      code: 'CONFIRM_INDEPENDENT_REVIEW',
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('stops fetching pages if the audit expires during the first page', async () => {
   vi.useFakeTimers();
   try {
@@ -233,6 +283,24 @@ it('reuses only an authorized RefCheck link and checks a passage independently o
     locator: 'p. 4',
   });
   expect(renderFindings(report)).toContain('Respaldo sin determinar');
+});
+
+it('aborts an unresponsive metadata lookup at the earliest consent expiry despite a renewal', async () => {
+  const { consent, reader, ownerId, draft, send } = await linkedDraft();
+  vi.useFakeTimers({ now });
+  try {
+    reader.authorize.mockResolvedValueOnce({ ...consent, expiresAt: now + 250 });
+    send.mockImplementation(() => new Promise(() => {}));
+    const result = reviewWithRefCheck(ownerId, consent.draftId, draft, reader, send).catch((error) => error);
+    await vi.advanceTimersByTimeAsync(249);
+    expect(send.mock.calls[0]![1].signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(send.mock.calls[0]![1].signal?.aborted).toBe(true);
+    expect(await result).toMatchObject({ status: 403, code: 'CONFIRM_INDEPENDENT_REVIEW' });
+    expect(send).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('makes no metadata request on denial and discards a result if the audit version changes during lookup', async () => {
@@ -354,6 +422,7 @@ it.each([
   { ownerId: 'another-student' },
   { draftId: 'another-draft' },
   { purpose: 'tutoring' },
+  { expiresAt: Infinity },
   { scope: 'veritas:read' },
   { operationId: '..' },
 ])(
