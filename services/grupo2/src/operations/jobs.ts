@@ -36,8 +36,8 @@ export class Jobs {
         const id = randomUUID();
         const now = this.clock();
         const deadline = new Date(now.getTime() + seconds * 1000);
-        await db.$executeRaw`INSERT INTO grupo2.jobs(id,service,owner,kind,status,completed,total,created,updated,expires,deadline)
-          VALUES(${id},${service},${owner},${kind},'queued',0,${total}::int,${now},${now},${new Date(now.getTime()+week)},${deadline})`;
+        await db.$executeRaw`INSERT INTO grupo2.jobs(id,service,owner,kind,status,completed,total,created,updated,expires,deadline,request_id)
+          VALUES(${id},${service},${owner},${kind},'queued',0,${total}::int,${now},${now},${new Date(now.getTime()+week)},${deadline},${call.requestId ?? null})`;
         await prepare?.(db, id);
         return accepted(kind,id);
       },
@@ -146,6 +146,7 @@ export class Jobs {
     return this.database.run(async db => {
       await db.$executeRaw`DELETE FROM grupo2.receipts WHERE expires<=${now}`;
       await db.$executeRaw`DELETE FROM grupo2.confirmations WHERE expires<=${now}`;
+      await db.$executeRaw`DELETE FROM grupo2.outbox WHERE occurred_at<=${new Date(now.getTime()-week)}`;
       return db.$executeRaw`DELETE FROM grupo2.jobs WHERE expires<=${now}`;
     });
   }
