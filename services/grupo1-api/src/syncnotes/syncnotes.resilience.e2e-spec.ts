@@ -14,7 +14,11 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { vi } from 'vitest';
 import { AppModule } from '../app.module.js';
-import { SyncnotesImportWorker } from './infrastructure/import-worker.service.js';
+import {
+  SYNCNOTES_IMPORT_JOB_EXECUTOR,
+  SyncnotesImportWorker,
+  defaultExecuteImportJob,
+} from './infrastructure/import-worker.service.js';
 import { PrismaService } from './infrastructure/prisma.service.js';
 import {
   MILLISECONDS_PER_DAY,
@@ -152,6 +156,7 @@ databaseSuite('SyncNotes SN-16 Full PostgreSQL E2E (AppModule)', () => {
   it('should validate idempotency, keyless reads, limits/retention, cleanup, and Problem Details when integrated with PostgreSQL', async () => {
     const originalEnv = {
       maxSize: process.env.SYNCNOTES_MAX_FILE_SIZE_BYTES,
+      maxPdfSize: process.env.SYNCNOTES_MAX_PDF_SIZE_BYTES,
       opDays: process.env.SYNCNOTES_OPERATION_RETENTION_DAYS,
       idemHours: process.env.SYNCNOTES_IDEMPOTENCY_WINDOW_HOURS,
       requireKey: process.env.SYNCNOTES_REQUIRE_IDEMPOTENCY_KEY,
@@ -163,6 +168,8 @@ databaseSuite('SyncNotes SN-16 Full PostgreSQL E2E (AppModule)', () => {
     })
       .overrideProvider(SYNCNOTES_CLOCK)
       .useValue(clock)
+      .overrideProvider(SYNCNOTES_IMPORT_JOB_EXECUTOR)
+      .useValue({ execute: defaultExecuteImportJob })
       .compile();
 
     const app = moduleFixture.createNestApplication();
@@ -187,6 +194,7 @@ databaseSuite('SyncNotes SN-16 Full PostgreSQL E2E (AppModule)', () => {
 
       // 1. Configurable size limit + operation retention reflected in HTTP 413 and expiresAt
       process.env.SYNCNOTES_MAX_FILE_SIZE_BYTES = '8192';
+      process.env.SYNCNOTES_MAX_PDF_SIZE_BYTES = '8192';
       process.env.SYNCNOTES_OPERATION_RETENTION_DAYS = '3';
 
       await request(server)
@@ -468,6 +476,11 @@ databaseSuite('SyncNotes SN-16 Full PostgreSQL E2E (AppModule)', () => {
         delete process.env.SYNCNOTES_MAX_FILE_SIZE_BYTES;
       } else {
         process.env.SYNCNOTES_MAX_FILE_SIZE_BYTES = originalEnv.maxSize;
+      }
+      if (originalEnv.maxPdfSize === undefined) {
+        delete process.env.SYNCNOTES_MAX_PDF_SIZE_BYTES;
+      } else {
+        process.env.SYNCNOTES_MAX_PDF_SIZE_BYTES = originalEnv.maxPdfSize;
       }
       if (originalEnv.opDays === undefined) {
         delete process.env.SYNCNOTES_OPERATION_RETENTION_DAYS;

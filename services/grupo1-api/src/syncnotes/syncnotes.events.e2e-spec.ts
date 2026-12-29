@@ -21,7 +21,11 @@ import {
   validateSyncnotesDomainEventEnvelope,
 } from './domain/domain-events.utils.js';
 import { SyncnotesDomainEventPublisherService } from './infrastructure/domain-event-publisher.service.js';
-import { SyncnotesImportWorker } from './infrastructure/import-worker.service.js';
+import {
+  SYNCNOTES_IMPORT_JOB_EXECUTOR,
+  SyncnotesImportWorker,
+  defaultExecuteImportJob,
+} from './infrastructure/import-worker.service.js';
 import { PrismaService } from './infrastructure/prisma.service.js';
 import { SYNCNOTES_CLOCK, type SyncnotesClock } from './infrastructure/syncnotes.config.js';
 
@@ -156,6 +160,8 @@ databaseSuite(
       })
         .overrideProvider(SYNCNOTES_CLOCK)
         .useValue(clock)
+        .overrideProvider(SYNCNOTES_IMPORT_JOB_EXECUTOR)
+        .useValue({ execute: defaultExecuteImportJob })
         .overrideProvider(SYNCNOTES_DOMAIN_EVENT_TRANSPORT)
         .useValue(transport)
         .compile();
