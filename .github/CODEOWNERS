@@ -1,2 +1,7 @@
-# La aprobación del propietario es necesaria para los cambios a develop.
+# La aprobación de Carlos es necesaria para los cambios protegidos.
+# API y contratos del Grupo 1.
+/services/grupo1-api/ @Carlos19men
+/contracts/grupo1/ @Carlos19men
+
+# Regla general para el resto del repositorio.
 * @Carlos19men

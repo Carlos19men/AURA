@@ -66,13 +66,13 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "minLength": 1,
               "maxLength": 128
             },
-            "description": "Deduplicación propuesta de 24 h por identidad, operación y contenido."
+            "description": "Deduplicación opcional en SA-04; cuando se envía, evita duplicados y detecta conflictos por identidad, operación y contenido."
           }
         ],
         "requestBody": {
@@ -83,8 +83,10 @@
                 "$ref": "#/components/schemas/ImportRequest"
               },
               "example": {
-                "documentId": "doc-example-01",
-                "periodId": "period-example-01"
+                "documentId": "doc-horario-2026-01",
+                "periodId": "2026-1",
+                "purpose": "academic_schedule_import",
+                "declaredFormat": "application/pdf"
               }
             }
           }
@@ -112,9 +114,9 @@
                 },
                 "example": {
                   "data": {
-                    "operationId": "op-example-01",
+                    "operationId": "op-academia-001",
                     "status": "queued",
-                    "statusUrl": "/api/v1/syncacademia/operaciones/op-example-01"
+                    "statusUrl": "/api/v1/syncacademia/operaciones/op-academia-001"
                   },
                   "meta": {
                     "requestId": "req-example-01",
@@ -123,6 +125,26 @@
                     "warnings": [],
                     "missingFields": []
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BAD_REQUEST",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "BAD_REQUEST",
+                  "status": 400,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "BAD_REQUEST",
+                  "requestId": "req-example-01",
+                  "retryable": false
                 }
               }
             }
@@ -3107,17 +3129,40 @@
           "documentId": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 128
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "description": "Identificador opaco autorizado del documento en almacenamiento. Rechaza URLs arbitrarias y rutas."
           },
           "periodId": {
             "type": "string",
             "minLength": 1,
             "maxLength": 128
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "academic_schedule_import"
+            ],
+            "description": "Finalidad autorizada para la recepción del horario."
+          },
+          "declaredFormat": {
+            "type": "string",
+            "enum": [
+              "application/pdf"
+            ],
+            "description": "Formato MIME declarado del documento de horario."
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Metadatos declarados opcionales sin datos sensibles."
           }
         },
         "required": [
           "documentId",
-          "periodId"
+          "periodId",
+          "purpose",
+          "declaredFormat"
         ]
       },
       "ImportDraft": {

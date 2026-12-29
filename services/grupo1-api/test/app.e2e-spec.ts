@@ -17,6 +17,14 @@ describe('AppController (e2e)', () => {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('Grupo 1 API')
       .setVersion(process.env.API_VERSION ?? '0.0.1')
+      .addBearerAuth(
+        {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'PlatformToken',
+        },
+        'platformBearer',
+      )
       .build();
     const document = SwaggerModule.createDocument(app, swaggerConfig);
     SwaggerModule.setup('docs', app, document);
@@ -42,12 +50,25 @@ describe('AppController (e2e)', () => {
       });
   });
 
-  it('/docs-json includes the SyncAcademia route', () => {
+  it('/docs-json includes the SyncAcademia route and schedule import contract', () => {
     return request(app.getHttpServer())
       .get('/docs-json')
       .expect(200)
       .expect((response) => {
         expect(response.body.paths['/api/v1/syncacademia']).toBeDefined();
+        const scheduleImportOp =
+          response.body.paths['/api/v1/syncacademia/importaciones/horario']
+            ?.post;
+        expect(scheduleImportOp).toBeDefined();
+        expect(scheduleImportOp.requestBody?.required).toBe(true);
+        expect(scheduleImportOp.responses?.['202']).toBeDefined();
+        expect(scheduleImportOp.responses?.['400']).toBeDefined();
+        expect(scheduleImportOp.responses?.['401']).toBeDefined();
+        expect(scheduleImportOp.responses?.['403']).toBeDefined();
+        expect(scheduleImportOp.responses?.['404']).toBeDefined();
+        expect(scheduleImportOp.responses?.['415']).toBeDefined();
+        expect(scheduleImportOp.responses?.['422']).toBeDefined();
+        expect(scheduleImportOp.security).toEqual([{ platformBearer: [] }]);
       });
   });
 
