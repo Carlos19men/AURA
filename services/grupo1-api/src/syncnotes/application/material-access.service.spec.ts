@@ -6,10 +6,6 @@ import {
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import {
-  DelegatedAuthEnv,
-  G1AuthMode,
-} from '../../common/auth/delegated-auth.constants.js';
-import {
   AudienceType,
   ContentBlockType,
   MaterialStatus,
@@ -37,20 +33,6 @@ import {
   defaultExecuteImportJob,
 } from '../infrastructure/import-worker.service.js';
 import { SyncnotesModule } from '../syncnotes.module.js';
-
-const originalAuthMode = process.env[DelegatedAuthEnv.G1_AUTH_MODE];
-
-beforeAll(() => {
-  process.env[DelegatedAuthEnv.G1_AUTH_MODE] = G1AuthMode.LOCAL_DOUBLE;
-});
-
-afterAll(() => {
-  if (originalAuthMode === undefined) {
-    delete process.env[DelegatedAuthEnv.G1_AUTH_MODE];
-    return;
-  }
-  process.env[DelegatedAuthEnv.G1_AUTH_MODE] = originalAuthMode;
-});
 
 interface StoredOwner {
   id: string;
