@@ -80,8 +80,8 @@ describe('HTTP protocol', () => {
     expect((await start(body)).status).toBe(202);
   });
 
-  it('rejects a NUL before a database write', async () => {
-    const reply = await start(pasted('before\u0000after'));
+  it.each(['\u0000', '\ud83d'])('rejects text that PostgreSQL cannot store before a database write: %j', async (character) => {
+    const reply = await start(pasted(`before${character}after`));
     expect(reply.status).toBe(422);
     expect(app.world.effects).toEqual([]);
   });

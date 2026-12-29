@@ -2,7 +2,7 @@
 
 API del Grupo 2. Un solo proceso NestJS con dos módulos de negocio: RefCheck, que verifica referencias, y Boomerang, que organiza intercambios de tutorías.
 
-**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/). Las otras 33 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
+**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. Las otras 32 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
 
 ## Arranque local
 
@@ -32,9 +32,9 @@ El proceso no arranca si la configuración es inválida. Indica todas las variab
 
 Sin base de datos en local se mantienen los dobles de API-05. Las consultas de trabajos responden 404 si no hay registro y el alta de un trabajo sin almacén persistente responde 503. La conexión de Prisma es diferida. Una base inaccesible no se sustituye por memoria. `GET /health` solo indica que el proceso responde.
 
-## Relevo a Ricardo · RC-01
+## Base de datos
 
-Partir de API-05 con API-02, API-04 y API-06 aplicadas. Antes de implementar la primera escritura probar el [procedimiento de migración](prisma/README.md) en un PostgreSQL aislado. Desde la raíz, después de configurar la URL y con una base de prueba vacía, ejecutar lo siguiente.
+El [procedimiento de migración](prisma/README.md) requiere PostgreSQL. Con una base de prueba vacía y `DATABASE_URL` definida con `?schema=grupo2`, ejecutar desde la raíz:
 
 ```sh
 npm ci
@@ -44,11 +44,31 @@ npm run check -w grupo2-api
 npm run test:db -w grupo2-api
 ```
 
-Para el último comando definir `G2_TEST_DATABASE_URL` con una base desechable cuyo nombre termine en `_test` y `?schema=grupo2`. La prueba genera trabajos sintéticos y adelanta su reloj para comprobar la purga. Ejecutarla sin otros consumidores.
+`test:db` necesita además `G2_TEST_DATABASE_URL`, con una base desechable cuyo nombre termine en `_test`. Ejecutarla sin otros consumidores.
 
-1. Añadir el POST de auditorías en RefCheck con `@Operation('refcheck_iniciar_auditoria')`, `@HttpCode(202)` y `@CurrentCall()`. Inyectar `Jobs` y devolver `jobs.enqueue(call, null, prepare)`. Este método ya pasa por WriteExecutor. En `prepare(db, id)` aplicar el cupo y enlazar la entrada mínima al ID dentro de la misma transacción. Nunca copiar el texto de Docs a la cola ni a un recibo.
-2. Implementar el consumidor del dominio fuera de la petición con `jobs.runOne('refcheck_iniciar_auditoria', processJob)`. Renovar con `jobs.renew(lease, avance, total)` antes de 30 segundos. Si devuelve falso, abandonar el cálculo. El procesador devuelve una función que persiste el resultado con el cliente transaccional recibido y devuelve su ID. Puede lanzar un problema de dependencia o entrada inválida. Las excepciones imprevistas no se exponen.
-3. El GET de `/operaciones/{operationId}` ya existe en ambos prefijos. Sondear cada 2 s en RefCheck y 5 s en Boomerang. Probar acceso ajeno, desconexión y un único resultado. Registrar los consumidores y mantenimiento periódico antes del despliegue. No hay productores de dominio ni integración externa activa todavía.
+## Admisión de auditorías (RC-01)
+
+`POST /api/v1/refcheck/auditorias` acepta una lista pegada y crea un trabajo. El propio proceso lo ejecuta en segundo plano y el estudiante lo sigue en `statusUrl`.
+
+| Regla | Respuesta |
+| --- | --- |
+| Más de 200 000 caracteres | 413 |
+| Lista en blanco | 422 |
+| Otra auditoría del estudiante en curso | 409 `STATE_CONFLICT` |
+| Sexto inicio en 60 minutos | 429 con `Retry-After` |
+| Google Docs, hasta RC-05 | 503 |
+| Ninguna entrada reconocible o más de 300 | El trabajo falla con `NO_PARSEABLE_REFERENCES` o `TOO_MANY_REFERENCES` |
+
+- **Segmentación provisional.** Cada párrafo es una entrada, como define el contrato. Una lista copiada de un PDF con líneas partidas genera entradas de más. Solo se descarta el encabezado; lo que no parece una referencia se conserva para el informe.
+- **Texto pegado.** Se guarda en `audit_inputs` hasta que termina el trabajo. Después solo quedan las entradas, en `audit_references`.
+- **Un trabajo a la vez por proceso.** Una auditoría lenta retrasa las siguientes. Al cerrar, el proceso espera a que termine la actual. Revisarlo al conectar proveedores reales en RC-07.
+
+### Relevo a Ángel · RC-02
+
+1. Implementar `ReferenceAnalyzer` (`src/refcheck/intake/analyzer.ts`) y registrarlo en `refcheck.module.ts`. El doble actual no comprueba nada y solo existe en modo local. En modo integrado el inicio responde 503 hasta que haya un analizador real.
+2. Llamar a `report` con margen antes de 30 segundos. Si un ejecutor se detiene, otro repite el análisis desde la primera entrada.
+3. Ampliar el valor que devuelve `analyze` con los diagnósticos y guardarlos en la función de publicación de `intake.ts`, con las columnas que falten en `audits` y `audit_references`.
+4. Sustituir `segment` si la segmentación lo requiere.
 
 ## Comprobaciones
 

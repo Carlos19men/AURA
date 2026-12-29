@@ -10,7 +10,7 @@
   "scripts": {
     "prisma:generate": "prisma generate",
     "prisma:deploy": "prisma migrate deploy",
-    "test:db": "node --test test/operations/postgres.test.mjs",
+    "test:db": "node --test test/operations/postgres.test.mjs && vitest run --config vitest.db.config.ts",
     "build": "nest build",
     "start": "node dist/main.js",
     "start:dev": "nest start --watch",

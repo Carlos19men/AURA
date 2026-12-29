@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import type { Clock } from '../shared/clock.js';
 import type { Call } from '../shared/http.js';
 import { policyOf, type ServiceId } from '../shared/operations.js';
 import { ProblemException } from '../shared/problem.js';
 import type { WriteExecutor } from '../shared/write-executor.js';
 import { PostgresStore, type Sql, unavailable } from './database.js';
-import { accepted, type Failure, type Kind, outcome, policies, week } from './model.js';
+import { accepted, type Failure, JobFailure, type Kind, outcome, policies, week } from './model.js';
 
 type Row = {
   id: string; kind: Kind; owner: string; status: string; completed: number; total: number | null;
@@ -18,6 +19,8 @@ const leaseMs = 30_000;
 const valid = (n: number) => Number.isInteger(n) && n >= 0 && n <= 2147483647;
 
 export class Jobs {
+  private readonly logger = new Logger(Jobs.name);
+
   constructor(private readonly store: PostgresStore | null, private readonly writes: WriteExecutor, private readonly clock: Clock) {}
 
   // Called by the three domain POST/DELETE handlers. Neither input text nor a provider token enters jobs.
@@ -46,6 +49,9 @@ export class Jobs {
   }
 
   private get database() { return this.store ?? unavailable(); }
+
+  /** Lets a domain read and clean its own tables outside enqueue and publish. */
+  transaction<T>(work: (db: Sql) => Promise<T>) { return this.database.run(work); }
 
   private async visible(db: Sql, service: ServiceId, owner: string, id: string) {
     const rows = await db.$queryRaw<Row[]>`SELECT * FROM grupo2.jobs
@@ -115,7 +121,10 @@ export class Jobs {
       const publish = await processJob(job);
       return await this.finish(job,publish);
     } catch (error) {
+      if (error instanceof JobFailure) return this.finish(job,null,error.code);
       const code = error instanceof ProblemException ? error.code : 'INTERNAL_ERROR';
+      // The message can carry user data.
+      if (code === 'INTERNAL_ERROR') this.logger.error(`job=${job.id} type=${error instanceof Error ? error.name : typeof error}`);
       return this.finish(job,null,code === 'DEPENDENCY_UNAVAILABLE' || code === 'INVALID_OR_INSUFFICIENT_INPUT' ? code : 'INTERNAL_ERROR');
     }
   }

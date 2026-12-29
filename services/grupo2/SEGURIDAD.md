@@ -34,8 +34,9 @@ El cuerpo JSON se lee antes de estos controles, con un máximo de 2500 kB. Por e
 | Chat → API de G2 | Identidad y permisos | Suplantar a un estudiante o reutilizar una credencial | Firma, emisor, audiencia y vigencia máxima de 5 minutos | `protocol.spec.ts`, `matrix.spec.ts` |
 | Modelo → operación con efecto | Decisión del estudiante | Actuar sin consentimiento | Confirmación ligada a actor, operación, parámetros y versión, de un solo uso | `writes.spec.ts` |
 | Reintento → escritura | Resultado guardado | Duplicar efectos o devolver datos revocados | Recibo por actor, operación y clave; acceso comprobado en cada repetición | `writes.spec.ts` |
-| Error → cliente y registro | Texto del estudiante | Filtrar contenido | Mensajes fijos; el registro solo guarda `requestId` y tipo | `writes.spec.ts`, `protocol.spec.ts` |
+| Error → cliente y registro | Texto del estudiante | Filtrar contenido | Mensajes fijos; el registro solo guarda el tipo y el `requestId` o el ID del trabajo | `writes.spec.ts`, `protocol.spec.ts` |
 | API → ejecutor | Trabajo y propietario | Leer el trabajo de otro | Filtrar servicio, actor y vigencia en la consulta | 404 uniforme |
+| Texto pegado → base de datos | Bibliografía del estudiante | Conservar más texto del necesario | El original se borra al terminar el trabajo, también si falla. Si vence, lo borra el ejecutor en su siguiente ciclo | `intake.db.spec.ts` |
 | API → Google | Autorizaciones externas | Usar la autorización de otro titular | Sin conexión. Custodio, cifrado, rotación y revocación pendientes de D04 | Pendiente |
 | API → G3 | Auditorías y disponibilidad | Compartir más de lo autorizado | Sin conexión. Pendiente de INT-01 e INT-02 | Pendiente |
 
@@ -66,4 +67,4 @@ El cuerpo JSON se lee antes de estos controles, con un máximo de 2500 kB. Por e
 - **Entrada.** Repetir en el entorno integrado las pruebas de rechazo del carácter nulo en identidad y datos antes de acceder a PostgreSQL.
 - **Límite por proceso.** Con varias réplicas, el límite de frecuencia se multiplica.
 
-Quedan 33 operaciones sin controlador. La lista `PENDING` excluye ambas consultas de trabajos.
+Quedan 32 operaciones sin controlador. La lista `PENDING` excluye ambas consultas de trabajos y el inicio de auditorías.
