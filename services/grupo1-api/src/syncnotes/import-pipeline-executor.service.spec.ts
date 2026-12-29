@@ -70,7 +70,7 @@ function createMocks() {
 }
 
 describe('SyncnotesImportPipelineExecutor (SN-19)', () => {
-  it('falls back to metadata validation when no document readers are configured', async () => {
+  it('should fail import when no document readers are configured', async () => {
     const mocks = createMocks();
     const executor = new SyncnotesImportPipelineExecutor(
       mocks.pdfExtraction,
@@ -78,10 +78,12 @@ describe('SyncnotesImportPipelineExecutor (SN-19)', () => {
       mocks.contentNormalization,
     );
 
-    await expect(executor.execute(buildContext('pdf'))).resolves.toBeUndefined();
+    await expect(executor.execute(buildContext('pdf'))).rejects.toMatchObject({
+      code: 'PDF_DOCUMENT_UNAVAILABLE',
+    });
     await expect(
       executor.execute(buildContext('xlsx')),
-    ).resolves.toBeUndefined();
+    ).rejects.toMatchObject({ code: 'XLSX_DOCUMENT_UNAVAILABLE' });
 
     expect(mocks.pdfExtraction.extractMaterialPdf).not.toHaveBeenCalled();
     expect(mocks.xlsxExtraction.extractMaterialXlsx).not.toHaveBeenCalled();

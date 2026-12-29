@@ -665,7 +665,10 @@ databaseSuite('SyncNotes async operations PostgreSQL integration (SN-06)', () =>
   it('should persist succeeded state and recover it from a fresh app instance when client disconnects', async () => {
     const moduleA = await Test.createTestingModule({
       imports: [SyncnotesModule],
-    }).compile();
+    })
+      .overrideProvider(SYNCNOTES_IMPORT_JOB_EXECUTOR)
+      .useValue({ execute: defaultExecuteImportJob })
+      .compile();
     const appA = moduleA.createNestApplication();
     await appA.init();
 

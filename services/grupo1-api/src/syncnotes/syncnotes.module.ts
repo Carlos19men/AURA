@@ -27,6 +27,7 @@ import { SYNCNOTES_CLOCK, SYSTEM_SYNCNOTES_CLOCK } from './infrastructure/syncno
 import { SyncnotesProblemDetailsFilter } from './presentation/syncnotes-problem-details.js';
 import { SyncnotesRetentionCleanupService } from './infrastructure/syncnotes-retention-cleanup.service.js';
 import { SyncnotesDomainEventPublisherService } from './infrastructure/domain-event-publisher.service.js';
+import { ChatDocumentReader } from './infrastructure/chat-document.reader.js';
 import {
   SYNCNOTES_DOMAIN_EVENT_PUBLISHER,
   SYNCNOTES_DOMAIN_EVENT_TRANSPORT,
@@ -69,15 +70,16 @@ import {
     },
     SyncnotesImportPipelineExecutor,
     SyncnotesImportWorker,
+    ChatDocumentReader,
     {
       provide: SYNCNOTES_PDF_DOCUMENT_READER,
-      useValue: undefined,
+      useExisting: ChatDocumentReader,
     },
     ExtractionRepository,
     PdfExtractionService,
     {
       provide: SYNCNOTES_XLSX_DOCUMENT_READER,
-      useValue: undefined,
+      useExisting: ChatDocumentReader,
     },
     XlsxExtractionService,
     NormalizationRepository,

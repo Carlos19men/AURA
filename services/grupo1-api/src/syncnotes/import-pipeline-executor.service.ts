@@ -43,7 +43,10 @@ export class SyncnotesImportPipelineExecutor
 
     if (format === 'pdf') {
       if (!this.pdfReader) {
-        return;
+        throw new SyncnotesProcessingError(
+          'PDF_DOCUMENT_UNAVAILABLE',
+          'PDF document reader is not configured',
+        );
       }
 
       const extraction = await this.pdfExtraction.extractMaterialPdf({
@@ -74,7 +77,10 @@ export class SyncnotesImportPipelineExecutor
 
     if (format === 'xlsx') {
       if (!this.xlsxReader) {
-        return;
+        throw new SyncnotesProcessingError(
+          'XLSX_DOCUMENT_UNAVAILABLE',
+          'XLSX document reader is not configured',
+        );
       }
 
       const extraction = await this.xlsxExtraction.extractMaterialXlsx({

@@ -26,8 +26,10 @@ import { App } from 'supertest/types.js';
 import { vi } from 'vitest';
 import { validateImportMaterialInput } from './domain/import-validation.js';
 import {
+  SYNCNOTES_IMPORT_JOB_EXECUTOR,
   SyncnotesImportJobExecutor,
   SyncnotesImportWorker,
+  defaultExecuteImportJob,
 } from './infrastructure/import-worker.service.js';
 import { MaterialAccessService } from './application/material-access.service.js';
 import { MaterialAccessRepository } from './infrastructure/persistence/material-access.repository.js';
@@ -752,6 +754,8 @@ databaseSuite('SyncNotes SN-16 PostgreSQL integration', () => {
     })
       .overrideProvider(SYNCNOTES_CLOCK)
       .useValue(clock)
+      .overrideProvider(SYNCNOTES_IMPORT_JOB_EXECUTOR)
+      .useValue({ execute: defaultExecuteImportJob })
       .compile();
 
     app = moduleFixture.createNestApplication();

@@ -27,6 +27,15 @@ export class MaterialAccessRepository {
     });
   }
 
+  /** Creates an owner for a verified delegated subject exactly once. */
+  provisionDelegatedOwner(externalId: string) {
+    return this.prisma.owner.upsert({
+      where: { externalId },
+      create: { externalId },
+      update: {},
+    });
+  }
+
   /**
    * Loads a study material with its owner metadata.
    */

@@ -45,6 +45,7 @@ databaseSuite('SyncNotes document reference import', () => {
   afterEach(async () => {
     await worker.waitForIdle();
     delete process.env.SYNCNOTES_MAX_FILE_SIZE_BYTES;
+    delete process.env.SYNCNOTES_MAX_PDF_SIZE_BYTES;
     delete process.env.SYNCNOTES_MIN_FILE_SIZE_BYTES;
   });
 
@@ -85,9 +86,11 @@ databaseSuite('SyncNotes document reference import', () => {
       mediaType: 'application/pdf',
       extension: '.pdf',
     });
-    expect(material?.operations[0]?.status).toBe('SUCCEEDED');
+    expect(material?.operations[0]?.status).toBe('FAILED');
+    expect(material?.operations[0]?.errorCode).toBe('PDF_DOCUMENT_UNAVAILABLE');
     expect(material?.operations[0]?.retentionUntil).toBeInstanceOf(Date);
-    expect(material?.versions).toHaveLength(0);
+    expect(material?.versions).toHaveLength(1);
+    expect(material?.versions[0]?.status).toBe('FAILED');
   });
 
   it('should accept an XLSX reference when using only its extension', async () => {
@@ -178,6 +181,7 @@ databaseSuite('SyncNotes document reference import', () => {
 
   it('should reject with 413 without creating material when file exceeds configurable max size', async () => {
     process.env.SYNCNOTES_MAX_FILE_SIZE_BYTES = '4096';
+    process.env.SYNCNOTES_MAX_PDF_SIZE_BYTES = '4096';
     const owner = await createOwner();
     const documentId = `oversized-${randomUUID()}`;
 

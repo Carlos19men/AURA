@@ -41,6 +41,7 @@ import {
   SYNCNOTES_IMPORT_JOB_EXECUTOR,
   SyncnotesImportWorker,
   SyncnotesProcessingError,
+  defaultExecuteImportJob,
   type SyncnotesImportJobExecutor,
 } from './infrastructure/import-worker.service.js';
 import { PdfExtractionService } from './application/pdf-extraction.service.js';
@@ -1362,6 +1363,8 @@ databaseSuite(
       })
         .overrideProvider(SYNCNOTES_CLOCK)
         .useValue(clock)
+        .overrideProvider(SYNCNOTES_IMPORT_JOB_EXECUTOR)
+        .useValue({ execute: defaultExecuteImportJob })
         .overrideProvider(SYNCNOTES_DOMAIN_EVENT_TRANSPORT)
         .useValue(transport)
         .compile();
@@ -1565,7 +1568,10 @@ databaseSuite(
       // Case A: Default module (no transport configured)
       const defaultModule = await Test.createTestingModule({
         imports: [SyncnotesModule],
-      }).compile();
+      })
+        .overrideProvider(SYNCNOTES_IMPORT_JOB_EXECUTOR)
+        .useValue({ execute: defaultExecuteImportJob })
+        .compile();
 
       const prismaA = defaultModule.get(PrismaService);
       const serviceA = defaultModule.get(SyncnotesService);
@@ -1631,6 +1637,8 @@ databaseSuite(
       const failingModule = await Test.createTestingModule({
         imports: [SyncnotesModule],
       })
+        .overrideProvider(SYNCNOTES_IMPORT_JOB_EXECUTOR)
+        .useValue({ execute: defaultExecuteImportJob })
         .overrideProvider(SYNCNOTES_DOMAIN_EVENT_TRANSPORT)
         .useValue(failingTransport)
         .compile();

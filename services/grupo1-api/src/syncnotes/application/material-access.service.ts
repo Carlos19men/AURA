@@ -169,17 +169,22 @@ export class MaterialAccessService {
       throw createUnauthorizedResourceException(unauthorizedCode);
     }
 
-    const owner = await this.findOwnerByIdentifier(
-      verification.identity.subject,
-    );
+    const subject = verification.identity.subject;
+    let owner = await this.findOwnerByIdentifier(subject);
     if (!owner) {
-      throw createUnauthorizedResourceException(unauthorizedCode);
+      this.assertNoConflictingUntrustedIdentity(
+        input,
+        { id: subject, externalId: subject },
+        subject,
+        unauthorizedCode,
+      );
+      owner = await this.repository.provisionDelegatedOwner(subject);
     }
 
     this.assertNoConflictingUntrustedIdentity(
       input,
       owner,
-      verification.identity.subject,
+      subject,
       unauthorizedCode,
     );
 

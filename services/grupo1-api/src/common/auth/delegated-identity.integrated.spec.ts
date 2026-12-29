@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import {
@@ -122,6 +122,7 @@ function mintDelegatedJwt(params: {
 
 describe('CHAT-09 — Delegated Identity Integrated Mode (SyncAcademia + SyncNotes)', () => {
   let app: INestApplication;
+  let delegatedOwners: Map<string, typeof STUDENT_A>;
   const originalMode = process.env[DelegatedAuthEnv.G1_AUTH_MODE];
   const originalSecret =
     process.env[DelegatedAuthEnv.AURA_DELEGATED_TOKEN_SECRET];
@@ -141,6 +142,7 @@ describe('CHAT-09 — Delegated Identity Integrated Mode (SyncAcademia + SyncNot
       [STUDENT_A.id, STUDENT_A],
       [STUDENT_B.id, STUDENT_B],
     ]);
+    delegatedOwners = ownersByExternal;
 
     const materialA = {
       id: MATERIAL_A_ID,
@@ -170,6 +172,22 @@ describe('CHAT-09 — Delegated Identity Integrated Mode (SyncAcademia + SyncNot
           if (where.externalId)
             return ownersByExternal.get(where.externalId) ?? null;
           return null;
+        },
+        upsert: async ({
+          where,
+        }: {
+          where: { externalId: string };
+        }) => {
+          const existing = ownersByExternal.get(where.externalId);
+          if (existing) return existing;
+          const created = {
+            id: randomUUID(),
+            externalId: where.externalId,
+            displayName: 'Delegated Student',
+          };
+          ownersByExternal.set(created.externalId, created);
+          ownersById.set(created.id, created);
+          return created;
         },
       },
       studyMaterial: {
@@ -312,6 +330,111 @@ describe('CHAT-09 — Delegated Identity Integrated Mode (SyncAcademia + SyncNot
   });
 
   describe('SyncNotes integrated verification', () => {
+    it('should provision one owner and accept import when a new verified subject retries', async () => {
+      const subject = randomUUID();
+      const token = mintDelegatedJwt({
+        sub: subject,
+        aud: DelegatedAudience.SYNCNOTES,
+        scope: DelegatedScope.SYNCNOTES_WRITE,
+      });
+      const importBody = {
+        documentId: 'doc-new-student-001',
+        ownerId: subject,
+        subjectId: 'subject-calculo-1',
+        periodId: 'period-2026-1',
+        purpose: 'study',
+        fileName: 'notes.pdf',
+        fileSize: 4096,
+        mediaType: MimeType.APPLICATION_PDF,
+        extension: '.pdf',
+      };
+
+      await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/materials/import')
+        .set(HttpHeader.AUTHORIZATION, `Bearer ${token}`)
+        .send(importBody)
+        .expect(202);
+      const owner = delegatedOwners.get(subject);
+      expect(owner?.externalId).toBe(subject);
+
+      await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/materials/import')
+        .set(HttpHeader.AUTHORIZATION, `Bearer ${token}`)
+        .send(importBody)
+        .expect(202);
+      expect(delegatedOwners.get(subject)).toBe(owner);
+    });
+
+    it('should not provision when token, scope or claimed owner is invalid', async () => {
+      const subject = randomUUID();
+      const readToken = mintDelegatedJwt({
+        sub: subject,
+        aud: DelegatedAudience.SYNCNOTES,
+        scope: DelegatedScope.SYNCNOTES_READ,
+      });
+      const invalidToken = mintDelegatedJwt({
+        sub: subject,
+        aud: DelegatedAudience.SYNCNOTES,
+        scope: DelegatedScope.SYNCNOTES_WRITE,
+        secret: WRONG_SECRET,
+      });
+      const writeToken = mintDelegatedJwt({
+        sub: subject,
+        aud: DelegatedAudience.SYNCNOTES,
+        scope: DelegatedScope.SYNCNOTES_WRITE,
+      });
+      const importBody = {
+        documentId: 'doc-new-student-002',
+        ownerId: STUDENT_A.externalId,
+        subjectId: 'subject-calculo-1',
+        periodId: 'period-2026-1',
+        purpose: 'study',
+        fileName: 'notes.pdf',
+        fileSize: 4096,
+        mediaType: MimeType.APPLICATION_PDF,
+        extension: '.pdf',
+      };
+
+      await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/materials/import')
+        .set(HttpHeader.AUTHORIZATION, `Bearer ${invalidToken}`)
+        .send(importBody)
+        .expect(401);
+      await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/materials/import')
+        .set(HttpHeader.AUTHORIZATION, `Bearer ${readToken}`)
+        .send(importBody)
+        .expect(403);
+      await request(app.getHttpServer())
+        .post('/api/v1/syncnotes/materials/import')
+        .set(HttpHeader.AUTHORIZATION, `Bearer ${writeToken}`)
+        .send(importBody)
+        .expect(403);
+      expect(delegatedOwners.has(subject)).toBe(false);
+    });
+
+    it('should keep a newly provisioned student away from another owner material', async () => {
+      const subject = randomUUID();
+      const token = mintDelegatedJwt({
+        sub: subject,
+        aud: DelegatedAudience.SYNCNOTES,
+        scope: DelegatedScope.SYNCNOTES_READ,
+      });
+
+      await request(app.getHttpServer())
+        .get('/api/v1/syncnotes/materials')
+        .set(HttpHeader.AUTHORIZATION, `Bearer ${token}`)
+        .expect(200)
+        .expect((response) => {
+          expect(response.body.items).toHaveLength(0);
+        });
+      await request(app.getHttpServer())
+        .get(`/api/v1/syncnotes/materials/${MATERIAL_A_ID}`)
+        .set(HttpHeader.AUTHORIZATION, `Bearer ${token}`)
+        .expect(403);
+      expect(delegatedOwners.has(subject)).toBe(true);
+    });
+
     it('should identify Student A from Bearer JWT without x-owner-id when authorizing their materials', async () => {
       const tokenA = mintDelegatedJwt({
         sub: STUDENT_A.externalId,
