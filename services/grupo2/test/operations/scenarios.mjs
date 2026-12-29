@@ -1,3 +1,4 @@
+import { exerciseEvents } from './events.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Jobs } from '../../dist/operations/jobs.js';
@@ -19,7 +20,7 @@ export async function exercise(db) {
   const round = 'boomerang_iniciar_ronda';
   const del = 'boomerang_eliminar_datos';
   const call = operationId => ({
-    operationId, actor: {subject: owner}, idempotencyKey: randomUUID(),
+    operationId, requestId: randomUUID(), actor: {subject: owner}, idempotencyKey: randomUUID(),
     input: {path:{}, query:{}, body:{text:'PRIVATE-SYNTHETIC-DOC'}},
   });
   const query = (id, service='refcheck', subject=owner) => ({
@@ -92,8 +93,12 @@ export async function exercise(db) {
   const dump=await store.run(tx=>tx.$queryRaw`SELECT row_to_json(j) FROM grupo2.jobs j WHERE owner=${owner}`);
   assert.equal(dump.length,5);
   assert.ok(!JSON.stringify(dump).includes('PRIVATE-SYNTHETIC-DOC'));
+  await exerciseEvents(a,clock,advance,req.requestId,[id,broken.operationId,timeout.operationId]);
+  assert.equal((await a.read(query(id))).status,'succeeded');
   advance(7*86400000);
   await assert.rejects(a.read(query(id)),/RESOURCE_NOT_FOUND/);
   await a.purge();
+  const [{ remaining }] = await a.transaction(tx => tx.$queryRaw`SELECT count(*)::int AS remaining FROM grupo2.outbox`);
+  assert.equal(remaining,0);
   return {success,failed,first};
 }
