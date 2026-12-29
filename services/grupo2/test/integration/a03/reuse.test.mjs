@@ -71,6 +71,48 @@ function adapter({ audit, pages }) {
 const shared = new URL('../../contracts/fixtures.mjs', import.meta.url);
 const sources = [scenario];
 if (existsSync(shared)) sources.push((await import(shared.href)).a03);
+
+test('A-03 · limit the whole read even if the transport ignores cancellation', { timeout: 6000 }, async () => {
+  const s = adapter(scenario());
+  let signal;
+  s.platform.get = (_, init) => {
+    signal = init.signal;
+    return new Promise(() => {});
+  };
+  assert.deepEqual(await s.run(), denied);
+  assert.ok(signal.aborted);
+  assert.deepEqual(s.received, []);
+});
+
+test('A-03 · revocation interrupts an unresponsive read', { timeout: 1500 }, async () => {
+  const s = adapter(scenario());
+  s.platform.get = () => {
+    s.consent.abort();
+    return new Promise(() => {});
+  };
+  assert.deepEqual(await s.run(), denied);
+  assert.deepEqual(s.received, []);
+});
+
+test('A-03 · revocation interrupts analysis even if the consumer keeps waiting', { timeout: 1500 }, async () => {
+  const s = adapter(scenario());
+  s.platform.analyze = () => {
+    s.consent.abort();
+    return new Promise(() => {});
+  };
+  assert.deepEqual(await s.run(), denied);
+  assert.equal(s.reads.length, 5);
+});
+
+test('A-03 · stop before the second page if the audit expired during the first', async () => {
+  const s = adapter(scenario());
+  s.audit.data.expiresAt = new Date(clock + 5000).toISOString();
+  s.platform.now = () => s.reads.length < 3 ? clock : clock + 5000;
+  assert.deepEqual(await s.run(), denied);
+  assert.equal(s.reads.length, 3);
+  assert.deepEqual(s.received, []);
+});
+
 for (const source of sources) {
   describe('A-03 · ' + source.name, () => {
     const setup = () => adapter(source());
@@ -99,6 +141,24 @@ for (const source of sources) {
         change(s);
         assert.deepEqual(await s.run(), denied);
         assert.equal(s.reads.length, 0);
+      }
+    });
+
+    test('A-03 · accept a DOI in a full citation, reject ambiguous and repeated draft identifiers', async () => {
+      const s = setup();
+      s.request.citations = ['Vega (2020). Redes. https://doi.org/10.0000/UNIQUE.', 'Texto sin DOI'];
+      const result = await s.run();
+      assert.deepEqual(result.links.map(l => l.doi), ['10.0000/unique']);
+      for (const citations of [
+        ['10.0000/unique', 'doi:10.0000/UNIQUE'],
+        ['10.0000/unique', 'Vega 10.0000/unique y 10.0000/other'],
+        ['Vega 10.0000/unique y 10.0000/other'],
+        ['10.0000/unique', '10.0000/unique.'],
+      ]) {
+        const blocked = setup();
+        blocked.request.citations = citations;
+        assert.deepEqual(await blocked.run(), denied);
+        assert.deepEqual(blocked.received, []);
       }
     });
 
