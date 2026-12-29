@@ -83,7 +83,7 @@ Enviar al POST existente como `student-a` con `refcheck:write` y una clave de id
 }
 ```
 
-Sondear `statusUrl`. Con el ID de auditoría en `resultRefs` y permiso `refcheck:read`, consultar `GET /api/v1/refcheck/auditorias/{auditId}/citas`. Se espera `[3]` dos veces y la segunda referencia sin citar. Una lista pegada devuelve `applicable=false`. El lector solo simula una selección. Faltan Picker, el custodio de credenciales de plataforma, la lectura de Google y la compartición de RC-06.
+Sondear `statusUrl`. Con el ID de auditoría en `resultRefs` y permiso `refcheck:read`, consultar `GET /api/v1/refcheck/auditorias/{auditId}/citas`. Se espera `[3]` dos veces y la segunda referencia sin citar. Una lista pegada devuelve `applicable=false`. El lector solo simula una selección. Faltan Picker, el custodio de credenciales de plataforma, la lectura de Google y la compartición de RC-08.
 
 Se reconocen listas y rangos IEEE (`[1, 2]`, `[1–3]`, `[1]–[3]`), grupos APA separados por punto y coma, coautores y páginas. Las posiciones de un rango cuentan para el tope de 5000. Una lista IEEE con una o más posiciones ausentes se informa una vez por aparición, tal como está escrita. En APA se compara primero autor y año y luego se distinguen los coautores. Si solo se extrajo un autor y la coincidencia es única, se señala como provisional. Un marcador ambiguo queda sin vincular. El cruce devuelve `meta.completeness=partial` si encuentra ambigüedades, formatos que no puede resolver, truncamiento o un análisis de documento anterior a esta versión. No se conservan párrafos del cuerpo. El lector rechaza más de un millón de caracteres o la ausencia de una sección de referencias.
 
@@ -106,7 +106,7 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 
 `test/refcheck/resolution.test.mjs` fija los ejemplos Pérez, entrada sin resolver, Díaz y duplicado. Los perfiles locales `g2-apa7-es-v1` y `g2-ieee-es-v1` usan campos CSL-JSON y producen texto plano. El primero ordena alfabéticamente en español y el segundo respeta la posición original. Los registros verificados o elegidos aportan sus metadatos. Para el resto se usan los campos escritos o la línea original si no pudo extraerse título. Ninguna salida modifica el documento.
 
-**Pendiente de validación con Grupo 3 y plataforma.** Los perfiles locales cubren los campos de `BibRecord`. Faltan las hojas CSL oficiales y su motor, la ratificación de edición y orden, la vista previa y descarga en la interfaz, la autorización integrada y la lectura compartida de RC-06. Las auditorías antiguas de RC-01 sin diagnóstico requieren repetir el análisis.
+**Pendiente de validación con Grupo 3 y plataforma.** Los perfiles locales cubren los campos de `BibRecord`. Faltan las hojas CSL oficiales y su motor, la ratificación de edición y orden, la vista previa y descarga en la interfaz, la autorización integrada y la lectura compartida de RC-08. Las auditorías antiguas de RC-01 sin diagnóstico requieren repetir el análisis.
 
 ### Catálogo local y tesis · RC-07
 
@@ -136,7 +136,7 @@ Los cálculos de rondas y saldos siguen sin rutas públicas. Tras compilar, `npm
 
 La sexta migración registra el evento terminal de RefCheck junto al trabajo, también ante un fallo o vencimiento. `recordChange` recibe la transacción y los destinatarios del intercambio o sesión cuando BM-05 y BM-08 estén conectados. `Outbox.deliverOne` reserva una fila, confirma la reserva y entrega fuera de la transacción. El adaptador debe respetar la señal de cancelación y confirmar la entrega. No hay transporte, temporizador de envío ni suscripción configurados.
 
-La entrega admite repeticiones. Conservar el `eventId` y la última versión por tipo, recurso y destinatario. La prueba local cubre fallos, duplicados, reordenamiento, dos destinatarios y validación contra AsyncAPI. La política provisional reintenta con espera creciente hasta 24 horas y purga los registros a los siete días. `metrics()` expone pendientes, vencidos, reintentos pendientes y fecha más antigua. Si se pierde un aviso, consultar la URL autorizada del trabajo antes de su vencimiento. Tras vencer, usar el historial autorizado de RC-03 cuando esté disponible.
+La entrega admite repeticiones. Conservar el `eventId` y la última versión por tipo, recurso y destinatario. La prueba local cubre fallos, duplicados, reordenamiento, dos destinatarios y validación contra AsyncAPI. La política provisional reintenta con espera creciente hasta 24 horas y purga los registros a los siete días. `metrics()` expone pendientes, vencidos, reintentos pendientes y fecha más antigua. Si se pierde un aviso, consultar la URL autorizada del trabajo antes de su vencimiento. Tras vencer, consultar el historial de RC-03 con autorización del propietario y verificar que la auditoría siga vigente.
 
 Para revertir, parar trabajadores y entregas y respaldar el catálogo y los eventos pendientes. Desactivar el disparador `record_audit_terminal` solo al retirar la captura de eventos. Mantener las tablas y la columna opcional `jobs.request_id` mientras existan datos que reconciliar.
 
@@ -155,7 +155,7 @@ Cuatro consultas del propietario con `refcheck:read`. Una auditoría ajena o ven
 - **Cursor ajeno.** Un cursor de otro estudiante, otra auditoría u otros filtros responde 422.
 - **Auditorías de RC-01 sin diagnóstico.** El historial las omite y lo avisa. El detalle y las referencias responden 503, igual que la exportación. Solo existen en bases locales anteriores a RC-02.
 
-**Pendiente de RC-06.** `relation=shared_with_me` devuelve una página vacía `partial` con un aviso. `shares` es siempre `[]` y `access` siempre `owner`. Las cuatro consultas filtran por propietario en `src/refcheck/audits/audits.ts`. Ahí se añade la lectura del destinatario.
+**Pendiente de RC-08.** `relation=shared_with_me` devuelve una página vacía `partial` con un aviso. `shares` es siempre `[]` y `access` siempre `owner`. Las cuatro consultas filtran por propietario en `src/refcheck/audits/audits.ts`. Ahí se añade la lectura del destinatario.
 
 **Revertir RC-02 y RC-05.** Detener nuevas admisiones y vaciar la cola de documentos antes de volver al ejecutor de RC-01, que requiere texto. Conservar copia de las columnas nuevas. Quitarlas perdería diagnósticos y marcadores.
 
