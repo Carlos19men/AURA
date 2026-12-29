@@ -4,6 +4,8 @@ import { CLOCK, type Clock } from '../shared/clock.js';
 import { CatalogController } from './catalog/catalog.controller.js';
 import { LocalIndex } from './catalog/index.js';
 import { LocalAnalyzer } from './analysis/analysis.js';
+import { AuditsController } from './audits/audits.controller.js';
+import { AuditReader } from './audits/audits.js';
 import { REFERENCE_ANALYZER } from './intake/analyzer.js';
 import { DOCUMENT_READER, LocalDocuments } from './documents/reader.js';
 import { IntakeController } from './intake/intake.controller.js';
@@ -12,7 +14,7 @@ import { ReviewController } from './resolution/review.controller.js';
 import { IntakeWorker } from './intake/worker.js';
 
 @Module({
-  controllers: [IntakeController, ReviewController, CatalogController],
+  controllers: [IntakeController, AuditsController, ReviewController, CatalogController],
   providers: [
     LocalIndex,
     {
@@ -25,6 +27,7 @@ import { IntakeWorker } from './intake/worker.js';
       useFactory: (config: AppConfig) => config.mode === 'local' ? new LocalDocuments() : null,
     },
     AuditIntake,
+    AuditReader,
     IntakeWorker,
   ],
 })

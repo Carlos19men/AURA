@@ -2,7 +2,7 @@
 
 API del Grupo 2. Un solo proceso NestJS con dos módulos de negocio: RefCheck, que verifica referencias, y Boomerang, que organiza intercambios de tutorías.
 
-**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. RC-04 añade la resolución y la exportación. RC-05 añade el cruce de citas. RC-07 incorpora fuentes, búsqueda y mantenimiento del catálogo. Las otras 26 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
+**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. RC-04 añade la resolución y la exportación. RC-05 añade el cruce de citas. RC-07 incorpora fuentes, búsqueda y mantenimiento del catálogo. RC-03 añade el historial, el detalle y las referencias. Las otras 22 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
 
 ## Arranque local
 
@@ -89,7 +89,7 @@ Se reconocen marcadores IEEE individuales por posición y APA simples por primer
 
 ### Decisiones y exportación local · RC-04
 
-La resolución y la bibliografía usan las filas de RC-02. No dependen de las rutas de consulta de RC-03 para las pruebas. La interfaz necesitará esas rutas para mostrar las versiones y los candidatos.
+La resolución y la bibliografía usan las filas de RC-02. La interfaz obtiene las versiones y los candidatos con las consultas de RC-03.
 
 | Acción | Condiciones | Resultado |
 | --- | --- | --- |
@@ -140,12 +140,24 @@ La entrega admite repeticiones. Conservar el `eventId` y la última versión por
 
 Para revertir, parar trabajadores y entregas y respaldar el catálogo y los eventos pendientes. Desactivar el disparador `record_audit_terminal` solo al retirar la captura de eventos. Mantener las tablas y la columna opcional `jobs.request_id` mientras existan datos que reconciliar.
 
-### Relevo a Ricardo · RC-03
+### Historial, detalle y referencias · RC-03
 
-1. Aplicar las seis migraciones de G2 en orden y ejecutar `npm run check -w grupo2-api` sin `DATABASE_URL` para las pruebas sin base. Para `test:db` utilizar exclusivamente la base desechable indicada arriba. `npm run test:analysis -w grupo2-api` permite repetir la muestra tras compilar.
-2. Leer `audits.analysis` con `summary`, `detectedStyle`, `scoring` y `sourceCoverage`. Los conteos de citas se guardan en las columnas de RC-01 y el detalle en `audits.citations`. Las auditorías previas tienen diagnóstico nulo. No presentar esos nulos como verificaciones correctas.
-3. Para cada fila de `audit_references` combinar `diagnosis` con `id` como `referenceId`, `raw_text` como `rawText` y `position`. Ordenar por posición, conservar la versión y validar propietario y vencimiento antes de paginar. Reservar para RC-03 las rutas de historial, detalle y referencias. Después de una resolución, devolver la versión nueva de la auditoría y de la referencia, el resumen y el diagnóstico actualizado. Una segunda página no debe mezclar versiones.
-4. Para revertir, detener nuevas admisiones y vaciar la cola de documentos antes de volver al ejecutor de RC-01, que requiere texto. Conservar copia de las columnas nuevas. Quitarlas perdería diagnósticos y marcadores.
+Cuatro consultas del propietario con `refcheck:read`. Una auditoría ajena o vencida responde 404.
+
+| Ruta | Orden y comportamiento |
+| --- | --- |
+| `GET /api/v1/refcheck/auditorias` | Última actualización primero. Una auditoría que cambia pasa al principio, así que conviene volver a pedir la primera página para verla. |
+| `GET /api/v1/refcheck/auditorias/{auditId}` | Resumen guardado. Si no se consultó el catálogo local, `meta.completeness` es `partial` con un aviso. |
+| `GET /api/v1/refcheck/auditorias/{auditId}/referencias` | Por posición. Los filtros `status` y `needsManualReview` se combinan. |
+| `GET /api/v1/refcheck/auditorias/{auditId}/referencias/{referenceId}` | Diagnóstico actual. Su `version` es la que se envía al resolver. |
+
+- **Cambio entre páginas.** El cursor de referencias lleva la versión de la auditoría. Si el estudiante resuelve una referencia entre dos páginas, la siguiente responde 422 y hay que volver a la primera. Así una lectura nunca mezcla versiones.
+- **Cursor ajeno.** Un cursor de otro estudiante, otra auditoría u otros filtros responde 422.
+- **Auditorías de RC-01 sin diagnóstico.** El historial las omite y lo avisa. El detalle y las referencias responden 503, igual que la exportación. Solo existen en bases locales anteriores a RC-02.
+
+**Relevo a Ángel · RC-06.** `relation=shared_with_me` devuelve una página vacía `partial` con un aviso. `shares` es siempre `[]` y `access` siempre `owner`. Las cuatro consultas filtran por propietario en `src/refcheck/audits/audits.ts`. Ahí se añade la lectura del destinatario.
+
+**Revertir RC-02 y RC-05.** Detener nuevas admisiones y vaciar la cola de documentos antes de volver al ejecutor de RC-01, que requiere texto. Conservar copia de las columnas nuevas. Quitarlas perdería diagnósticos y marcadores.
 
 ## Comprobaciones
 

@@ -67,7 +67,9 @@ El cuerpo JSON se lee antes de estos controles, con un máximo de 2500 kB. Por e
 - **Entrada.** Repetir en el entorno integrado las pruebas de rechazo del carácter nulo en identidad y datos antes de acceder a PostgreSQL.
 - **Límite por proceso.** Con varias réplicas, el límite de frecuencia se multiplica.
 
-Quedan 26 operaciones sin controlador. La lista `PENDING` excluye las dos consultas de trabajos, el inicio de auditorías, el cruce de citas, la resolución, la bibliografía y las tres operaciones de catálogo.
+Quedan 22 operaciones sin controlador. La lista `PENDING` excluye las dos consultas de trabajos, el inicio de auditorías, el cruce de citas, la resolución, la bibliografía, las tres operaciones de catálogo y las cuatro consultas de RC-03.
+
+RC-03 filtra cada consulta por propietario y vigencia. El cursor no concede acceso: solo marca una posición y se comprueba su formato, porque el cliente puede alterarlo.
 
 RC-04 comprueba propietario y vigencia al leer o repetir una decisión. Solo usa candidatos guardados en la referencia. Una elección exige permiso de escritura y confirmación vinculada a la versión y el contenido. El recibo de la decisión incluye una copia de la respuesta durante 24 horas. Al implementar el borrado, purgar los recibos asociados en la misma transacción.
 

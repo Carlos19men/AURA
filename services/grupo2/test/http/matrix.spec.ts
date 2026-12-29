@@ -6,7 +6,8 @@ import { type App, contractError, DOCUMENTS, OPERATION_IDS, specOf, startApp, to
 const PENDING = OPERATION_IDS.filter((id) => !id.endsWith('_consultar_operacion') && id !== 'refcheck_iniciar_auditoria' &&
   id !== 'refcheck_consultar_cruce_citas' && id !== 'refcheck_resolver_referencia' && id !== 'refcheck_exportar_bibliografia' &&
   id !== 'refcheck_consultar_fuentes' && id !== 'refcheck_consultar_catalogo_local' &&
-  id !== 'refcheck_mantener_registro_local');
+  id !== 'refcheck_mantener_registro_local' && id !== 'refcheck_listar_auditorias' && id !== 'refcheck_consultar_auditoria' &&
+  id !== 'refcheck_listar_referencias' && id !== 'refcheck_consultar_referencia');
 
 const declares = (id: OperationId, status: number) => String(status) in specOf(id).responses;
 const writes = OPERATION_IDS.filter((id) => isWrite(policyOf(id)));
