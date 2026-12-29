@@ -67,7 +67,7 @@ function present(row: Diagnosed) {
       uncitedReferences: row.uncited_references,
     },
     scoring,
-    // RC-06 adds the shares.
+    // RC-08 adds the shares.
     shares: [],
   };
 }
@@ -103,7 +103,7 @@ export class AuditReader {
       id = lastId;
       if (Number.isNaN(updated.getTime())) throw staleCursor();
     }
-    // RC-06 brings the shares. Until then nobody can receive one.
+    // RC-08 brings the shares. Until then nobody can receive one.
     if (relation === 'shared_with_me') return new PartialResult({ items: [], page: { nextCursor: null } }, [SHARING_PENDING]);
 
     const rows = await this.jobs.transaction((db) => db.$queryRaw<AuditRow[]>`
