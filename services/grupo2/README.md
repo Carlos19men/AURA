@@ -2,7 +2,7 @@
 
 API del Grupo 2. Un solo proceso NestJS con dos módulos de negocio: RefCheck, que verifica referencias, y Boomerang, que organiza intercambios de tutorías.
 
-**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. RC-04 añade la resolución y la exportación. RC-05 añade el cruce de citas. RC-07 incorpora fuentes, búsqueda y mantenimiento del catálogo. Las otras 26 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
+**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. RC-04 añade la resolución y la exportación. RC-05 añade el cruce de citas. RC-07 incorpora fuentes, búsqueda y mantenimiento del catálogo. BM-01 añade perfil y temas, y BM-02 la consulta de disponibilidad. Las otras 21 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
 
 ## Arranque local
 
@@ -163,6 +163,10 @@ Los contratos se verifican aparte, según [su informe](../../contracts/grupo2/ve
 
 `npm run check:workspace` falla desde antes de este servicio porque exige `services/grupo1` y la carpeta se llama `services/grupo1-api`. Es un defecto común, ajeno a G2.
 
+## Casos para el Grupo 3
+
+Desde la raíz, `npm run test:contracts -w grupo2-api` ejecuta [los escenarios A-03 y A-04](test/contracts/README.md) sin servidores ni credenciales.
+
 ## Añadir una operación
 
 1. Crear el controlador en su módulo y marcar el método con `@Operation('<operationId>')`. Sin esa marca, la ruta responde 403.
@@ -173,6 +177,25 @@ Los contratos se verifican aparte, según [su informe](../../contracts/grupo2/ve
 6. Quitar la operación de `PENDING` en `test/http/matrix.spec.ts` y añadir sus pruebas.
 
 Los esquemas se leen de `contracts/grupo2/` al arrancar. Una imagen de contenedor debe incluir esa carpeta.
+
+## Perfil y temas de Boomerang · BM-01
+
+| Ruta | Quién | Resultado |
+| --- | --- | --- |
+| `GET /api/v1/boomerang/perfil` | El estudiante, `boomerang:read` | Su perfil con elegibilidad, o 404 si no lo ha creado |
+| `PUT /api/v1/boomerang/perfil` | El estudiante, `boomerang:write` con confirmación | Reemplazo completo. `expectedVersion: 0` crea. Una versión antigua da 409 |
+| `GET /api/v1/boomerang/temas?subjectId=` | Cualquier identidad con `boomerang:read` | Temas activos por nombre, sin distinguir tildes ni mayúsculas |
+| `PUT /api/v1/boomerang/temas/{topicId}` | Administración, `boomerang:admin` con confirmación | Tema con la versión nueva |
+
+- **Elegibilidad.** Se calcula en cada lectura y no se guarda. Un perfil no elegible responde 200 con todos sus motivos.
+- **Tema retirado.** La oferta se conserva. Deja de contar cuando todos sus temas están retirados o la asignatura sale del catálogo común. El estudiante puede reenviar los temas retirados que ya tenía, pero no añadir otros.
+- **Asignatura de un tema.** No se puede cambiar, porque arrastraría las ofertas existentes. Hay que retirar el tema y crear otro.
+- **Identificador visible.** `participantId` es aleatorio. La identidad del estudiante solo está en `profiles.owner`.
+- **Dobles locales.** Asignaturas `subject-example-01` a `04`, sedes `campus-example-01` y `02`. Solo `student-a` tiene el calendario conectado. En modo integrado las escrituras responden 503 hasta tener el catálogo común (D03) y nadie figura con calendario (D04).
+
+**Relevo a Ángel · BM-02.** Exponer desde `Profiles` una lectura de estado, modalidades, sedes y duración para el calculador de ventanas. La conexión llega por `CalendarConnections` (`src/boomerang/calendar.ts`).
+
+**Relevo a BM-04 y BM-05.** `profiles.queue_priority` ya existe y el reemplazo del perfil no la modifica; la escribe la ronda. BM-05 debe contar los intercambios de la semana en `Profiles.present`, que hoy usa cero porque todavía no pueden existir.
 
 ## Componentes y fronteras
 

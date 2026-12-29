@@ -9,6 +9,71 @@ datasource db {
   schemas  = ["grupo2"]
 }
 
+model Topic {
+  id         String   @id
+  subjectId  String   @map("subject_id")
+  name       String
+  nameKey    String   @map("name_key")
+  state      String
+  version    Int
+  reviewer   String
+  reviewedAt DateTime @map("reviewed_at") @db.Timestamptz(3)
+
+  @@index([subjectId, state, nameKey, id])
+  @@map("topics")
+  @@schema("grupo2")
+}
+
+model Profile {
+  owner               String   @id
+  participantId       String   @unique @map("participant_id")
+  version             Int
+  state               String
+  role                String
+  modalities          String[]
+  campusIds           String[] @map("campus_ids")
+  sessionMinutes      Int      @map("session_minutes")
+  maxExchangesPerWeek Int      @map("max_exchanges_per_week")
+  queuePriority       Boolean  @default(false) @map("queue_priority")
+  created             DateTime @db.Timestamptz(3)
+  updated             DateTime @db.Timestamptz(3)
+  offers              ProfileOffer[]
+  needs               ProfileNeed[]
+
+  @@map("profiles")
+  @@schema("grupo2")
+}
+
+model ProfileOffer {
+  participantId String   @map("participant_id")
+  profile       Profile  @relation(fields: [participantId], references: [participantId], onDelete: Cascade, onUpdate: NoAction)
+  position      Int
+  subjectId     String   @map("subject_id")
+  topicIds      String[] @map("topic_ids")
+  evidenceKind  String   @map("evidence_kind")
+  declaredGrade Float?   @map("declared_grade")
+  note          String?
+
+  @@id([participantId, position])
+  @@index([subjectId])
+  @@map("profile_offers")
+  @@schema("grupo2")
+}
+
+model ProfileNeed {
+  participantId String    @map("participant_id")
+  profile       Profile   @relation(fields: [participantId], references: [participantId], onDelete: Cascade, onUpdate: NoAction)
+  position      Int
+  subjectId     String    @map("subject_id")
+  topicIds      String[]  @map("topic_ids")
+  neededBy      DateTime? @map("needed_by") @db.Date
+
+  @@id([participantId, position])
+  @@index([subjectId])
+  @@map("profile_needs")
+  @@schema("grupo2")
+}
+
 model Job {
   id        String   @id
   service   String

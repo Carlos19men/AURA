@@ -67,7 +67,11 @@ El cuerpo JSON se lee antes de estos controles, con un máximo de 2500 kB. Por e
 - **Entrada.** Repetir en el entorno integrado las pruebas de rechazo del carácter nulo en identidad y datos antes de acceder a PostgreSQL.
 - **Límite por proceso.** Con varias réplicas, el límite de frecuencia se multiplica.
 
-Quedan 26 operaciones sin controlador. La lista `PENDING` excluye las dos consultas de trabajos, el inicio de auditorías, el cruce de citas, la resolución, la bibliografía y las tres operaciones de catálogo.
+Quedan 21 operaciones sin controlador. La matriz incluye los trabajos, las siete operaciones de RefCheck, perfil, temas y disponibilidad de Boomerang.
+
+BM-01 toma al propietario del perfil de la credencial y nunca de la entrada. La calificación y la experiencia son declaradas: `evidence.verified` es siempre `false`. El recibo de un cambio guarda una copia del perfil durante 24 horas; al implementar el borrado, purgarlo con `forget` en la misma transacción. Cada tema conserva la identidad de quien lo revisó por última vez, que no sale por HTTP. El plazo de 30 días que propone el contrato para ese dato está sin implementar.
+
+BM-02 consulta ventanas del titular con `boomerang:read`. La proyección del perfil excluye ofertas y calificaciones. El servicio devuelve intervalos libres con `Cache-Control: private, no-store` y no guarda eventos de calendario.
 
 RC-04 comprueba propietario y vigencia al leer o repetir una decisión. Solo usa candidatos guardados en la referencia. Una elección exige permiso de escritura y confirmación vinculada a la versión y el contenido. El recibo de la decisión incluye una copia de la respuesta durante 24 horas. Al implementar el borrado, purgar los recibos asociados en la misma transacción.
 
