@@ -147,6 +147,25 @@ describe('analysis and citation check', () => {
     expect(await count('audit_inputs')).toBe(0);
   });
 
+  it('reports unsupported or incomplete citation groups without exposing text or internal flags', async () => {
+    vi.spyOn(reader, 'authorize').mockImplementation(() => undefined);
+    vi.spyOn(reader, 'read').mockReturnValue([
+      'PRIVADO [1, 2] y [3-1].', 'Referencias',
+      '[1] A. Vega, “Redes del Orinoco”, 2022.', '[2] B. Paz, “Mapas de Caracas”, 2020.',
+    ].join('\n'));
+    const reply = await submitDocument();
+    expect(reply.status).toBe(202);
+    await worker.tick();
+    const { data } = await poll(jobOf(reply).statusUrl);
+    const url = '/api/v1/refcheck/auditorias/' + data.resultRefs[0]?.resourceId + '/citas';
+    const result = await send('GET', url, bearer(CITATIONS, student));
+    expect(result.status).toBe(200);
+    expect(contractError(CITATIONS, 200, result.body)).toBeNull();
+    expect(result.body.data).toMatchObject({ applicable: true, uncitedReferences: [], truncated: false });
+    expect(result.body.meta?.completeness).toBe('partial');
+    expect(JSON.stringify(result.body)).not.toContain('PRIVADO');
+  });
+
   it('does not publish when consent is revoked after admission', async () => {
     const grant = vi.spyOn(reader, 'authorize').mockImplementation(() => undefined);
     const reply = await submitDocument();

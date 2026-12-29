@@ -4,8 +4,9 @@ import type { Sql } from '../../operations/database.js';
 import { Jobs, type Lease } from '../../operations/jobs.js';
 import { CLOCK, type Clock } from '../../shared/clock.js';
 import type { Call } from '../../shared/http.js';
+import { PartialResult } from '../../shared/envelope.js';
 import { ProblemException } from '../../shared/problem.js';
-import { crossCheck } from '../citations/check.js';
+import { crossCheck, inspectCitations } from '../citations/check.js';
 import { DOCUMENT_READER, type DocumentReader, type Selection, splitDocument } from '../documents/reader.js';
 import { REFERENCE_ANALYZER, type ReferenceAnalyzer, type StyleHint } from './analyzer.js';
 import { segment } from './segment.js';
@@ -32,11 +33,17 @@ export class AuditIntake {
   async citations(call: Call) {
     const id = call.input.path.auditId;
     if (!id) throw new ProblemException('RESOURCE_NOT_FOUND');
-    const [row] = await this.jobs.transaction(db => db.$queryRaw<{ citations: ReturnType<typeof crossCheck> | null }[]>`
+    const [row] = await this.jobs.transaction(db => db.$queryRaw<{ citations: (ReturnType<typeof crossCheck> & { incomplete?: boolean }) | null }[]>`
       SELECT citations FROM grupo2.audits WHERE id=${id} AND owner=${call.actor.subject} AND expires>${this.clock()}`);
     if (!row) throw new ProblemException('RESOURCE_NOT_FOUND');
     // Legacy RC-01 rows were all pasted lists.
-    return row.citations ?? crossCheck(null, 'unknown', []);
+    if (!row.citations) return crossCheck(null, 'unknown', []);
+    const { incomplete, ...report } = row.citations;
+    if (report.truncated) return new PartialResult(report, ['Se alcanzó el límite de 5000 citas. Revisar las referencias sin citar.']);
+    if (report.applicable && incomplete !== false) {
+      return new PartialResult(report, ['Cruce parcial. Revisar posibles citas ambiguas o formatos no reconocidos.']);
+    }
+    return report;
   }
 
   async start(call: Call) {
@@ -104,7 +111,7 @@ export class AuditIntake {
       throw new Error('Analysis does not match input');
     }
 
-    const citations = crossCheck(document?.body ?? null, analysis.detectedStyle, results);
+    const { report: citations, incomplete } = inspectCitations(document?.body ?? null, analysis.detectedStyle, results);
     if (selection && reader) await reader.authorize(job.owner, selection);
     const missing = citations.applicable ? citations.citationsWithoutReference.reduce((sum, item) => sum + item.occurrences, 0) : null;
     const uncited = citations.applicable ? citations.uncitedReferences.length : null;
@@ -114,7 +121,7 @@ export class AuditIntake {
       await db.$executeRaw`INSERT INTO grupo2.audits(id,owner,job_id,label,style_hint,source_kind,version,analysis,
           citations,citation_applicable,citations_without_reference,uncited_references,created,updated,expires)
         VALUES(${auditId},${job.owner},${job.id},${input.label},${input.styleHint},${selection ? 'google_docs' : 'pasted_references'},
-          1,${JSON.stringify(analysis)}::jsonb,${JSON.stringify(citations)}::jsonb,${citations.applicable},${missing}::int,${uncited}::int,
+          1,${JSON.stringify(analysis)}::jsonb,${JSON.stringify({ ...citations, incomplete })}::jsonb,${citations.applicable},${missing}::int,${uncited}::int,
           ${now},${now},${new Date(now.getTime() + AUDIT_LIFETIME)})`;
       await db.$executeRaw`INSERT INTO grupo2.audit_references(audit_id,position,id,raw_text,diagnosis)
         SELECT ${auditId}, (r->>'position')::int, r->>'referenceId', r->>'rawText',

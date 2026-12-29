@@ -3,11 +3,15 @@ import { isWrite, OPERATIONS, type OperationId, policyOf } from '../../src/share
 import { type App, contractError, DOCUMENTS, OPERATION_IDS, specOf, startApp, tokenFor, validUrl } from './harness.js';
 
 /** Contract operations without a real controller. Remove each one when its task adds the route. */
-const PENDING = OPERATION_IDS.filter((id) => !id.endsWith('_consultar_operacion') && id !== 'refcheck_iniciar_auditoria' &&
-  id !== 'refcheck_consultar_cruce_citas' && id !== 'refcheck_resolver_referencia' && id !== 'refcheck_exportar_bibliografia' &&
-  id !== 'refcheck_consultar_fuentes' && id !== 'refcheck_consultar_catalogo_local' &&
-  id !== 'refcheck_mantener_registro_local' && id !== 'refcheck_listar_auditorias' && id !== 'refcheck_consultar_auditoria' &&
-  id !== 'refcheck_listar_referencias' && id !== 'refcheck_consultar_referencia');
+const IMPLEMENTED = new Set<OperationId>([
+  'boomerang_consultar_perfil', 'boomerang_actualizar_perfil', 'boomerang_consultar_catalogo_temas', 'boomerang_mantener_tema',
+  'boomerang_consultar_disponibilidad',
+  'refcheck_iniciar_auditoria', 'refcheck_consultar_cruce_citas', 'refcheck_resolver_referencia',
+  'refcheck_exportar_bibliografia', 'refcheck_consultar_fuentes', 'refcheck_consultar_catalogo_local',
+  'refcheck_mantener_registro_local',
+  'refcheck_listar_auditorias', 'refcheck_consultar_auditoria', 'refcheck_listar_referencias', 'refcheck_consultar_referencia',
+]);
+const PENDING = OPERATION_IDS.filter((id) => !id.endsWith('_consultar_operacion') && !IMPLEMENTED.has(id));
 
 const declares = (id: OperationId, status: number) => String(status) in specOf(id).responses;
 const writes = OPERATION_IDS.filter((id) => isWrite(policyOf(id)));

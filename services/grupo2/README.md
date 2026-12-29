@@ -2,7 +2,7 @@
 
 API del Grupo 2. Un solo proceso NestJS con dos módulos de negocio: RefCheck, que verifica referencias, y Boomerang, que organiza intercambios de tutorías.
 
-**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. RC-04 añade la resolución y la exportación. RC-05 añade el cruce de citas. RC-07 incorpora fuentes, búsqueda y mantenimiento del catálogo. RC-03 añade el historial, el detalle y las referencias. Las otras 22 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
+**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. RC-04 añade la resolución y la exportación. RC-05 añade el cruce de citas. RC-07 incorpora fuentes, búsqueda y mantenimiento del catálogo. BM-01 añade perfil y temas, y BM-02 la consulta de disponibilidad. RC-03 incorpora historial, detalle y referencias. Las otras 17 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
 
 ## Arranque local
 
@@ -44,7 +44,7 @@ npm run check -w grupo2-api
 npm run test:db -w grupo2-api
 ```
 
-`test:db` necesita además `G2_TEST_DATABASE_URL`, con una base desechable cuyo nombre termine en `_test`. Ejecutarla sin otros consumidores.
+`test:db` necesita además `G2_TEST_DATABASE_URL`, con una base desechable cuyo nombre termine en `_test`. Ejecutarla sin otros consumidores. Cada suite limpia las confirmaciones que emitió. Ejecutar `test:db` dos veces consecutivas para comprobar el aislamiento.
 
 ## Admisión de auditorías (RC-01)
 
@@ -85,7 +85,7 @@ Enviar al POST existente como `student-a` con `refcheck:write` y una clave de id
 
 Sondear `statusUrl`. Con el ID de auditoría en `resultRefs` y permiso `refcheck:read`, consultar `GET /api/v1/refcheck/auditorias/{auditId}/citas`. Se espera `[3]` dos veces y la segunda referencia sin citar. Una lista pegada devuelve `applicable=false`. El lector solo simula una selección. Faltan Picker, el custodio de credenciales de plataforma, la lectura de Google y la compartición de RC-06.
 
-Se reconocen marcadores IEEE individuales por posición y APA simples por primer apellido y año. Un marcador ambiguo queda sin vincular. A los 5000 se indica truncamiento y el resultado es parcial. No se conservan párrafos del cuerpo. El lector rechaza más de un millón de caracteres o la ausencia de una sección de referencias.
+Se reconocen listas y rangos IEEE (`[1, 2]`, `[1–3]`, `[1]–[3]`), grupos APA separados por punto y coma, coautores y páginas. Las posiciones de un rango cuentan para el tope de 5000. Una lista IEEE con una o más posiciones ausentes se informa una vez por aparición, tal como está escrita. En APA se compara primero autor y año y luego se distinguen los coautores. Si solo se extrajo un autor y la coincidencia es única, se señala como provisional. Un marcador ambiguo queda sin vincular. El cruce devuelve `meta.completeness=partial` si encuentra ambigüedades, formatos que no puede resolver, truncamiento o un análisis de documento anterior a esta versión. No se conservan párrafos del cuerpo. El lector rechaza más de un millón de caracteres o la ausencia de una sección de referencias.
 
 ### Decisiones y exportación local · RC-04
 
@@ -125,12 +125,12 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 
 | Componente probado | Qué debe integrarse después |
 | --- | --- |
-| BM-02 calcula disponibilidad desde horarios y ocupaciones, con límite local de diez consultas por minuto | BM-01 debe aportar el perfil. Faltan Calendar, horarios acordados y cuota compartida entre procesos |
+| BM-02 calcula disponibilidad desde horarios y ocupaciones, con límite local de diez consultas por minuto | Conectado al perfil de BM-01. Faltan Calendar, horarios acordados y cuota compartida entre procesos |
 | BM-04 y BM-06 seleccionan combinaciones completas en muestras pequeñas. Priorizan cobertura, espera y calidad, con desempate estable | BM-03 debe generar las opciones. Faltan la ronda transaccional, planificación semanal, optimizador a escala y mediciones |
 | BM-08 calcula minutos, saldo y reputación. Los puntos requieren reglas de simulación explícitas | BM-05 debe aportar las sesiones. Faltan cierre, persistencia, endpoints y aprobación de D08 |
 | INT-01 ensaya consentimiento, paginación, revocación y cambios de versión con datos sintéticos | Probar RC-03 con el consumidor de G3 y acordar cómo acreditar un trabajo después de siete días |
 
-Las funciones de Boomerang no abren rutas. Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Las pruebas de A-03 incluyen automáticamente las muestras de API-06 si están presentes.
+Los cálculos de rondas y saldos siguen sin rutas públicas. Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Las pruebas de A-03 incluyen automáticamente las muestras de API-06 si están presentes.
 
 ### Eventos recuperables · INT-03
 
@@ -147,7 +147,7 @@ Cuatro consultas del propietario con `refcheck:read`. Una auditoría ajena o ven
 | Ruta | Orden y comportamiento |
 | --- | --- |
 | `GET /api/v1/refcheck/auditorias` | Última actualización primero. Una auditoría que cambia pasa al principio, así que conviene volver a pedir la primera página para verla. |
-| `GET /api/v1/refcheck/auditorias/{auditId}` | Resumen guardado. Si no se consultó el catálogo local, `meta.completeness` es `partial` con un aviso. |
+| `GET /api/v1/refcheck/auditorias/{auditId}` | Resumen guardado. Cuando el índice local es manual o no está disponible, tanto en historial como en detalle `meta.completeness` es `partial` con un aviso. |
 | `GET /api/v1/refcheck/auditorias/{auditId}/referencias` | Por posición. Los filtros `status` y `needsManualReview` se combinan. |
 | `GET /api/v1/refcheck/auditorias/{auditId}/referencias/{referenceId}` | Diagnóstico actual. Su `version` es la que se envía al resolver. |
 
@@ -155,7 +155,7 @@ Cuatro consultas del propietario con `refcheck:read`. Una auditoría ajena o ven
 - **Cursor ajeno.** Un cursor de otro estudiante, otra auditoría u otros filtros responde 422.
 - **Auditorías de RC-01 sin diagnóstico.** El historial las omite y lo avisa. El detalle y las referencias responden 503, igual que la exportación. Solo existen en bases locales anteriores a RC-02.
 
-**Relevo a Ángel · RC-06.** `relation=shared_with_me` devuelve una página vacía `partial` con un aviso. `shares` es siempre `[]` y `access` siempre `owner`. Las cuatro consultas filtran por propietario en `src/refcheck/audits/audits.ts`. Ahí se añade la lectura del destinatario.
+**Pendiente de RC-06.** `relation=shared_with_me` devuelve una página vacía `partial` con un aviso. `shares` es siempre `[]` y `access` siempre `owner`. Las cuatro consultas filtran por propietario en `src/refcheck/audits/audits.ts`. Ahí se añade la lectura del destinatario.
 
 **Revertir RC-02 y RC-05.** Detener nuevas admisiones y vaciar la cola de documentos antes de volver al ejecutor de RC-01, que requiere texto. Conservar copia de las columnas nuevas. Quitarlas perdería diagnósticos y marcadores.
 
@@ -175,6 +175,10 @@ Los contratos se verifican aparte, según [su informe](../../contracts/grupo2/ve
 
 `npm run check:workspace` falla desde antes de este servicio porque exige `services/grupo1` y la carpeta se llama `services/grupo1-api`. Es un defecto común, ajeno a G2.
 
+## Casos para el Grupo 3
+
+Desde la raíz, `npm run test:contracts -w grupo2-api` ejecuta [los escenarios A-03 y A-04](test/contracts/README.md) sin servidores ni credenciales.
+
 ## Añadir una operación
 
 1. Crear el controlador en su módulo y marcar el método con `@Operation('<operationId>')`. Sin esa marca, la ruta responde 403.
@@ -185,6 +189,25 @@ Los contratos se verifican aparte, según [su informe](../../contracts/grupo2/ve
 6. Quitar la operación de `PENDING` en `test/http/matrix.spec.ts` y añadir sus pruebas.
 
 Los esquemas se leen de `contracts/grupo2/` al arrancar. Una imagen de contenedor debe incluir esa carpeta.
+
+## Perfil y temas de Boomerang · BM-01
+
+| Ruta | Quién | Resultado |
+| --- | --- | --- |
+| `GET /api/v1/boomerang/perfil` | El estudiante, `boomerang:read` | Su perfil con elegibilidad, o 404 si no lo ha creado |
+| `PUT /api/v1/boomerang/perfil` | El estudiante, `boomerang:write` con confirmación | Reemplazo completo. `expectedVersion: 0` crea. Una versión antigua da 409 |
+| `GET /api/v1/boomerang/temas?subjectId=` | Cualquier identidad con `boomerang:read` | Temas activos por nombre, sin distinguir tildes ni mayúsculas |
+| `PUT /api/v1/boomerang/temas/{topicId}` | Administración, `boomerang:admin` con confirmación | Tema con la versión nueva |
+
+- **Elegibilidad.** Se calcula en cada lectura y no se guarda. Un perfil no elegible responde 200 con todos sus motivos.
+- **Tema retirado.** La oferta se conserva. Deja de contar cuando todos sus temas están retirados o la asignatura sale del catálogo común. El estudiante puede reenviar los temas retirados que ya tenía, pero no añadir otros.
+- **Asignatura de un tema.** No se puede cambiar, porque arrastraría las ofertas existentes. Hay que retirar el tema y crear otro.
+- **Identificador visible.** `participantId` es aleatorio. La identidad del estudiante solo está en `profiles.owner`.
+- **Dobles locales.** Asignaturas `subject-example-01` a `04`, sedes `campus-example-01` y `02`. Solo `student-a` tiene el calendario conectado. En modo integrado las escrituras responden 503 hasta tener el catálogo común (D03) y nadie figura con calendario (D04).
+
+**Disponibilidad propia · BM-02.** `GET /api/v1/boomerang/disponibilidad?from=2026-12-29T12:00:00Z&to=2026-12-29T19:00:00Z` requiere `boomerang:read` y un perfil propio. Ajustar las fechas al horizonte vigente. `Profiles.forAvailability` solo lee estado, modalidades, sedes y duración. La conexión llega por `CalendarConnections`. El modo local declara cobertura parcial y utiliza horarios de prueba diarios de Caracas. La primera sede abre de 08 a 11, la segunda de 13 a 17 y la modalidad en línea de 08 a 18. La ocupación simulada va de 09:00 a 10:15. En integrado no se usan estas muestras. Las respuestas privadas no se almacenan en caché.
+
+**Relevo a BM-04 y BM-05.** `profiles.queue_priority` ya existe y el reemplazo del perfil no la modifica; la escribe la ronda. BM-05 debe contar los intercambios de la semana en `Profiles.present`, que hoy usa cero porque todavía no pueden existir.
 
 ## Componentes y fronteras
 
