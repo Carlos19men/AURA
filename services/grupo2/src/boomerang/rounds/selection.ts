@@ -45,8 +45,9 @@ export function selectRound<T extends RoundOption>(
     const ids = new Set(option.members.map(m => m.id));
     if (!option.id || !option.exchangeKey || ordered[i - 1]?.id === option.id || !Number.isFinite(option.quality) ||
         ids.size !== option.members.length || ids.size < 2 || ids.size > 3 ||
-        option.members.some(m => !m.weeks.length || !m.slots.length ||
-          m.slots.some(([a, b]) => !Number.isFinite(a) || !Number.isFinite(b) || a >= b))) {
+        option.members.some(m => !m.id || !m.weeks.length || !m.slots.length ||
+          m.slots.some(([a, b], index) => !Number.isFinite(a) || !Number.isFinite(b) || a >= b ||
+            m.slots.some(([start, end], j) => j < index && a < end && start < b)))) {
       throw new Error('INVALID_ROUND_OPTION');
     }
   }
