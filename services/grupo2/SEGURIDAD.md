@@ -67,4 +67,6 @@ El cuerpo JSON se lee antes de estos controles, con un máximo de 2500 kB. Por e
 - **Entrada.** Repetir en el entorno integrado las pruebas de rechazo del carácter nulo en identidad y datos antes de acceder a PostgreSQL.
 - **Límite por proceso.** Con varias réplicas, el límite de frecuencia se multiplica.
 
-Quedan 32 operaciones sin controlador. La lista `PENDING` excluye ambas consultas de trabajos y el inicio de auditorías.
+Quedan 28 operaciones sin controlador. La lista `PENDING` excluye ambas consultas de trabajos, el inicio de auditorías y las cuatro operaciones de BM-01.
+
+BM-01 toma al propietario del perfil de la credencial y nunca de la entrada. La calificación y la experiencia son declaradas: `evidence.verified` es siempre `false`. El recibo de un cambio guarda una copia del perfil durante 24 horas; al implementar el borrado, purgarlo con `forget` en la misma transacción. Cada tema conserva la identidad de quien lo revisó por última vez, que no sale por HTTP. El plazo de 30 días que propone el contrato para ese dato está sin implementar.
