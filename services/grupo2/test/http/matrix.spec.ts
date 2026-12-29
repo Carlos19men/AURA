@@ -9,6 +9,7 @@ const IMPLEMENTED = new Set<OperationId>([
   'refcheck_iniciar_auditoria', 'refcheck_consultar_cruce_citas', 'refcheck_resolver_referencia',
   'refcheck_exportar_bibliografia', 'refcheck_consultar_fuentes', 'refcheck_consultar_catalogo_local',
   'refcheck_mantener_registro_local',
+  'refcheck_listar_auditorias', 'refcheck_consultar_auditoria', 'refcheck_listar_referencias', 'refcheck_consultar_referencia',
 ]);
 const PENDING = OPERATION_IDS.filter((id) => !id.endsWith('_consultar_operacion') && !IMPLEMENTED.has(id));
 

@@ -2,7 +2,7 @@
 
 API del Grupo 2. Un solo proceso NestJS con dos módulos de negocio: RefCheck, que verifica referencias, y Boomerang, que organiza intercambios de tutorías.
 
-**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. RC-04 añade la resolución y la exportación. RC-05 añade el cruce de citas. RC-07 incorpora fuentes, búsqueda y mantenimiento del catálogo. BM-01 añade perfil y temas, y BM-02 la consulta de disponibilidad. Las otras 21 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
+**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. RC-04 añade la resolución y la exportación. RC-05 añade el cruce de citas. RC-07 incorpora fuentes, búsqueda y mantenimiento del catálogo. BM-01 añade perfil y temas, y BM-02 la consulta de disponibilidad. RC-03 incorpora historial, detalle y referencias. Las otras 17 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
 
 ## Arranque local
 
@@ -83,13 +83,13 @@ Enviar al POST existente como `student-a` con `refcheck:write` y una clave de id
 }
 ```
 
-Sondear `statusUrl`. Con el ID de auditoría en `resultRefs` y permiso `refcheck:read`, consultar `GET /api/v1/refcheck/auditorias/{auditId}/citas`. Se espera `[3]` dos veces y la segunda referencia sin citar. Una lista pegada devuelve `applicable=false`. El lector solo simula una selección. Faltan Picker, el custodio de credenciales de plataforma, la lectura de Google y la compartición de RC-06.
+Sondear `statusUrl`. Con el ID de auditoría en `resultRefs` y permiso `refcheck:read`, consultar `GET /api/v1/refcheck/auditorias/{auditId}/citas`. Se espera `[3]` dos veces y la segunda referencia sin citar. Una lista pegada devuelve `applicable=false`. El lector solo simula una selección. Faltan Picker, el custodio de credenciales de plataforma, la lectura de Google y la compartición de RC-08.
 
 Se reconocen listas y rangos IEEE (`[1, 2]`, `[1–3]`, `[1]–[3]`), grupos APA separados por punto y coma, coautores y páginas. Las posiciones de un rango cuentan para el tope de 5000. Una lista IEEE con una o más posiciones ausentes se informa una vez por aparición, tal como está escrita. En APA se compara primero autor y año y luego se distinguen los coautores. Si solo se extrajo un autor y la coincidencia es única, se señala como provisional. Un marcador ambiguo queda sin vincular. El cruce devuelve `meta.completeness=partial` si encuentra ambigüedades, formatos que no puede resolver, truncamiento o un análisis de documento anterior a esta versión. No se conservan párrafos del cuerpo. El lector rechaza más de un millón de caracteres o la ausencia de una sección de referencias.
 
 ### Decisiones y exportación local · RC-04
 
-La resolución y la bibliografía usan las filas de RC-02. No dependen de las rutas de consulta de RC-03 para las pruebas. La interfaz necesitará esas rutas para mostrar las versiones y los candidatos.
+La resolución y la bibliografía usan las filas de RC-02. La interfaz obtiene las versiones y los candidatos con las consultas de RC-03.
 
 | Acción | Condiciones | Resultado |
 | --- | --- | --- |
@@ -106,7 +106,7 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 
 `test/refcheck/resolution.test.mjs` fija los ejemplos Pérez, entrada sin resolver, Díaz y duplicado. Los perfiles locales `g2-apa7-es-v1` y `g2-ieee-es-v1` usan campos CSL-JSON y producen texto plano. El primero ordena alfabéticamente en español y el segundo respeta la posición original. Los registros verificados o elegidos aportan sus metadatos. Para el resto se usan los campos escritos o la línea original si no pudo extraerse título. Ninguna salida modifica el documento.
 
-**Pendiente de validación con Grupo 3 y plataforma.** Los perfiles locales cubren los campos de `BibRecord`. Faltan las hojas CSL oficiales y su motor, la ratificación de edición y orden, la vista previa y descarga en la interfaz, la autorización integrada y la lectura compartida de RC-06. Las auditorías antiguas de RC-01 sin diagnóstico requieren repetir el análisis.
+**Pendiente de validación con Grupo 3 y plataforma.** Los perfiles locales cubren los campos de `BibRecord`. Faltan las hojas CSL oficiales y su motor, la ratificación de edición y orden, la vista previa y descarga en la interfaz, la autorización integrada y la lectura compartida de RC-08. Las auditorías antiguas de RC-01 sin diagnóstico requieren repetir el análisis.
 
 ### Catálogo local y tesis · RC-07
 
@@ -136,16 +136,28 @@ Los cálculos de rondas y saldos siguen sin rutas públicas. Tras compilar, `npm
 
 La sexta migración registra el evento terminal de RefCheck junto al trabajo, también ante un fallo o vencimiento. `recordChange` recibe la transacción y los destinatarios del intercambio o sesión cuando BM-05 y BM-08 estén conectados. `Outbox.deliverOne` reserva una fila, confirma la reserva y entrega fuera de la transacción. El adaptador debe respetar la señal de cancelación y confirmar la entrega. No hay transporte, temporizador de envío ni suscripción configurados.
 
-La entrega admite repeticiones. Conservar el `eventId` y la última versión por tipo, recurso y destinatario. La prueba local cubre fallos, duplicados, reordenamiento, dos destinatarios y validación contra AsyncAPI. La política provisional reintenta con espera creciente hasta 24 horas y purga los registros a los siete días. `metrics()` expone pendientes, vencidos, reintentos pendientes y fecha más antigua. Si se pierde un aviso, consultar la URL autorizada del trabajo antes de su vencimiento. Tras vencer, usar el historial autorizado de RC-03 cuando esté disponible.
+La entrega admite repeticiones. Conservar el `eventId` y la última versión por tipo, recurso y destinatario. La prueba local cubre fallos, duplicados, reordenamiento, dos destinatarios y validación contra AsyncAPI. La política provisional reintenta con espera creciente hasta 24 horas y purga los registros a los siete días. `metrics()` expone pendientes, vencidos, reintentos pendientes y fecha más antigua. Si se pierde un aviso, consultar la URL autorizada del trabajo antes de su vencimiento. Tras vencer, consultar el historial de RC-03 con autorización del propietario y verificar que la auditoría siga vigente.
 
 Para revertir, parar trabajadores y entregas y respaldar el catálogo y los eventos pendientes. Desactivar el disparador `record_audit_terminal` solo al retirar la captura de eventos. Mantener las tablas y la columna opcional `jobs.request_id` mientras existan datos que reconciliar.
 
-### Relevo a Ricardo · RC-03
+### Historial, detalle y referencias · RC-03
 
-1. Aplicar las siete migraciones de G2 en orden y ejecutar `npm run check -w grupo2-api` sin `DATABASE_URL` para las pruebas sin base. Para `test:db` utilizar exclusivamente la base desechable indicada arriba. `npm run test:analysis -w grupo2-api` permite repetir la muestra tras compilar.
-2. Leer `audits.analysis` con `summary`, `detectedStyle`, `scoring` y `sourceCoverage`. Los conteos de citas se guardan en las columnas de RC-01 y el detalle en `audits.citations`. Las auditorías previas tienen diagnóstico nulo. No presentar esos nulos como verificaciones correctas.
-3. Para cada fila de `audit_references` combinar `diagnosis` con `id` como `referenceId`, `raw_text` como `rawText` y `position`. Ordenar por posición, conservar la versión y validar propietario y vencimiento antes de paginar. Reservar para RC-03 las rutas de historial, detalle y referencias. Después de una resolución, devolver la versión nueva de la auditoría y de la referencia, el resumen y el diagnóstico actualizado. Una segunda página no debe mezclar versiones.
-4. Para revertir, detener nuevas admisiones y vaciar la cola de documentos antes de volver al ejecutor de RC-01, que requiere texto. Conservar copia de las columnas nuevas. Quitarlas perdería diagnósticos y marcadores.
+Cuatro consultas del propietario con `refcheck:read`. Una auditoría ajena o vencida responde 404.
+
+| Ruta | Orden y comportamiento |
+| --- | --- |
+| `GET /api/v1/refcheck/auditorias` | Última actualización primero. Una auditoría que cambia pasa al principio, así que conviene volver a pedir la primera página para verla. |
+| `GET /api/v1/refcheck/auditorias/{auditId}` | Resumen guardado. Cuando el índice local es manual o no está disponible, tanto en historial como en detalle `meta.completeness` es `partial` con un aviso. |
+| `GET /api/v1/refcheck/auditorias/{auditId}/referencias` | Por posición. Los filtros `status` y `needsManualReview` se combinan. |
+| `GET /api/v1/refcheck/auditorias/{auditId}/referencias/{referenceId}` | Diagnóstico actual. Su `version` es la que se envía al resolver. |
+
+- **Cambio entre páginas.** El cursor de referencias lleva la versión de la auditoría. Si el estudiante resuelve una referencia entre dos páginas, la siguiente responde 422 y hay que volver a la primera. Así una lectura nunca mezcla versiones.
+- **Cursor ajeno.** Un cursor de otro estudiante, otra auditoría u otros filtros responde 422.
+- **Auditorías de RC-01 sin diagnóstico.** El historial las omite y lo avisa. El detalle y las referencias responden 503, igual que la exportación. Solo existen en bases locales anteriores a RC-02.
+
+**Pendiente de RC-08.** `relation=shared_with_me` devuelve una página vacía `partial` con un aviso. `shares` es siempre `[]` y `access` siempre `owner`. Las cuatro consultas filtran por propietario en `src/refcheck/audits/audits.ts`. Ahí se añade la lectura del destinatario.
+
+**Revertir RC-02 y RC-05.** Detener nuevas admisiones y vaciar la cola de documentos antes de volver al ejecutor de RC-01, que requiere texto. Conservar copia de las columnas nuevas. Quitarlas perdería diagnósticos y marcadores.
 
 ## Comprobaciones
 

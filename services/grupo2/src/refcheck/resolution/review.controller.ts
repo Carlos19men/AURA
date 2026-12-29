@@ -6,18 +6,11 @@ import { type Call, CurrentCall, Operation } from '../../shared/http.js';
 import { ProblemException } from '../../shared/problem.js';
 import { WriteExecutor } from '../../shared/write-executor.js';
 import type { Analysis, ReferenceResult } from '../analysis/analysis.js';
+import { type Entry, restore } from '../analysis/stored.js';
 import { bibliography } from '../export/bibliography.js';
 import { resolveReference, type ResolutionInput } from './resolve.js';
 
-type Diagnosis = Omit<ReferenceResult, 'position' | 'referenceId' | 'rawText'>;
-type Entry = { id: string; position: number; raw_text: string; diagnosis: Diagnosis | null };
 const missing = () => new ProblemException('RESOURCE_NOT_FOUND');
-
-function restore(row: Entry): ReferenceResult {
-  // RC-01 allowed a snapshot without diagnoses. Do not invent one during a read.
-  if (!row.diagnosis) return unavailable();
-  return { ...row.diagnosis, referenceId: row.id, position: row.position, rawText: row.raw_text };
-}
 
 @Controller('auditorias/:auditId')
 export class ReviewController {
