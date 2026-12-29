@@ -243,13 +243,14 @@ export const SIDEBAR_COPY = {
 
 export const NOTES_PAGE_COPY = {
   TITLE: 'Agregar apuntes',
-  SUBTITLE: 'Registra e importa apuntes privados en SyncNotes por identificador de documento.',
+  SUBTITLE: 'Sube tu PDF o XLSX y luego incorpóralo a SyncNotes. El identificador se completa automáticamente.',
   BACK_TO_CHAT: 'Volver al chat',
 } as const;
 
 export const MATERIALS_PAGE_COPY = {
-  TITLE: 'Nuevo material',
-  SUBTITLE: 'Sube un archivo privado (PDF o XLSX) para usarlo en tus apuntes o consultas.',
+  TITLE: 'Subir archivo privado',
+  SUBTITLE: 'Guarda un PDF o XLSX. Para consultarlo como apunte, continúa en Agregar apuntes.',
+  CONTINUE_TO_NOTES: 'Incorporar como apunte',
   BACK_TO_CHAT: 'Volver al chat',
 } as const;
 

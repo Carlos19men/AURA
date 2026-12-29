@@ -52,6 +52,9 @@ export function MaterialsView() {
       ) : null}
 
       <div className="actions">
+        <Link className="button button-secondary" to={ROUTES.NOTES}>
+          {MATERIALS_PAGE_COPY.CONTINUE_TO_NOTES}
+        </Link>
         <Link className="button button-secondary" to={ROUTES.CONVERSATION}>
           {MATERIALS_PAGE_COPY.BACK_TO_CHAT}
         </Link>

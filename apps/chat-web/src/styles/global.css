@@ -238,7 +238,7 @@ body {
 .conversation-card .message-item-assistant,
 .conversation-card .pending-message,
 .conversation-card .message-input {
-  background: #f7f7f2;
+  background-color: var(--color-bg);
 }
 
 .conversation-card > .message-form {

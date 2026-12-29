@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/LoadingState';
 import { NotesImportPanel } from '../components/NotesImportPanel';
+import { PrivateDocumentUpload } from '../components/PrivateDocumentUpload';
 import { SessionExpiredState } from '../components/SessionExpiredState';
 import { APP_COPY, CONVERSATION_COPY, NOTES_PAGE_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
@@ -25,6 +26,8 @@ export function NotesView() {
     isUploadBlocked,
     loadStatus,
     handleSessionRevalidate,
+    handleUploadSessionExpired,
+    handleDocumentUploaded,
   } = useWorkspace();
 
   return (
@@ -50,6 +53,12 @@ export function NotesView() {
       ) : null}
 
       {isReady ? (
+        <>
+        <PrivateDocumentUpload
+          onSessionExpired={handleUploadSessionExpired}
+          onUploaded={handleDocumentUploaded}
+          isBlocked={isUploadBlocked}
+        />
         <NotesImportPanel
           documentId={importDocumentId}
           onDocumentIdChange={setImportDocumentId}
@@ -67,6 +76,7 @@ export function NotesView() {
           onCreateImport={conversation.createImport}
           onRefreshImport={conversation.refreshImport}
         />
+        </>
       ) : null}
 
       <div className="actions">
