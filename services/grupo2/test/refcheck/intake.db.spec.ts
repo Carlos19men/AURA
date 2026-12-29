@@ -65,6 +65,7 @@ beforeEach(() => {
 
 afterAll(async () => {
   await jobs.transaction(async (db) => {
+    await db.$executeRaw`DELETE FROM grupo2.outbox WHERE starts_with(recipient, ${run})`;
     await db.$executeRaw`DELETE FROM grupo2.audits WHERE starts_with(owner, ${run})`;
     await db.$executeRaw`DELETE FROM grupo2.receipts WHERE starts_with(subject, ${run})`;
     await db.$executeRaw`DELETE FROM grupo2.jobs WHERE starts_with(owner, ${run})`;
