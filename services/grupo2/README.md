@@ -44,7 +44,7 @@ npm run check -w grupo2-api
 npm run test:db -w grupo2-api
 ```
 
-`test:db` necesita además `G2_TEST_DATABASE_URL`, con una base desechable cuyo nombre termine en `_test`. Ejecutarla sin otros consumidores.
+`test:db` necesita además `G2_TEST_DATABASE_URL`, con una base desechable cuyo nombre termine en `_test`. Ejecutarla sin otros consumidores. Cada suite limpia las confirmaciones que emitió. Ejecutar `test:db` dos veces consecutivas para comprobar el aislamiento.
 
 ## Admisión de auditorías (RC-01)
 
@@ -85,7 +85,7 @@ Enviar al POST existente como `student-a` con `refcheck:write` y una clave de id
 
 Sondear `statusUrl`. Con el ID de auditoría en `resultRefs` y permiso `refcheck:read`, consultar `GET /api/v1/refcheck/auditorias/{auditId}/citas`. Se espera `[3]` dos veces y la segunda referencia sin citar. Una lista pegada devuelve `applicable=false`. El lector solo simula una selección. Faltan Picker, el custodio de credenciales de plataforma, la lectura de Google y la compartición de RC-06.
 
-Se reconocen marcadores IEEE individuales por posición y APA simples por primer apellido y año. Un marcador ambiguo queda sin vincular. A los 5000 se indica truncamiento y el resultado es parcial. No se conservan párrafos del cuerpo. El lector rechaza más de un millón de caracteres o la ausencia de una sección de referencias.
+Se reconocen listas y rangos IEEE (`[1, 2]`, `[1–3]`, `[1]–[3]`), grupos APA separados por punto y coma, coautores y páginas. Las posiciones de un rango cuentan para el tope de 5000. Una lista IEEE con una o más posiciones ausentes se informa una vez por aparición, tal como está escrita. En APA se compara primero autor y año y luego se distinguen los coautores. Si solo se extrajo un autor y la coincidencia es única, se señala como provisional. Un marcador ambiguo queda sin vincular. El cruce devuelve `meta.completeness=partial` si encuentra ambigüedades, formatos que no puede resolver, truncamiento o un análisis de documento anterior a esta versión. No se conservan párrafos del cuerpo. El lector rechaza más de un millón de caracteres o la ausencia de una sección de referencias.
 
 ### Decisiones y exportación local · RC-04
 
@@ -125,12 +125,12 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 
 | Componente probado | Qué debe integrarse después |
 | --- | --- |
-| BM-02 calcula disponibilidad desde horarios y ocupaciones, con límite local de diez consultas por minuto | BM-01 debe aportar el perfil. Faltan Calendar, horarios acordados y cuota compartida entre procesos |
+| BM-02 calcula disponibilidad desde horarios y ocupaciones, con límite local de diez consultas por minuto | Conectado al perfil de BM-01. Faltan Calendar, horarios acordados y cuota compartida entre procesos |
 | BM-04 y BM-06 seleccionan combinaciones completas en muestras pequeñas. Priorizan cobertura, espera y calidad, con desempate estable | BM-03 debe generar las opciones. Faltan la ronda transaccional, planificación semanal, optimizador a escala y mediciones |
 | BM-08 calcula minutos, saldo y reputación. Los puntos requieren reglas de simulación explícitas | BM-05 debe aportar las sesiones. Faltan cierre, persistencia, endpoints y aprobación de D08 |
 | INT-01 ensaya consentimiento, paginación, revocación y cambios de versión con datos sintéticos | Probar RC-03 con el consumidor de G3 y acordar cómo acreditar un trabajo después de siete días |
 
-Las funciones de Boomerang no abren rutas. Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Las pruebas de A-03 incluyen automáticamente las muestras de API-06 si están presentes.
+Los cálculos de rondas y saldos siguen sin rutas públicas. Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Las pruebas de A-03 incluyen automáticamente las muestras de API-06 si están presentes.
 
 ### Eventos recuperables · INT-03
 
@@ -142,7 +142,7 @@ Para revertir, parar trabajadores y entregas y respaldar el catálogo y los even
 
 ### Relevo a Ricardo · RC-03
 
-1. Aplicar las seis migraciones de G2 en orden y ejecutar `npm run check -w grupo2-api` sin `DATABASE_URL` para las pruebas sin base. Para `test:db` utilizar exclusivamente la base desechable indicada arriba. `npm run test:analysis -w grupo2-api` permite repetir la muestra tras compilar.
+1. Aplicar las siete migraciones de G2 en orden y ejecutar `npm run check -w grupo2-api` sin `DATABASE_URL` para las pruebas sin base. Para `test:db` utilizar exclusivamente la base desechable indicada arriba. `npm run test:analysis -w grupo2-api` permite repetir la muestra tras compilar.
 2. Leer `audits.analysis` con `summary`, `detectedStyle`, `scoring` y `sourceCoverage`. Los conteos de citas se guardan en las columnas de RC-01 y el detalle en `audits.citations`. Las auditorías previas tienen diagnóstico nulo. No presentar esos nulos como verificaciones correctas.
 3. Para cada fila de `audit_references` combinar `diagnosis` con `id` como `referenceId`, `raw_text` como `rawText` y `position`. Ordenar por posición, conservar la versión y validar propietario y vencimiento antes de paginar. Reservar para RC-03 las rutas de historial, detalle y referencias. Después de una resolución, devolver la versión nueva de la auditoría y de la referencia, el resumen y el diagnóstico actualizado. Una segunda página no debe mezclar versiones.
 4. Para revertir, detener nuevas admisiones y vaciar la cola de documentos antes de volver al ejecutor de RC-01, que requiere texto. Conservar copia de las columnas nuevas. Quitarlas perdería diagnósticos y marcadores.
@@ -193,7 +193,7 @@ Los esquemas se leen de `contracts/grupo2/` al arrancar. Una imagen de contenedo
 - **Identificador visible.** `participantId` es aleatorio. La identidad del estudiante solo está en `profiles.owner`.
 - **Dobles locales.** Asignaturas `subject-example-01` a `04`, sedes `campus-example-01` y `02`. Solo `student-a` tiene el calendario conectado. En modo integrado las escrituras responden 503 hasta tener el catálogo común (D03) y nadie figura con calendario (D04).
 
-**Relevo a Ángel · BM-02.** Exponer desde `Profiles` una lectura de estado, modalidades, sedes y duración para el calculador de ventanas. La conexión llega por `CalendarConnections` (`src/boomerang/calendar.ts`).
+**Disponibilidad propia · BM-02.** `GET /api/v1/boomerang/disponibilidad?from=2026-12-29T12:00:00Z&to=2026-12-29T19:00:00Z` requiere `boomerang:read` y un perfil propio. Ajustar las fechas al horizonte vigente. `Profiles.forAvailability` solo lee estado, modalidades, sedes y duración. La conexión llega por `CalendarConnections`. El modo local declara cobertura parcial y utiliza horarios de prueba diarios de Caracas. La primera sede abre de 08 a 11, la segunda de 13 a 17 y la modalidad en línea de 08 a 18. La ocupación simulada va de 09:00 a 10:15. En integrado no se usan estas muestras. Las respuestas privadas no se almacenan en caché.
 
 **Relevo a BM-04 y BM-05.** `profiles.queue_priority` ya existe y el reemplazo del perfil no la modifica; la escribe la ronda. BM-05 debe contar los intercambios de la semana en `Profiles.present`, que hoy usa cero porque todavía no pueden existir.
 
