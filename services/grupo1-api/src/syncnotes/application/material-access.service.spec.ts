@@ -6,6 +6,10 @@ import {
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import {
+  DelegatedAuthEnv,
+  G1AuthMode,
+} from '../../common/auth/delegated-auth.constants.js';
+import {
   AudienceType,
   ContentBlockType,
   MaterialStatus,
@@ -27,8 +31,26 @@ import {
 import { PrismaService } from '../infrastructure/prisma.service.js';
 import { MaterialAccessRepository } from '../infrastructure/persistence/material-access.repository.js';
 import { NormalizationRepository } from '../infrastructure/persistence/normalization.repository.js';
-import { SyncnotesImportWorker } from '../infrastructure/import-worker.service.js';
+import {
+  SYNCNOTES_IMPORT_JOB_EXECUTOR,
+  SyncnotesImportWorker,
+  defaultExecuteImportJob,
+} from '../infrastructure/import-worker.service.js';
 import { SyncnotesModule } from '../syncnotes.module.js';
+
+const originalAuthMode = process.env[DelegatedAuthEnv.G1_AUTH_MODE];
+
+beforeAll(() => {
+  process.env[DelegatedAuthEnv.G1_AUTH_MODE] = G1AuthMode.LOCAL_DOUBLE;
+});
+
+afterAll(() => {
+  if (originalAuthMode === undefined) {
+    delete process.env[DelegatedAuthEnv.G1_AUTH_MODE];
+    return;
+  }
+  process.env[DelegatedAuthEnv.G1_AUTH_MODE] = originalAuthMode;
+});
 
 interface StoredOwner {
   id: string;
@@ -906,7 +928,10 @@ databaseSuite('SyncNotes MaterialAccessService PostgreSQL integration (SN-10)', 
     async () => {
       const moduleFixture = await Test.createTestingModule({
         imports: [SyncnotesModule],
-      }).compile();
+      })
+        .overrideProvider(SYNCNOTES_IMPORT_JOB_EXECUTOR)
+        .useValue({ execute: defaultExecuteImportJob })
+        .compile();
 
       const app = moduleFixture.createNestApplication();
       await app.init();
