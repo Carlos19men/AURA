@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DOCUMENT_READER, type LocalDocuments } from '../../src/refcheck/documents/reader.js';
+import { CONFIRMATIONS, type LocalConfirmations } from '../../src/shared/confirmations.js';
+import { fingerprint } from '../../src/shared/fingerprint.js';
 import { ProblemException } from '../../src/shared/problem.js';
 import { Jobs } from '../../src/operations/jobs.js';
 import { REFERENCE_ANALYZER, type ReferenceAnalyzer } from '../../src/refcheck/intake/analyzer.js';
@@ -9,6 +11,8 @@ import { IntakeWorker } from '../../src/refcheck/intake/worker.js';
 import { contractError, NOW, startApp, tokenFor } from '../http/harness.js';
 
 const START = 'refcheck_iniciar_auditoria';
+const RESOLVE = 'refcheck_resolver_referencia';
+const EXPORT = 'refcheck_exportar_bibliografia';
 const CITATIONS = 'refcheck_consultar_cruce_citas';
 const POLL = 'refcheck_consultar_operacion';
 const HOUR = 60 * 60 * 1000;
@@ -25,7 +29,7 @@ const analyzeLocally = analyzer.analyze.bind(analyzer);
 const run = `rc01-${randomUUID()}`;
 let student = '';
 
-const bearer = (id: typeof START | typeof POLL | typeof CITATIONS, sub: string) => {
+const bearer = (id: typeof START | typeof POLL | typeof CITATIONS | typeof RESOLVE | typeof EXPORT, sub: string) => {
   const iat = Math.floor(clock.now.getTime() / 1000);
   return { authorization: `Bearer ${tokenFor(id, { sub, iat, nbf: iat, exp: iat + 120 })}` };
 };
@@ -66,6 +70,51 @@ afterAll(async () => {
     await db.$executeRaw`DELETE FROM grupo2.jobs WHERE starts_with(owner, ${run})`;
   });
   await close();
+});
+
+describe('RC-04 · resolve and export', () => {
+  it('commits one resolution and one summary change for two concurrent versions', async () => {
+    const { statusUrl } = jobOf(await start('Ríos, P. (2019). Datos en redes.'));
+    await worker.tick();
+    const auditId = (await poll(statusUrl)).data.resultRefs[0]?.resourceId;
+    if (!auditId) throw new Error('Audit missing');
+    const [row] = await jobs.transaction(db => db.$queryRaw<{ id: string; candidate: string }[]>`
+      SELECT id, diagnosis #>> '{candidates,0,candidateId}' AS candidate FROM grupo2.audit_references
+      WHERE audit_id=${auditId} AND position=1`);
+    if (!row) throw new Error('Reference missing');
+    const path = { auditId, referenceId: row.id };
+    const body = { expectedVersion: 1, decision: { kind: 'select_candidate', candidateId: row.candidate } };
+    const grants = app.get<LocalConfirmations>(CONFIRMATIONS);
+    const headers = (subject: string) => {
+      const confirmationId = randomUUID();
+      grants.grant(confirmationId, { subject, operationId: RESOLVE,
+        inputFingerprint: fingerprint({ path, query: {}, body }), expiresAt: new Date(clock.now.getTime() + 60000) });
+      return { ...bearer(RESOLVE, subject), 'idempotency-key': randomUUID(), 'x-confirmation-id': confirmationId };
+    };
+    const root = '/api/v1/refcheck/auditorias/' + auditId;
+    const write = (auth: Record<string, string>) => send('PUT', root + '/referencias/' + row.id + '/resolucion', auth, body);
+    const read = (subject: string) => send('GET', root + '/bibliografia?style=apa', bearer(EXPORT, subject));
+    const other = student + '-other';
+    expect((await read(other)).status).toBe(404);
+    expect((await write(headers(other))).status).toBe(404);
+    expect((await write({ ...bearer(RESOLVE, student), 'idempotency-key': randomUUID() })).status).toBe(403);
+    expect((await read(student)).body.data).toMatchObject({ auditVersion: 1 });
+    const first = headers(student);
+    const second = headers(student);
+    const [one, two] = await Promise.all([write(first), write(second)]);
+    expect([one.status, two.status].sort((a, b) => a - b)).toEqual([200, 409]);
+    const winner = one.status === 200 ? one : two;
+    expect(contractError(RESOLVE, 200, winner.body)).toBeNull();
+    expect(winner.body.data).toMatchObject({ version: 2, statusBasis: 'student_resolution' });
+    const replay = await write(one.status === 200 ? first : second);
+    expect(replay.body.data).toEqual(winner.body.data);
+    const exported = await read(student);
+    expect(contractError(EXPORT, 200, exported.body)).toBeNull();
+    expect(exported.body.data).toMatchObject({ auditVersion: 2, entries: [{ basis: 'official_record' }] });
+    const [updated] = await jobs.transaction(db => db.$queryRaw<unknown[]>`
+      SELECT analysis->'summary' AS summary FROM grupo2.audits WHERE id=${auditId}`);
+    expect(updated).toMatchObject({ summary: { total: 1, byStatus: { doubtful: 0, with_discrepancies: 1 } } });
+  });
 });
 
 describe('analysis and citation check', () => {
