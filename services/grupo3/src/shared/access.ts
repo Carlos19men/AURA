@@ -6,6 +6,8 @@ import { Fault } from './http.js';
 import { validPathId } from './provider-read.js';
 
 export type Delegation = { ownerId: string; expiresAt: number; scopes: string[]; revoked?: boolean };
+export type Audience = 'g3.chronostudy' | 'g3.veritas';
+type ReadScope = 'chronostudy:read' | 'veritas:read';
 export type Confirmation = {
   ownerId: string;
   operation: string;
@@ -26,7 +28,7 @@ const permission = {
 @Injectable()
 export class Platform {
   onRevocation?(purge: (ownerId: string) => Promise<void>): () => void;
-  async verify(_credential: string): Promise<Delegation | null> {
+  async verify(_credential: string, _audience: Audience): Promise<Delegation | null> {
     return null;
   }
   async confirmation(_id: string): Promise<Confirmation | null> {
@@ -76,12 +78,19 @@ export class Access {
     await Promise.all([...this.revocationHandlers].map((clear) => clear(ownerId)));
   }
 
-  private async session(headers: IncomingHttpHeaders, scope: string) {
-    const session = headers.authorization ? await this.platform.verify(headers.authorization) : null;
+  private async session(
+    headers: IncomingHttpHeaders,
+    scope: ReadScope | (typeof permission)[keyof typeof permission],
+  ) {
+    const audience = scope.startsWith('chronostudy:') ? 'g3.chronostudy' : 'g3.veritas';
+    const session = headers.authorization
+      ? await this.platform.verify(headers.authorization, audience)
+      : null;
     const now = Date.now();
-    if (!session?.ownerId || !(session.expiresAt > now)) throw new Fault(401, 'INVALID_DELEGATION');
+    if (!session?.ownerId || !Number.isFinite(session.expiresAt) || session.expiresAt <= now)
+      throw new Fault(401, 'INVALID_DELEGATION');
     if (session.revoked || !session.scopes.includes(scope)) throw new Fault(403, 'INSUFFICIENT_PERMISSION');
-    const bucket = JSON.stringify([session.ownerId, scope.split(':')[0]]);
+    const bucket = JSON.stringify([session.ownerId, audience]);
     for (const [key, times] of this.requests) {
       if (times.at(-1)! <= now - 60_000) this.requests.delete(key);
     }
@@ -91,7 +100,7 @@ export class Access {
     return session;
   }
 
-  async read(headers: IncomingHttpHeaders, scope: string) {
+  async read(headers: IncomingHttpHeaders, scope: ReadScope) {
     return (await this.session(headers, scope)).ownerId;
   }
 
@@ -110,9 +119,12 @@ export class Access {
     )
       throw new Fault(400, 'MISSING_WRITE_HEADERS');
     const grant = await this.platform.confirmation(id);
+    if (session.expiresAt <= Date.now()) throw new Fault(401, 'INVALID_DELEGATION');
+    if (session.revoked) throw new Fault(403, 'INSUFFICIENT_PERMISSION');
     if (
       !grant ||
-      !(grant.expiresAt > Date.now()) ||
+      !Number.isFinite(grant.expiresAt) ||
+      grant.expiresAt <= Date.now() ||
       grant.ownerId !== ownerId ||
       grant.operation !== operation ||
       grant.target !== target ||

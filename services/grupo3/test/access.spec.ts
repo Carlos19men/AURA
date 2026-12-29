@@ -18,6 +18,45 @@ function setup(identity = session, approval = confirmation) {
   return new Access({ verify: async () => identity, confirmation: async () => approval });
 }
 
+it('uses the operation to select the AURA audience even if a client supplies another service ID', async () => {
+  const seen: string[] = [];
+  const guard = new Access({
+    async verify(token, audience) {
+      expect(token).toBe(headers.authorization);
+      seen.push(audience);
+      return { ...session, scopes: [...session.scopes, 'veritas:read', 'veritas:audit'] };
+    },
+    async confirmation() {
+      return confirmation;
+    },
+  });
+  const request = { ...headers, 'x-service-id': 'g1.syncacademia' };
+  await guard.read(request, 'chronostudy:read');
+  await guard.read(request, 'veritas:read');
+  await guard.write(request, 'chronostudy_create', confirmation.body);
+  await expect(guard.write(request, 'veritas_audit', confirmation.body)).rejects.toMatchObject({
+    code: 'INVALID_CONFIRMATION',
+  });
+  expect(seen).toEqual(['g3.chronostudy', 'g3.veritas', 'g3.chronostudy', 'g3.veritas']);
+});
+
+it.each([
+  [{ expiresAt: 0 }, 'INVALID_DELEGATION'],
+  [{ revoked: true }, 'INSUFFICIENT_PERMISSION'],
+] as const)('denies a session changed during confirmation (%s)', async (change, code) => {
+  const identity = { ...session };
+  const guard = new Access({
+    verify: async () => identity,
+    async confirmation() {
+      Object.assign(identity, change);
+      return confirmation;
+    },
+  });
+  await expect(guard.write(headers, 'chronostudy_create', confirmation.body)).rejects.toMatchObject({
+    code,
+  });
+});
+
 it('denies access with no platform adapter, even with a plausible id or headers', async () => {
   const guard = new Access(new Platform());
   await expect(
@@ -51,6 +90,7 @@ it.each(['chronostudy_create', 'chronostudy_revise', 'veritas_audit'] as const)(
       { target: 'other' },
       { ownerId: 'not-me' },
       { expiresAt: 0 },
+      { expiresAt: Infinity },
       { operation: 'wrong' },
     ]) {
       await expect(check({ ...grant, ...changed })).rejects.toMatchObject({ status: 403 });

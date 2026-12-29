@@ -19,6 +19,18 @@ The build generates the local Prisma client. The demonstration uses the contract
 
 The default test suite includes `npm run test:contracts -w grupo3-api`. This command can run separately to check the seven operations and three proposed SyncAcademia messages. The tests exercise missing fields in memory. The [interactive prototype](../../docs/BOCETOS_GRUPO_3.html) runs independently of the server.
 
+### AURA delegation check (A-01)
+
+After the G3 build, point `AURA` at a separate, trusted build of [CHAT-10](https://github.com/Carlos19men/AURA/commit/10f1088d5efb0841108492ba67bf3ae94f48c49e) with `chat-api` and `grupo1-api` compiled. The [diagnostic](examples/aura.mjs) uses their issuer and verifier, an in-memory test key and a synthetic user.
+
+```sh
+node services/grupo3/examples/aura.mjs \
+  "$AURA/apps/chat-api/dist/auth/application/delegated-identity.service.js" \
+  "$AURA/services/grupo1-api/dist/common/auth/delegated-token.verifier.js"
+```
+
+At that revision both G1 controls passed. The issuer rejected `g3.chronostudy`, `g3.veritas`, `g2.refcheck` and `g2.boomerang` with `DELEGATED_AUDIENCE_INVALID`. The diagnostic reports how many G3 operations reach authorization. A signed credential alone cannot confirm a write. [Access](src/shared/access.ts) selects the expected audience from the operation and rechecks session validity after confirmation. AURA must supply the verifier, independent provider grants, confirmation lookup and revocation delivery before activation. Never forward a G3 token to G1 or G2.
+
 ### SyncAcademia simulation
 
 The [offline example](examples/syncacademia.mjs) uses synthetic Group 1 responses and a fixed clock. It calculates a preview and checks a changed deadline without saving a plan. At difficulty 3, mastery 2 and a minimum of 25 minutes, 12.5% gives 60 minutes and 0% gives 25. An unknown weight stays pending. A personal estimate affects only this preview. If every weight is unknown and none is estimated, the result contains no plan.
