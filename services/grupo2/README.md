@@ -2,7 +2,7 @@
 
 API del Grupo 2. Un solo proceso NestJS con dos módulos de negocio: RefCheck, que verifica referencias, y Boomerang, que organiza intercambios de tutorías.
 
-**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. Las otras 32 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
+**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. RC-05 añade el cruce de citas. Las otras 31 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
 
 ## Arranque local
 
@@ -56,19 +56,43 @@ npm run test:db -w grupo2-api
 | Lista en blanco | 422 |
 | Otra auditoría del estudiante en curso | 409 `STATE_CONFLICT` |
 | Sexto inicio en 60 minutos | 429 con `Retry-After` |
-| Google Docs, hasta RC-05 | 503 |
+| Documento fuera de la selección local | 403. En modo integrado el analizador sigue desactivado (503) |
 | Ninguna entrada reconocible o más de 300 | El trabajo falla con `NO_PARSEABLE_REFERENCES` o `TOO_MANY_REFERENCES` |
 
 - **Segmentación provisional.** Cada párrafo es una entrada, como define el contrato. Una lista copiada de un PDF con líneas partidas genera entradas de más. Solo se descarta el encabezado; lo que no parece una referencia se conserva para el informe.
 - **Texto pegado.** Se guarda en `audit_inputs` hasta que termina el trabajo. Después solo quedan las entradas, en `audit_references`.
 - **Un trabajo a la vez por proceso.** Una auditoría lenta retrasa las siguientes. Al cerrar, el proceso espera a que termine la actual. Revisarlo al conectar proveedores reales en RC-07.
 
-### Relevo a Ángel · RC-02
+### Análisis de referencias · RC-02
 
-1. Implementar `ReferenceAnalyzer` (`src/refcheck/intake/analyzer.ts`) y registrarlo en `refcheck.module.ts`. El doble actual no comprueba nada y solo existe en modo local. En modo integrado el inicio responde 503 hasta que haya un analizador real.
-2. Llamar a `report` con margen antes de 30 segundos. Si un ejecutor se detiene, otro repite el análisis desde la primera entrada.
-3. Ampliar el valor que devuelve `analyze` con los diagnósticos y guardarlos en la función de publicación de `intake.ts`, con las columnas que falten en `audits` y `audit_references`.
-4. Sustituir `segment` si la segmentación lo requiere.
+El analizador local usa ejemplos inventados de Crossref, OpenAlex y SIB. No establece que una obra real exista o respalde una afirmación. En modo integrado no se registran los dobles y el inicio devuelve 503.
+
+Cada entrada conserva su posición, ID y texto. Se interpretan hasta 4096 caracteres por entrada. La regla `synthetic-v1` pondera título (68 %), autores (22 %) y año (10 %). Un DOI o ISBN coincidente y compatible con el título prima sobre la puntuación textual. El umbral de aceptación es 0,90 y el de duda 0,55. Empates a menos de 0,05 entre obras distintas requieren revisión. Son reglas de prueba pendientes de calibración.
+
+Un DOI erróneo tiene prioridad sobre duplicidad. Solo un candidato inequívoco puede establecer un duplicado. Le siguen falta de coincidencia, duda y discrepancia frente a verificación. Una entrada sin campos útiles queda fuera de cobertura. La caída de una fuente obligatoria interrumpe el análisis. El índice local puede quedar indisponible.
+
+### Cruce de citas local · RC-05
+
+Enviar al POST existente como `student-a` con `refcheck:write` y una clave de idempotencia nueva en una base de prueba local.
+
+```json
+{
+  "label": "Prueba IEEE",
+  "styleHint": "auto",
+  "source": { "kind": "google_docs", "connectionId": "demo-local", "externalDocumentId": "demo-ieee" }
+}
+```
+
+Sondear `statusUrl`. Con el ID de auditoría en `resultRefs` y permiso `refcheck:read`, consultar `GET /api/v1/refcheck/auditorias/{auditId}/citas`. Se espera `[3]` dos veces y la segunda referencia sin citar. Una lista pegada devuelve `applicable=false`. El lector solo simula una selección. Faltan Picker, el custodio de credenciales de plataforma, la lectura de Google y la compartición de RC-06.
+
+Se reconocen marcadores IEEE individuales por posición y APA simples por primer apellido y año. Un marcador ambiguo queda sin vincular. A los 5000 se indica truncamiento y el resultado es parcial. No se conservan párrafos del cuerpo. El lector rechaza más de un millón de caracteres o la ausencia de una sección de referencias.
+
+### Relevo a Ricardo · RC-03
+
+1. Aplicar las cuatro migraciones de G2 en orden y ejecutar `npm run check -w grupo2-api` sin `DATABASE_URL` para las pruebas sin base. Para `test:db` utilizar exclusivamente la base desechable indicada arriba. `npm run test:analysis -w grupo2-api` permite repetir la muestra tras compilar.
+2. Leer `audits.analysis` con `summary`, `detectedStyle`, `scoring` y `sourceCoverage`. Los conteos de citas se guardan en las columnas de RC-01 y el detalle en `audits.citations`. Las auditorías previas tienen diagnóstico nulo. No presentar esos nulos como verificaciones correctas.
+3. Para cada fila de `audit_references` combinar `diagnosis` con `id` como `referenceId`, `raw_text` como `rawText` y `position`. Ordenar por posición, conservar la versión y validar propietario y vencimiento antes de paginar. Reservar para RC-03 las rutas de historial, detalle y referencias.
+4. Para revertir, detener nuevas admisiones y vaciar la cola de documentos antes de volver al ejecutor de RC-01, que requiere texto. Conservar copia de las columnas nuevas. Quitarlas perdería diagnósticos y marcadores.
 
 ## Comprobaciones
 

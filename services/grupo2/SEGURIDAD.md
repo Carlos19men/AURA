@@ -67,4 +67,6 @@ El cuerpo JSON se lee antes de estos controles, con un máximo de 2500 kB. Por e
 - **Entrada.** Repetir en el entorno integrado las pruebas de rechazo del carácter nulo en identidad y datos antes de acceder a PostgreSQL.
 - **Límite por proceso.** Con varias réplicas, el límite de frecuencia se multiplica.
 
-Quedan 32 operaciones sin controlador. La lista `PENDING` excluye ambas consultas de trabajos y el inicio de auditorías.
+Quedan 31 operaciones sin controlador. La lista `PENDING` excluye ambas consultas de trabajos, el inicio de auditorías y el cruce de citas.
+
+El lector de demostración está limitado al modo local y al documento sintético de `student-a`. Se comprueba el permiso al admitir, leer, renovar y antes de publicar. Se descarta el cuerpo tras procesar el trabajo. Los marcadores y las referencias son datos del estudiante y nunca se interpretan como instrucciones. La lectura de citas exige propietario y auditoría vigente. Incorporar autorizaciones compartidas en RC-06. Separar la base de demostración de la integrada.

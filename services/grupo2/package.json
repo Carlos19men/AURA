@@ -11,6 +11,8 @@
     "prisma:generate": "prisma generate",
     "prisma:deploy": "prisma migrate deploy",
     "test:db": "node --test test/operations/postgres.test.mjs && vitest run --config vitest.db.config.ts",
+    "test:analysis": "node --test test/refcheck/analysis.test.mjs test/refcheck/citations.test.mjs",
+    "postcheck": "npm run test:analysis",
     "build": "nest build",
     "start": "node dist/main.js",
     "start:dev": "nest start --watch",
