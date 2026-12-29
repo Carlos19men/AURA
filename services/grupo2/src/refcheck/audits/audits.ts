@@ -26,11 +26,25 @@ interface AuditRow {
 
 type Diagnosed = AuditRow & { analysis: NonNullable<AuditRow['analysis']> };
 
-const LOCAL_INDEX_UNUSED = 'El catálogo local no se consultó en esta auditoría. Una obra local puede figurar como not_found sin haberse contrastado.';
+const LOCAL_INDEX_UNUSED = 'En las auditorías sin consulta al catálogo local, una obra puede figurar como not_found sin haberse contrastado.';
+const LOCAL_INDEX_MANUAL = 'El catálogo local de carga manual tiene cobertura parcial. Una obra local puede faltar aunque exista.';
 const UNDIAGNOSED_OMITTED = 'Se omiten auditorías anteriores al análisis de referencias. Para verlas hay que iniciar una auditoría nueva.';
 const SHARING_PENDING = 'La consulta de auditorías compartidas todavía no está disponible.';
 
 const isDiagnosed = (row: AuditRow): row is Diagnosed => row.analysis !== null;
+
+// Use the coverage recorded at publication, even if the catalog has changed since then.
+function withCoverage<T>(data: T, rows: Diagnosed[], omitted = false) {
+  const warnings = new Set<string>();
+  for (const { analysis } of rows) {
+    const local = analysis.sourceCoverage.find(({ source }) => source === 'sib_local');
+    if (local?.state !== 'used') warnings.add(LOCAL_INDEX_UNUSED);
+    else if (local.basis === 'manual_load') warnings.add(LOCAL_INDEX_MANUAL);
+  }
+  const missingFields = warnings.size ? ['sourceCoverage.sib_local'] : [];
+  if (omitted) warnings.add(UNDIAGNOSED_OMITTED);
+  return warnings.size ? new PartialResult(data, [...warnings], missingFields) : data;
+}
 
 function present(row: Diagnosed) {
   const { detectedStyle, summary, sourceCoverage, scoring } = row.analysis;
@@ -104,7 +118,7 @@ export class AuditReader {
     const nextCursor = rows.length > limit && last ? encodeCursor(listing, `${last.updated.toISOString()}|${last.id}`) : null;
     const diagnosed = page.filter(isDiagnosed);
     const result = { items: diagnosed.map(present), page: { nextCursor } };
-    return diagnosed.length === page.length ? result : new PartialResult(result, [UNDIAGNOSED_OMITTED]);
+    return withCoverage(result, diagnosed, diagnosed.length !== page.length);
   }
 
   async detail(call: Call) {
@@ -114,8 +128,7 @@ export class AuditReader {
       FROM grupo2.audits WHERE id=${call.input.path.auditId} AND owner=${call.actor.subject} AND expires>${this.clock()}`);
     if (!row) throw new ProblemException('RESOURCE_NOT_FOUND');
     if (!isDiagnosed(row)) return unavailable();
-    const localIndexUsed = row.analysis.sourceCoverage.some(({ source, state }) => source === 'sib_local' && state === 'used');
-    return localIndexUsed ? present(row) : new PartialResult(present(row), [LOCAL_INDEX_UNUSED]);
+    return withCoverage(present(row), [row]);
   }
 
   async references(call: Call) {
