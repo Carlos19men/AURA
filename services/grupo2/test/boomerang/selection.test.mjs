@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { selectRound } from '../../dist/boomerang/rounds/selection.js';
+import { planRound } from '../../dist/boomerang/rounds/plan.js';
 
 const capacity = (ids, n = 1, priority = '') => new Map([...ids].map(id => [id, {
   queuePriority: priority.includes(id), remaining: new Map([['a', n], ['b', 1]]),
@@ -10,6 +11,39 @@ const option = (id, ids, start, quality = 1, exchangeKey = id, week = 'a') => ({
   members: [...ids].map(id => ({ id, slots: [[start, start + 60]], weeks: [week] })),
 });
 const ids = result => result.selected.map(o => o.id);
+
+test('BM-04 · use the latest windows and leave time to confirm every session in a proposal', () => {
+  const roster = capacity('ABCDE', 2);
+  const windows = new Map([...roster.keys()].map(id => [id, [[0, 500]]]));
+  windows.set('C', [[300, 500]]);
+  windows.set('D', []);
+  windows.set('E', null);
+  const input = { roster, windows, horizon: [0, 450], responseDeadline: 100, marginMs: 20, now: 10 };
+  const options = [
+    option('early', 'AB', 119), option('ok', 'AB', 120), option('outside', 'AB', 391),
+    option('busy', 'AC', 120), option('closed', 'BD', 250), option('failed', 'AE', 260),
+    option('paused', 'AF', 270), option('last', 'BC', 390),
+  ];
+  const result = planRound(options, input);
+  assert.deepEqual(ids(result), ['last', 'ok']);
+  assert.equal(result.matchedParticipants, 3);
+  assert.equal(result.skippedCalendarUnavailable, 1);
+  assert.equal(result.eligibleParticipants, 5);
+  assert.throws(() => planRound(options, { ...input, now: 100 }), /STATE_CONFLICT/);
+  assert.throws(() => planRound(options, { ...input, marginMs: -1 }), /INVALID_OR_INSUFFICIENT_INPUT/);
+  assert.throws(() => planRound(options, { ...input, windows: null }), /DEPENDENCY_UNAVAILABLE/);
+  assert.throws(() => planRound([], { ...input, windows: new Map() }), /DEPENDENCY_UNAVAILABLE/);
+  assert.deepEqual(ids(planRound([], { ...input, roster: new Map(), windows: new Map() })), []);
+  assert.deepEqual(ids(planRound(options, { ...input, windows: new Map([['A', []]]) })), []);
+});
+
+test('BM-04 · a proposal with overlapping slots for one member is invalid even when considered alone', () => {
+  const bad = option('bad', 'ABC', 0);
+  bad.members[0].slots.push([45, 105]);
+  assert.throws(() => selectRound([bad], capacity('ABC')), /INVALID_ROUND_OPTION/);
+  bad.members[0].slots[1] = [60, 120];
+  assert.deepEqual(ids(selectRound([bad], capacity('ABC'))), ['bad']);
+});
 
 test('BM-04 · coverage beats priority, priority beats quality, stable ID breaks ties', () => {
   const people = capacity('ABCDEF', 1, 'D');
