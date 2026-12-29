@@ -101,6 +101,28 @@ it.each(['chronostudy_create', 'chronostudy_revise', 'veritas_audit'] as const)(
   },
 );
 
+it('binds the Boomerang preview to the exact plan and requires delegated tutoring access', async () => {
+  const tutoringStamp = 'a'.repeat(64);
+  const approval = { ...confirmation, tutoringStamp };
+  const write = (identity: Delegation, grant = approval) =>
+    setup(identity, grant).write(headers, 'chronostudy_create', confirmation.body);
+  await expect(write(session)).rejects.toMatchObject({ code: 'INVALID_CONFIRMATION' });
+  const linked = { ...session, scopes: [...session.scopes, 'boomerang:read', 'veritas:audit'] };
+  const { digest } = await write(linked);
+  expect((await write(linked, { ...approval, tutoringStamp: 'b'.repeat(64) })).digest).not.toBe(digest);
+  expect((await setup(linked).write(headers, 'chronostudy_create', confirmation.body)).digest).not.toBe(
+    digest,
+  );
+  for (const invalid of ['', 'session-id', 'x'.repeat(64), 'a'.repeat(65)]) {
+    await expect(write(linked, { ...approval, tutoringStamp: invalid })).rejects.toMatchObject({
+      status: 403,
+    });
+  }
+  await expect(
+    setup(linked, { ...approval, operation: 'veritas_audit' }).write(headers, 'veritas_audit', approval.body),
+  ).rejects.toMatchObject({ status: 403 });
+});
+
 it('binds the confirmed RefCheck selection to the write and requires delegated read access', async () => {
   const grant = {
     ...confirmation,

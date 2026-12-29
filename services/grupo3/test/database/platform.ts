@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Test } from '@nestjs/testing';
 import { SyncAcademia } from '../../src/chronostudy/academic-reader.js';
+import { Boomerang } from '../../src/chronostudy/boomerang-reader.js';
 import { AppModule } from '../../src/app.module.js';
 import { Platform, type Confirmation } from '../../src/shared/access.js';
 import { Database } from '../../src/shared/database.js';
@@ -14,6 +15,8 @@ export async function testServer(options?: {
   send?: Send;
   academics?: SyncAcademia;
   academicRead?: boolean;
+  tutoring?: Boomerang;
+  tutoringRead?: boolean;
   refCheck?: RefCheck;
   refCheckRead?: boolean;
   scopes?: string[];
@@ -38,6 +41,7 @@ export async function testServer(options?: {
         revoked: revoked.has(token),
         scopes: options?.scopes ?? [
           ...(options?.academicRead ? ['syncacademia:read'] : []),
+          ...(options?.tutoringRead ? ['boomerang:read'] : []),
           ...(options?.refCheckRead ? ['refcheck:read'] : []),
           'chronostudy:create',
           'chronostudy:read',
@@ -58,6 +62,7 @@ export async function testServer(options?: {
     .useValue(db);
   if (options?.refCheck) builder.overrideProvider(RefCheck).useValue(options.refCheck);
   if (options?.academics) builder.overrideProvider(SyncAcademia).useValue(options.academics);
+  if (options?.tutoring) builder.overrideProvider(Boomerang).useValue(options.tutoring);
   if (options?.documents && options.send)
     builder
       .overrideProvider(Documents)
@@ -72,10 +77,15 @@ export async function testServer(options?: {
     body: unknown,
     target = '',
     key: string = randomUUID(),
-    selection?: string | Confirmation['refCheck'],
+    selection?: string | Confirmation['refCheck'] | { academicStamp?: string; tutoringStamp: string },
   ) {
     const id = randomUUID();
-    const binding = typeof selection === 'string' ? { academicStamp: selection } : { refCheck: selection };
+    const binding =
+      typeof selection === 'string'
+        ? { academicStamp: selection }
+        : selection && 'tutoringStamp' in selection
+          ? selection
+          : { refCheck: selection };
     approvals.set(id, { ownerId, operation, body, target, ...binding, expiresAt: Date.now() + 60_000 });
     return { Authorization: ownerId, 'Idempotency-Key': key, 'X-Confirmation-Id': id };
   }

@@ -136,15 +136,19 @@ it.each([
   expect(schedule.busy).toEqual([slot(3, 3.5)]);
 });
 
-it.each(['other owner', 'expired', 'withdrawn', 'wrong scope'])('makes no request on %s', async (reason) => {
-  const { preview, get, grant, withdraw } = scenario();
-  if (reason === 'other owner') grant.ownerId = 'other';
-  if (reason === 'expired') grant.expiresAt = Date.now();
-  if (reason === 'withdrawn') withdraw.abort();
-  if (reason === 'wrong scope') Object.assign(grant, { scope: 'refcheck:read' });
-  await expect(preview()).rejects.toMatchObject({ status: 403 });
-  expect(get).not.toHaveBeenCalled();
-});
+it.each(['other owner', 'expired', 'unbounded', 'withdrawn', 'wrong scope'])(
+  'makes no request on %s',
+  async (reason) => {
+    const { preview, get, grant, withdraw } = scenario();
+    if (reason === 'other owner') grant.ownerId = 'other';
+    if (reason === 'expired') grant.expiresAt = Date.now();
+    if (reason === 'unbounded') grant.expiresAt = Infinity;
+    if (reason === 'withdrawn') withdraw.abort();
+    if (reason === 'wrong scope') Object.assign(grant, { scope: 'refcheck:read' });
+    await expect(preview()).rejects.toMatchObject({ status: 403 });
+    expect(get).not.toHaveBeenCalled();
+  },
+);
 
 it('makes no exchange request after permission is withdrawn', async () => {
   const { get, preview, slots, withdraw } = scenario();
@@ -163,6 +167,45 @@ it('rejects conflicting revisions of one exchange even when the second session h
   replacement.sessions[0]!.sessionId = 'another-session';
   confirmed.data.items.push(replacement);
   await expect(preview()).rejects.toMatchObject({ status: 503 });
+});
+
+it.each(['cancelled', 'different session', 'different list'])(
+  'rejects contradictory copies of the same exchange at one version (%s)',
+  async (change) => {
+    const { preview, confirmed, scheduled, active } = scenario();
+    const other = structuredClone(active);
+    if (change === 'cancelled') other.sessions[0]!.state = 'cancelled';
+    else other.sessions[0]!.sessionId = 'replacement';
+    if (change === 'different list') {
+      other.state = 'scheduled';
+      scheduled.data.items.push(other);
+    } else confirmed.data.items.push(other);
+    await expect(preview()).rejects.toMatchObject({ status: 503, code: 'MANUAL_ENTRY_AVAILABLE' });
+  },
+);
+
+it('preserves the offsets supplied by Boomerang while comparing equivalent instants', async () => {
+  const { grant, get, slots, preview } = scenario();
+  const original = await preview();
+  slots.data.windows = [{ startAt: '2026-12-28T08:00:00-04:00', endAt: '2026-12-28T11:00:00-04:00' }];
+  const raw = await boomerangReader(grant, get)(
+    'owner',
+    'boomerang:read',
+    { from: at(2), to: at(6) },
+    new AbortController().signal,
+  );
+  expect(raw?.windows).toEqual([{ start: '2026-12-28T08:00:00-04:00', end: '2026-12-28T11:00:00-04:00' }]);
+  expect(await preview(original.stamp)).toEqual(original);
+});
+
+it('accepts a reordering of the same availability windows and exchange pages', async () => {
+  const { preview, slots, confirmed } = scenario();
+  slots.data.windows = [interval(2, 3), interval(4, 5)];
+  confirmed.data.items.push(exchange('second'));
+  const expected = await preview();
+  slots.data.windows.reverse();
+  confirmed.data.items.reverse();
+  expect(await preview(expected.stamp)).toEqual(expected);
 });
 
 it('keeps the same selection when an unrelated session outside the requested period changes', async () => {

@@ -5,7 +5,8 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import { expect, it, onTestFinished, vi } from 'vitest';
-import { previewTutoring, type Tutoring } from '../../src/chronostudy/boomerang.js';
+import { boomerangReader, type Boomerang } from '../../src/chronostudy/boomerang-reader.js';
+import { previewTutoring } from '../../src/chronostudy/boomerang.js';
 import { academicReader, type AcademicGet } from '../../src/chronostudy/academic-reader.js';
 import { StudyPlanner, type Plan, type Schedule } from '../../src/chronostudy/planner.js';
 import { ChangeTracker } from '../../src/chronostudy/syncacademia.js';
@@ -23,7 +24,7 @@ const fixture = (path: string) =>
   );
 const valid = contract<Plan>('chronostudy', 'Plan');
 
-async function setup(academicRead = true) {
+async function setup(academicRead = true, tutoring?: Boomerang, tutoringRead = !!tutoring) {
   const now = Date.now() - 1000;
   const at = (h: number) => new Date(now + h * 3600000).toISOString();
   const agenda = fixture('agenda'),
@@ -102,7 +103,7 @@ async function setup(academicRead = true) {
   const forStudent = vi.fn((owner: string, period: string, scope: 'syncacademia:read'): AcademicGet | null =>
     owner === server.ownerId && period === exam.periodId && scope === 'syncacademia:read' ? get : null,
   );
-  const server = await testServer({ academics: { forStudent }, academicRead });
+  const server = await testServer({ academics: { forStudent }, academicRead, tutoring, tutoringRead });
   onTestFinished(() => server.close());
   const { ownerId, approve, app, db } = server;
   const http = request(app.getHttpServer());
@@ -333,45 +334,221 @@ it('returns one plan for concurrent copies of the same linked submission', async
   expect(await count()).toBe(1);
 });
 
-it('combines a G1 class with confirmed tutoring and releases the time only in a new approved plan', async () => {
-  const { server, schedule, at, create, preview, count, http, query } = await setup();
-  const { ownerId, approve } = server;
-  const session = {
-    state: 'confirmed' as Tutoring['sessions'][number]['state'],
-    interval: { start: at(4), end: at(6) },
-    tutor: 'Private tutor',
+async function withTutoring(permission = true) {
+  const bearer = 'Bearer ' + randomUUID();
+  const withdraw = new AbortController();
+  const calls: string[] = [];
+  const state = { version: 1, cancelled: false, status: 200, partial: false, hold: false };
+  const pending = Promise.withResolvers<void>();
+  const grant = {
+    ownerId: '',
+    scope: 'boomerang:read' as const,
+    signal: withdraw.signal,
+    expiresAt: Date.now() + 60_000,
+    get: (path: string, init: RequestInit) =>
+      fetch(new URL(path, origin), { ...init, headers: { authorization: bearer } }),
   };
-  const read = vi.fn(async () => ({ windows: [], sessions: [session] }));
-  const select = async () => ({ ...schedule, busy: (await previewTutoring(ownerId, schedule, read)).busy });
-  const initial = await select();
-  const grant = approve('chronostudy_create', initial, '', undefined, await preview(initial));
+  const forStudent = vi.fn((owner: string, scope: string) =>
+    owner === grant.ownerId && scope === grant.scope ? grant : null,
+  );
+  const baseSetup = await setup(true, { forStudent }, permission);
+  const { at, schedule, server } = baseSetup;
+  grant.ownerId = server.ownerId;
+  const timeZone = 'America/Caracas';
+  const provider = createServer((req, res) => {
+    if (req.method !== 'GET' || req.headers.authorization !== bearer) return res.writeHead(403).end();
+    const path = req.url!;
+    calls.push(path);
+    const availability = path.startsWith('/api/v1/boomerang/disponibilidad?');
+    const confirmed = path === '/api/v1/boomerang/intercambios?state=confirmed&limit=50';
+    if (!availability && !confirmed && path !== '/api/v1/boomerang/intercambios?state=scheduled&limit=50')
+      return res.writeHead(404).end();
+    if (confirmed && state.hold) {
+      pending.resolve();
+      return;
+    }
+    const exchange = {
+      exchangeId: 'private-exchange',
+      version: state.version,
+      state: 'confirmed',
+      sessions: [
+        {
+          sessionId: 'private-session',
+          startAt: at(4),
+          endAt: at(6),
+          timeZone,
+          state: 'proposed',
+          teacher: { displayName: 'Private tutor' },
+          meetingUrl: 'https://example.invalid/private',
+        },
+      ],
+    };
+    const data = availability
+      ? {
+          from: at(2),
+          to: at(5),
+          timeZone,
+          minMinutes: 60,
+          windows: [],
+          basis: { source: 'google_calendar_freebusy', readAt: at(0) },
+        }
+      : { items: confirmed && !state.cancelled ? [exchange] : [], page: { nextCursor: null } };
+    const meta = { completeness: state.partial ? 'partial' : 'complete', missingFields: [], warnings: [] };
+    res
+      .writeHead(availability ? 200 : state.status, { 'content-type': 'application/json' })
+      .end(JSON.stringify({ data, meta }));
+  });
+  provider.listen(0, '127.0.0.1');
+  await once(provider, 'listening');
+  onTestFinished(async () => {
+    provider.closeAllConnections();
+    await new Promise<void>((resolve) => provider.close(() => resolve()));
+  });
+  const origin = 'http://127.0.0.1:' + (provider.address() as AddressInfo).port;
+  const select = async () => {
+    const { stamp } = await previewTutoring(server.ownerId, schedule, boomerangReader(grant, grant.get));
+    return stamp!;
+  };
+  const manual = { ...schedule, source: 'manual' as const };
+  const approve = (tutoringStamp: string) =>
+    server.approve('chronostudy_create', manual, '', undefined, { tutoringStamp });
+  return {
+    ...baseSetup,
+    grant,
+    tutoringCalls: calls,
+    state,
+    withdraw,
+    pending,
+    select,
+    approve,
+    manual,
+    open: forStudent,
+  };
+}
+
+it('rechecks both providers, preserves personal time and releases only cancelled tutoring on revision', async () => {
+  const { server, schedule, at, create, preview, count, http, query, state, select, tutoringCalls } =
+    await withTutoring();
+  const { approve } = server;
+  const selection = { academicStamp: await preview(), tutoringStamp: await select() };
+  const grant = approve('chronostudy_create', schedule, '', undefined, selection);
   expect(await count()).toBe(0);
-  const parent: Plan = (await create(initial, grant).expect(201)).body.data;
+  const parent: Plan = (await create(schedule, grant).expect(201)).body.data;
+  expect(tutoringCalls).toHaveLength(6);
   expect(parent.free).toEqual([{ start: at(2), end: at(2.5) }]);
   expect(parent.effort[0]?.unscheduledMinutes).toBe(50);
   expect(parent.sessions.map((s) => s.interval)).toEqual(parent.free);
   const row = await server.db.studyPlan.findUniqueOrThrow({ where: { id: parent.planId } });
-  expect(JSON.stringify(row)).not.toMatch(/Private tutor|confirmed|Private name/);
-  expect(row.schedule).toMatchObject({ busy: [{ start: at(3), end: at(5) }] });
+  expect(JSON.stringify(row)).not.toMatch(
+    /Private tutor|confirmed|Private name|private-session|private-exchange|example.invalid/,
+  );
+  expect(row.schedule).toMatchObject({ busy: schedule.busy });
 
-  session.state = 'cancelled';
-  const refreshed = await select();
-  expect(refreshed).toEqual(schedule);
-  await create(refreshed, grant).expect(403);
-  expect(await count()).toBe(1);
-  const change = { schedule: refreshed, missedSessionIds: [] };
-  const next = approve('chronostudy_revise', change, parent.planId, undefined, await preview(refreshed));
-  const child: Plan = (
-    await http
+  const change = { schedule, missedSessionIds: [] };
+  const revise = (binding: typeof selection) =>
+    http
       .post(base + '/' + parent.planId + '/reajustes')
-      .set(next)
-      .send(change)
-      .expect(201)
-  ).body.data;
+      .set(approve('chronostudy_revise', change, parent.planId, undefined, binding))
+      .send(change);
+  state.version++;
+  expect((await revise(selection).expect(409)).body.code).toBe('RECONFIRM_TUTORING');
+  const previous = await select();
+  state.cancelled = true;
+  await revise({ ...selection, tutoringStamp: previous }).expect(409);
+  expect(await count()).toBe(1);
+  const child: Plan = (await revise({ ...selection, tutoringStamp: await select() }).expect(201)).body.data;
   expect(child.free).toEqual([...parent.free, { start: at(4), end: at(5) }]);
   expect(child.effort[0]?.unscheduledMinutes).toBe(0);
   expect(child.sessions.some((s) => s.interval.start >= at(4))).toBe(true);
   expect((await query(parent.planId).expect(200)).body.data).toEqual(parent);
   expect(await count()).toBe(2);
-  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it('uses a confirmed exchange without SyncAcademia and replays without any additional lookup', async () => {
+  const { manual, at, create, select, approve, state, tutoringCalls, calls, count } = await withTutoring();
+  const headers = approve(await select());
+  const plan = (await create(manual, headers).expect(201)).body.data;
+  expect(plan.free).toEqual([{ start: at(2), end: at(3) }]);
+  state.status = 404;
+  expect((await create(manual, headers).expect(201)).body.data).toEqual(plan);
+  expect(calls).toEqual([]);
+  expect(tutoringCalls).toHaveLength(6);
+  expect(await count()).toBe(1);
+});
+
+it('does not open a tutoring reader without permission or on a separately approved manual plan', async () => {
+  const { manual, approve, create, open, tutoringCalls, at } = await withTutoring(false);
+  await create(manual, approve('a'.repeat(64))).expect(403);
+  const result = await create(manual).expect(201);
+  expect(result.body.data.free.at(-1)).toEqual({ start: at(4), end: at(5) });
+  expect(open).not.toHaveBeenCalled();
+  expect(tutoringCalls).toEqual([]);
+});
+
+it('rejects an unknown parent or withdrawn confirmation before contacting Boomerang', async () => {
+  const { manual, approve, server, create, http, open, tutoringCalls, count } = await withTutoring();
+  const stamp = 'a'.repeat(64);
+  const approval = approve(stamp);
+  server.cancel(approval);
+  await create(manual, approval).expect(403);
+  const parentId = randomUUID();
+  const change = { schedule: manual, missedSessionIds: [] };
+  const headers = server.approve('chronostudy_revise', change, parentId, undefined, { tutoringStamp: stamp });
+  await http
+    .post(base + '/' + parentId + '/reajustes')
+    .set(headers)
+    .send(change)
+    .expect(404);
+  expect(open).not.toHaveBeenCalled();
+  expect(tutoringCalls).toHaveLength(0);
+  expect(await count()).toBe(0);
+});
+
+it('rejects missing, foreign or expired Boomerang grants without an upstream request', async () => {
+  const { manual, grant, approve, server, create, open, tutoringCalls, count } = await withTutoring();
+  const approval = approve('a'.repeat(64));
+  for (const wrong of [null, { ...grant, ownerId: server.other }, { ...grant, expiresAt: Date.now() - 1 }]) {
+    open.mockReturnValueOnce(wrong);
+    expect((await create(manual, approval).expect(403)).body.code).toBe('TUTORING_ACCESS_DENIED');
+  }
+  expect(tutoringCalls).toHaveLength(0);
+  expect(await count()).toBe(0);
+});
+
+it('preserves the manual option without writing a receipt if the exchange API is missing or partial', async () => {
+  const { server, manual, create, state, approve, count } = await withTutoring();
+  const headers = approve('b'.repeat(64));
+  state.status = 404;
+  expect((await create(manual, headers).expect(503)).body.code).toBe('MANUAL_ENTRY_AVAILABLE');
+  state.status = 200;
+  state.partial = true;
+  await create(manual, headers).expect(503);
+  expect(await count()).toBe(0);
+  expect(await server.db.receipt.count({ where: { ownerId: server.ownerId } })).toBe(0);
+  await create(manual).expect(201);
+});
+
+it('refuses an approved tutoring selection when the platform has no Boomerang adapter', async () => {
+  const { server, schedule, create, count } = await setup(false, undefined, true);
+  const manual = { ...schedule, source: 'manual' as const };
+  const headers = server.approve('chronostudy_create', manual, '', undefined, {
+    tutoringStamp: 'c'.repeat(64),
+  });
+  await create(manual, headers).expect(503);
+  expect(await count()).toBe(0);
+});
+
+it('interrupts an exchange lookup on grant withdrawal before saving a plan', async () => {
+  const { manual, approve, create, state, pending, withdraw, count } = await withTutoring();
+  state.hold = true;
+  const response = create(manual, approve('d'.repeat(64))).then((r) => r);
+  await Promise.race([
+    pending.promise,
+    response.then(() => {
+      throw new Error('No tutoring lookup started');
+    }),
+  ]);
+  withdraw.abort();
+  expect((await response).status).toBe(403);
+  expect(await count()).toBe(0);
 });

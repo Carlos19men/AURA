@@ -14,6 +14,7 @@ export type Confirmation = {
   target: string;
   body: unknown;
   academicStamp?: string;
+  tutoringStamp?: string;
   refCheck?: { auditId: string; version: number };
   expiresAt: number;
 };
@@ -132,7 +133,15 @@ export class Access {
     ) {
       throw new Fault(403, 'INVALID_CONFIRMATION');
     }
-    const { academicStamp, refCheck } = grant;
+    const { academicStamp, tutoringStamp, refCheck } = grant;
+    if (
+      tutoringStamp !== undefined &&
+      (operation === 'veritas_audit' ||
+        !session.scopes.includes('boomerang:read') ||
+        typeof tutoringStamp !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(tutoringStamp))
+    )
+      throw new Fault(403, 'INVALID_CONFIRMATION');
     if (
       refCheck !== undefined &&
       (operation !== 'veritas_audit' ||
@@ -150,8 +159,9 @@ export class Access {
       operation,
       key,
       requestId: randomUUID(),
-      digest: digest({ id, target, body, academicStamp, refCheckStamp: stamp }),
+      digest: digest({ id, target, body, academicStamp, tutoringStamp, refCheckStamp: stamp }),
       academicStamp,
+      tutoringStamp,
       refCheckStamp: stamp,
       scopes: session.scopes,
       expiresAt: Math.min(session.expiresAt, grant.expiresAt),

@@ -6,6 +6,8 @@ import { Access } from '../shared/access.js';
 import { Database, type Transaction } from '../shared/database.js';
 import { Fault, success, validId } from '../shared/http.js';
 import { SyncAcademia, academicReader } from './academic-reader.js';
+import { Boomerang, boomerangReader, checkTutoringGrant } from './boomerang-reader.js';
+import { previewTutoring } from './boomerang.js';
 import {
   ChangeTracker,
   validSchedule,
@@ -18,6 +20,7 @@ import { StudyPlanner, type Plan, type Revision, type Schedule } from './planner
 type Intent = Awaited<ReturnType<Access['write']>>;
 type Change = { parentId: string; body: Revision };
 type SavedSchedule = Schedule & { academic?: AcademicReference };
+type LinkedInputs = { snapshot?: AcademicSnapshot; busy?: Schedule['busy']; check(): void };
 const revision = contract<Revision>('chronostudy', 'Revision');
 
 async function owned(tx: Transaction, ownerId: string, id: string) {
@@ -40,6 +43,7 @@ export class PlansController {
     @Inject(Database) private readonly db: Database,
     @Inject(StudyPlanner) private readonly planner: StudyPlanner,
     @Inject(SyncAcademia) private readonly academics: SyncAcademia,
+    @Inject(Boomerang) private readonly tutoring: Boomerang,
     @Inject(ChangeTracker) private readonly changes: ChangeTracker,
   ) {}
 
@@ -61,60 +65,94 @@ export class PlansController {
   }
 
   private async save(intent: Intent, schedule: Schedule, change?: Change) {
-    if (schedule?.source !== 'syncacademia') return this.persist(intent, schedule, change);
-    if (!this.academics.forStudent) throw new Fault(503, 'LINKED_SCHEDULE_PENDING');
+    const academic = schedule?.source === 'syncacademia';
+    if (!academic && !intent.tutoringStamp) return this.persist(intent, schedule, change);
     if (!validSchedule(schedule)) throw new Fault(422, 'INVALID_SCHEDULE');
-    if (!intent.scopes.includes('syncacademia:read') || !intent.academicStamp)
+    if (academic && !this.academics.forStudent) throw new Fault(503, 'LINKED_SCHEDULE_PENDING');
+    if (academic && (!intent.scopes.includes('syncacademia:read') || !intent.academicStamp))
       throw new Fault(403, 'MISSING_ACADEMIC_APPROVAL');
 
     const { ownerId, requestId, expiresAt } = intent;
     const task = new AbortController();
     const release = this.access.track(ownerId, task);
-    const expiry = setTimeout(
-      () => task.abort(new Fault(403, 'EXPIRED_APPROVAL')),
-      Math.max(0, expiresAt - Date.now()),
-    );
+    const checkApproval = () => {
+      task.signal.throwIfAborted();
+      if (expiresAt <= Date.now()) throw new Fault(403, 'EXPIRED_APPROVAL');
+    };
+    let expiry: ReturnType<typeof setTimeout> | undefined;
     try {
       const prior = await this.db.replayId(intent);
       if (prior) {
         const saved = await owned(this.db, ownerId, prior);
-        task.signal.throwIfAborted();
+        checkApproval();
         return this.response(ownerId, saved, requestId);
       }
-      // Verify ownership before opening an academic reader. Recheck inside the transaction.
+      // Verify ownership before either provider call. Recheck inside the transaction.
       if (change) await parent(this.db, ownerId, schedule.periodId, change.parentId);
-      task.signal.throwIfAborted();
-      const get = this.academics.forStudent(ownerId, schedule.periodId, 'syncacademia:read');
-      if (!get) throw new Fault(403, 'ACADEMIC_ACCESS_DENIED');
-      const snapshot = await readSnapshot(schedule, academicReader(get, task.signal));
-      if (snapshot.stamp !== intent.academicStamp) throw new Fault(409, 'RECONFIRM_ASSESSMENT');
-      return await this.persist(intent, schedule, change, snapshot, task.signal);
+      checkApproval();
+      if (intent.tutoringStamp && !this.tutoring.forStudent) throw new Fault(503, 'MANUAL_ENTRY_AVAILABLE');
+      const grant = intent.tutoringStamp ? this.tutoring.forStudent?.(ownerId, 'boomerang:read') : null;
+      if (intent.tutoringStamp && !grant) throw new Fault(403, 'TUTORING_ACCESS_DENIED');
+      const check = () => {
+        checkApproval();
+        if (grant) checkTutoringGrant(grant, ownerId);
+      };
+      check();
+      const get = academic
+        ? this.academics.forStudent?.(ownerId, schedule.periodId, 'syncacademia:read')
+        : null;
+      if (academic && !get) throw new Fault(403, 'ACADEMIC_ACCESS_DENIED');
+      const signal = grant ? AbortSignal.any([task.signal, grant.signal]) : task.signal;
+      expiry = setTimeout(
+        () => task.abort(new Fault(403, 'EXPIRED_APPROVAL')),
+        Math.min(Math.min(expiresAt, grant?.expiresAt ?? Infinity) - Date.now(), 2_147_483_647),
+      );
+      // The two provider budgets must fit within one ten-second write.
+      const [snapshot, tutoring] = await Promise.all([
+        get ? readSnapshot(schedule, academicReader(get, signal)) : undefined,
+        grant
+          ? previewTutoring(
+              ownerId,
+              schedule,
+              boomerangReader(grant, grant.get.bind(grant)),
+              Date.now(),
+              signal,
+              intent.tutoringStamp,
+            )
+          : undefined,
+      ]).finally(check);
+      if (snapshot && snapshot.stamp !== intent.academicStamp) throw new Fault(409, 'RECONFIRM_ASSESSMENT');
+      return await this.persist(intent, schedule, change, { snapshot, busy: tutoring?.busy, check });
     } finally {
       clearTimeout(expiry);
+      task.abort();
       release();
     }
   }
 
-  private async persist(
-    intent: Intent,
-    schedule: Schedule,
-    change?: Change,
-    snapshot?: AcademicSnapshot,
-    signal?: AbortSignal,
-  ) {
+  private async persist(intent: Intent, schedule: Schedule, change?: Change, linked?: LinkedInputs) {
     const { ownerId, requestId } = intent;
+    const { snapshot, busy } = linked ?? {};
+    // Keep personal commitments separate so a cancelled exchange cannot become a permanent conflict.
+    const effective = busy ? { ...schedule, busy } : schedule;
     const result = await this.db.once(
       intent,
       async (tx, id) => {
         const original = change ? await parent(tx, ownerId, schedule.periodId, change.parentId) : null;
-        signal?.throwIfAborted();
+        linked?.check();
         if (intent.expiresAt <= Date.now()) throw new Fault(403, 'EXPIRED_APPROVAL');
         if (this.changes.stale(ownerId, schedule?.periodId, snapshot))
           throw new Fault(409, 'REFRESH_SCHEDULE');
         const plan =
           original && change
-            ? this.planner.revise(original.plan, change.body, Date.now(), original.schedule, snapshot)
-            : this.planner.create(schedule, Date.now(), snapshot);
+            ? this.planner.revise(
+                original.plan,
+                { ...change.body, schedule: effective },
+                Date.now(),
+                original.schedule,
+                snapshot,
+              )
+            : this.planner.create(effective, Date.now(), snapshot);
         plan.planId = id;
         const saved: SavedSchedule = snapshot
           ? {
@@ -128,7 +166,7 @@ export class PlansController {
         await tx.studyPlan.create({
           data: { id, ownerId, parentId: change?.parentId, schedule: saved, plan, expiresAt: plan.expiresAt },
         });
-        signal?.throwIfAborted();
+        linked?.check();
         return { plan, schedule: saved };
       },
       (tx, id) => owned(tx, ownerId, id),

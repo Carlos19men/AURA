@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
 import { contract, validator } from '../contracts.js';
 import { Fault } from '../shared/http.js';
 import { readJson, type ScopedGet } from '../shared/provider-read.js';
@@ -6,6 +7,13 @@ import { intersect, type Interval } from './availability.js';
 import type { ReadTutoring, Tutoring } from './boomerang.js';
 
 type Grant = { ownerId: string; scope: 'boomerang:read'; expiresAt: number; signal: AbortSignal };
+
+// AURA binds a separate Boomerang credential to the verified student and a fixed destination.
+@Injectable()
+export class Boomerang {
+  forStudent?(ownerId: string, scope: 'boomerang:read'): (Grant & { get: ScopedGet }) | null;
+}
+
 const root = '/api/v1/boomerang/';
 const zone = 'America/Caracas';
 const validRange = contract<Interval>('chronostudy', 'Interval');
@@ -13,6 +21,17 @@ const timestamp = validator<string>({ type: 'string', format: 'date-time' }, {})
 function fail(status = 503) {
   if (status === 401 || status === 403) return new Fault(403, 'TUTORING_ACCESS_DENIED');
   return new Fault(status === 429 ? 429 : 503, 'MANUAL_ENTRY_AVAILABLE');
+}
+
+export function checkTutoringGrant(grant: Grant, ownerId: string) {
+  if (
+    grant.ownerId !== ownerId ||
+    grant.scope !== 'boomerang:read' ||
+    grant.signal.aborted ||
+    !Number.isFinite(grant.expiresAt) ||
+    grant.expiresAt <= Date.now()
+  )
+    throw fail(403);
 }
 
 // Validate the consumed fields only. Boomerang's full schema is on G2's branch.
@@ -35,16 +54,9 @@ function interval(value: unknown) {
 // The transport supplies a fixed origin and a delegated credential. No participant IDs go into URLs.
 export function boomerangReader(grant: Grant, get: ScopedGet): ReadTutoring {
   return async (owner, scope, range, abort) => {
+    if (scope !== 'boomerang:read') throw fail(403);
     const signal = AbortSignal.any([abort, grant.signal]);
-    const check = () => {
-      if (
-        grant.ownerId !== owner ||
-        grant.scope !== scope ||
-        grant.signal.aborted ||
-        !(grant.expiresAt > Date.now())
-      )
-        throw fail(403);
-    };
+    const check = () => checkTutoringGrant(grant, owner);
     async function read(path: string) {
       check();
       const result = object(await readJson(get, root + path, signal, fail).finally(check));
@@ -77,8 +89,9 @@ export function boomerangReader(grant: Grant, get: ScopedGet): ReadTutoring {
     }
 
     const sessions: Tutoring['sessions'] = [];
-    const versions = new Map<string, string>();
-    const exchanges = new Map<string, number>();
+    const versions: string[] = [];
+    const exchanges = new Map<string, string>();
+    const seenSessions = new Set<string>();
     function addExchange(raw: unknown, state: 'confirmed' | 'scheduled') {
       const x = object(raw);
       const exchangeId = id(x.exchangeId);
@@ -92,22 +105,26 @@ export function boomerangReader(grant: Grant, get: ScopedGet): ReadTutoring {
         x.sessions.length > 2
       )
         throw fail();
-      if (exchanges.has(exchangeId) && exchanges.get(exchangeId) !== x.version) throw fail();
-      exchanges.set(exchangeId, x.version);
-      for (const entry of x.sessions) {
+      const entries = x.sessions.map((entry) => {
         const session = object(entry);
         if (session.timeZone !== zone || typeof session.state !== 'string') throw fail();
-        const key = id(session.sessionId);
-        if (['cancelled', 'not_held', 'completed'].includes(session.state)) continue;
-        if (session.state !== 'scheduled' && session.state !== 'proposed') throw fail();
-        const [clipped] = intersect([actual], [interval(session)]);
+        return { key: id(session.sessionId), status: session.state, span: interval(session) };
+      });
+      // Pages can overlap. Conflicting copies cannot establish a consistent snapshot.
+      const revision = JSON.stringify([state, x.version, entries.map((item) => JSON.stringify(item)).sort()]);
+      if (exchanges.has(exchangeId)) {
+        if (exchanges.get(exchangeId) !== revision) throw fail();
+        return;
+      }
+      exchanges.set(exchangeId, revision);
+      for (const { key, status, span } of entries) {
+        if (seenSessions.has(key)) throw fail();
+        seenSessions.add(key);
+        if (['cancelled', 'not_held', 'completed'].includes(status)) continue;
+        if (status !== 'scheduled' && status !== 'proposed') throw fail();
+        const [clipped] = intersect([actual], [span]);
         if (!clipped) continue;
-        const fingerprint = JSON.stringify([exchangeId, x.version, state, session.state, clipped]);
-        if (versions.has(key)) {
-          if (versions.get(key) !== fingerprint) throw fail();
-          continue;
-        }
-        versions.set(key, fingerprint);
+        versions.push(JSON.stringify([key, exchangeId, x.version, state, status, clipped]));
         sessions.push({ state, interval: clipped });
       }
     }
@@ -130,7 +147,7 @@ export function boomerangReader(grant: Grant, get: ScopedGet): ReadTutoring {
     check();
     // Exclude read timestamps, names and meeting details. Page order must not affect confirmation.
     const stamp = createHash('sha256')
-      .update(JSON.stringify([owner, range, windows, [...versions].sort()]))
+      .update(JSON.stringify([owner, range, intersect([actual], windows), versions.sort()]))
       .digest('hex');
     return { windows, sessions, stamp };
   };
