@@ -30,7 +30,7 @@ function score(p: BibRecord, r: BibRecord) {
   return Math.round(100 * (0.68 * title + 0.22 * author + (p.year && p.year === r.year ? 0.1 : 0))) / 100;
 }
 
-function differences(p: BibRecord, candidate: Candidate): {
+export function differences(p: BibRecord, candidate: Candidate): {
   field: keyof BibRecord; writtenValue: string; officialValue: string | null; source: Source;
 }[] {
   const fields: (keyof BibRecord)[] = ['doi', 'isbn', 'title', 'authors', 'year', 'container', 'volume', 'pages'];
@@ -147,4 +147,5 @@ export class LocalAnalyzer {
     return { detectedStyle, sourceCoverage, scoring, summary, results };
   }
 }
+export type ReferenceResult = ReturnType<typeof diagnose>;
 export type Analysis = Awaited<ReturnType<LocalAnalyzer['analyze']>>;
