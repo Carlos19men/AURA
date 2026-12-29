@@ -2,9 +2,14 @@ import type { BibRecord } from './parse.js';
 
 export const sources = ['crossref', 'openalex', 'sib_local'] as const;
 export type Source = (typeof sources)[number];
-export interface RecordHit { id: string; record: BibRecord }
+export interface RecordHit { id: string; record: BibRecord; url?: string | null }
 export interface Search {
   find(input: BibRecord): readonly RecordHit[];
+}
+export interface Snapshot {
+  search: Search | null;
+  dataAsOf: string | null;
+  missing: 'not_configured' | 'unavailable' | null;
 }
 export type Catalog = Record<Source, Search | null>;
 
