@@ -83,7 +83,9 @@ Enviar al POST existente como `student-a` con `refcheck:write` y una clave de id
 }
 ```
 
-Sondear `statusUrl`. Con el ID de auditoría en `resultRefs` y permiso `refcheck:read`, consultar `GET /api/v1/refcheck/auditorias/{auditId}/citas`. Se espera `[3]` dos veces y la segunda referencia sin citar. Una lista pegada devuelve `applicable=false`. El lector solo simula una selección. Faltan Picker, el custodio de credenciales de plataforma, la lectura de Google y la compartición de RC-08.
+Sondear `statusUrl`. Con el ID de auditoría en `resultRefs` y permiso `refcheck:read`, consultar `GET /api/v1/refcheck/auditorias/{auditId}/citas`. Se espera `[3]` dos veces y la segunda referencia sin citar. Una lista pegada devuelve `applicable=false`. El modo local sigue usando una selección simulada.
+
+El adaptador [GoogleDocuments](src/refcheck/documents/google.ts) recibe de plataforma una función que verifica el propietario, la conexión y el archivo seleccionado mediante Picker. El permiso incluye vigencia, señal de revocación y transporte autorizado. El adaptador solicita el documento por ID en Google Docs, sin redirecciones ni sugerencias, y recorre las pestañas, tablas y párrafos en memoria. Limita el JSON a 16 MiB y el texto a un millón de caracteres. Una segunda sección de referencias se rechaza por ambigüedad. El lector integrado queda desactivado hasta conectar Picker y el custodio de credenciales. RC-08 cubre la compartición.
 
 Se reconocen listas y rangos IEEE (`[1, 2]`, `[1–3]`, `[1]–[3]`), grupos APA separados por punto y coma, coautores y páginas. Las posiciones de un rango cuentan para el tope de 5000. Una lista IEEE con una o más posiciones ausentes se informa una vez por aparición, tal como está escrita. En APA se compara primero autor y año y luego se distinguen los coautores. Si solo se extrajo un autor y la coincidencia es única, se señala como provisional. Un marcador ambiguo queda sin vincular. El cruce devuelve `meta.completeness=partial` si encuentra ambigüedades, formatos que no puede resolver, truncamiento o un análisis de documento anterior a esta versión. No se conservan párrafos del cuerpo. El lector rechaza más de un millón de caracteres o la ausencia de una sección de referencias.
 
@@ -126,11 +128,13 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 | Componente probado | Qué debe integrarse después |
 | --- | --- |
 | BM-02 calcula disponibilidad desde horarios y ocupaciones, con límite local de diez consultas por minuto | Conectado al perfil de BM-01. Faltan Calendar, horarios acordados y cuota compartida entre procesos |
-| BM-04 y BM-06 seleccionan combinaciones completas en muestras pequeñas. Priorizan cobertura, espera y calidad, con desempate estable | BM-03 debe generar las opciones. Faltan la ronda transaccional, planificación semanal, optimizador a escala y mediciones |
+| BM-04 controla la admisión de rondas y vuelve a verificar plazos, cupos y disponibilidad. El selector prioriza cobertura, espera y calidad | BM-03 debe generar opciones completas. Faltan persistencia de propuestas, consultas, ejecución semanal y mediciones a escala |
 | BM-08 calcula minutos, saldo y reputación. Los puntos requieren reglas de simulación explícitas | BM-05 debe aportar las sesiones. Faltan cierre, persistencia, endpoints y aprobación de D08 |
-| INT-01 ensaya consentimiento, paginación, revocación y cambios de versión con datos sintéticos | Probar RC-03 con el consumidor de G3 y acordar cómo acreditar un trabajo después de siete días |
+| INT-01 contrasta el simulador con el lector de VeritasAcademia por HTTP local | Falta acordar con plataforma cómo acreditar un trabajo tras siete días. Sin prueba vigente se requiere una nueva decisión del estudiante |
 
 Los cálculos de rondas y saldos siguen sin rutas públicas. Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Las pruebas de A-03 incluyen automáticamente las muestras de API-06 si están presentes.
+
+**Relevo para BM-03 y BM-04.** Entregar al selector una [opción](src/boomerang/rounds/selection.ts) por horario completo, con la misma `exchangeKey` para las alternativas del mismo intercambio. Expresar los tiempos en milisegundos desde la época Unix. [planRound](src/boomerang/rounds/plan.ts) recibe los participantes todavía elegibles, cupos y ventanas libres actualizados, el horizonte, el plazo de respuesta y un margen positivo. Una lista vacía de ventanas significa que la persona está ocupada. Si faltan todas las lecturas de calendario, la ronda falla. [enqueueManualRound](src/boomerang/rounds/admission.ts) reserva un solo trabajo activo. El repositorio de rondas debe guardar el motivo y la instantánea en el callback de la transacción. El ejecutor debe comunicar el total con `Jobs.renew` antes de publicar, incluso cuando sea cero.
 
 ### Eventos recuperables · INT-03
 
@@ -178,6 +182,16 @@ Los contratos se verifican aparte, según [su informe](../../contracts/grupo2/ve
 ## Casos para el Grupo 3
 
 Desde la raíz, `npm run test:contracts -w grupo2-api` ejecuta [los escenarios A-03 y A-04](test/contracts/README.md) sin servidores ni credenciales.
+
+Para repetir INT-01, compilar G2 y el lector de G3 en dos copias separadas del repositorio. Usar la base desechable de G2 ya migrada con `G2_TEST_DATABASE_URL`, sin otros consumidores. Desde la raíz de G2, sustituir la ruta del último argumento por el archivo compilado local de G3.
+
+```sh
+node services/grupo2/test/integration/a03/interop.mjs ../AURA-G3/services/grupo3/dist/veritas/refcheck.js
+```
+
+El ensayo inicia Nest en la interfaz local, crea una auditoría sintética y compara las lecturas de 50 y 1 referencias. Se espera un solo vínculo, sin la referencia con discrepancia de año. Un DOI repetido, un cambio de versión o la revocación impiden reutilizarlo. La prueba limpia los datos de su usuario temporal y simula el consentimiento. El comando `npm run test:reuse -w grupo2-api` cubre además la expiración del trabajo y los límites de lectura sin necesitar G3.
+
+Para revisar el resto con `npm run test:db -w grupo2-api`, comprobar en `audits.db.spec.ts` el recorrido por HTTP desde la selección de candidato hasta APA e IEEE, en `intake.db.spec.ts` la ausencia del texto centinela de Docs en los registros y en `catalog.db.spec.ts` las cinco muestras MARCXML reducidas del SIB. Una importación con versión anterior debe devolver 409 y el retiro de una ficha debe conservar el diagnóstico de la auditoría anterior.
 
 ## Añadir una operación
 
