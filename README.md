@@ -36,15 +36,22 @@ Requisitos: Node.js 22 o superior, npm 10 o superior y Docker Desktop con
 Docker Compose.
 
 1. Copia `.env.example` a `.env` y establece credenciales locales.
-2. Ejecuta `npm install`.
-3. Inicia PostgreSQL con `npm run infra:up`.
-4. Comprueba el workspace con `npm run check:workspace`.
+2. Copia `apps/chat-api/.env.example` a `apps/chat-api/.env` y completa las
+   credenciales de Google OAuth y Gemini; para el flujo OAuth usa
+   `GOOGLE_REDIRECT_URI=http://localhost:3001/auth/google/callback` y
+   `CHAT_WEB_URL=http://localhost:5173`.
+3. Ejecuta `npm install`.
+4. Inicia PostgreSQL con `npm run infra:up` o levanta el flujo completo con
+   `docker compose --env-file .env -f infra/docker/compose.yaml up -d --build`.
+5. Comprueba el workspace con `npm run check:workspace`.
 
 Al invocar Compose directamente, incluye `--env-file .env` desde la raíz
 (`docker compose --env-file .env -f infra/docker/compose.yaml ...`). El archivo
 `infra/docker/compose.yaml` requiere el secreto delegado y los secretos de
 cursores del `.env` raíz para iniciar G1 en modo integrado; los mismos valores
 delegados deben configurarse en los `.env` locales de ambos backends.
+`chat-api` usa la base separada `aura_chat` en el servicio `chat-postgres` y
+persiste los documentos privados en el volumen `chat-document-data`.
 
 No subas `.env`, claves, datos reales de estudiantes ni documentos privados.
 El adaptador Gemini ya existe en `chat-api`; las claves reales se configuran solo

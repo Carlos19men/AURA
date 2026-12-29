@@ -7,3 +7,5 @@
 **/dist
 **/coverage
 **/*.tsbuildinfo
+**/generated
+**/.data

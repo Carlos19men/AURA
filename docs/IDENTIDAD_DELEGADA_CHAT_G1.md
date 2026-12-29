@@ -96,6 +96,27 @@ Reglas de emisión y verificación:
 | Token sintético local (`Bearer local-student-001`) | `401 Unauthorized` (`AUTHENTICATION_REQUIRED`). |
 | Token válido sin el scope requerido (ej. solo `syncnotes:read` en `DELETE`) | `403 Forbidden`. |
 
+### Lectura interna de apuntes PDF/XLSX
+
+SyncNotes lee los bytes privados por `GET /internal/documents/:documentId/content` de
+`chat-api`, no por la ruta pública protegida por cookie. G1 firma `documentId`,
+`Owner.externalId` (UUID de `users.id`) y marca de tiempo en milisegundos con
+`AURA_DELEGATED_TOKEN_SECRET` y contexto HMAC exclusivo para documentos. `chat-api`
+verifica la firma y su antigüedad (30 segundos), recupera el archivo únicamente
+por `documentId` **y** propietario, exige finalidad de estudio y comprueba tamaño
+y SHA-256 antes de devolverlo. G1 contrasta formato y tamaño con la referencia
+persistida y verifica el checksum de los bytes con el anunciado por `chat-api`;
+un documento ajeno, vencido, ausente o alterado no se indexa.
+
+En Docker Compose, `grupo1-api` usa
+`CHAT_API_INTERNAL_URL=http://chat-api:3001`; si `chat-api` corre en el host y
+solo G1 está en Docker Desktop, usar
+`CHAT_API_INTERNAL_URL=http://host.docker.internal:3001`. En otra topología hay
+que configurar una dirección alcanzable solo por los servicios. Los archivos
+permanecen en `CHAT_DOCUMENT_STORAGE_DIR` de `chat-api`; el flujo Compose monta
+allí el volumen persistente `chat-document-data`, que debe conservarse al
+reiniciar o mover el servicio.
+
 ---
 
 ## 6. Ejemplo de payload JWT y solicitud HTTP

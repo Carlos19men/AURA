@@ -16,6 +16,21 @@ services:
       timeout: 3s
       retries: 10
 
+  chat-postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${CHAT_DB_NAME:-aura_chat}
+      POSTGRES_USER: ${CHAT_DB_USER:-aura_chat}
+      POSTGRES_PASSWORD: ${CHAT_DB_PASSWORD:-change-me-locally}
+    volumes:
+      - chat-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   grupo1-api:
     build:
       context: ../..
@@ -27,6 +42,7 @@ services:
       G1_AUTH_MODE: integrated
       AURA_DELEGATED_TOKEN_SECRET: ${AURA_DELEGATED_TOKEN_SECRET:?Define AURA_DELEGATED_TOKEN_SECRET in the root .env}
       AURA_DELEGATED_TOKEN_ISSUER: aura.chat-api
+      CHAT_API_INTERNAL_URL: http://chat-api:3001
       SYNCACADEMIA_CURSOR_SECRET: ${SYNCACADEMIA_CURSOR_SECRET:?Define SYNCACADEMIA_CURSOR_SECRET in the root .env}
       SYNCNOTES_CURSOR_SECRET: ${SYNCNOTES_CURSOR_SECRET:?Define SYNCNOTES_CURSOR_SECRET in the root .env}
     ports:
@@ -38,5 +54,46 @@ services:
       sh -c "npm run prisma:migrate:deploy --workspace grupo1-api
       && npm run start:prod --workspace grupo1-api"
 
+  chat-api:
+    build:
+      context: ../..
+      dockerfile: apps/chat-api/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ../../apps/chat-api/.env
+    environment:
+      PORT: 3001
+      CHAT_DATABASE_URL: postgresql://${CHAT_DB_USER:-aura_chat}:${CHAT_DB_PASSWORD:-change-me-locally}@chat-postgres:5432/${CHAT_DB_NAME:-aura_chat}?schema=public
+      CHAT_WEB_URL: ${CHAT_WEB_URL:-http://localhost:5173}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:3001/auth/google/callback}
+      AURA_DELEGATED_TOKEN_SECRET: ${AURA_DELEGATED_TOKEN_SECRET:?Define AURA_DELEGATED_TOKEN_SECRET in the root .env}
+      AURA_DELEGATED_TOKEN_ISSUER: aura.chat-api
+      G1_API_BASE_URL: http://grupo1-api:3000
+      CHAT_DOCUMENT_STORAGE_DIR: /app/data/documents
+    ports:
+      - "127.0.0.1:${CHAT_API_PORT:-3001}:3001"
+    volumes:
+      - chat-document-data:/app/data/documents
+    depends_on:
+      chat-postgres:
+        condition: service_healthy
+    command: >-
+      sh -c "npm run prisma:migrate:deploy --workspace chat-api
+      && npm run start:prod --workspace chat-api"
+
+  chat-web:
+    build:
+      context: ../..
+      dockerfile: apps/chat-web/Dockerfile
+    restart: unless-stopped
+    environment:
+      VITE_CHAT_API_URL: http://chat-api:3001
+    ports:
+      - "127.0.0.1:${CHAT_WEB_PORT:-5173}:5173"
+    depends_on:
+      - chat-api
+
 volumes:
   postgres-data:
+  chat-postgres-data:
+  chat-document-data:

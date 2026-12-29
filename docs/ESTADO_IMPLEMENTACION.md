@@ -7,14 +7,14 @@
 
 | Tarea / issue | Alcance en Linear | Estado en Linear al corte | Evidencia en esta rama y límite |
 | --- | --- | --- | --- |
-| [CHAT-08 / AUR-71](https://linear.app/aura-compunube-proyecto-2/issue/AUR-71) | Adaptador Gemini | Done | Implementado; llamada real con clave/cuota no verificada aquí. |
+| [CHAT-08 / AUR-71](https://linear.app/aura-compunube-proyecto-2/issue/AUR-71) | Adaptador Gemini | Done | Implementado; prueba manual real ejecutada satisfactoriamente (2/2). |
 | [CHAT-09 / AUR-72](https://linear.app/aura-compunube-proyecto-2/issue/AUR-72) | Identidad delegada chat → G1 | Done | Commit `c85ebe3`; integración con Google y G1 real pendiente de comprobar. |
 | [CHAT-10 / AUR-75](https://linear.app/aura-compunube-proyecto-2/issue/AUR-75) | Catálogo cerrado y adaptador HTTP G1 | Done | Commit `1c60d8b`; ver [catálogo](CATALOGO_OPERACIONES_G1.md). |
 | [CHAT-11 / AUR-73](https://linear.app/aura-compunube-proyecto-2/issue/AUR-73) | Consultar agenda **o** recursos desde el chat, con fuente y advertencias | In Progress | Commit `065a2e7`: recursos orientativos; migración, seed y recorrido con G1 real pendientes de verificar. Agenda no forma parte de este corte. |
 | [CHAT-12 / AUR-74](https://linear.app/aura-compunube-proyecto-2/issue/AUR-74) | Apuntes privados con citas | Todo | Commit `251bb74`: consulta sin Gemini; acceso cruzado y citas con datos reales requieren evidencia de aceptación. |
 | [CHAT-13 / AUR-76](https://linear.app/aura-compunube-proyecto-2/issue/AUR-76) | Archivos privados por `documentId` | Todo | Commit `62b384f`: almacenamiento privado; lectura autorizada por G1, retención/eliminación y persistencia tras reiniciar contenedores pendientes de demostrar. |
 | [CHAT-14 / AUR-77](https://linear.app/aura-compunube-proyecto-2/issue/AUR-77) | Seguir y recuperar estado de importación | Todo | Commit `94d74dc`: referencia y consulta de estado; recorrido UI/G1 real tras recarga pendiente de evidencia. |
-| [CHAT-15 / AUR-78](https://linear.app/aura-compunube-proyecto-2/issue/AUR-78) | Verificar recorrido integrado local | Todo | Pendiente: Compose incluye hoy PostgreSQL y G1, no `chat-api` ni `chat-web`; exige además login UCAB, Gemini, consultas, archivos, seguimiento, persistencia y casos negativos reales. |
+| [CHAT-15 / AUR-78](https://linear.app/aura-compunube-proyecto-2/issue/AUR-78) | Verificar recorrido integrado local | Todo | Pendiente de evidencia en ejecución: Compose ya incluye PostgreSQL, `chat-postgres`, G1, `chat-api` con volumen de documentos y `chat-web`; exige login UCAB, Gemini, consultas, archivos, seguimiento, persistencia y casos negativos reales. Docker no está disponible en este entorno para verificarlo. |
 
 **No confundir:** commit o pruebas con dobles ≠ criterio aceptado o issue Done. No cambiar estados de Linear automáticamente. OAuth de Google y Gemini reales requieren credenciales locales, nunca en Git. La migración G1 `20261228160000_add_institutional_resource_catalog_fields`, su seed y las suites dependientes de PostgreSQL siguen sin evidencia con base levantada.
 
