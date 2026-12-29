@@ -3,7 +3,8 @@ import { isWrite, OPERATIONS, type OperationId, policyOf } from '../../src/share
 import { type App, contractError, DOCUMENTS, OPERATION_IDS, specOf, startApp, tokenFor, validUrl } from './harness.js';
 
 /** Contract operations without a real controller. Remove each one when its task adds the route. */
-const PENDING = OPERATION_IDS.filter((id) => !id.endsWith('_consultar_operacion') && id !== 'refcheck_iniciar_auditoria' && id !== 'refcheck_consultar_cruce_citas');
+const PENDING = OPERATION_IDS.filter((id) => !id.endsWith('_consultar_operacion') && id !== 'refcheck_iniciar_auditoria' &&
+  id !== 'refcheck_consultar_cruce_citas' && id !== 'refcheck_resolver_referencia' && id !== 'refcheck_exportar_bibliografia');
 
 const declares = (id: OperationId, status: number) => String(status) in specOf(id).responses;
 const writes = OPERATION_IDS.filter((id) => isWrite(policyOf(id)));
