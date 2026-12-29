@@ -8,6 +8,9 @@
     "npm": ">=10"
   },
   "scripts": {
+    "prisma:generate": "prisma generate",
+    "prisma:deploy": "prisma migrate deploy",
+    "test:db": "node --test test/operations/postgres.test.mjs",
     "build": "nest build",
     "start": "node dist/main.js",
     "start:dev": "nest start --watch",
@@ -20,8 +23,10 @@
     "@nestjs/common": "^12.0.1",
     "@nestjs/core": "^12.0.1",
     "@nestjs/platform-express": "^12.0.1",
+    "@prisma/client": "^6.19.1",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
+    "prisma": "^6.19.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1"
   },

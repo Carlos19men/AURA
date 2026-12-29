@@ -1,7 +1,10 @@
 import { type DynamicModule, Global, Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { CLOCK } from './clock.js';
+import { PostgresStore } from '../operations/database.js';
+import { Jobs } from '../operations/jobs.js';
+import { OperationsController } from '../operations/operations.controller.js';
+import { CLOCK, type Clock } from './clock.js';
 import { APP_CONFIG, type AppConfig } from './config.js';
 import { CONFIRMATIONS, LocalConfirmations, rejectAllConfirmations } from './confirmations.js';
 import { ContractValidator } from './contract-validator.js';
@@ -31,11 +34,22 @@ export class SharedModule {
     const local = config.mode === 'local';
     return {
       module: SharedModule,
+      controllers: [OperationsController],
       providers: [
         { provide: APP_CONFIG, useValue: config },
         { provide: CLOCK, useValue: () => new Date() },
         { provide: CONFIRMATIONS, useValue: local ? new LocalConfirmations() : rejectAllConfirmations },
-        { provide: WRITE_STORE, useValue: local ? new MemoryWriteStore() : unavailableWriteStore },
+        {
+          provide: WRITE_STORE,
+          useFactory: () => config.databaseUrl ? new PostgresStore(config.databaseUrl)
+            : local ? new MemoryWriteStore() : unavailableWriteStore,
+        },
+        {
+          provide: Jobs,
+          inject: [WRITE_STORE, WriteExecutor, CLOCK],
+          useFactory: (store: unknown, writes: WriteExecutor, clock: Clock) =>
+            new Jobs(store instanceof PostgresStore ? store : null, writes, clock),
+        },
         ContractValidator,
         RateLimiter,
         WriteExecutor,
@@ -43,7 +57,7 @@ export class SharedModule {
         { provide: APP_INTERCEPTOR, useClass: EnvelopeInterceptor },
         { provide: APP_FILTER, useClass: ProblemFilter },
       ],
-      exports: [APP_CONFIG, CLOCK, WriteExecutor],
+      exports: [APP_CONFIG, CLOCK, WriteExecutor, Jobs],
     };
   }
 }

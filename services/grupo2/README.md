@@ -2,7 +2,7 @@
 
 API del Grupo 2. Un solo proceso NestJS con dos módulos de negocio: RefCheck, que verifica referencias, y Boomerang, que organiza intercambios de tutorías.
 
-**Estado:** arranque, configuración (API-03) y controles HTTP comunes (API-05). Ninguna de las 35 operaciones de [los contratos](../../contracts/grupo2/) está implementada. Los controles, sus límites y lo pendiente con plataforma están en [SEGURIDAD.md](SEGURIDAD.md).
+**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/). Las otras 33 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
 
 ## Arranque local
 
@@ -30,7 +30,25 @@ En PowerShell, definir antes la variable con `$env:GRUPO2_MODE = 'local'`.
 
 El proceso no arranca si la configuración es inválida. Indica todas las variables con problemas y nunca muestra sus valores. El modo por defecto es `integrated` para que un despliegue sin configurar falle en lugar de activar dobles de prueba.
 
-`DATABASE_URL` se valida, pero todavía no se abre ninguna conexión: la persistencia llega con API-04 y, hasta entonces, toda escritura en modo integrado responde 503. `GET /health` solo indica que el proceso responde; no comprueba dependencias ni pertenece a los contratos.
+Sin base de datos en local se mantienen los dobles de API-05. Las consultas de trabajos responden 404 si no hay registro y el alta de un trabajo sin almacén persistente responde 503. La conexión de Prisma es diferida. Una base inaccesible no se sustituye por memoria. `GET /health` solo indica que el proceso responde.
+
+## Relevo a Ricardo · RC-01
+
+Partir de API-05 con API-02, API-04 y API-06 aplicadas. Antes de implementar la primera escritura probar el [procedimiento de migración](prisma/README.md) en un PostgreSQL aislado. Desde la raíz, después de configurar la URL y con una base de prueba vacía, ejecutar lo siguiente.
+
+```sh
+npm ci
+npm run prisma:generate -w grupo2-api
+npm run prisma:deploy -w grupo2-api
+npm run check -w grupo2-api
+npm run test:db -w grupo2-api
+```
+
+Para el último comando definir `G2_TEST_DATABASE_URL` con una base desechable cuyo nombre termine en `_test` y `?schema=grupo2`. La prueba genera trabajos sintéticos y adelanta su reloj para comprobar la purga. Ejecutarla sin otros consumidores.
+
+1. Añadir el POST de auditorías en RefCheck con `@Operation('refcheck_iniciar_auditoria')`, `@HttpCode(202)` y `@CurrentCall()`. Inyectar `Jobs` y devolver `jobs.enqueue(call, null, prepare)`. Este método ya pasa por WriteExecutor. En `prepare(db, id)` aplicar el cupo y enlazar la entrada mínima al ID dentro de la misma transacción. Nunca copiar el texto de Docs a la cola ni a un recibo.
+2. Implementar el consumidor del dominio fuera de la petición con `jobs.runOne('refcheck_iniciar_auditoria', processJob)`. Renovar con `jobs.renew(lease, avance, total)` antes de 30 segundos. Si devuelve falso, abandonar el cálculo. El procesador devuelve una función que persiste el resultado con el cliente transaccional recibido y devuelve su ID. Puede lanzar un problema de dependencia o entrada inválida. Las excepciones imprevistas no se exponen.
+3. El GET de `/operaciones/{operationId}` ya existe en ambos prefijos. Sondear cada 2 s en RefCheck y 5 s en Boomerang. Probar acceso ajeno, desconexión y un único resultado. Registrar los consumidores y mantenimiento periódico antes del despliegue. No hay productores de dominio ni integración externa activa todavía.
 
 ## Comprobaciones
 
@@ -61,7 +79,7 @@ Los esquemas se leen de `contracts/grupo2/` al arrancar. Una imagen de contenedo
 
 ## Componentes y fronteras
 
-Propuesta de G2. Solo la primera fila está construida.
+La base técnica incluye el proceso, la migración y el ejecutor. Los adaptadores externos siguen pendientes.
 
 | Componente | Responsabilidad | Motivo | Llega con |
 | --- | --- | --- | --- |

@@ -1,6 +1,6 @@
 # Controles de acceso y formato HTTP
 
-**Tarea:** API-05. **Fecha:** 2026-12-28. **Estado:** controles comunes probados con rutas de prueba. Ninguna operación real existe todavía y ninguna integración está habilitada.
+**API-04 y API-05 · 28 de diciembre de 2026.** Las dos consultas de estado pasan por la misma matriz que el resto de las operaciones. Confirmaciones de plataforma e integraciones externas pendientes.
 
 ## Orden de los controles
 
@@ -35,7 +35,7 @@ El cuerpo JSON se lee antes de estos controles, con un máximo de 2500 kB. Por e
 | Modelo → operación con efecto | Decisión del estudiante | Actuar sin consentimiento | Confirmación ligada a actor, operación, parámetros y versión, de un solo uso | `writes.spec.ts` |
 | Reintento → escritura | Resultado guardado | Duplicar efectos o devolver datos revocados | Recibo por actor, operación y clave; acceso comprobado en cada repetición | `writes.spec.ts` |
 | Error → cliente y registro | Texto del estudiante | Filtrar contenido | Mensajes fijos; el registro solo guarda `requestId` y tipo | `writes.spec.ts`, `protocol.spec.ts` |
-| API → ejecutor | Trabajo y propietario | Leer el trabajo de otro | Pendiente de API-04 | Pendiente |
+| API → ejecutor | Trabajo y propietario | Leer el trabajo de otro | Filtrar servicio, actor y vigencia en la consulta | 404 uniforme |
 | API → Google | Autorizaciones externas | Usar la autorización de otro titular | Sin conexión. Custodio, cifrado, rotación y revocación pendientes de D04 | Pendiente |
 | API → G3 | Auditorías y disponibilidad | Compartir más de lo autorizado | Sin conexión. Pendiente de INT-01 e INT-02 | Pendiente |
 
@@ -45,7 +45,7 @@ El cuerpo JSON se lee antes de estos controles, con un máximo de 2500 kB. Por e
 | --- | --- | --- |
 | Credencial | Clave pública del repositorio; solo escucha en la propia máquina | Clave de plataforma; rechaza la local |
 | Confirmaciones | Doble en memoria | Todas rechazadas hasta que exista un verificador |
-| Escrituras | En memoria, se pierden al reiniciar | 503 hasta que API-04 aporte PostgreSQL |
+| Escrituras | Memoria sin URL, PostgreSQL con URL | PostgreSQL sin sustitución automática, confirmaciones desactivadas hasta D02 |
 
 ## Pendiente
 
@@ -59,11 +59,11 @@ El cuerpo JSON se lee antes de estos controles, con un máximo de 2500 kB. Por e
 
 **En G2**
 
-- **Concurrencia en base de datos.** Las carreras se probaron con el almacén en memoria. API-04 debe repetirlas sobre PostgreSQL con restricciones únicas para el recibo y la confirmación.
+- **Concurrencia en PostgreSQL.** Las restricciones únicas y la reserva transaccional están en API-04. Ejecutar el ensayo de dos conexiones con Prisma sobre una base aislada antes de integrar. La ejecución embebida serializa transacciones.
 - **Códigos no declarados.** `boomerang_eliminar_datos`, `refcheck_eliminar_datos`, `refcheck_eliminar_auditoria` y `refcheck_revocar_comparticion` exigen cabeceras o parámetros, pero no declaran 422. El servicio responde 422 si faltan. Conviene añadirlo al contrato.
 - **500.** Ningún contrato declara `INTERNAL_ERROR` como respuesta HTTP. Se usa el mismo formato de problema.
 - **Controles que dependen de cada operación.** El propietario, el cursor y el uso de `WriteExecutor` no los comprueba el control común. Cada operación necesita su prueba.
-- **Carácter nulo.** Los textos e identificadores admiten `\0`, que PostgreSQL rechaza. API-04 debe tratarlo como entrada inválida.
+- **Entrada.** Repetir en el entorno integrado las pruebas de rechazo del carácter nulo en identidad y datos antes de acceder a PostgreSQL.
 - **Límite por proceso.** Con varias réplicas, el límite de frecuencia se multiplica.
 
-**Rutas ausentes:** las 35. La lista `PENDING` de `matrix.spec.ts` comprueba que la aplicación real responde 404 en cada una.
+Quedan 33 operaciones sin controlador. La lista `PENDING` excluye ambas consultas de trabajos.

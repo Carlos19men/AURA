@@ -105,10 +105,10 @@ describe('writes', () => {
 });
 
 describe('writes in integrated mode', () => {
-  it('fail closed while there is no database store', async () => {
+  it('fail closed when the database is unreachable', async () => {
     const secret = 'synthetic-integrated-test-key-0001';
     const app = await startApp({
-      env: { GRUPO2_MODE: 'integrated', DATABASE_URL: 'postgresql://user:pass@localhost:5432/example', AURA_DELEGATED_TOKEN_SECRET: secret },
+      env: { GRUPO2_MODE: 'integrated', DATABASE_URL: 'postgresql://user:pass@127.0.0.1:1/example?connect_timeout=1', AURA_DELEGATED_TOKEN_SECRET: secret },
     });
     try {
       const claims = { aud: 'g2.refcheck', scope: 'refcheck:write', iss: 'aura.chat-api', azp: 'aura.chat-api' };

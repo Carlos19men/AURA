@@ -27,7 +27,7 @@ function parseJson(segment: string): Record<string, unknown> | null {
   }
 }
 
-const isIdentifier = (value: unknown): value is string => typeof value === 'string' && /^\S{1,128}$/.test(value);
+const isIdentifier = (value: unknown): value is string => typeof value === 'string' && /^\S{1,128}$/.test(value) && !value.includes('\0');
 
 /** Verifies the delegated credential proposed in CHAT-09. Returns null for any defect, without saying which. */
 export function verifyDelegatedToken(token: string, audience: ServiceId, settings: TokenSettings, now: Date): Actor | null {
