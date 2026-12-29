@@ -10,7 +10,7 @@ import { type FieldError, ProblemException } from './problem.js';
 /** PostgreSQL stores neither NUL nor unpaired surrogates. */
 const UNSTORABLE = /\0|\p{Surrogate}/u;
 
-function containsUnstorable(value: unknown): boolean {
+export function containsUnstorable(value: unknown): boolean {
   const pending: unknown[] = [value];
   while (pending.length) {
     const item = pending.pop();
