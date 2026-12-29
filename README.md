@@ -40,6 +40,12 @@ Docker Compose.
 3. Inicia PostgreSQL con `npm run infra:up`.
 4. Comprueba el workspace con `npm run check:workspace`.
 
+Al invocar Compose directamente, incluye `--env-file .env` desde la raíz
+(`docker compose --env-file .env -f infra/docker/compose.yaml ...`). El archivo
+`infra/docker/compose.yaml` requiere el secreto delegado y los secretos de
+cursores del `.env` raíz para iniciar G1 en modo integrado; los mismos valores
+delegados deben configurarse en los `.env` locales de ambos backends.
+
 No subas `.env`, claves, datos reales de estudiantes ni documentos privados.
 El adaptador Gemini ya existe en `chat-api`; las claves reales se configuran solo
 en el backend y su verificación con el proveedor real sigue pendiente.

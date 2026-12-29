@@ -50,6 +50,16 @@ docs/politicas/*
 !docs/IDENTIDAD_DELEGADA_CHAT_G1.md
 !docs/CATALOGO_OPERACIONES_G1.md
 !docs/ESTADO_IMPLEMENTACION.md
+!docs/fixtures/
+docs/fixtures/*
+!docs/fixtures/juan-perez/
+docs/fixtures/juan-perez/*
+!docs/fixtures/juan-perez/README.md
+!docs/fixtures/juan-perez/generate_fixtures.py
+!docs/fixtures/juan-perez/Juan_Perez_horario_2026_1.pdf
+!docs/fixtures/juan-perez/Juan_Perez_apuntes_calculo.pdf
+!docs/fixtures/juan-perez/Juan_Perez_apuntes_calculo.xlsx
+!docs/fixtures/juan-perez/Juan_Perez_formato_invalido.txt
 .grapify/*
 
 # Flujo personal de implementación con OpenCode

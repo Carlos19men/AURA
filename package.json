@@ -10,8 +10,8 @@
   ],
   "scripts": {
     "check:workspace": "node tools/check-workspace.mjs",
-    "infra:up": "docker compose -f infra/docker/compose.yaml up -d postgres",
-    "infra:down": "docker compose -f infra/docker/compose.yaml stop postgres"
+    "infra:up": "docker compose --env-file .env -f infra/docker/compose.yaml up -d postgres",
+    "infra:down": "docker compose --env-file .env -f infra/docker/compose.yaml stop postgres"
   },
   "engines": {
     "node": ">=22",

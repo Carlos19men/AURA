@@ -24,6 +24,11 @@ services:
     environment:
       PORT: 3000
       DATABASE_URL: postgresql://${POSTGRES_USER:-aura_platform}:${POSTGRES_PASSWORD:-change-me-locally}@postgres:5432/${POSTGRES_DB:-aura_platform}?schema=public
+      G1_AUTH_MODE: integrated
+      AURA_DELEGATED_TOKEN_SECRET: ${AURA_DELEGATED_TOKEN_SECRET:?Define AURA_DELEGATED_TOKEN_SECRET in the root .env}
+      AURA_DELEGATED_TOKEN_ISSUER: aura.chat-api
+      SYNCACADEMIA_CURSOR_SECRET: ${SYNCACADEMIA_CURSOR_SECRET:?Define SYNCACADEMIA_CURSOR_SECRET in the root .env}
+      SYNCNOTES_CURSOR_SECRET: ${SYNCNOTES_CURSOR_SECRET:?Define SYNCNOTES_CURSOR_SECRET in the root .env}
     ports:
       - "127.0.0.1:${GRUPO1_API_PORT:-3000}:3000"
     depends_on:
