@@ -1,0 +1,645 @@
+import { API_BASE_PATH, REQUEST_TIMEOUT_MS } from '../constants/config';
+import {
+  AcademicResourceKind,
+  G1ErrorCode,
+  LlmErrorCode,
+  NotesImportStatus,
+  ResourceValidationScope,
+} from './chat-api.types';
+import type {
+  ApiErrorPayload,
+  ConsultNotesInput,
+  ConsultNotesResponse,
+  ConversationDetail,
+  ConversationSummary,
+  DocumentPurpose,
+  ImportReference,
+  NotesImportInput,
+  ResourceItem,
+  ResourceQueryInput,
+  ResourceQueryResponse,
+  SendMessageResponse,
+  SessionSummary,
+  StoredDocument,
+} from './chat-api.types';
+
+/** Extended timeout for message sends to allow backend Gemini execution (default 20s) to settle. */
+const SEND_MESSAGE_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 30_000);
+
+/** Extended timeout for private document multipart uploads. */
+const UPLOAD_DOCUMENT_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 30_000);
+
+/** High-level error categories produced by the chat API client. */
+export const ChatApiErrorKind = {
+  UNAUTHORIZED: 'unauthorized',
+  VALIDATION: 'validation',
+  NOT_FOUND: 'not_found',
+  NETWORK: 'network',
+  SERVER: 'server',
+} as const;
+
+export type ChatApiErrorKind = (typeof ChatApiErrorKind)[keyof typeof ChatApiErrorKind];
+
+/** Typed error thrown when a chat-api request fails. */
+export class ChatApiError extends Error {
+  readonly kind: ChatApiErrorKind;
+  readonly status?: number;
+  readonly code?: string;
+
+  constructor(options: {
+    kind: ChatApiErrorKind;
+    message: string;
+    status?: number;
+    code?: string;
+  }) {
+    super(options.message);
+    this.name = 'ChatApiError';
+    this.kind = options.kind;
+    this.status = options.status;
+    this.code = options.code;
+  }
+}
+
+interface RequestOptions {
+  method: 'GET' | 'POST';
+  body?: unknown;
+  timeoutMs?: number;
+}
+
+function mapStatusToErrorKind(status: number): ChatApiErrorKind {
+  if (status === 401) {
+    return ChatApiErrorKind.UNAUTHORIZED;
+  }
+  if (status === 400 || status === 413 || status === 415 || status === 422) {
+    return ChatApiErrorKind.VALIDATION;
+  }
+  if (status === 404) {
+    return ChatApiErrorKind.NOT_FOUND;
+  }
+  return ChatApiErrorKind.SERVER;
+}
+
+async function readErrorPayload(response: Response): Promise<ApiErrorPayload | null> {
+  try {
+    const data: unknown = await response.json();
+    if (typeof data !== 'object' || data === null) {
+      return null;
+    }
+    const candidate = data as Record<string, unknown>;
+    return {
+      code: typeof candidate.code === 'string' ? candidate.code : undefined,
+      message: typeof candidate.message === 'string' ? candidate.message : undefined,
+      details:
+        typeof candidate.details === 'object' && candidate.details !== null
+          ? (candidate.details as Record<string, unknown>)
+          : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function request<T>(path: string, options: RequestOptions): Promise<T> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => {
+    controller.abort();
+  }, options.timeoutMs ?? REQUEST_TIMEOUT_MS);
+
+  const hasBody = options.body !== undefined;
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+  if (hasBody) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_PATH}${path}`, {
+      method: options.method,
+      credentials: 'same-origin',
+      headers,
+      body: hasBody ? JSON.stringify(options.body) : undefined,
+      signal: controller.signal,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Network request failed.';
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.NETWORK,
+      message,
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  if (!response.ok) {
+    const payload = await readErrorPayload(response);
+    throw new ChatApiError({
+      kind: mapStatusToErrorKind(response.status),
+      status: response.status,
+      code: payload?.code,
+      message: payload?.message ?? `Request failed with status ${response.status}.`,
+    });
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      status: response.status,
+      message: 'Received an invalid JSON response from chat-api.',
+    });
+  }
+}
+
+/** Fetches the authenticated student's session summary (name and email). */
+export function getCurrentSession(): Promise<SessionSummary> {
+  return request<SessionSummary>('/auth/session', { method: 'GET' });
+}
+
+/** Revokes the active session and clears its server-managed cookie. */
+export function logout(): Promise<void> {
+  return request<void>('/auth/logout', { method: 'POST' });
+}
+
+/** Lists private conversations owned by the active session user. */
+export function listConversations(): Promise<ConversationSummary[]> {
+  return request<ConversationSummary[]>('/conversations', { method: 'GET' });
+}
+
+/** Fetches a conversation together with its messages ordered by sequence ascending. */
+export function getConversation(conversationId: string): Promise<ConversationDetail> {
+  return request<ConversationDetail>(`/conversations/${encodeURIComponent(conversationId)}`, {
+    method: 'GET',
+  });
+}
+
+/** Creates a new private conversation owned by the active session user. */
+export function createConversation(): Promise<ConversationSummary> {
+  return request<ConversationSummary>('/conversations', {
+    method: 'POST',
+    body: {},
+  });
+}
+
+/** Appends a user message and returns the persisted user/assistant messages and agent run. */
+export async function sendConversationMessage(
+  conversationId: string,
+  content: string,
+): Promise<SendMessageResponse> {
+  const result = await request<SendMessageResponse>(
+    `/conversations/${encodeURIComponent(conversationId)}/messages`,
+    {
+      method: 'POST',
+      body: { content },
+      timeoutMs: SEND_MESSAGE_TIMEOUT_MS,
+    },
+  );
+
+  if (
+    !result ||
+    typeof result.userMessage?.id !== 'string' ||
+    typeof result.assistantMessage?.id !== 'string' ||
+    typeof result.assistantMessage.content !== 'string' ||
+    result.assistantMessage.content.trim().length === 0
+  ) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: LlmErrorCode.LLM_EMPTY_RESPONSE,
+      message: 'Received an empty or incomplete assistant response from chat-api.',
+    });
+  }
+
+  return result;
+}
+
+/** Consults private SyncNotes notes through chat-api and returns persisted user and cited assistant messages. */
+export async function consultNotes(
+  conversationId: string,
+  input: ConsultNotesInput,
+): Promise<ConsultNotesResponse> {
+  const payload: ConsultNotesInput = {
+    question: input.question,
+    ...(input.subjectId !== undefined ? { subjectId: input.subjectId } : {}),
+    ...(input.periodId !== undefined ? { periodId: input.periodId } : {}),
+    ...(input.materialId !== undefined ? { materialId: input.materialId } : {}),
+    ...(input.maxCitations !== undefined ? { maxCitations: input.maxCitations } : {}),
+  };
+
+  const result = await request<ConsultNotesResponse>(
+    `/conversations/${encodeURIComponent(conversationId)}/g1/syncnotes/consultations`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+  if (
+    !result ||
+    typeof result.userMessage?.id !== 'string' ||
+    typeof result.assistantMessage?.id !== 'string' ||
+    typeof result.assistantMessage.content !== 'string' ||
+    result.assistantMessage.content.trim().length === 0
+  ) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: G1ErrorCode.G1_INVALID_OUTPUT,
+      message: 'Received an empty or incomplete notes consultation response from chat-api.',
+    });
+  }
+
+  return result;
+}
+
+const VALID_IMPORT_STATUSES = new Set<string>(Object.values(NotesImportStatus));
+
+function isValidImportReference(candidate: unknown): candidate is ImportReference {
+  if (typeof candidate !== 'object' || candidate === null) {
+    return false;
+  }
+  const record = candidate as Partial<ImportReference>;
+  return (
+    typeof record.importId === 'string' &&
+    record.importId.trim().length > 0 &&
+    typeof record.documentId === 'string' &&
+    record.documentId.trim().length > 0 &&
+    typeof record.documentName === 'string' &&
+    record.documentName.trim().length > 0 &&
+    typeof record.operationId === 'string' &&
+    record.operationId.trim().length > 0 &&
+    typeof record.statusUrl === 'string' &&
+    typeof record.status === 'string' &&
+    VALID_IMPORT_STATUSES.has(record.status) &&
+    typeof record.createdAt === 'string' &&
+    typeof record.updatedAt === 'string'
+  );
+}
+
+/** Registers an asynchronous SyncNotes material import for a private uploaded document. */
+export async function createNotesImport(
+  conversationId: string,
+  input: NotesImportInput,
+): Promise<ImportReference> {
+  const payload: NotesImportInput = {
+    documentId: input.documentId,
+    subjectId: input.subjectId,
+    periodId: input.periodId,
+    ...(input.purpose !== undefined ? { purpose: input.purpose } : {}),
+  };
+
+  const result = await request<unknown>(
+    `/conversations/${encodeURIComponent(conversationId)}/g1/syncnotes/imports`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+
+  if (!isValidImportReference(result)) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: G1ErrorCode.G1_INVALID_OUTPUT,
+      message: 'Received an incomplete import reference response from chat-api.',
+    });
+  }
+
+  return result;
+}
+
+/** Lists persisted SyncNotes import references for a conversation without invoking Grupo 1. */
+export async function listNotesImports(conversationId: string): Promise<ImportReference[]> {
+  const result = await request<unknown>(
+    `/conversations/${encodeURIComponent(conversationId)}/g1/syncnotes/imports`,
+    {
+      method: 'GET',
+    },
+  );
+
+  if (!Array.isArray(result) || !result.every(isValidImportReference)) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: G1ErrorCode.G1_INVALID_OUTPUT,
+      message: 'Received an invalid import references list from chat-api.',
+    });
+  }
+
+  return result;
+}
+
+/** Polls the current status of a persisted SyncNotes import without re-importing the document. */
+export async function refreshNotesImportStatus(
+  conversationId: string,
+  importId: string,
+): Promise<ImportReference> {
+  const result = await request<unknown>(
+    `/conversations/${encodeURIComponent(conversationId)}/g1/syncnotes/imports/${encodeURIComponent(importId)}/status`,
+    {
+      method: 'GET',
+    },
+  );
+
+  if (!isValidImportReference(result)) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: G1ErrorCode.G1_INVALID_OUTPUT,
+      message: 'Received an incomplete import status response from chat-api.',
+    });
+  }
+
+  return result;
+}
+
+const VALID_RESOURCE_KINDS = new Set<string>(Object.values(AcademicResourceKind));
+const VALID_VALIDATION_SCOPES = new Set<string>(Object.values(ResourceValidationScope));
+const VALID_COMPLETENESS = new Set<string>(['complete', 'partial']);
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
+}
+
+function isValidResourceItem(candidate: unknown): candidate is ResourceItem {
+  if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
+    return false;
+  }
+  const item = candidate as Partial<ResourceItem>;
+  if (
+    typeof item.resourceId !== 'string' ||
+    item.resourceId.trim().length === 0 ||
+    typeof item.kind !== 'string' ||
+    !VALID_RESOURCE_KINDS.has(item.kind) ||
+    typeof item.name !== 'string' ||
+    item.name.trim().length === 0 ||
+    typeof item.campus !== 'string' ||
+    typeof item.location !== 'string' ||
+    (item.capacity !== undefined &&
+      (typeof item.capacity !== 'number' ||
+        !Number.isInteger(item.capacity) ||
+        item.capacity < 0)) ||
+    !isStringArray(item.capabilities) ||
+    !isStringArray(item.conditions) ||
+    item.requiresOnSiteConfirmation !== true ||
+    !Array.isArray(item.weeklyWindows) ||
+    !Array.isArray(item.knownExceptions)
+  ) {
+    return false;
+  }
+
+  for (const rawWindow of item.weeklyWindows as unknown[]) {
+    if (typeof rawWindow !== 'object' || rawWindow === null || Array.isArray(rawWindow)) {
+      return false;
+    }
+    const window = rawWindow as Record<string, unknown>;
+    if (
+      typeof window.dayOfWeek !== 'number' ||
+      !Number.isInteger(window.dayOfWeek) ||
+      window.dayOfWeek < 1 ||
+      window.dayOfWeek > 7 ||
+      typeof window.startLocalTime !== 'string' ||
+      typeof window.endLocalTime !== 'string' ||
+      window.timeZone !== 'America/Caracas'
+    ) {
+      return false;
+    }
+  }
+
+  for (const rawException of item.knownExceptions as unknown[]) {
+    if (typeof rawException !== 'object' || rawException === null || Array.isArray(rawException)) {
+      return false;
+    }
+    const exception = rawException as Record<string, unknown>;
+    if (
+      typeof exception.startAt !== 'string' ||
+      typeof exception.endAt !== 'string' ||
+      typeof exception.reason !== 'string'
+    ) {
+      return false;
+    }
+  }
+
+  const rawSource: unknown = item.source;
+  if (typeof rawSource !== 'object' || rawSource === null || Array.isArray(rawSource)) {
+    return false;
+  }
+  const source = rawSource as Record<string, unknown>;
+  if (
+    typeof source.sourceId !== 'string' ||
+    source.sourceId.trim().length === 0 ||
+    typeof source.title !== 'string' ||
+    source.title.trim().length === 0 ||
+    (source.documentId !== null && typeof source.documentId !== 'string') ||
+    typeof source.version !== 'number' ||
+    !Number.isInteger(source.version) ||
+    source.version < 1 ||
+    typeof source.reviewedAt !== 'string' ||
+    typeof source.validFrom !== 'string' ||
+    (source.validUntil !== null && typeof source.validUntil !== 'string') ||
+    typeof source.validationScope !== 'string' ||
+    !VALID_VALIDATION_SCOPES.has(source.validationScope)
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+function isValidResourceQueryResponse(candidate: unknown): candidate is ResourceQueryResponse {
+  if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
+    return false;
+  }
+  const root = candidate as Partial<ResourceQueryResponse>;
+  if (
+    typeof root.data !== 'object' ||
+    root.data === null ||
+    !Array.isArray(root.data.items) ||
+    !root.data.items.every(isValidResourceItem) ||
+    typeof root.data.page !== 'object' ||
+    root.data.page === null ||
+    (root.data.page.nextCursor !== null && typeof root.data.page.nextCursor !== 'string')
+  ) {
+    return false;
+  }
+
+  if (
+    typeof root.meta !== 'object' ||
+    root.meta === null ||
+    typeof root.meta.requestId !== 'string' ||
+    root.meta.requestId.trim().length === 0 ||
+    typeof root.meta.generatedAt !== 'string' ||
+    root.meta.generatedAt.trim().length === 0 ||
+    typeof root.meta.completeness !== 'string' ||
+    !VALID_COMPLETENESS.has(root.meta.completeness) ||
+    !isStringArray(root.meta.warnings) ||
+    !isStringArray(root.meta.missingFields)
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Queries guidance-only SyncAcademia institutional academic resources via
+ * same-origin GET /api/g1/syncacademia/resources with URL-encoded query parameters.
+ */
+export async function queryAcademicResources(
+  filters: ResourceQueryInput = {},
+): Promise<ResourceQueryResponse> {
+  const params = new URLSearchParams();
+  if (filters.kind) {
+    params.set('kind', filters.kind);
+  }
+  const trimmedCampus = filters.campus?.trim();
+  if (trimmedCampus) {
+    params.set('campus', trimmedCampus);
+  }
+  const trimmedCapability = filters.capability?.trim();
+  if (trimmedCapability) {
+    params.set('capability', trimmedCapability);
+  }
+  if (filters.limit !== undefined) {
+    params.set('limit', String(filters.limit));
+  }
+  const trimmedCursor = filters.cursor?.trim();
+  if (trimmedCursor) {
+    params.set('cursor', trimmedCursor);
+  }
+
+  const queryString = params.toString();
+  const path = queryString
+    ? `/g1/syncacademia/resources?${queryString}`
+    : '/g1/syncacademia/resources';
+
+  const result = await request<unknown>(path, { method: 'GET' });
+  if (!isValidResourceQueryResponse(result)) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: G1ErrorCode.G1_INVALID_OUTPUT,
+      message: 'Received an invalid academic resources response from chat-api.',
+    });
+  }
+
+  return result;
+}
+
+/**
+ * Uploads a private PDF or XLSX document via same-origin multipart/form-data.
+ * Intentionally omits Content-Type so the browser sets the multipart boundary.
+ */
+export async function uploadDocument(
+  file: File,
+  purpose?: DocumentPurpose,
+): Promise<StoredDocument> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => {
+    controller.abort();
+  }, UPLOAD_DOCUMENT_TIMEOUT_MS);
+
+  const formData = new FormData();
+  formData.append('file', file);
+  if (purpose) {
+    formData.append('purpose', purpose);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_PATH}/documents`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        Accept: 'application/json',
+      },
+      body: formData,
+      signal: controller.signal,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Network request failed.';
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.NETWORK,
+      message,
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  if (!response.ok) {
+    const payload = await readErrorPayload(response);
+    throw new ChatApiError({
+      kind: mapStatusToErrorKind(response.status),
+      status: response.status,
+      code: payload?.code,
+      message: payload?.message ?? `Request failed with status ${response.status}.`,
+    });
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = await response.json();
+  } catch {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      status: response.status,
+      message: 'Received an invalid JSON response from chat-api.',
+    });
+  }
+
+  const candidate = parsed as Partial<StoredDocument> | null;
+  if (
+    !candidate ||
+    typeof candidate.documentId !== 'string' ||
+    candidate.documentId.trim().length === 0 ||
+    typeof candidate.fileName !== 'string' ||
+    typeof candidate.sizeBytes !== 'number' ||
+    typeof candidate.expiresAt !== 'string'
+  ) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      status: response.status,
+      message: 'Received an incomplete document metadata response from chat-api.',
+    });
+  }
+
+  return candidate as StoredDocument;
+}
+
+/** Deletes a private document owned by the authenticated session user. */
+export async function deleteDocument(documentId: string): Promise<void> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => {
+    controller.abort();
+  }, REQUEST_TIMEOUT_MS);
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_PATH}/documents/${encodeURIComponent(documentId)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: {
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Network request failed.';
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.NETWORK,
+      message,
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  if (!response.ok) {
+    const payload = await readErrorPayload(response);
+    throw new ChatApiError({
+      kind: mapStatusToErrorKind(response.status),
+      status: response.status,
+      code: payload?.code,
+      message: payload?.message ?? `Request failed with status ${response.status}.`,
+    });
+  }
+}

@@ -1,5 +1,63 @@
 # AGENTS.md
 
+## Convenciones de código
+
+Aplican a todo el código nuevo de Grupo 1. El código existente se corrige en la tarea de
+refactorización; no lo mezcles con otras tareas.
+
+### Constantes: ningún literal suelto
+
+- No escribas literales en códigos o mensajes de error, mensajes de validación, valores de retorno
+  fijos, estados, roles, tipos, claves de ordenamiento, segmentos de ruta ni tags de Swagger.
+- Nombra los números mágicos: `MAX_FILE_SIZE_BYTES`, no `20971520`.
+- Las constantes de un módulo van en `<module>.constants.ts`; las compartidas, en
+  `src/common/constants/`.
+- Cada enum se define una sola vez, con valores en inglés. Usa el miembro, nunca el literal.
+- No interpoles datos en los mensajes de error; envíalos en `details`.
+- Las pruebas comparan contra la constante.
+
+```ts
+/** Stable, machine-readable error codes exposed by the API. */
+export const ErrorCode = {
+  MATERIAL_NOT_FOUND: 'MATERIAL_NOT_FOUND',
+} as const;
+
+export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
+
+/** Default human-readable message for every error code. */
+export const ERROR_MESSAGES: Record<ErrorCode, string> = {
+  [ErrorCode.MATERIAL_NOT_FOUND]: 'The material does not exist.',
+};
+```
+
+### Idioma
+
+- En inglés: identificadores, comentarios, JSDoc, errores, rutas, textos de Swagger y pruebas.
+- En español: la documentación y el contenido de negocio.
+- Cambiar rutas, campos, eventos o valores de enums ya publicados modifica el contrato: acuérdalo
+  antes con los grupos que lo consumen.
+
+### Formato
+
+- Máximo 100 columnas y una sentencia por línea.
+- Objetos con varias propiedades y cadenas de llamadas, expandidos en varias líneas.
+- Máximo 3 parámetros posicionales y 3 niveles de anidamiento. Sin ternarios anidados.
+- Retornos tempranos. Las condiciones largas se nombran con `is`, `has`, `can` o `should`.
+
+### Estructura
+
+- Cada módulo separa `presentation/`, `application/`, `domain/` e `infrastructure/`.
+- Las consultas de Prisma viven solo en `infrastructure/`; la lógica pura, en `domain/`.
+- Una clase por archivo, archivos de hasta unas 300 líneas y funciones de hasta unas 40.
+- JSDoc en todo elemento exportado que no sea trivial. Los comentarios `//` explican por qué.
+- Prohibido: `any`, `export default` (salvo archivos de configuración), `console.log`,
+  `@ts-ignore` sin justificar y código muerto.
+
+### Pruebas
+
+- Nombres con el patrón `it('should <behavior> when <condition>')`.
+- Estructura Arrange, Act, Assert, con el camino feliz y los errores esperados.
+
 ## NestJS
 
 This app's version of NestJS is likely newer than what you know. https://docs.nestjs.com/llms.txt indexes its documentation, with a markdown page per chapter.

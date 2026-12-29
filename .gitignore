@@ -2,6 +2,7 @@
 node_modules/
 dist/
 coverage/
+*.tsbuildinfo
 .vite/
 
 # Local environment and credentials
@@ -17,6 +18,7 @@ coverage/
 *.db
 data/
 uploads/
+apps/chat-api/.data/
 
 # Editors and operating systems
 .vscode/
@@ -44,6 +46,20 @@ docs/politicas/*
 !docs/BACKLOG_SYNCACADEMIA_LINEAR_V0_1.md
 !docs/BACKLOG_SYNCNOTES_LINEAR_V0_1.md
 !docs/PLAN_BACKLOG_CHAT_G1_MVP_COMPLETO.md
+!docs/COBERTURA_COMPUTACION_EN_LA_NUBE.md
+!docs/IDENTIDAD_DELEGADA_CHAT_G1.md
+!docs/CATALOGO_OPERACIONES_G1.md
+!docs/ESTADO_IMPLEMENTACION.md
+!docs/fixtures/
+docs/fixtures/*
+!docs/fixtures/juan-perez/
+docs/fixtures/juan-perez/*
+!docs/fixtures/juan-perez/README.md
+!docs/fixtures/juan-perez/generate_fixtures.py
+!docs/fixtures/juan-perez/Juan_Perez_horario_2026_1.pdf
+!docs/fixtures/juan-perez/Juan_Perez_apuntes_calculo.pdf
+!docs/fixtures/juan-perez/Juan_Perez_apuntes_calculo.xlsx
+!docs/fixtures/juan-perez/Juan_Perez_formato_invalido.txt
 .grapify/*
 
 # Flujo personal de implementación con OpenCode

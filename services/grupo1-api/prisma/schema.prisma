@@ -81,6 +81,7 @@ enum AcademicEventStatus {
 enum InstitutionalResourceType {
   LIBRARY
   LABORATORY
+  STUDY_ROOM
 }
 
 enum InstitutionalResourceStatus {
@@ -110,6 +111,7 @@ enum AcademicImportOperationType {
 enum AcademicImportOperationStatus {
   QUEUED
   PROCESSING
+  NEEDS_INPUT
   SUCCEEDED
   FAILED
 }
@@ -312,17 +314,34 @@ model AcademicEvent {
 }
 
 model InstitutionalResource {
-  id           String                      @id @default(uuid()) @db.Uuid
-  resourceType InstitutionalResourceType   @map("resource_type")
-  name         String
-  location     String?
-  status       InstitutionalResourceStatus @default(ACTIVE)
-  createdAt    DateTime                    @default(now()) @map("created_at")
-  updatedAt    DateTime                    @updatedAt @map("updated_at")
-  availability ResourceAvailability[]
+  id                         String                      @id @default(uuid()) @db.Uuid
+  resourceType               InstitutionalResourceType   @map("resource_type")
+  name                       String
+  campus                     String                      @default("No especificado")
+  location                   String?
+  capacity                   Int?
+  capabilities               String[]                    @default([])
+  conditions                 String[]                    @default([])
+  knownExceptions            Json                        @default("[]") @map("known_exceptions") @db.JsonB
+  requiresOnSiteConfirmation Boolean                     @default(true) @map("requires_on_site_confirmation")
+  version                    Int                         @default(1)
+  sourceId                   String?                     @map("source_id") @db.Uuid
+  sourceTitle                String                      @default("Sin fuente verificada") @map("source_title")
+  validationScope            String                      @default("project_review") @map("validation_scope")
+  reviewedAt                 DateTime                    @default(now()) @map("reviewed_at")
+  reviewedBy                 String?                     @map("reviewed_by")
+  validFrom                  DateTime                    @default(now()) @map("valid_from") @db.Date
+  validUntil                 DateTime?                   @map("valid_until") @db.Date
+  status                     InstitutionalResourceStatus @default(ACTIVE)
+  createdAt                  DateTime                    @default(now()) @map("created_at")
+  updatedAt                  DateTime                    @updatedAt @map("updated_at")
+  source                     AcademicSource?             @relation(fields: [sourceId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  availability               ResourceAvailability[]
 
   @@index([resourceType, status])
   @@index([status])
+  @@index([campus])
+  @@index([sourceId])
   @@map("institutional_resources")
 }
 
@@ -332,6 +351,7 @@ model ResourceAvailability {
   dayOfWeek            Int                        @map("day_of_week") @db.SmallInt
   opensAt              DateTime                   @map("opens_at") @db.Time(0)
   closesAt             DateTime                   @map("closes_at") @db.Time(0)
+  timeZone             String                     @default("America/Caracas") @map("time_zone")
   validFrom            DateTime                   @map("valid_from") @db.Date
   validUntil           DateTime?                  @map("valid_until") @db.Date
   extraordinaryWarning Boolean                    @default(false) @map("extraordinary_warning")
@@ -348,16 +368,17 @@ model ResourceAvailability {
 }
 
 model AcademicSource {
-  id             String                 @id @default(uuid()) @db.Uuid
-  sourceType     AcademicSourceType     @map("source_type")
-  documentId     String?                @map("document_id")
-  uploadedBy     String?                @map("uploaded_by")
+  id             String                  @id @default(uuid()) @db.Uuid
+  sourceType     AcademicSourceType      @map("source_type")
+  documentId     String?                 @map("document_id")
+  uploadedBy     String?                 @map("uploaded_by")
   checksum       String?
   metadata       Json?
-  createdAt      DateTime               @default(now()) @map("created_at")
-  updatedAt      DateTime               @updatedAt @map("updated_at")
+  createdAt      DateTime                @default(now()) @map("created_at")
+  updatedAt      DateTime                @updatedAt @map("updated_at")
   events         AcademicEvent[]
   availabilities ResourceAvailability[]
+  resources      InstitutionalResource[]
   operations     ImportOperation[]
 
   @@index([sourceType])

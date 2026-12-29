@@ -1,0 +1,288 @@
+/** User-visible Spanish copy for the chat web application. */
+export const APP_COPY = {
+  BRAND_NAME: 'AURA Chat',
+  BRAND_SUBTITLE: 'Asesoría UCAB',
+  SKIP_TO_MAIN: 'Saltar al contenido principal',
+  LOADING_MESSAGES: 'Cargando tu conversación…',
+  RETRY_BUTTON: 'Reintentar',
+  GENERIC_ERROR_TITLE: 'Ocurrió un error inesperado',
+  GENERIC_ERROR_MESSAGE: 'No se pudo mostrar esta vista. Recarga la página o intenta de nuevo.',
+  PROFILE_REGION_LABEL: 'Perfil del estudiante',
+  PROFILE_DEFAULT_NAME: 'Estudiante UCAB',
+  LOGOUT_BUTTON: 'Cerrar sesión',
+  LOGOUT_BUSY: 'Cerrando sesión…',
+  LOGOUT_ERROR: 'No se pudo cerrar la sesión. Intenta de nuevo.',
+} as const;
+
+export const ACCESS_COPY = {
+  TITLE: 'Bienvenido a AURA Chat',
+  DESCRIPTION:
+    'Inicia sesión con tu cuenta institucional UCAB para acceder a tus conversaciones privadas con AURA.',
+  GOOGLE_SIGN_IN_BUTTON: 'Iniciar sesión con Google UCAB',
+  LOGIN_HELP: 'Serás redirigido a Google y volverás automáticamente a tu conversación.',
+  CONVERSATION_LINK: 'Ir a mi conversación',
+} as const;
+
+export const CONVERSATION_COPY = {
+  TITLE: 'Tu conversación con AURA',
+  LOAD_ERROR: 'No se pudo cargar tu conversación. Verifica tu conexión e intenta de nuevo.',
+  EMPTY: 'Aún no hay mensajes. Escribe tu primera consulta.',
+  MESSAGE_LIST_LABEL: 'Mensajes de la conversación',
+  FORM_LABEL: 'Escribe un mensaje',
+  INPUT_PLACEHOLDER: 'Escribe tu consulta aquí…',
+  SENDING: 'AURA está preparando tu respuesta…',
+  RECONCILING: 'Comprobando historial en el servidor…',
+  SEND_BUTTON: 'Enviar',
+  SEND_BUTTON_BUSY: 'Enviando…',
+  CHECK_HISTORY_BUTTON: 'Comprobar historial',
+  SEND_ERROR: 'No se pudo enviar el mensaje. Tu texto se conservó; intenta de nuevo.',
+  SEND_RECONCILIATION_UNCERTAIN:
+    'No se pudo confirmar si el mensaje se guardó. Tu texto se conservó; comprueba el historial antes de volver a enviar para evitar duplicados.',
+  SEND_NOT_PERSISTED:
+    'Se comprobó el historial y el mensaje no se guardó. Tu texto se conservó; ya puedes intentar enviarlo de nuevo.',
+  SEND_VALIDATION_ERROR:
+    'El mensaje no es válido o supera el límite permitido. Tu texto se conservó; revísalo e intenta de nuevo.',
+  CONVERSATION_GONE:
+    'No se encontró la conversación actual. Tu texto se conservó; intenta enviar de nuevo para iniciar otra.',
+  LLM_NOT_CONFIGURED:
+    'El asistente AURA no está configurado en el servidor en este momento. Intenta más tarde.',
+  LLM_QUOTA_EXCEEDED:
+    'Se agotó temporalmente la cuota del asistente AURA. Intenta de nuevo en unos minutos.',
+  LLM_TIMEOUT: 'El asistente AURA tardó demasiado en responder. Intenta de nuevo en unos momentos.',
+  SCROLL_TO_START: 'Ir al inicio del chat',
+  SCROLL_TO_LATEST: 'Ir a los mensajes recientes',
+  LLM_PROVIDER_AUTH_ERROR:
+    'El proveedor de IA rechazó las credenciales configuradas en el servidor. Intenta más tarde.',
+  LLM_PROVIDER_UNAVAILABLE:
+    'El asistente AURA no está disponible temporalmente. Intenta de nuevo más tarde.',
+  LLM_EMPTY_RESPONSE:
+    'El asistente AURA devolvió una respuesta vacía. Reformula tu consulta e intenta de nuevo.',
+  AGENT_MAX_STEPS_EXCEEDED:
+    'El asistente superó el límite de pasos permitidos para responder. Reformula tu consulta e intenta de nuevo.',
+  AGENT_EXECUTION_FAILED: 'El asistente AURA no pudo completar la respuesta. Intenta de nuevo.',
+  SESSION_EXPIRED: 'Tu sesión expiró o no está activa. Necesitas una sesión válida para continuar.',
+  SESSION_EXPIRED_SEND:
+    'Tu sesión expiró o no está activa. Se ocultó el historial anterior y tu texto se conservó para que puedas copiarlo; al revalidar la sesión se descartará el borrador por seguridad.',
+  AUTHOR_USER: 'Tú',
+  AUTHOR_ASSISTANT: 'AURA',
+  AUTHOR_SYSTEM: 'Sistema',
+  BACK_TO_ACCESS: 'Volver al inicio',
+  CONSULT_SECTION_TITLE: 'Consulta tus apuntes privados',
+  CONSULT_SECTION_DESCRIPTION:
+    'Responde usando únicamente evidencia y citas verificables de tus apuntes en SyncNotes.',
+  CONSULT_FORM_LABEL: 'Pregunta a tus apuntes',
+  CONSULT_INPUT_PLACEHOLDER: 'Ej. ¿Qué dicen mis apuntes sobre serverless?',
+  CONSULT_BUTTON: 'Consultar apuntes',
+  CONSULT_BUTTON_BUSY: 'Consultando apuntes…',
+  CONSULTING: 'Consultando tus apuntes privados…',
+  CONSULT_ERROR: 'No se pudo consultar tus apuntes. Tu pregunta se conservó; intenta de nuevo.',
+  CONSULT_VALIDATION_ERROR:
+    'La pregunta no es válida o supera el límite permitido. Tu pregunta se conservó; revísala e intenta de nuevo.',
+  CONSULT_FORBIDDEN:
+    'No tienes permiso para consultar ese material o recurso en SyncNotes. Tu pregunta se conservó.',
+  CONSULT_UNAVAILABLE:
+    'El servicio de apuntes privados no está disponible temporalmente. Tu pregunta se conservó; intenta más tarde.',
+  CONSULT_TIMEOUT:
+    'La consulta a tus apuntes tardó demasiado en responder. Tu pregunta se conservó; intenta de nuevo.',
+  CONSULT_INVALID_OUTPUT:
+    'El servicio de apuntes devolvió una respuesta con formato inválido. Tu pregunta se conservó; intenta más tarde.',
+  CONSULT_NOT_CONFIGURED:
+    'La consulta de apuntes privados no está configurada en el servidor en este momento. Tu pregunta se conservó.',
+  CONSULT_CONVERSATION_GONE:
+    'No se encontró la conversación actual. Tu pregunta se conservó; intenta consultar de nuevo para iniciar otra.',
+  CITATIONS_HEADING: 'Fuentes citadas',
+  LIMITATIONS_HEADING: 'Limitaciones',
+  ANSWER_STATUS_ANSWERED: 'Respuesta basada en tus apuntes',
+  ANSWER_STATUS_INSUFFICIENT: 'Sin evidencia suficiente en tus apuntes',
+  CITATION_LOCATOR_LABEL: 'Ubicación',
+  CITATION_SUBJECT_LABEL: 'Materia',
+  CITATION_PERIOD_LABEL: 'Período',
+  CITATION_VERSION_LABEL: 'Versión',
+  CITATION_DOCUMENT_LABEL: 'Documento',
+  UPLOAD_SECTION_TITLE: 'Subir archivo privado',
+  UPLOAD_SECTION_DESCRIPTION:
+    'Guarda un archivo privado en PDF o Excel (.xlsx) para referenciarlo con su identificador opaco. No se generan enlaces públicos.',
+  UPLOAD_FILE_LABEL: 'Archivo privado (PDF o XLSX)',
+  UPLOAD_PURPOSE_LABEL: 'Finalidad del archivo (opcional)',
+  UPLOAD_PURPOSE_STUDY: 'Estudio general',
+  UPLOAD_PURPOSE_ACADEMIC_SCHEDULE_IMPORT: 'Importación de horario académico',
+  UPLOAD_PURPOSE_PRIVATE_STUDY: 'Estudio privado',
+  UPLOAD_PURPOSE_ACADEMIC_NOTES: 'Apuntes académicos',
+  UPLOAD_PURPOSE_COURSE_MATERIAL: 'Material de curso',
+  UPLOAD_BUTTON: 'Subir archivo privado',
+  UPLOAD_BUTTON_BUSY: 'Subiendo archivo…',
+  UPLOADING: 'Subiendo archivo privado…',
+  UPLOAD_SUCCESS_TITLE: 'Archivo privado guardado',
+  UPLOAD_RESULT_ID_LABEL: 'ID de documento',
+  UPLOAD_RESULT_NAME_LABEL: 'Nombre',
+  UPLOAD_RESULT_SIZE_LABEL: 'Tamaño',
+  UPLOAD_RESULT_EXPIRES_LABEL: 'Vencimiento',
+  UPLOAD_ERROR_GENERIC:
+    'No se pudo subir el archivo privado. El archivo seleccionado se conservó; intenta de nuevo.',
+  UPLOAD_ERROR_TOO_LARGE:
+    'El archivo supera el tamaño máximo permitido. El archivo seleccionado se conservó; elige uno más pequeño.',
+  UPLOAD_ERROR_UNSUPPORTED:
+    'Formato no permitido. Solo se aceptan archivos PDF (.pdf) y Excel (.xlsx). El archivo seleccionado se conservó.',
+  UPLOAD_ERROR_SIGNATURE:
+    'El contenido del archivo no coincide con un PDF o XLSX válido. El archivo seleccionado se conservó.',
+  UPLOAD_ERROR_EMPTY:
+    'El archivo seleccionado está vacío. El archivo seleccionado se conservó; elige un archivo con contenido.',
+  UPLOAD_ERROR_FILENAME:
+    'El nombre del archivo contiene caracteres o rutas no permitidas. Renómbralo e intenta de nuevo.',
+  UPLOAD_ERROR_PURPOSE:
+    'La finalidad seleccionada no es válida. Elige una opción permitida e intenta de nuevo.',
+  IMPORT_SECTION_TITLE: 'Importar apuntes a SyncNotes',
+  IMPORT_SECTION_DESCRIPTION:
+    'Registra tu documento privado en SyncNotes y consulta el estado de la operación asíncrona sin volver a importarlo.',
+  IMPORT_DOCUMENT_ID_LABEL: 'ID de documento privado',
+  IMPORT_DOCUMENT_ID_PLACEHOLDER: 'UUID del documento subido',
+  IMPORT_SUBJECT_ID_LABEL: 'Materia (subjectId)',
+  IMPORT_SUBJECT_ID_PLACEHOLDER: 'Ej. INF-101',
+  IMPORT_PERIOD_ID_LABEL: 'Período (periodId)',
+  IMPORT_PERIOD_ID_PLACEHOLDER: 'Ej. 2026-1',
+  IMPORT_PURPOSE_LABEL: 'Finalidad de importación (opcional)',
+  IMPORT_BUTTON: 'Importar apuntes',
+  IMPORT_BUTTON_BUSY: 'Importando apuntes…',
+  IMPORT_CREATING: 'Registrando importación de apuntes…',
+  IMPORT_REFRESHING: 'Actualizando estado de la importación…',
+  IMPORT_REFRESH_BUTTON: 'Actualizar estado',
+  IMPORT_REFRESH_BUTTON_BUSY: 'Actualizando estado…',
+  IMPORT_LIST_HEADING: 'Estado de importaciones',
+  IMPORT_LIST_EMPTY: 'Aún no has registrado importaciones de apuntes en esta conversación.',
+  IMPORT_OPERATION_LABEL: 'Operación',
+  IMPORT_MATERIAL_LABEL: 'Material',
+  IMPORT_ERROR_DETAIL_LABEL: 'Motivo',
+  IMPORT_STATUS_QUEUED: 'Pendiente',
+  IMPORT_STATUS_PROCESSING: 'Procesando',
+  IMPORT_STATUS_SUCCEEDED: 'Completada',
+  IMPORT_STATUS_FAILED: 'Fallida',
+  IMPORT_LIST_ERROR:
+    'No se pudo cargar el estado de tus importaciones. Puedes seguir usando el chat o recargar más tarde.',
+  IMPORT_CREATE_ERROR:
+    'No se pudo registrar la importación de apuntes. Tus datos se conservaron; intenta de nuevo.',
+  IMPORT_REFRESH_ERROR:
+    'No se pudo actualizar el estado de la importación. Se conservó el último estado conocido.',
+  IMPORT_DOCUMENT_NOT_FOUND:
+    'El documento privado no existe, pertenece a otra sesión o ya venció. Sube un archivo válido e intenta de nuevo.',
+  IMPORT_NOT_FOUND: 'No se encontró la importación solicitada en esta conversación.',
+  IMPORT_VALIDATION_ERROR:
+    'Los datos de importación no son válidos (verifica el UUID del documento, materia y período). Tus datos se conservaron.',
+  IMPORT_FORBIDDEN:
+    'No tienes permiso para realizar esta operación en SyncNotes. Tus datos se conservaron.',
+  IMPORT_UNAVAILABLE: 'El servicio SyncNotes no está disponible temporalmente. Intenta más tarde.',
+  IMPORT_TIMEOUT: 'SyncNotes tardó demasiado en responder. Intenta nuevamente en unos momentos.',
+  IMPORT_NOT_CONFIGURED:
+    'La integración de importación con SyncNotes no está configurada en el servidor en este momento.',
+  IMPORT_CONVERSATION_GONE:
+    'No se encontró la conversación actual. Tus datos se conservaron; intenta de nuevo para iniciar otra.',
+  RESOURCES_SECTION_TITLE: 'Recursos institucionales orientativos',
+  RESOURCES_SECTION_DESCRIPTION:
+    'Consulta laboratorios, bibliotecas y salas de estudio registrados en SyncAcademia. Los horarios son únicamente orientativos y no garantizan disponibilidad ni reservas.',
+  RESOURCES_KIND_LABEL: 'Tipo de recurso',
+  RESOURCES_KIND_ALL: 'Todos',
+  RESOURCES_KIND_LABORATORY: 'Laboratorio',
+  RESOURCES_KIND_LIBRARY: 'Biblioteca',
+  RESOURCES_KIND_STUDY_ROOM: 'Sala de estudio',
+  RESOURCES_CAMPUS_LABEL: 'Sede / campus (opcional)',
+  RESOURCES_CAMPUS_PLACEHOLDER: 'Ej. Guayana',
+  RESOURCES_CAPABILITY_LABEL: 'Capacidad o equipamiento (opcional)',
+  RESOURCES_CAPABILITY_PLACEHOLDER: 'Ej. pc_linux, wifi, pizarra',
+  RESOURCES_BUTTON: 'Consultar recursos',
+  RESOURCES_BUTTON_BUSY: 'Consultando recursos…',
+  RESOURCES_LOADING: 'Consultando recursos institucionales…',
+  RESOURCES_EMPTY: 'No hay recursos para los filtros',
+  RESOURCES_RESULTS_HEADING: 'Resultados orientativos',
+  RESOURCES_CAMPUS_FIELD: 'Campus',
+  RESOURCES_LOCATION_FIELD: 'Ubicación',
+  RESOURCES_CAPACITY_FIELD: 'Capacidad',
+  RESOURCES_CAPABILITIES_FIELD: 'Capacidades',
+  RESOURCES_WINDOWS_FIELD: 'Horarios semanales orientativos',
+  RESOURCES_WINDOWS_EMPTY: 'Sin horario semanal registrado.',
+  RESOURCES_CONDITIONS_FIELD: 'Condiciones de uso',
+  RESOURCES_EXCEPTIONS_FIELD: 'Excepciones conocidas',
+  RESOURCES_CONFIRMATION_NOTICE:
+    'Aviso obligatorio: confirma presencialmente el horario y la disponibilidad real en el sitio antes de asistir.',
+  RESOURCES_SOURCE_HEADING: 'Fuente de referencia',
+  RESOURCES_SOURCE_TITLE_FIELD: 'Documento / guía',
+  RESOURCES_SOURCE_VERSION_FIELD: 'Versión',
+  RESOURCES_SOURCE_VALIDITY_FIELD: 'Vigencia',
+  RESOURCES_SOURCE_VALIDITY_OPEN: 'Sin fecha de cierre',
+  RESOURCES_SOURCE_SCOPE_FIELD: 'Alcance de validación',
+  RESOURCES_SOURCE_SCOPE_PROJECT: 'Revisión de proyecto',
+  RESOURCES_SOURCE_SCOPE_INSTITUTIONAL: 'Documento institucional',
+  RESOURCES_WARNINGS_HEADING: 'Advertencias de la consulta',
+  RESOURCES_WARNING_UNVERIFIED_SOURCE:
+    'Fuente no verificada institucionalmente (UNVERIFIED_SOURCE): trata esta ficha solo como referencia preliminar.',
+  RESOURCES_ERROR_FORBIDDEN:
+    'No tienes permiso para consultar los recursos institucionales en SyncAcademia.',
+  RESOURCES_ERROR_UNAVAILABLE:
+    'El servicio SyncAcademia no está disponible temporalmente. Intenta más tarde.',
+  RESOURCES_ERROR_TIMEOUT:
+    'La consulta a SyncAcademia tardó demasiado en responder. Intenta de nuevo en unos momentos.',
+  RESOURCES_ERROR_VALIDATION:
+    'Los filtros ingresados no son válidos. Revisa los campos e intenta de nuevo.',
+  RESOURCES_ERROR_GENERIC:
+    'No se pudieron consultar los recursos institucionales. Verifica tu conexión e intenta de nuevo.',
+} as const;
+
+export const NOT_FOUND_COPY = {
+  TITLE: 'Página no encontrada',
+  DESCRIPTION: 'La ruta que buscas no existe en AURA Chat.',
+  BACK_HOME: 'Volver al inicio',
+} as const;
+
+export const SIDEBAR_COPY = {
+  REGION_LABEL: 'Navegación y materiales del chat',
+  ACTIONS_HEADING: 'Secciones y materiales',
+  CHAT_BUTTON: 'Chat de asesoría',
+  ADD_NOTES_BUTTON: 'Agregar apuntes',
+  NEW_MATERIAL_BUTTON: 'Nuevo material',
+  HISTORY_HEADING: 'Historial de chats',
+  HISTORY_NAV_LABEL: 'Historial de conversaciones',
+} as const;
+
+export const NOTES_PAGE_COPY = {
+  TITLE: 'Agregar apuntes',
+  SUBTITLE: 'Sube tu PDF o XLSX y luego incorpóralo a SyncNotes. El identificador se completa automáticamente.',
+  BACK_TO_CHAT: 'Volver al chat',
+} as const;
+
+export const MATERIALS_PAGE_COPY = {
+  TITLE: 'Subir archivo privado',
+  SUBTITLE: 'Guarda un PDF o XLSX. Para consultarlo como apunte, continúa en Agregar apuntes.',
+  CONTINUE_TO_NOTES: 'Incorporar como apunte',
+  BACK_TO_CHAT: 'Volver al chat',
+} as const;
+
+export const CONVERSATION_HEADER_COPY = {
+  SUBTITLE: 'Consulta y asesoría estudiantil · UCAB',
+} as const;
+
+export interface MockChatHistoryItem {
+  id: string;
+  title: string;
+  meta: string;
+}
+
+export const MOCK_CHAT_HISTORY: readonly MockChatHistoryItem[] = [
+  {
+    id: 'mock-current',
+    title: 'Sesión actual de asesoría',
+    meta: 'En curso · Hoy',
+  },
+  {
+    id: 'mock-schedule',
+    title: 'Revisión de horario 2026-1',
+    meta: 'SyncAcademia · Ayer',
+  },
+  {
+    id: 'mock-cloud',
+    title: 'Apuntes de Computación en la Nube',
+    meta: 'SyncNotes · Hace 3 días',
+  },
+  {
+    id: 'mock-labs',
+    title: 'Disponibilidad de laboratorios',
+    meta: 'Campus Montalbán · Hace 1 semana',
+  },
+] as const;

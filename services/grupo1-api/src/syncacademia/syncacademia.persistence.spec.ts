@@ -1,6 +1,10 @@
 import { PrismaService } from '../prisma/prisma.service.js';
-import { LocalDocumentStorageAdapter } from './adapters/local-document-storage.adapter.js';
-import { SyncacademiaService } from './syncacademia.service.js';
+import { LocalDocumentStorageAdapter } from './infrastructure/adapters/local-document-storage.adapter.js';
+import { SyncacademiaService } from './application/syncacademia.service.js';
+import { ImportOperationRunnerService } from './application/import-operation-runner.service.js';
+import { PdfValidationService } from './application/pdf-validation.service.js';
+import { PdfValidationConfig } from './infrastructure/config/pdf-validation.config.js';
+import { PrismaScheduleImportRepository } from './infrastructure/persistence/prisma-schedule-import.repository.js';
 
 const databaseSuite = process.env.DATABASE_URL ? describe : describe.skip;
 
@@ -27,7 +31,7 @@ databaseSuite('SyncAcademia persistence', () => {
     await prisma.$disconnect();
   });
 
-  it('persists the academic model and its source traceability', async () => {
+  it('should persist the academic model and its source traceability when reconnecting to Prisma', async () => {
     const owner = await prisma.academicOwner.create({
       data: {
         externalId: 'student-sa03-001',
@@ -143,7 +147,7 @@ databaseSuite('SyncAcademia persistence', () => {
     expect(persistedOperation?.status).toBe('SUCCEEDED');
   });
 
-  it('keeps events isolated between academic owners', async () => {
+  it('should keep events isolated between academic owners when querying by ownerId', async () => {
     const owner = await prisma.academicOwner.create({
       data: { externalId: 'student-sa03-owner-a' },
     });
@@ -183,7 +187,7 @@ databaseSuite('SyncAcademia persistence', () => {
     expect(otherOwnerResult).toBeNull();
   });
 
-  it('persists a schedule import reception via SyncacademiaService using the local storage double', async () => {
+  it('should persist a schedule import reception via SyncacademiaService when using the local storage double', async () => {
     const period = await prisma.academicPeriod.create({
       data: {
         externalId: 'period-sa04-2026-1',
@@ -195,7 +199,16 @@ databaseSuite('SyncAcademia persistence', () => {
     });
 
     const storageDouble = new LocalDocumentStorageAdapter();
-    const service = new SyncacademiaService(prisma, storageDouble);
+    const scheduleJob = vi.fn();
+    const runner = {
+      scheduleJob,
+    } as unknown as ImportOperationRunnerService;
+    const service = new SyncacademiaService(
+      new PrismaScheduleImportRepository(prisma),
+      storageDouble,
+      new PdfValidationService(new PdfValidationConfig()),
+      runner,
+    );
 
     const accepted = await service.receiveScheduleImport(
       {
@@ -220,12 +233,16 @@ databaseSuite('SyncAcademia persistence', () => {
     );
 
     expect(accepted.data.status).toBe('queued');
+    expect(scheduleJob).toHaveBeenCalledOnce();
     expect(accepted.data.statusUrl).toBe(
       `/api/v1/syncacademia/operaciones/${accepted.data.operationId}`,
     );
-    expect(accepted.meta.warnings).toEqual([
-      expect.stringContaining('local_double'),
-    ]);
+    expect(accepted.meta.warnings).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('local_double'),
+        expect.stringContaining('UNVERIFIED_SOURCE'),
+      ]),
+    );
 
     const replayed = await service.receiveScheduleImport(
       {

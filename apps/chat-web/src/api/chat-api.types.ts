@@ -1,0 +1,329 @@
+/** Message author roles returned by chat-api. */
+export const ChatMessageRole = {
+  USER: 'USER',
+  ASSISTANT: 'ASSISTANT',
+  SYSTEM: 'SYSTEM',
+  TOOL: 'TOOL',
+} as const;
+
+export type ChatMessageRole = (typeof ChatMessageRole)[keyof typeof ChatMessageRole];
+
+/** Answer status values emitted by SyncNotes consultations. */
+export const NotesAnswerStatus = {
+  ANSWERED: 'answered',
+  INSUFFICIENT_EVIDENCE: 'insufficient_evidence',
+} as const;
+
+export type NotesAnswerStatus = (typeof NotesAnswerStatus)[keyof typeof NotesAnswerStatus];
+
+/** Maximum trimmed character length allowed for a SyncNotes consultation question. */
+export const CONSULT_QUESTION_MAX_LENGTH = 2_000;
+
+/** Sanitized citation attached to an assistant message returned by SyncNotes. */
+export interface MessageCitation {
+  materialId: string;
+  fragmentId?: string;
+  blockId?: string;
+  versionId?: string;
+  versionNumber?: number;
+  title: string;
+  subjectId?: string;
+  periodId?: string;
+  locator?: string;
+  excerpt?: string;
+  documentId?: string | null;
+  url?: string;
+}
+
+/** Summary representation of a private conversation. */
+export interface ConversationSummary {
+  id: string;
+  ownerId: string;
+  title: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Persisted message ordered inside a conversation. */
+export interface ConversationMessage {
+  id: string;
+  conversationId: string;
+  role: ChatMessageRole;
+  content: string;
+  sequence: number;
+  answerStatus?: string | null;
+  citations?: MessageCitation[] | null;
+  limitations?: string[] | null;
+  createdAt: string;
+}
+
+/** Conversation detail including its messages ordered by sequence ascending. */
+export interface ConversationDetail extends ConversationSummary {
+  messages: ConversationMessage[];
+}
+
+/** Lifecycle statuses persisted for an agent execution run. */
+export const AgentRunStatus = {
+  QUEUED: 'QUEUED',
+  RUNNING: 'RUNNING',
+  SUCCEEDED: 'SUCCEEDED',
+  FAILED: 'FAILED',
+  CANCELLED: 'CANCELLED',
+} as const;
+
+export type AgentRunStatus = (typeof AgentRunStatus)[keyof typeof AgentRunStatus];
+
+/** Persisted agent execution run returned by chat-api. */
+export interface AgentRun {
+  id: string;
+  conversationId: string;
+  status: AgentRunStatus;
+  startedAt: string | null;
+  finishedAt: string | null;
+  errorCode: string | null;
+  createdAt: string;
+}
+
+/** Envelope returned by POST /conversations/:conversationId/messages. */
+export interface SendMessageResponse {
+  userMessage: ConversationMessage;
+  assistantMessage: ConversationMessage;
+  agentRun: AgentRun;
+}
+
+/** Request payload accepted by POST /conversations/:conversationId/g1/syncnotes/consultations. */
+export interface ConsultNotesInput {
+  question: string;
+  subjectId?: string;
+  periodId?: string;
+  materialId?: string;
+  maxCitations?: number;
+}
+
+/** Envelope returned by POST /conversations/:conversationId/g1/syncnotes/consultations. */
+export interface ConsultNotesResponse {
+  userMessage: ConversationMessage;
+  assistantMessage: ConversationMessage;
+}
+
+/** Machine-readable LLM and agent error codes returned by chat-api. */
+export const LlmErrorCode = {
+  LLM_NOT_CONFIGURED: 'LLM_NOT_CONFIGURED',
+  LLM_QUOTA_EXCEEDED: 'LLM_QUOTA_EXCEEDED',
+  LLM_TIMEOUT: 'LLM_TIMEOUT',
+  LLM_PROVIDER_AUTH_ERROR: 'LLM_PROVIDER_AUTH_ERROR',
+  LLM_PROVIDER_UNAVAILABLE: 'LLM_PROVIDER_UNAVAILABLE',
+  LLM_EMPTY_RESPONSE: 'LLM_EMPTY_RESPONSE',
+  AGENT_MAX_STEPS_EXCEEDED: 'AGENT_MAX_STEPS_EXCEEDED',
+  AGENT_EXECUTION_FAILED: 'AGENT_EXECUTION_FAILED',
+} as const;
+
+export type LlmErrorCode = (typeof LlmErrorCode)[keyof typeof LlmErrorCode];
+
+/** Machine-readable Grupo 1 catalog and delegated auth error codes returned by chat-api. */
+export const G1ErrorCode = {
+  G1_OPERATION_NOT_ALLOWED: 'G1_OPERATION_NOT_ALLOWED',
+  G1_OPERATION_FORBIDDEN_FOR_CALLER: 'G1_OPERATION_FORBIDDEN_FOR_CALLER',
+  G1_OPERATION_NOT_ENABLED: 'G1_OPERATION_NOT_ENABLED',
+  G1_INVALID_INPUT: 'G1_INVALID_INPUT',
+  G1_INVALID_OUTPUT: 'G1_INVALID_OUTPUT',
+  G1_DESTINATION_NOT_CONFIGURED: 'G1_DESTINATION_NOT_CONFIGURED',
+  G1_UPSTREAM_TIMEOUT: 'G1_UPSTREAM_TIMEOUT',
+  G1_UPSTREAM_UNAVAILABLE: 'G1_UPSTREAM_UNAVAILABLE',
+  G1_UPSTREAM_ERROR: 'G1_UPSTREAM_ERROR',
+  DELEGATED_AUTH_NOT_CONFIGURED: 'DELEGATED_AUTH_NOT_CONFIGURED',
+  DELEGATED_SCOPE_FORBIDDEN: 'DELEGATED_SCOPE_FORBIDDEN',
+} as const;
+
+export type G1ErrorCode = (typeof G1ErrorCode)[keyof typeof G1ErrorCode];
+
+/** Allowed platform purposes accepted by POST /documents. */
+export const DocumentPurpose = {
+  STUDY: 'study',
+  ACADEMIC_SCHEDULE_IMPORT: 'academic_schedule_import',
+  PRIVATE_STUDY: 'private_study',
+  ACADEMIC_NOTES: 'academic_notes',
+  COURSE_MATERIAL: 'course_material',
+} as const;
+
+export type DocumentPurpose = (typeof DocumentPurpose)[keyof typeof DocumentPurpose];
+
+/** Machine-readable private document error codes returned by chat-api. */
+export const DocumentErrorCode = {
+  DOCUMENT_REQUIRED: 'DOCUMENT_REQUIRED',
+  DOCUMENT_EMPTY: 'DOCUMENT_EMPTY',
+  DOCUMENT_INVALID_ID: 'DOCUMENT_INVALID_ID',
+  DOCUMENT_INVALID_FILENAME: 'DOCUMENT_INVALID_FILENAME',
+  DOCUMENT_INVALID_PURPOSE: 'DOCUMENT_INVALID_PURPOSE',
+  DOCUMENT_VALIDATION_ERROR: 'DOCUMENT_VALIDATION_ERROR',
+  DOCUMENT_TOO_LARGE: 'DOCUMENT_TOO_LARGE',
+  DOCUMENT_UNSUPPORTED_MEDIA_TYPE: 'DOCUMENT_UNSUPPORTED_MEDIA_TYPE',
+  DOCUMENT_SIGNATURE_MISMATCH: 'DOCUMENT_SIGNATURE_MISMATCH',
+  DOCUMENT_NOT_FOUND: 'DOCUMENT_NOT_FOUND',
+  DOCUMENT_EXPIRED: 'DOCUMENT_EXPIRED',
+  DOCUMENT_STORAGE_ERROR: 'DOCUMENT_STORAGE_ERROR',
+} as const;
+
+export type DocumentErrorCode = (typeof DocumentErrorCode)[keyof typeof DocumentErrorCode];
+
+/** Sanitized private document metadata returned by chat-api (never contains storageKey or public URLs). */
+export interface StoredDocument {
+  documentId: string;
+  fileName: string;
+  mediaType: string;
+  extension: string;
+  sizeBytes: number;
+  checksumSha256: string;
+  purpose: DocumentPurpose;
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** Normalized asynchronous status values for SyncNotes material imports. */
+export const NotesImportStatus = {
+  QUEUED: 'queued',
+  PROCESSING: 'processing',
+  SUCCEEDED: 'succeeded',
+  FAILED: 'failed',
+} as const;
+
+export type NotesImportStatus = (typeof NotesImportStatus)[keyof typeof NotesImportStatus];
+
+/** Allowed purposes accepted by SyncNotes material import endpoints. */
+export const NOTES_IMPORT_PURPOSES = [
+  DocumentPurpose.STUDY,
+  DocumentPurpose.PRIVATE_STUDY,
+  DocumentPurpose.ACADEMIC_NOTES,
+  DocumentPurpose.COURSE_MATERIAL,
+] as const;
+
+export type NotesImportPurpose = (typeof NOTES_IMPORT_PURPOSES)[number];
+
+/** Request payload accepted by POST /conversations/:conversationId/g1/syncnotes/imports. */
+export interface NotesImportInput {
+  documentId: string;
+  subjectId: string;
+  periodId: string;
+  purpose?: NotesImportPurpose;
+}
+
+/** Public import reference returned by SyncNotes import and status endpoints. */
+export interface ImportReference {
+  importId: string;
+  documentId: string;
+  documentName: string;
+  operationId: string;
+  statusUrl: string;
+  materialId: string | null;
+  status: NotesImportStatus;
+  errorCode: string | null;
+  errorMessage: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Institutional academic resource kinds exposed by SyncAcademia. */
+export const AcademicResourceKind = {
+  LABORATORY: 'laboratory',
+  LIBRARY: 'library',
+  STUDY_ROOM: 'study_room',
+} as const;
+
+export type AcademicResourceKind =
+  (typeof AcademicResourceKind)[keyof typeof AcademicResourceKind];
+
+/** Source validation scopes returned by SyncAcademia resources. */
+export const ResourceValidationScope = {
+  PROJECT_REVIEW: 'project_review',
+  INSTITUTIONAL_DOCUMENT: 'institutional_document',
+} as const;
+
+export type ResourceValidationScope =
+  (typeof ResourceValidationScope)[keyof typeof ResourceValidationScope];
+
+/** Ordinary weekly availability window in America/Caracas local time. */
+export interface ResourceWeeklyWindow {
+  dayOfWeek: number;
+  startLocalTime: string;
+  endLocalTime: string;
+  timeZone: 'America/Caracas';
+}
+
+/** Known extraordinary exception affecting an institutional resource. */
+export interface ResourceKnownException {
+  startAt: string;
+  endAt: string;
+  reason: string;
+}
+
+/** Source traceability metadata for an institutional academic resource. */
+export interface ResourceSource {
+  sourceId: string;
+  title: string;
+  documentId: string | null;
+  version: number;
+  reviewedAt: string;
+  validFrom: string;
+  validUntil: string | null;
+  validationScope: ResourceValidationScope;
+}
+
+/** Guidance-only institutional academic resource returned by chat-api / SyncAcademia. */
+export interface ResourceItem {
+  resourceId: string;
+  kind: AcademicResourceKind;
+  name: string;
+  campus: string;
+  location: string;
+  capacity?: number;
+  capabilities: string[];
+  weeklyWindows: ResourceWeeklyWindow[];
+  conditions: string[];
+  requiresOnSiteConfirmation: true;
+  knownExceptions: ResourceKnownException[];
+  source: ResourceSource;
+}
+
+/** Optional query filters accepted by GET /g1/syncacademia/resources. */
+export interface ResourceQueryInput {
+  kind?: AcademicResourceKind;
+  campus?: string;
+  capability?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+/** Metadata envelope returned alongside SyncAcademia resource listings. */
+export interface ResourceQueryMeta {
+  requestId: string;
+  generatedAt: string;
+  completeness: 'complete' | 'partial';
+  warnings: string[];
+  missingFields: string[];
+}
+
+/** Paginated `{ data, meta }` envelope returned by GET /g1/syncacademia/resources. */
+export interface ResourceQueryResponse {
+  data: {
+    items: ResourceItem[];
+    page: {
+      nextCursor: string | null;
+    };
+  };
+  meta: ResourceQueryMeta;
+}
+
+/** Public session summary returned by GET /auth/session. */
+export interface SessionSummary {
+  userId: string;
+  email: string;
+  displayName: string | null;
+}
+
+/** Standardized error payload returned by chat-api. */
+export interface ApiErrorPayload {
+  code?: string;
+  message?: string;
+  details?: Record<string, unknown>;
+}
