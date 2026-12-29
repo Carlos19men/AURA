@@ -6,10 +6,11 @@ import { REFERENCE_ANALYZER } from './intake/analyzer.js';
 import { DOCUMENT_READER, LocalDocuments } from './documents/reader.js';
 import { IntakeController } from './intake/intake.controller.js';
 import { AuditIntake } from './intake/intake.js';
+import { ReviewController } from './resolution/review.controller.js';
 import { IntakeWorker } from './intake/worker.js';
 
 @Module({
-  controllers: [IntakeController],
+  controllers: [IntakeController, ReviewController],
   providers: [
     {
       provide: REFERENCE_ANALYZER, inject: [APP_CONFIG, CLOCK],
