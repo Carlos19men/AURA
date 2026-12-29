@@ -424,6 +424,9 @@ describe('Private conversations endpoints (e2e)', () => {
           .filter((run) => run.conversationId === conversationId)
           .sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime());
       },
+      async recordToolCall(): Promise<void> {
+        return Promise.resolve();
+      },
     };
 
     const moduleFixture: TestingModule = await Test.createTestingModule({

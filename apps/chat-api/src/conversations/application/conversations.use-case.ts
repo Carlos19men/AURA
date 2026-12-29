@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { HttpException, HttpStatus, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { AgentExecutionService } from '../../agent/application/agent-execution.service.js';
-import type { AgentRunRecord } from '../../agent/domain/agent.types.js';
+import type {
+  AgentImportReferenceInput,
+  AgentImportedDocument,
+  AgentRunRecord,
+  ResolvedImportedDocument,
+} from '../../agent/domain/agent.types.js';
 import type { AuthenticatedUser } from '../../auth/domain/session.types.js';
 import { DocumentsUseCase } from '../../documents/application/documents.use-case.js';
 import { G1CatalogExecutorService } from '../../g1-catalog/application/g1-catalog-executor.service.js';
@@ -19,6 +24,7 @@ import {
   ConversationErrorBody,
   ConversationErrorCode,
   IMPORT_SERVICE_SYNCNOTES,
+  NotesImportStatus,
 } from '../conversations.constants.js';
 import type {
   ConversationMessage,
@@ -33,6 +39,7 @@ import {
 import {
   extractImportAcceptedOutput,
   extractOperationStatusOutput,
+  normalizeNotesImportStatus,
   resolveSyncnotesImportPurpose,
   toPublicImportReference,
 } from '../domain/notes-import.mapper.js';
@@ -208,12 +215,94 @@ export class ConversationsUseCase {
 
     const history = conversation ? conversation.messages : [userMessage];
     const recentDocuments = await this.documentsUseCase.listRecentDocuments(ownerId);
+    const importReferences = await this.conversationsRepository.listImportReferencesByConversation(
+      input.conversationId,
+      ownerId,
+    );
+    const importedDocuments: AgentImportedDocument[] = importReferences
+      .filter(
+        (reference) =>
+          reference.materialId !== null && reference.status !== NotesImportStatus.FAILED,
+      )
+      .map((reference) => ({
+        documentId: reference.documentId,
+        documentName: reference.documentName,
+        status: reference.status,
+      }));
+    const resolveImportedDocument = async (
+      documentId?: string,
+    ): Promise<ResolvedImportedDocument | null> => {
+      const currentReferences =
+        await this.conversationsRepository.listImportReferencesByConversation(
+          input.conversationId,
+          ownerId,
+        );
+      const candidates = currentReferences.filter(
+        (reference) =>
+          reference.materialId !== null && reference.status !== NotesImportStatus.FAILED,
+      );
+      const match = documentId
+        ? candidates.find((reference) => reference.documentId === documentId)
+        : candidates[0];
+      if (!match || !match.materialId) {
+        return null;
+      }
+      return {
+        importId: match.id,
+        documentId: match.documentId,
+        documentName: match.documentName,
+        materialId: match.materialId,
+        status: match.status,
+      };
+    };
+    const persistImportReference = async (data: AgentImportReferenceInput): Promise<void> => {
+      const currentReferences =
+        await this.conversationsRepository.listImportReferencesByConversation(
+          input.conversationId,
+          ownerId,
+        );
+      const existing = currentReferences.find(
+        (reference) => reference.operationId === data.operationId,
+      );
+      const status = normalizeNotesImportStatus(data.status) ?? NotesImportStatus.QUEUED;
+      if (existing) {
+        await this.conversationsRepository.updateImportReferenceStatus({
+          id: existing.id,
+          conversationId: input.conversationId,
+          ownerId,
+          status,
+          statusUrl: data.statusUrl,
+          materialId: data.materialId,
+          errorCode: data.errorCode,
+          errorMessage: data.errorMessage,
+          expiresAt: data.expiresAt,
+        });
+        return;
+      }
+      await this.conversationsRepository.createImportReference({
+        ownerId,
+        conversationId: input.conversationId,
+        documentId: data.documentId,
+        documentName: data.documentName,
+        service: IMPORT_SERVICE_SYNCNOTES,
+        operationId: data.operationId,
+        statusUrl: data.statusUrl,
+        materialId: data.materialId,
+        status,
+        errorCode: data.errorCode,
+        errorMessage: data.errorMessage,
+        expiresAt: data.expiresAt,
+      });
+    };
 
     const execution = await this.agentExecutionService.executeTurn({
       conversationId: input.conversationId,
       user: input.user,
       history,
       recentDocuments,
+      importedDocuments,
+      resolveImportedDocument,
+      persistImportReference,
       persistAssistantMessage: async (assistantContent, metadata): Promise<ConversationMessage> => {
         const persistedAssistant = await this.conversationsRepository.addMessage({
           conversationId: input.conversationId,

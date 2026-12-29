@@ -8,10 +8,12 @@ import {
   DEFAULT_GEMINI_TIMEOUT_MS,
   EnvKey,
 } from '../../common/constants/app.constants.js';
+import { NotesAnswerStatus } from '../../conversations/conversations.constants.js';
 import type { MessageCitation } from '../../conversations/domain/conversations.types.js';
 import { DocumentsUseCase } from '../../documents/application/documents.use-case.js';
 import type { PublicStoredDocument } from '../../documents/domain/documents.types.js';
 import { G1CatalogExecutorService } from '../../g1-catalog/application/g1-catalog-executor.service.js';
+import { G1OperationId } from '../../g1-catalog/g1-catalog.constants.js';
 import type { LlmProviderPort } from '../../providers/application/llm-provider.port.js';
 import {
   LlmProviderError,
@@ -20,14 +22,17 @@ import {
 } from '../../providers/domain/llm-provider.types.js';
 import { LLM_PROVIDER } from '../../providers/providers.constants.js';
 import {
+  AGENT_DOCUMENT_READ_FAILURE_MESSAGES,
   AGENT_ERROR_HTTP_STATUS,
   AGENT_ERROR_MESSAGES,
   AGENT_RUNS_REPOSITORY,
   AgentErrorCode,
+  AgentToolResultStatus,
   AURA_SYSTEM_PROMPT,
 } from '../agent.constants.js';
 import type {
   AgentExecutionLimits,
+  AgentImportedDocument,
   AgentRunRecord,
   AssistantMessageMetadata,
   ExecuteAgentTurnInput,
@@ -40,32 +45,74 @@ import {
 } from '../domain/g1-agent-tools.js';
 import type { AgentRunsRepositoryPort } from './agent-runs.repository.port.js';
 
-function buildSystemPrompt(recentDocuments: PublicStoredDocument[]): string {
+const DOCUMENT_READ_TOOL_NAMES = new Set<string>([
+  G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
+  G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+]);
+const GENERIC_DOCUMENT_READ_FAILURE_MESSAGE =
+  'No pude consultar el documento seleccionado. No usaré fragmentos anteriores del historial como evidencia.';
+
+function buildSystemPrompt(
+  recentDocuments: PublicStoredDocument[],
+  importedDocuments: AgentImportedDocument[],
+): string {
   const guidance = [
     AURA_SYSTEM_PROMPT,
     'Usa las herramientas disponibles para consultar apuntes privados, materiales de SyncNotes y recursos academicos institucionales antes de responder sobre ellos.',
+    'Para leer, resumir o repasar un documento importado usa syncnotes_consultar_material. No pidas ni proporciones materialId: el servidor resuelve la importacion autorizada. Si omites documentId, se usa el documento actual de la conversacion.',
+    'Si la herramienta de lectura devuelve complete:false, indica que la lectura es parcial. Si devuelve error, no presentes fragmentos previos del historial como evidencia nueva ni inventes una causa; explica que no se pudo consultar.',
     'No inventes contenido que no provenga de las herramientas o del contexto. Cuando una consulta devuelva citas, apoya tu respuesta en esa evidencia.',
     'No reveles identificadores internos, tokens, rutas del servidor ni detalles de implementacion.',
   ].join(' ');
+  const sections = [guidance];
 
-  if (recentDocuments.length === 0) {
-    return guidance;
+  if (recentDocuments.length > 0) {
+    const documents = recentDocuments.map((document) => ({
+      documentId: document.documentId,
+      fileName: document.fileName,
+      mediaType: document.mediaType,
+      extension: document.extension,
+      sizeBytes: document.sizeBytes,
+      purpose: document.purpose,
+      createdAt: document.createdAt.toISOString(),
+    }));
+    sections.push(
+      `Documentos privados recientes del estudiante (solo puedes usar estos documentId): ` +
+        `${JSON.stringify(documents)}. Para importar uno a SyncNotes usa syncnotes_incorporar_material con su documentId, subjectId y periodId; los metadatos del archivo se completan en el servidor.`,
+    );
   }
 
-  const documents = recentDocuments.map((document) => ({
-    documentId: document.documentId,
-    fileName: document.fileName,
-    mediaType: document.mediaType,
-    extension: document.extension,
-    sizeBytes: document.sizeBytes,
-    purpose: document.purpose,
-    createdAt: document.createdAt.toISOString(),
-  }));
+  if (importedDocuments.length > 0) {
+    const imported = importedDocuments.map((document) => ({
+      documentId: document.documentId,
+      fileName: document.documentName,
+      status: document.status,
+    }));
+    sections.push(
+      `Documentos ya importados en esta conversacion, ordenados del mas reciente al mas antiguo; el primero es el documento actual: ` +
+        `${JSON.stringify(imported)}. Para leerlo o resumirlo usa syncnotes_consultar_material sin materialId; puedes omitir documentId para el documento actual o indicar documentId de esta lista.`,
+    );
+  }
 
-  return (
-    `${guidance} Documentos privados recientes del estudiante (solo puedes usar estos documentId): ` +
-    `${JSON.stringify(documents)}. Para importar uno a SyncNotes usa syncnotes_incorporar_material con su documentId, subjectId y periodId; los metadatos del archivo se completan en el servidor.`
-  );
+  return sections.join(' ');
+}
+
+function getToolErrorCode(output: Record<string, unknown>): string | null {
+  const error = output.error;
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    !Array.isArray(error) &&
+    'code' in error &&
+    typeof error.code === 'string'
+  ) {
+    return error.code;
+  }
+  return null;
+}
+
+function getDocumentReadFailureMessage(code: string): string {
+  return AGENT_DOCUMENT_READ_FAILURE_MESSAGES[code] ?? GENERIC_DOCUMENT_READ_FAILURE_MESSAGE;
 }
 
 function citationKey(citation: MessageCitation): string {
@@ -151,13 +198,17 @@ export class AgentExecutionService {
         maxMessages: limits.maxContextMessages,
         maxChars: limits.maxContextChars,
       });
-      const systemPrompt = buildSystemPrompt(input.recentDocuments ?? []);
+      const systemPrompt = buildSystemPrompt(
+        input.recentDocuments ?? [],
+        input.importedDocuments ?? [],
+      );
       const workingMessages: LlmMessage[] = [...boundedMessages];
       const stepDeadline = Date.now() + limits.timeoutMs;
       const citations: MessageCitation[] = [];
       const seenCitationKeys = new Set<string>();
       const limitations: string[] = [];
       let answerStatus: string | null = null;
+      let documentReadFailureCode: string | null = null;
       let stepsExecuted = 0;
 
       while (true) {
@@ -184,10 +235,17 @@ export class AgentExecutionService {
 
         const toolCalls = generation.toolCalls ?? [];
         if (toolCalls.length === 0) {
-          const metadata = buildAssistantMetadata(answerStatus, citations, limitations);
+          const finalText = documentReadFailureCode
+            ? getDocumentReadFailureMessage(documentReadFailureCode)
+            : generation.text;
+          const metadata = documentReadFailureCode
+            ? buildAssistantMetadata(NotesAnswerStatus.INSUFFICIENT_EVIDENCE, [], [
+                'No se pudo recuperar el contenido del documento seleccionado desde SyncNotes.',
+              ])
+            : buildAssistantMetadata(answerStatus, citations, limitations);
           const assistantMessage = metadata
-            ? await input.persistAssistantMessage(generation.text, metadata)
-            : await input.persistAssistantMessage(generation.text);
+            ? await input.persistAssistantMessage(finalText, metadata)
+            : await input.persistAssistantMessage(finalText);
           const succeededRun = await this.agentRunsRepository.markSucceeded(
             runningRun.id,
             new Date(),
@@ -207,12 +265,46 @@ export class AgentExecutionService {
         });
 
         for (const call of toolCalls) {
+          const toolStartedAt = Date.now();
           const toolResult = await executeG1AgentTool(call, {
             user: input.user,
             g1CatalogExecutor: this.g1CatalogExecutor,
             documentsUseCase: this.documentsUseCase,
+            ...(input.resolveImportedDocument
+              ? { resolveImportedDocument: input.resolveImportedDocument }
+              : {}),
+            ...(input.persistImportReference
+              ? { persistImportReference: input.persistImportReference }
+              : {}),
             deadlineMs: stepDeadline,
           });
+          const durationMs = Math.max(0, Date.now() - toolStartedAt);
+          const errorCode = getToolErrorCode(toolResult.output);
+          const isDocumentTool = DOCUMENT_READ_TOOL_NAMES.has(call.name);
+          if (isDocumentTool) {
+            if (!errorCode && toolResult.consultation) {
+              documentReadFailureCode = null;
+            } else if (errorCode) {
+              documentReadFailureCode = errorCode;
+            }
+          }
+          try {
+            await this.agentRunsRepository.recordToolCall({
+              agentRunId: runningRun.id,
+              toolName: call.name,
+              documentId: toolResult.audit.documentId,
+              materialId: toolResult.audit.materialId,
+              resultStatus: errorCode
+                ? AgentToolResultStatus.FAILED
+                : AgentToolResultStatus.SUCCEEDED,
+              errorCode,
+              durationMs,
+            });
+          } catch {
+            this.logger.warn(
+              `Agent tool call audit failed: runId=${runningRun.id} toolName=${call.name} errorCode=${errorCode ?? 'NONE'}`,
+            );
+          }
 
           if (toolResult.consultation) {
             const consultation = toolResult.consultation;

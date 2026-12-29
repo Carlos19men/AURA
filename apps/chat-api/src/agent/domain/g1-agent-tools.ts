@@ -1,9 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { HttpException } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../auth/domain/session.types.js';
+import { NotesAnswerStatus } from '../../conversations/conversations.constants.js';
 import type { MessageCitation } from '../../conversations/domain/conversations.types.js';
-import { sanitizeNotesConsultationOutput } from '../../conversations/domain/notes-consultation.sanitizer.js';
-import { resolveSyncnotesImportPurpose } from '../../conversations/domain/notes-import.mapper.js';
+import {
+  sanitizeCitation,
+  sanitizeNotesConsultationOutput,
+} from '../../conversations/domain/notes-consultation.sanitizer.js';
+import {
+  extractImportAcceptedOutput,
+  extractOperationStatusOutput,
+  resolveSyncnotesImportPurpose,
+} from '../../conversations/domain/notes-import.mapper.js';
 import type { DocumentsUseCase } from '../../documents/application/documents.use-case.js';
 import type { G1CatalogExecutorService } from '../../g1-catalog/application/g1-catalog-executor.service.js';
 import type { G1OperationInput } from '../../g1-catalog/domain/g1-operation.types.js';
@@ -26,9 +34,31 @@ import type {
   LlmToolCall,
   LlmToolDeclaration,
 } from '../../providers/domain/llm-provider.types.js';
+import type {
+  AgentImportReferenceInput,
+  ResolvedImportedDocument,
+} from './agent.types.js';
 
 const IMPORT_POLL_ATTEMPTS = 4;
 const IMPORT_POLL_DELAY_MS = 200;
+const MAX_MATERIAL_CONTENT_CHARS = 30_000;
+const CITATION_EXCERPT_MAX_CHARS = 240;
+const MAX_REFERENCE_ID_LENGTH = 128;
+const MATERIAL_NOT_FOUND = 'MATERIAL_NOT_FOUND';
+const MATERIAL_NOT_AUTHORIZED = 'MATERIAL_NOT_AUTHORIZED';
+const DOCUMENT_NOT_IMPORTED = 'DOCUMENT_NOT_IMPORTED';
+const DOCUMENT_REFERENCE_NOT_FOUND = 'DOCUMENT_REFERENCE_NOT_FOUND';
+const TOOL_NOT_ALLOWED = 'TOOL_NOT_ALLOWED';
+const TOOL_REQUEST_FAILED = 'TOOL_REQUEST_FAILED';
+const TOOL_EXECUTION_FAILED = 'TOOL_EXECUTION_FAILED';
+const MATERIAL_NOT_FOUND_MESSAGE =
+  'No se pudo consultar el contenido del documento seleccionado en SyncNotes.';
+const MATERIAL_NOT_AUTHORIZED_MESSAGE =
+  'No se pudo acceder al documento seleccionado por falta de autorizacion.';
+const DOCUMENT_NOT_IMPORTED_MESSAGE =
+  'No hay un documento importado disponible para esta conversacion.';
+const DOCUMENT_REFERENCE_NOT_FOUND_MESSAGE =
+  'El documento indicado no pertenece a las importaciones de esta conversacion.';
 const OPERATION_SUMMARY_KEYS = [
   'operationId',
   'status',
@@ -84,26 +114,36 @@ export const G1_AGENT_TOOL_DECLARATIONS: readonly LlmToolDeclaration[] = [
   },
   {
     name: G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
-    description: 'Obtiene la ficha, versiones y fuentes de un material de apuntes del estudiante.',
+    description:
+      'Lee el contenido estructurado de un documento importado por el estudiante para resumirlo o repasarlo. El servidor resuelve el material; no uses materialId. Si omites documentId se usa el documento actual de la conversacion.',
     parameters: {
       type: 'object',
       properties: {
-        materialId: { type: 'string', description: 'Identificador del material.' },
+        documentId: {
+          type: 'string',
+          description: 'documentId opcional de los documentos importados de la conversacion.',
+        },
       },
-      required: ['materialId'],
     },
   },
   {
     name: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
     description:
-      'Responde una pregunta academica de forma extractiva usando solo los apuntes autorizados del estudiante y devuelve citas verificables.',
+      'Responde una pregunta academica de forma extractiva usando solo los apuntes autorizados del estudiante y devuelve citas verificables. No uses materialId; el servidor resuelve el documento actual o el documentId indicado.',
     parameters: {
       type: 'object',
       properties: {
         question: { type: 'string', description: 'Pregunta academica del estudiante.' },
         subjectId: { type: 'string', description: 'Filtro opcional por materia.' },
         periodId: { type: 'string', description: 'Filtro opcional por periodo academico.' },
-        materialId: { type: 'string', description: 'Filtro opcional por material.' },
+        documentId: {
+          type: 'string',
+          description: 'documentId opcional del documento importado a consultar.',
+        },
+        allDocuments: {
+          type: 'boolean',
+          description: 'true para consultar todos los apuntes en lugar del documento actual.',
+        },
         maxCitations: { type: 'integer', minimum: 1, maximum: 10 },
       },
       required: ['question'],
@@ -135,20 +175,31 @@ export interface G1AgentToolContext {
   user: AuthenticatedUser;
   g1CatalogExecutor: Pick<G1CatalogExecutorService, 'execute'>;
   documentsUseCase: Pick<DocumentsUseCase, 'getDocumentMetadata'>;
+  resolveImportedDocument?: (
+    documentId?: string,
+  ) => Promise<ResolvedImportedDocument | null>;
+  persistImportReference?: (input: AgentImportReferenceInput) => Promise<void>;
   deadlineMs: number;
 }
 
-/** Sanitized consultation evidence captured when the notes tool succeeds. */
+/** Sanitized consultation evidence captured when a notes tool succeeds. */
 export interface G1AgentToolConsultation {
   answerStatus: string;
   citations: MessageCitation[];
   limitations: string[];
 }
 
+/** Tool reference identifiers persisted for diagnostics without message content. */
+export interface G1AgentToolAudit {
+  documentId: string | null;
+  materialId: string | null;
+}
+
 /** Normalized tool output returned to the model, plus optional captured citations. */
 export interface G1AgentToolResult {
   output: Record<string, unknown>;
   consultation?: G1AgentToolConsultation;
+  audit: G1AgentToolAudit;
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -161,8 +212,46 @@ function delay(ms: number): Promise<void> {
   });
 }
 
+function truncateText(value: string, maxLength: number): string {
+  if (value.length <= maxLength) {
+    return value;
+  }
+  return `${value.slice(0, Math.max(0, maxLength - 1))}…`;
+}
+
+function readToolDocumentId(args: Record<string, unknown>): {
+  valid: boolean;
+  documentId?: string;
+} {
+  if (args.documentId === undefined) {
+    return { valid: true };
+  }
+  if (typeof args.documentId !== 'string') {
+    return { valid: false };
+  }
+  const trimmed = args.documentId.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_REFERENCE_ID_LENGTH) {
+    return { valid: false };
+  }
+  return { valid: true, documentId: trimmed };
+}
+
+function getUpstreamErrorCode(error: G1CatalogError): string | undefined {
+  const upstreamCode = error.details?.upstreamCode;
+  return typeof upstreamCode === 'string' ? upstreamCode : undefined;
+}
+
 function toToolError(error: unknown): { code: string; message: string } {
   if (error instanceof G1CatalogError) {
+    const upstreamCode = getUpstreamErrorCode(error);
+    if (error.code === G1CatalogErrorCode.G1_UPSTREAM_ERROR) {
+      if (upstreamCode === MATERIAL_NOT_FOUND) {
+        return { code: MATERIAL_NOT_FOUND, message: MATERIAL_NOT_FOUND_MESSAGE };
+      }
+      if (upstreamCode === MATERIAL_NOT_AUTHORIZED) {
+        return { code: MATERIAL_NOT_AUTHORIZED, message: MATERIAL_NOT_AUTHORIZED_MESSAGE };
+      }
+    }
     return { code: error.code, message: error.message };
   }
   if (error instanceof HttpException) {
@@ -174,10 +263,10 @@ function toToolError(error: unknown): { code: string; message: string } {
     ) {
       return { code: response.code, message: response.message };
     }
-    return { code: 'TOOL_REQUEST_FAILED', message: 'La herramienta rechazo la solicitud.' };
+    return { code: TOOL_REQUEST_FAILED, message: 'La herramienta rechazo la solicitud.' };
   }
   return {
-    code: 'TOOL_EXECUTION_FAILED',
+    code: TOOL_EXECUTION_FAILED,
     message: 'La herramienta no pudo completar la solicitud.',
   };
 }
@@ -251,9 +340,40 @@ async function pollImportOperation(
   return summarizeOperation(current);
 }
 
+async function persistAgentImport(
+  context: G1AgentToolContext,
+  document: { documentId: string; fileName: string },
+  output: Record<string, unknown>,
+): Promise<void> {
+  if (!context.persistImportReference) {
+    return;
+  }
+  const accepted = extractImportAcceptedOutput(output);
+  if (!accepted) {
+    return;
+  }
+  const finalStatus = extractOperationStatusOutput(output, {
+    statusUrl: accepted.statusUrl,
+    materialId: accepted.materialId,
+    expiresAt: accepted.expiresAt,
+  });
+  await context.persistImportReference({
+    documentId: document.documentId,
+    documentName: document.fileName,
+    operationId: accepted.operationId,
+    statusUrl: finalStatus?.statusUrl ?? accepted.statusUrl,
+    materialId: finalStatus?.materialId ?? accepted.materialId,
+    status: finalStatus?.status ?? accepted.status,
+    errorCode: finalStatus?.errorCode ?? null,
+    errorMessage: finalStatus?.errorMessage ?? null,
+    expiresAt: finalStatus?.expiresAt ?? accepted.expiresAt,
+  });
+}
+
 async function executeImportMaterial(
   call: LlmToolCall,
   context: G1AgentToolContext,
+  audit: G1AgentToolAudit,
 ): Promise<Record<string, unknown>> {
   const args = call.arguments;
   const rawDocumentId = args.documentId;
@@ -270,6 +390,7 @@ async function executeImportMaterial(
     rawDocumentId.trim(),
     context.user.userId,
   );
+  audit.documentId = document.documentId;
   const purpose = resolveSyncnotesImportPurpose(
     typeof args.purpose === 'string' ? args.purpose : undefined,
     document.purpose,
@@ -293,7 +414,344 @@ async function executeImportMaterial(
     { idempotencyKey: randomUUID() },
   );
 
-  return pollImportOperation(context, accepted);
+  const output = await pollImportOperation(context, accepted);
+  const materialId = output.materialId;
+  audit.materialId = typeof materialId === 'string' ? materialId : null;
+  await persistAgentImport(context, document, output);
+  return output;
+}
+
+async function resolveDocumentForTool(
+  context: G1AgentToolContext,
+  requestedDocumentId: string | undefined,
+  audit: G1AgentToolAudit,
+): Promise<
+  | { ok: true; document: ResolvedImportedDocument }
+  | { ok: false; error: { code: string; message: string }; notImported?: boolean }
+> {
+  if (!context.resolveImportedDocument) {
+    return {
+      ok: false,
+      error: { code: DOCUMENT_NOT_IMPORTED, message: DOCUMENT_NOT_IMPORTED_MESSAGE },
+    };
+  }
+  let document: ResolvedImportedDocument | null;
+  try {
+    document = await context.resolveImportedDocument(requestedDocumentId);
+  } catch {
+    return {
+      ok: false,
+      error: {
+        code: TOOL_EXECUTION_FAILED,
+        message: 'No se pudo comprobar la referencia autorizada del documento.',
+      },
+      notImported: true,
+    };
+  }
+  if (!document) {
+    audit.documentId = requestedDocumentId ?? null;
+    return {
+      ok: false,
+      error: requestedDocumentId
+        ? { code: DOCUMENT_REFERENCE_NOT_FOUND, message: DOCUMENT_REFERENCE_NOT_FOUND_MESSAGE }
+        : { code: DOCUMENT_NOT_IMPORTED, message: DOCUMENT_NOT_IMPORTED_MESSAGE },
+      notImported: true,
+    };
+  }
+  audit.documentId = document.documentId;
+  audit.materialId = document.materialId;
+  return { ok: true, document };
+}
+
+interface PreparedBlock {
+  ordinal: number;
+  blockId?: string;
+  versionId?: string;
+  versionNumber?: number;
+  locator?: string;
+  text: string;
+  truncated: boolean;
+}
+
+function readOptionalString(value: unknown): string | undefined {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function readLocator(block: Record<string, unknown>): string | undefined {
+  const direct = readOptionalString(block.locator);
+  if (direct) {
+    return direct;
+  }
+  const sourceLocator = block.sourceLocator;
+  if (isPlainRecord(sourceLocator)) {
+    return readOptionalString(sourceLocator.locator);
+  }
+  return undefined;
+}
+
+function buildContentToolResult(
+  document: ResolvedImportedDocument,
+  raw: Record<string, unknown>,
+): G1AgentToolResult {
+  const title = readOptionalString(raw.title) ?? document.documentName;
+  const subjectId = readOptionalString(raw.subjectId);
+  const periodId = readOptionalString(raw.periodId);
+  const rawBlocks = Array.isArray(raw.blocks) ? raw.blocks : [];
+  const parsedBlocks = rawBlocks
+    .filter(isPlainRecord)
+    .map((block, index) => ({
+      block,
+      ordinal: typeof block.ordinal === 'number' ? block.ordinal : index,
+      text: typeof block.text === 'string' ? block.text : '',
+    }))
+    .sort((left, right) => left.ordinal - right.ordinal);
+  const totalBlocks =
+    typeof raw.blockCount === 'number' ? Math.max(raw.blockCount, parsedBlocks.length) : parsedBlocks.length;
+
+  const prepared: PreparedBlock[] = [];
+  const citations: MessageCitation[] = [];
+  let usedChars = 0;
+  let scannedBlocks = 0;
+  let anyTruncated = false;
+  let totalChars = 0;
+
+  for (const { block, ordinal, text } of parsedBlocks) {
+    totalChars += text.length;
+    const remaining = MAX_MATERIAL_CONTENT_CHARS - usedChars;
+    if (remaining <= 0) {
+      break;
+    }
+    scannedBlocks += 1;
+    const truncated = text.length > remaining;
+    const includedText = truncated ? text.slice(0, remaining) : text;
+    usedChars += includedText.length;
+    anyTruncated = anyTruncated || truncated;
+    if (includedText.trim().length === 0) {
+      continue;
+    }
+    const locator = readLocator(block);
+    const blockId = readOptionalString(block.blockId);
+    const versionId = readOptionalString(block.versionId);
+    const versionNumber =
+      typeof block.versionNumber === 'number' ? block.versionNumber : undefined;
+    prepared.push({
+      ordinal,
+      ...(blockId ? { blockId } : {}),
+      ...(versionId ? { versionId } : {}),
+      ...(versionNumber ? { versionNumber } : {}),
+      ...(locator ? { locator } : {}),
+      text: includedText,
+      truncated,
+    });
+    const citation = sanitizeCitation({
+      materialId: document.materialId,
+      ...(blockId ? { blockId } : {}),
+      ...(versionId ? { versionId } : {}),
+      ...(versionNumber ? { versionNumber } : {}),
+      title,
+      ...(subjectId ? { subjectId } : {}),
+      ...(periodId ? { periodId } : {}),
+      ...(locator ? { locator } : {}),
+      excerpt: truncateText(includedText, CITATION_EXCERPT_MAX_CHARS),
+      documentId: document.documentId,
+    });
+    if (citation) {
+      citations.push(citation);
+    }
+  }
+
+  const omittedBlocks = Math.max(0, totalBlocks - scannedBlocks);
+  const complete =
+    !anyTruncated && scannedBlocks === totalBlocks && prepared.length > 0 && totalBlocks > 0;
+  const limitations: string[] = [];
+  if (prepared.length === 0) {
+    limitations.push('El documento no tiene contenido de texto extraíble.');
+  } else if (!complete) {
+    limitations.push(
+      `Se recuperó una lectura parcial del documento (${scannedBlocks} de ${totalBlocks} bloques).`,
+    );
+  }
+  const answerStatus =
+    prepared.length > 0 ? NotesAnswerStatus.ANSWERED : NotesAnswerStatus.INSUFFICIENT_EVIDENCE;
+
+  return {
+    output: {
+      document: {
+        documentId: document.documentId,
+        name: title,
+        status: document.status,
+        ...(subjectId ? { subjectId } : {}),
+        ...(periodId ? { periodId } : {}),
+        totalBlocks,
+      },
+      content: {
+        complete,
+        includedBlocks: prepared.length,
+        scannedBlocks,
+        omittedBlocks,
+        totalChars,
+        includedChars: usedChars,
+        partial: !complete,
+        limitations,
+      },
+      blocks: prepared.map((block) => ({
+        ordinal: block.ordinal,
+        ...(block.locator ? { locator: block.locator } : {}),
+        text: block.text,
+        truncated: block.truncated,
+      })),
+    },
+    consultation: {
+      answerStatus,
+      citations,
+      limitations,
+    },
+    audit: { documentId: document.documentId, materialId: document.materialId },
+  };
+}
+
+async function executeReadMaterial(
+  call: LlmToolCall,
+  context: G1AgentToolContext,
+  audit: G1AgentToolAudit,
+): Promise<G1AgentToolResult> {
+  const requested = readToolDocumentId(call.arguments);
+  if (!requested.valid) {
+    return {
+      output: {
+        error: {
+          code: G1CatalogErrorCode.G1_INVALID_INPUT,
+          message: G1_CATALOG_ERROR_MESSAGES[G1CatalogErrorCode.G1_INVALID_INPUT],
+        },
+      },
+      audit,
+    };
+  }
+  const resolved = await resolveDocumentForTool(context, requested.documentId, audit);
+  if (!resolved.ok) {
+    return { output: { error: resolved.error }, audit };
+  }
+  const document = resolved.document;
+
+  try {
+    const raw = await executeOperation(
+      context,
+      G1OperationId.SYNCNOTES_CONSULTAR_CONTENIDO,
+      { pathParams: { materialId: document.materialId } },
+      { callerContext: G1CallerContext.PLATFORM_INTERNAL },
+    );
+    return buildContentToolResult(document, raw);
+  } catch (error) {
+    const toolError = toToolError(error);
+    if (toolError.code === MATERIAL_NOT_FOUND || toolError.code === MATERIAL_NOT_AUTHORIZED) {
+      const rechecked = await context.resolveImportedDocument?.(
+        requested.documentId ?? undefined,
+      );
+      if (!rechecked) {
+        return {
+          output: {
+            error: {
+              code: DOCUMENT_NOT_IMPORTED,
+              message: DOCUMENT_NOT_IMPORTED_MESSAGE,
+              referenceChecked: true,
+            },
+          },
+          audit,
+        };
+      }
+    }
+    return { output: { error: toolError }, audit };
+  }
+}
+
+async function executeConsultNotes(
+  call: LlmToolCall,
+  context: G1AgentToolContext,
+  audit: G1AgentToolAudit,
+): Promise<G1AgentToolResult> {
+  const requested = readToolDocumentId(call.arguments);
+  if (!requested.valid) {
+    return {
+      output: {
+        error: {
+          code: G1CatalogErrorCode.G1_INVALID_INPUT,
+          message: G1_CATALOG_ERROR_MESSAGES[G1CatalogErrorCode.G1_INVALID_INPUT],
+        },
+      },
+      audit,
+    };
+  }
+
+  const consultAll = call.arguments.allDocuments === true;
+  let resolvedMaterialId: string | undefined;
+  if (!consultAll) {
+    const resolved = await resolveDocumentForTool(context, requested.documentId, audit);
+    if (resolved.ok) {
+      resolvedMaterialId = resolved.document.materialId;
+    } else if (requested.documentId) {
+      return { output: { error: resolved.error }, audit };
+    }
+  }
+
+  const body: Record<string, unknown> = {
+    question: call.arguments.question,
+    ...(call.arguments.subjectId !== undefined ? { subjectId: call.arguments.subjectId } : {}),
+    ...(call.arguments.periodId !== undefined ? { periodId: call.arguments.periodId } : {}),
+    ...(call.arguments.maxCitations !== undefined
+      ? { maxCitations: call.arguments.maxCitations }
+      : {}),
+    ...(resolvedMaterialId ? { materialId: resolvedMaterialId } : {}),
+  };
+
+  try {
+    const raw = await executeOperation(
+      context,
+      G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+      { body },
+    );
+    const sanitized = sanitizeNotesConsultationOutput(raw);
+    return {
+      output: {
+        answerStatus: sanitized.answerStatus,
+        answer: sanitized.answer,
+        citations: sanitized.citations,
+        limitations: sanitized.limitations,
+      },
+      consultation: {
+        answerStatus: sanitized.answerStatus,
+        citations: sanitized.citations,
+        limitations: sanitized.limitations,
+      },
+      audit,
+    };
+  } catch (error) {
+    const toolError = toToolError(error);
+    if (
+      resolvedMaterialId &&
+      (toolError.code === MATERIAL_NOT_FOUND || toolError.code === MATERIAL_NOT_AUTHORIZED)
+    ) {
+      const rechecked = await context.resolveImportedDocument?.(
+        requested.documentId ?? undefined,
+      );
+      if (!rechecked) {
+        return {
+          output: {
+            error: {
+              code: DOCUMENT_NOT_IMPORTED,
+              message: DOCUMENT_NOT_IMPORTED_MESSAGE,
+              referenceChecked: true,
+            },
+          },
+          audit,
+        };
+      }
+    }
+    return { output: { error: toolError }, audit };
+  }
 }
 
 /** Executes one model-requested tool call against the closed G1 catalog. */
@@ -301,6 +759,7 @@ export async function executeG1AgentTool(
   call: LlmToolCall,
   context: G1AgentToolContext,
 ): Promise<G1AgentToolResult> {
+  const audit: G1AgentToolAudit = { documentId: null, materialId: null };
   try {
     switch (call.name) {
       case G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS:
@@ -310,6 +769,7 @@ export async function executeG1AgentTool(
             G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
             { query: call.arguments },
           ),
+          audit,
         };
       case G1OperationId.SYNCNOTES_LISTAR_MATERIALES:
         return {
@@ -318,49 +778,26 @@ export async function executeG1AgentTool(
             G1OperationId.SYNCNOTES_LISTAR_MATERIALES,
             { query: call.arguments },
           ),
+          audit,
         };
       case G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL:
-        return {
-          output: await executeOperation(
-            context,
-            G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
-            { pathParams: { materialId: call.arguments.materialId } },
-          ),
-        };
-      case G1OperationId.SYNCNOTES_CONSULTAR_APUNTES: {
-        const raw = await executeOperation(
-          context,
-          G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
-          { body: call.arguments },
-        );
-        const sanitized = sanitizeNotesConsultationOutput(raw);
-        return {
-          output: {
-            answerStatus: sanitized.answerStatus,
-            answer: sanitized.answer,
-            citations: sanitized.citations,
-            limitations: sanitized.limitations,
-          },
-          consultation: {
-            answerStatus: sanitized.answerStatus,
-            citations: sanitized.citations,
-            limitations: sanitized.limitations,
-          },
-        };
-      }
+        return await executeReadMaterial(call, context, audit);
+      case G1OperationId.SYNCNOTES_CONSULTAR_APUNTES:
+        return await executeConsultNotes(call, context, audit);
       case G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL:
-        return { output: await executeImportMaterial(call, context) };
+        return { output: await executeImportMaterial(call, context, audit), audit };
       default:
         return {
           output: {
             error: {
-              code: 'TOOL_NOT_ALLOWED',
+              code: TOOL_NOT_ALLOWED,
               message: 'La herramienta solicitada no esta disponible.',
             },
           },
+          audit,
         };
     }
   } catch (error) {
-    return { output: { error: toToolError(error) } };
+    return { output: { error: toToolError(error) }, audit };
   }
 }

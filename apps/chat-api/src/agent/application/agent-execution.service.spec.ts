@@ -11,13 +11,21 @@ import type { PublicStoredDocument } from '../../documents/domain/documents.type
 import type { G1CatalogExecutorService } from '../../g1-catalog/application/g1-catalog-executor.service.js';
 import {
   G1CallerContext,
+  G1CatalogErrorCode,
   G1HttpMethod,
   G1OperationId,
 } from '../../g1-catalog/g1-catalog.constants.js';
+import { G1CatalogError } from '../../g1-catalog/domain/g1-operation.types.js';
 import type { LlmProviderPort } from '../../providers/application/llm-provider.port.js';
 import { LlmProviderError, LlmRole } from '../../providers/domain/llm-provider.types.js';
 import { LlmErrorCode, LlmProviderName } from '../../providers/providers.constants.js';
-import { AgentErrorCode, AgentRunStatus } from '../agent.constants.js';
+import {
+  AGENT_DOCUMENT_READ_FAILURE_MESSAGES,
+  AgentDocumentReadFailureCode,
+  AgentErrorCode,
+  AgentRunStatus,
+  AgentToolResultStatus,
+} from '../agent.constants.js';
 import type {
   AgentRunRecord,
   AssistantMessageMetadata,
@@ -57,6 +65,7 @@ describe('AgentExecutionService', () => {
   let markSucceededMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['markSucceeded']>>;
   let markFailedMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['markFailed']>>;
   let listRunsMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['listRunsByConversation']>>;
+  let recordToolCallMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['recordToolCall']>>;
   let service: AgentExecutionService;
 
   beforeEach(() => {
@@ -91,6 +100,9 @@ describe('AgentExecutionService', () => {
         }),
       );
     listRunsMock = vi.fn<AgentRunsRepositoryPort['listRunsByConversation']>().mockResolvedValue([]);
+    recordToolCallMock = vi
+      .fn<AgentRunsRepositoryPort['recordToolCall']>()
+      .mockResolvedValue(undefined);
 
     const llmProvider: LlmProviderPort = {
       providerName: LlmProviderName.GEMINI,
@@ -104,6 +116,7 @@ describe('AgentExecutionService', () => {
       markSucceeded: markSucceededMock,
       markFailed: markFailedMock,
       listRunsByConversation: listRunsMock,
+      recordToolCall: recordToolCallMock,
     };
 
     const configService = new ConfigService({
@@ -263,14 +276,32 @@ describe('AgentExecutionService', () => {
       ]),
     );
     expect(toolNames).not.toContain(G1OperationId.SYNCNOTES_RETIRAR_MATERIAL);
+    const readTool = (firstInput.tools ?? []).find(
+      (tool) => tool.name === G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
+    );
+    const consultTool = (firstInput.tools ?? []).find(
+      (tool) => tool.name === G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+    );
+    expect(readTool?.parameters).not.toHaveProperty('properties.materialId');
+    expect(consultTool?.parameters).not.toHaveProperty('properties.materialId');
     expect(firstInput.systemPrompt).toContain('doc-apuntes-01');
     expect(firstInput.systemPrompt).toContain('Apuntes Nube.pdf');
+    expect(firstInput.systemPrompt).toContain('No pidas ni proporciones materialId');
 
     expect(g1ExecuteMock).toHaveBeenCalledWith({
       operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
       callerContext: G1CallerContext.AGENT,
       user: OWNER_USER,
       input: { body: { question: '¿Qué es serverless?' } },
+    });
+    expect(recordToolCallMock).toHaveBeenCalledWith({
+      agentRunId: RUN_ID,
+      toolName: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+      documentId: null,
+      materialId: null,
+      resultStatus: AgentToolResultStatus.SUCCEEDED,
+      errorCode: null,
+      durationMs: expect.any(Number),
     });
 
     const secondInput = generateResponseMock.mock.calls[1][0];
@@ -422,5 +453,87 @@ describe('AgentExecutionService', () => {
       LlmErrorCode.LLM_QUOTA_EXCEEDED,
     );
     expect(markSucceededMock).not.toHaveBeenCalled();
+  });
+
+  it('should override a history-based reply with an honest insufficient-evidence answer after MATERIAL_NOT_FOUND', async () => {
+    const userMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000010',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: 'quiero repasar lo que anoté en ese documento',
+      sequence: 3,
+      createdAt: new Date('2026-12-27T15:00:00.000Z'),
+    };
+    const assistantMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000011',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: 'Contenido honesto',
+      sequence: 4,
+      createdAt: new Date('2026-12-27T15:00:01.000Z'),
+    };
+    generateResponseMock
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
+            arguments: {},
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: 'Basándome en el historial, el documento dice que es un apunte de prueba.',
+        model: 'gemini-3.5-flash-lite',
+      });
+    g1ExecuteMock.mockRejectedValue(
+      new G1CatalogError(G1CatalogErrorCode.G1_UPSTREAM_ERROR, {
+        httpStatus: 404,
+        details: { upstreamStatus: 404, upstreamCode: 'MATERIAL_NOT_FOUND' },
+      }),
+    );
+    const resolveImportedDocument = vi.fn().mockResolvedValue({
+      importId: 'import-1',
+      documentId: 'doc-1',
+      documentName: 'Juan_Perez_apuntes_calculo.pdf',
+      materialId: 'mat-missing',
+      status: 'succeeded',
+    });
+    const persistAssistantMessage = vi.fn().mockResolvedValue(assistantMessage);
+
+    const result = await service.executeTurn({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      history: [userMessage],
+      importedDocuments: [
+        { documentId: 'doc-1', documentName: 'Juan_Perez_apuntes_calculo.pdf', status: 'succeeded' },
+      ],
+      resolveImportedDocument,
+      persistAssistantMessage,
+    });
+
+    expect(resolveImportedDocument).toHaveBeenCalledTimes(2);
+    expect(recordToolCallMock).toHaveBeenCalledWith({
+      agentRunId: RUN_ID,
+      toolName: G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
+      documentId: 'doc-1',
+      materialId: 'mat-missing',
+      resultStatus: AgentToolResultStatus.FAILED,
+      errorCode: AgentDocumentReadFailureCode.MATERIAL_NOT_FOUND,
+      durationMs: expect.any(Number),
+    });
+    expect(persistAssistantMessage).toHaveBeenCalledWith(
+      AGENT_DOCUMENT_READ_FAILURE_MESSAGES[AgentDocumentReadFailureCode.MATERIAL_NOT_FOUND],
+      {
+        answerStatus: NotesAnswerStatus.INSUFFICIENT_EVIDENCE,
+        citations: [],
+        limitations: ['No se pudo recuperar el contenido del documento seleccionado desde SyncNotes.'],
+      },
+    );
+    expect(persistAssistantMessage).not.toHaveBeenCalledWith(
+      expect.stringContaining('Basándome en el historial'),
+    );
+    expect(result.run.status).toBe(AgentRunStatus.SUCCEEDED);
   });
 });

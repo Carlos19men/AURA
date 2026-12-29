@@ -96,7 +96,8 @@ describe('ConversationsUseCase', () => {
       vi.fn<ConversationsRepositoryPort['getConversationWithMessages']>();
     createImportReferenceMock = vi.fn<ConversationsRepositoryPort['createImportReference']>();
     listImportReferencesByConversationMock =
-      vi.fn<ConversationsRepositoryPort['listImportReferencesByConversation']>();
+      vi.fn<ConversationsRepositoryPort['listImportReferencesByConversation']>()
+        .mockResolvedValue([]);
     findImportReferenceByIdMock = vi.fn<ConversationsRepositoryPort['findImportReferenceById']>();
     updateImportReferenceStatusMock =
       vi.fn<ConversationsRepositoryPort['updateImportReferenceStatus']>();
@@ -422,6 +423,211 @@ describe('ConversationsUseCase', () => {
       limitations: ['Solo se evaluaron apuntes propios.'],
     });
     expect(result.assistantMessage).toEqual(persistedAssistant);
+  });
+
+  it('should expose only imported document aliases and resolve their authorized material reference on the server', async () => {
+    const persistedUser: ConversationMessage = {
+      id: '6c4598c4-ef7f-4a45-8c04-7bc49f359e0d',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: 'resume ese documento',
+      sequence: 1,
+      answerStatus: null,
+      citations: null,
+      limitations: null,
+      createdAt: new Date('2026-12-26T22:05:00.000Z'),
+    };
+    const persistedAssistant: ConversationMessage = {
+      id: '7d5609d5-fa80-4b56-9d15-8cd50a460f1e',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: 'Resumen',
+      sequence: 2,
+      answerStatus: null,
+      citations: null,
+      limitations: null,
+      createdAt: new Date('2026-12-26T22:05:01.000Z'),
+    };
+    const failedImport: ImportReferenceRecord = {
+      id: 'import-failed',
+      ownerId: OWNER_ID,
+      conversationId: CONVERSATION_ID,
+      documentId: 'doc-failed',
+      documentName: 'Fallido.pdf',
+      service: IMPORT_SERVICE_SYNCNOTES,
+      operationId: 'op-failed',
+      statusUrl: '/api/v1/syncnotes/operations/op-failed',
+      materialId: 'mat-failed',
+      status: NotesImportStatus.FAILED,
+      errorCode: 'IMPORT_PROCESSING_FAILED',
+      errorMessage: 'failed',
+      expiresAt: null,
+      createdAt: new Date('2026-12-26T22:01:00.000Z'),
+      updatedAt: new Date('2026-12-26T22:01:00.000Z'),
+    };
+    const succeededImport: ImportReferenceRecord = {
+      ...failedImport,
+      id: 'import-calc',
+      documentId: 'doc-calc',
+      documentName: 'Juan_Perez_apuntes_calculo.pdf',
+      operationId: 'op-calc',
+      statusUrl: '/api/v1/syncnotes/operations/op-calc',
+      materialId: 'mat-real',
+      status: NotesImportStatus.SUCCEEDED,
+      errorCode: null,
+      errorMessage: null,
+    };
+    addMessageMock.mockResolvedValueOnce(persistedUser).mockResolvedValueOnce(persistedAssistant);
+    getConversationWithMessagesMock.mockResolvedValue({
+      id: CONVERSATION_ID,
+      ownerId: OWNER_ID,
+      title: 'Apuntes',
+      createdAt: new Date('2026-12-26T22:00:00.000Z'),
+      updatedAt: new Date('2026-12-26T22:05:00.000Z'),
+      messages: [],
+    });
+    listImportReferencesByConversationMock.mockResolvedValue([failedImport, succeededImport]);
+
+    let capturedInput: Parameters<AgentExecutionService['executeTurn']>[0] | undefined;
+    executeTurnMock.mockImplementation(async (turnInput) => {
+      capturedInput = turnInput;
+      const assistantMessage = await turnInput.persistAssistantMessage('Resumen');
+      return {
+        run: {
+          id: RUN_ID,
+          conversationId: CONVERSATION_ID,
+          status: AgentRunStatus.SUCCEEDED,
+          startedAt: null,
+          finishedAt: null,
+          errorCode: null,
+          createdAt: new Date(),
+        },
+        assistantMessage,
+        model: 'gemini-3.5-flash-lite',
+      };
+    });
+
+    await useCase.sendMessage({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      content: 'resume ese documento',
+    });
+
+    expect(capturedInput?.importedDocuments).toEqual([
+      {
+        documentId: 'doc-calc',
+        documentName: 'Juan_Perez_apuntes_calculo.pdf',
+        status: NotesImportStatus.SUCCEEDED,
+      },
+    ]);
+    expect(JSON.stringify(capturedInput?.importedDocuments)).not.toContain('mat-real');
+    await expect(capturedInput?.resolveImportedDocument?.()).resolves.toMatchObject({
+      documentId: 'doc-calc',
+      materialId: 'mat-real',
+    });
+    await expect(
+      capturedInput?.resolveImportedDocument?.('doc-failed'),
+    ).resolves.toBeNull();
+  });
+
+  it('should persist the agent import reference so later turns can resolve the material', async () => {
+    const persistedUser: ConversationMessage = {
+      id: '6c4598c4-ef7f-4a45-8c04-7bc49f359e0d',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: 'importa el archivo',
+      sequence: 1,
+      answerStatus: null,
+      citations: null,
+      limitations: null,
+      createdAt: new Date('2026-12-26T22:05:00.000Z'),
+    };
+    const persistedAssistant: ConversationMessage = {
+      id: '7d5609d5-fa80-4b56-9d15-8cd50a460f1e',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: 'Importado',
+      sequence: 2,
+      answerStatus: null,
+      citations: null,
+      limitations: null,
+      createdAt: new Date('2026-12-26T22:05:01.000Z'),
+    };
+    addMessageMock.mockResolvedValueOnce(persistedUser).mockResolvedValueOnce(persistedAssistant);
+    getConversationWithMessagesMock.mockResolvedValue({
+      id: CONVERSATION_ID,
+      ownerId: OWNER_ID,
+      title: 'Apuntes',
+      createdAt: new Date('2026-12-26T22:00:00.000Z'),
+      updatedAt: new Date('2026-12-26T22:05:00.000Z'),
+      messages: [],
+    });
+    createImportReferenceMock.mockResolvedValue({
+      id: 'import-new',
+      ownerId: OWNER_ID,
+      conversationId: CONVERSATION_ID,
+      documentId: 'doc-1',
+      documentName: 'apuntes.pdf',
+      service: IMPORT_SERVICE_SYNCNOTES,
+      operationId: 'op-new',
+      statusUrl: '/api/v1/syncnotes/operations/op-new',
+      materialId: 'mat-new',
+      status: NotesImportStatus.SUCCEEDED,
+      errorCode: null,
+      errorMessage: null,
+      expiresAt: null,
+      createdAt: new Date('2026-12-26T22:05:00.000Z'),
+      updatedAt: new Date('2026-12-26T22:05:00.000Z'),
+    });
+
+    executeTurnMock.mockImplementation(async (turnInput) => {
+      await turnInput.persistImportReference?.({
+        documentId: 'doc-1',
+        documentName: 'apuntes.pdf',
+        operationId: 'op-new',
+        statusUrl: '/api/v1/syncnotes/operations/op-new',
+        materialId: 'mat-new',
+        status: 'succeeded',
+        errorCode: null,
+        errorMessage: null,
+        expiresAt: null,
+      });
+      const assistantMessage = await turnInput.persistAssistantMessage('Importado');
+      return {
+        run: {
+          id: RUN_ID,
+          conversationId: CONVERSATION_ID,
+          status: AgentRunStatus.SUCCEEDED,
+          startedAt: null,
+          finishedAt: null,
+          errorCode: null,
+          createdAt: new Date(),
+        },
+        assistantMessage,
+        model: 'gemini-3.5-flash-lite',
+      };
+    });
+
+    await useCase.sendMessage({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      content: 'importa el archivo',
+    });
+
+    expect(createImportReferenceMock).toHaveBeenCalledWith({
+      ownerId: OWNER_ID,
+      conversationId: CONVERSATION_ID,
+      documentId: 'doc-1',
+      documentName: 'apuntes.pdf',
+      service: IMPORT_SERVICE_SYNCNOTES,
+      operationId: 'op-new',
+      statusUrl: '/api/v1/syncnotes/operations/op-new',
+      materialId: 'mat-new',
+      status: NotesImportStatus.SUCCEEDED,
+      errorCode: null,
+      errorMessage: null,
+      expiresAt: null,
+    });
   });
 
   it('should list persisted agent runs for an owned conversation', async () => {

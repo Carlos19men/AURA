@@ -25,20 +25,30 @@ const OWNER_USER: AuthenticatedUser = {
 function createContext() {
   const execute = vi.fn<G1CatalogExecutorService['execute']>();
   const getDocumentMetadata = vi.fn<DocumentsUseCase['getDocumentMetadata']>();
+  const resolveImportedDocument = vi.fn<
+    NonNullable<G1AgentToolContext['resolveImportedDocument']>
+  >();
+  const persistImportReference = vi.fn<
+    NonNullable<G1AgentToolContext['persistImportReference']>
+  >();
+  resolveImportedDocument.mockResolvedValue(null);
+  persistImportReference.mockResolvedValue(undefined);
   const context: G1AgentToolContext = {
     user: OWNER_USER,
     g1CatalogExecutor: { execute } as unknown as Pick<G1CatalogExecutorService, 'execute'>,
     documentsUseCase: {
       getDocumentMetadata,
     } as unknown as Pick<DocumentsUseCase, 'getDocumentMetadata'>,
+    resolveImportedDocument,
+    persistImportReference,
     deadlineMs: Date.now() + 10_000,
   };
-  return { context, execute, getDocumentMetadata };
+  return { context, execute, getDocumentMetadata, resolveImportedDocument, persistImportReference };
 }
 
 describe('executeG1AgentTool', () => {
   it('should import material using trusted document metadata and ignore model-supplied file fields', async () => {
-    const { context, execute, getDocumentMetadata } = createContext();
+    const { context, execute, getDocumentMetadata, persistImportReference } = createContext();
     getDocumentMetadata.mockResolvedValue({
       documentId: 'doc-1',
       fileName: 'apuntes.pdf',
@@ -104,6 +114,17 @@ describe('executeG1AgentTool', () => {
       status: 'succeeded',
       statusUrl: '/api/v1/syncnotes/operations/op-1',
       materialId: 'mat-1',
+    });
+    expect(persistImportReference).toHaveBeenCalledWith({
+      documentId: 'doc-1',
+      documentName: 'apuntes.pdf',
+      operationId: 'op-1',
+      statusUrl: '/api/v1/syncnotes/operations/op-1',
+      materialId: 'mat-1',
+      status: 'succeeded',
+      errorCode: null,
+      errorMessage: null,
+      expiresAt: null,
     });
   });
 
@@ -218,5 +239,201 @@ describe('executeG1AgentTool', () => {
         message: expect.any(String),
       },
     });
+  });
+
+  it('should read material content using the server-resolved materialId and ignore a forged materialId from the model', async () => {
+    const { context, execute, resolveImportedDocument } = createContext();
+    const document = {
+      importId: 'import-1',
+      documentId: 'doc-1',
+      documentName: 'Apuntes Cálculo.pdf',
+      materialId: 'real-material-id',
+      status: 'succeeded',
+    };
+    resolveImportedDocument.mockResolvedValue(document);
+    execute.mockResolvedValue({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_CONTENIDO,
+      service: DelegatedAudience.SYNCNOTES,
+      method: G1HttpMethod.GET,
+      resolvedPath: '/api/v1/syncnotes/materials/real-material-id/content',
+      status: 200,
+      durationMs: 14,
+      data: {
+        materialId: 'real-material-id',
+        title: 'Apuntes Cálculo',
+        subjectId: 'INF-101',
+        periodId: '2026-1',
+        blockCount: 2,
+        blocks: [
+          { blockId: 'block-2', ordinal: 1, text: 'Integrales definidas.', locator: 'página 2', versionId: 'version-1', versionNumber: 1 },
+          { blockId: 'block-1', ordinal: 0, text: 'Límites y derivadas.', locator: 'página 1', versionId: 'version-1', versionNumber: 1 },
+        ],
+      },
+    });
+
+    const result = await executeG1AgentTool(
+      {
+        name: G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
+        arguments: { documentId: 'doc-1', materialId: 'forged-material-id' },
+      },
+      context,
+    );
+
+    expect(resolveImportedDocument).toHaveBeenCalledWith('doc-1');
+    expect(execute).toHaveBeenCalledWith({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_CONTENIDO,
+      callerContext: G1CallerContext.PLATFORM_INTERNAL,
+      user: OWNER_USER,
+      input: { pathParams: { materialId: 'real-material-id' } },
+    });
+    expect(result.output).toMatchObject({
+      document: { documentId: 'doc-1', name: 'Apuntes Cálculo', totalBlocks: 2 },
+      content: { complete: true, partial: false, includedBlocks: 2, omittedBlocks: 0 },
+      blocks: [
+        { ordinal: 0, locator: 'página 1', text: 'Límites y derivadas.', truncated: false },
+        { ordinal: 1, locator: 'página 2', text: 'Integrales definidas.', truncated: false },
+      ],
+    });
+    expect(result.consultation?.citations).toHaveLength(2);
+    expect(result.consultation?.citations[0]).toMatchObject({
+      materialId: 'real-material-id',
+      blockId: 'block-1',
+      title: 'Apuntes Cálculo',
+      locator: 'página 1',
+      documentId: 'doc-1',
+      excerpt: 'Límites y derivadas.',
+    });
+    expect(result.consultation?.limitations).toEqual([]);
+    expect(result.audit).toEqual({ documentId: 'doc-1', materialId: 'real-material-id' });
+  });
+
+  it('should report a partial reading when the material content exceeds the returned character budget', async () => {
+    const { context, execute, resolveImportedDocument } = createContext();
+    resolveImportedDocument.mockResolvedValue({
+      importId: 'import-1',
+      documentId: 'doc-1',
+      documentName: 'Tesis.pdf',
+      materialId: 'mat-long',
+      status: 'succeeded',
+    });
+    execute.mockResolvedValue({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_CONTENIDO,
+      service: DelegatedAudience.SYNCNOTES,
+      method: G1HttpMethod.GET,
+      resolvedPath: '/api/v1/syncnotes/materials/mat-long/content',
+      status: 200,
+      durationMs: 20,
+      data: {
+        materialId: 'mat-long',
+        title: 'Tesis',
+        blockCount: 3,
+        blocks: [
+          { blockId: 'b1', ordinal: 0, text: 'a'.repeat(20_000) },
+          { blockId: 'b2', ordinal: 1, text: 'b'.repeat(20_000) },
+          { blockId: 'b3', ordinal: 2, text: 'c'.repeat(20_000) },
+        ],
+      },
+    });
+
+    const result = await executeG1AgentTool(
+      { name: G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL, arguments: {} },
+      context,
+    );
+
+    expect(resolveImportedDocument).toHaveBeenCalledWith(undefined);
+    expect(result.output).toMatchObject({
+      content: { complete: false, partial: true, includedBlocks: 2, omittedBlocks: 1 },
+    });
+    expect(result.output.blocks).toEqual([
+      { ordinal: 0, text: 'a'.repeat(20_000), truncated: false },
+      { ordinal: 1, text: 'b'.repeat(10_000), truncated: true },
+    ]);
+    expect(result.consultation?.limitations).toEqual([
+      'Se recuperó una lectura parcial del documento (2 de 3 bloques).',
+    ]);
+  });
+
+  it('should consult notes with the server-resolved materialId and omit it when allDocuments is requested', async () => {
+    const { context, execute, resolveImportedDocument } = createContext();
+    resolveImportedDocument.mockResolvedValue({
+      importId: 'import-1',
+      documentId: 'doc-1',
+      documentName: 'Apuntes.pdf',
+      materialId: 'mat-real',
+      status: 'succeeded',
+    });
+    execute.mockResolvedValue({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+      service: DelegatedAudience.SYNCNOTES,
+      method: G1HttpMethod.POST,
+      resolvedPath: '/api/v1/syncnotes/consultas',
+      status: 200,
+      durationMs: 10,
+      data: {
+        answerStatus: 'answered',
+        answer: 'Respuesta basada en apuntes.',
+        citations: [],
+        limitations: [],
+      },
+    });
+
+    await executeG1AgentTool(
+      {
+        name: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+        arguments: { question: '¿Qué dice?', materialId: 'forged', documentId: 'doc-1' },
+      },
+      context,
+    );
+    expect(execute).toHaveBeenNthCalledWith(1, {
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+      callerContext: G1CallerContext.AGENT,
+      user: OWNER_USER,
+      input: { body: { question: '¿Qué dice?', materialId: 'mat-real' } },
+    });
+
+    await executeG1AgentTool(
+      {
+        name: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+        arguments: { question: '¿Qué dicen todos mis apuntes?', allDocuments: true },
+      },
+      context,
+    );
+    expect(execute).toHaveBeenNthCalledWith(2, {
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+      callerContext: G1CallerContext.AGENT,
+      user: OWNER_USER,
+      input: { body: { question: '¿Qué dicen todos mis apuntes?' } },
+    });
+  });
+
+  it('should map an upstream MATERIAL_NOT_FOUND after rechecking the authorized reference', async () => {
+    const { context, execute, resolveImportedDocument } = createContext();
+    resolveImportedDocument.mockResolvedValue({
+      importId: 'import-1',
+      documentId: 'doc-1',
+      documentName: 'Apuntes.pdf',
+      materialId: 'mat-missing',
+      status: 'succeeded',
+    });
+    execute.mockRejectedValue(
+      new G1CatalogError(G1CatalogErrorCode.G1_UPSTREAM_ERROR, {
+        httpStatus: 404,
+        details: { upstreamStatus: 404, upstreamCode: 'MATERIAL_NOT_FOUND' },
+      }),
+    );
+
+    const result = await executeG1AgentTool(
+      { name: G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL, arguments: {} },
+      context,
+    );
+
+    expect(resolveImportedDocument).toHaveBeenCalledTimes(2);
+    expect(result.output).toEqual({
+      error: {
+        code: 'MATERIAL_NOT_FOUND',
+        message: 'No se pudo consultar el contenido del documento seleccionado en SyncNotes.',
+      },
+    });
+    expect(result.audit).toEqual({ documentId: 'doc-1', materialId: 'mat-missing' });
   });
 });

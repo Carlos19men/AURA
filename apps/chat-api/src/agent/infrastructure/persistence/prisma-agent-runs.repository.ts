@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service.js';
 import { AgentRunStatus } from '../../agent.constants.js';
 import type { AgentRunsRepositoryPort } from '../../application/agent-runs.repository.port.js';
-import type { AgentRunRecord } from '../../domain/agent.types.js';
+import type { AgentRunRecord, RecordAgentToolCallInput } from '../../domain/agent.types.js';
 
 /** Prisma implementation of the agent runs repository port. */
 @Injectable()
@@ -60,5 +60,9 @@ export class PrismaAgentRunsRepository implements AgentRunsRepositoryPort {
       },
       orderBy: { createdAt: 'asc' },
     });
+  }
+
+  async recordToolCall(input: RecordAgentToolCallInput): Promise<void> {
+    await this.prisma.agentToolCall.create({ data: input });
   }
 }

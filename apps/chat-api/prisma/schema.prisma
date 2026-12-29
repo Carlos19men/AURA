@@ -116,9 +116,26 @@ model AgentRun {
   createdAt      DateTime       @default(now()) @map("created_at")
   conversation   Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   confirmations  Confirmation[]
+  toolCalls      AgentToolCall[]
 
   @@index([conversationId, status])
   @@map("agent_runs")
+}
+
+model AgentToolCall {
+  id           String   @id @default(uuid()) @db.Uuid
+  agentRunId   String   @map("agent_run_id") @db.Uuid
+  toolName     String   @map("tool_name")
+  documentId   String?  @map("document_id")
+  materialId   String?  @map("material_id")
+  resultStatus String   @map("result_status")
+  errorCode    String?  @map("error_code")
+  durationMs   Int      @map("duration_ms")
+  createdAt    DateTime @default(now()) @map("created_at")
+  agentRun     AgentRun @relation(fields: [agentRunId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([agentRunId, createdAt])
+  @@map("agent_tool_calls")
 }
 
 model DocumentReference {

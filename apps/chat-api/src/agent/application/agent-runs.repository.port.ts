@@ -1,4 +1,4 @@
-import type { AgentRunRecord } from '../domain/agent.types.js';
+import type { AgentRunRecord, RecordAgentToolCallInput } from '../domain/agent.types.js';
 
 /** Persistence contract for tracking agent execution lifecycle states. */
 export interface AgentRunsRepositoryPort {
@@ -7,4 +7,5 @@ export interface AgentRunsRepositoryPort {
   markSucceeded(runId: string, finishedAt: Date): Promise<AgentRunRecord>;
   markFailed(runId: string, finishedAt: Date, errorCode: string): Promise<AgentRunRecord>;
   listRunsByConversation(conversationId: string, ownerId: string): Promise<AgentRunRecord[]>;
+  recordToolCall(input: RecordAgentToolCallInput): Promise<void>;
 }

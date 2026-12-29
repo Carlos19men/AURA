@@ -4,7 +4,7 @@ import type {
   MessageCitation,
 } from '../../conversations/domain/conversations.types.js';
 import type { PublicStoredDocument } from '../../documents/domain/documents.types.js';
-import type { AgentRunStatus } from '../agent.constants.js';
+import type { AgentRunStatus, AgentToolResultStatus } from '../agent.constants.js';
 
 /** Persisted record of a single agent execution run linked to a conversation. */
 export interface AgentRunRecord {
@@ -33,12 +33,52 @@ export interface AssistantMessageMetadata {
   limitations?: string[] | null;
 }
 
+/** Imported document alias exposed to the model without its SyncNotes material identifier. */
+export interface AgentImportedDocument {
+  documentId: string;
+  documentName: string;
+  status: string;
+}
+
+/** Server-resolved imported document and its authorized SyncNotes material identifier. */
+export interface ResolvedImportedDocument extends AgentImportedDocument {
+  importId: string;
+  materialId: string;
+}
+
+/** Server-owned import reference captured after SyncNotes accepts an import. */
+export interface AgentImportReferenceInput {
+  documentId: string;
+  documentName: string;
+  operationId: string;
+  statusUrl: string;
+  materialId: string | null;
+  status: string;
+  errorCode: string | null;
+  errorMessage: string | null;
+  expiresAt: Date | null;
+}
+
+/** Sanitized audit record for a single tool execution. */
+export interface RecordAgentToolCallInput {
+  agentRunId: string;
+  toolName: string;
+  documentId: string | null;
+  materialId: string | null;
+  resultStatus: AgentToolResultStatus;
+  errorCode: string | null;
+  durationMs: number;
+}
+
 /** Input required to execute one bounded assistant turn for a conversation. */
 export interface ExecuteAgentTurnInput {
   conversationId: string;
   user: AuthenticatedUser;
   history: ConversationMessage[];
   recentDocuments?: PublicStoredDocument[];
+  importedDocuments?: AgentImportedDocument[];
+  resolveImportedDocument?: (documentId?: string) => Promise<ResolvedImportedDocument | null>;
+  persistImportReference?: (input: AgentImportReferenceInput) => Promise<void>;
   persistAssistantMessage: (
     content: string,
     metadata?: AssistantMessageMetadata,
