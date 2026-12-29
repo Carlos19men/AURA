@@ -25,6 +25,7 @@ model Job {
   lease     DateTime? @db.Timestamptz(3)
   result    Json?    @db.JsonB
   error     Json?    @db.JsonB
+  requestId String? @map("request_id")
   input     AuditInput?
 
   @@index([service, owner, status])
@@ -102,5 +103,50 @@ model AuditReference {
 
   @@id([auditId, position])
   @@map("audit_references")
+  @@schema("grupo2")
+}
+
+model LocalRecord {
+  id                String   @id
+  version           Int
+  kind              String
+  state             String
+  record            Json     @db.JsonB
+  callNumber        String?  @map("call_number")
+  provenance        Json     @db.JsonB
+  reviewer          String
+  reviewedAt        DateTime @map("reviewed_at") @db.Timestamptz(3)
+  sourceOrigin      String   @map("source_origin")
+  remoteId          String?  @map("remote_id")
+  sourceUrl         String?  @map("source_url")
+  recordFingerprint String   @map("record_fingerprint")
+  titleSearch       String   @map("title_search")
+  authorsSearch     String   @map("authors_search")
+  matchKeys         String[] @map("match_keys")
+
+  @@unique([sourceOrigin, remoteId])
+  @@index([state, kind])
+  @@index([matchKeys], type: Gin)
+  @@map("local_records")
+  @@schema("grupo2")
+}
+
+model Outbox {
+  eventId         String    @id @map("event_id")
+  topic           String
+  resourceId      String    @map("resource_id")
+  resourceVersion Int       @map("resource_version")
+  recipient       String
+  occurredAt      DateTime  @map("occurred_at") @db.Timestamptz(3)
+  payload         Json      @db.JsonB
+  attempts        Int       @default(0)
+  nextAt          DateTime  @map("next_at") @db.Timestamptz(3)
+  leaseToken      String?   @map("lease_token")
+  deliveredAt     DateTime? @map("delivered_at") @db.Timestamptz(3)
+
+  @@unique([topic, resourceId, resourceVersion, recipient])
+  @@index([deliveredAt, nextAt])
+  @@index([occurredAt])
+  @@map("outbox")
   @@schema("grupo2")
 }
