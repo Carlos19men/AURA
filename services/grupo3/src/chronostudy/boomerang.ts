@@ -3,15 +3,16 @@ import { timedRead } from '../shared/provider-read.js';
 import { freeWindows, intersect, type Interval } from './availability.js';
 import type { Schedule } from './planner.js';
 
-// Local projection for testing A-04. G2 has not published a machine-readable availability schema.
+// Only intervals and the fingerprint of the authorized preview can cross into planning.
 export type Tutoring = {
+  stamp?: string;
   windows: Interval[];
   sessions: {
     state: 'proposed' | 'confirmed' | 'scheduled' | 'completed' | 'cancelled';
     interval: Interval;
   }[];
 };
-// The simulated platform checks delegated access and returns only this student's intervals.
+// AURA supplies a reader scoped to this student.
 export type ReadTutoring = (
   ownerId: string,
   scope: 'boomerang:read',
@@ -26,6 +27,7 @@ export async function previewTutoring(
   read: ReadTutoring,
   now = Date.now(),
   revoked?: AbortSignal,
+  approvedStamp?: string,
 ) {
   const { windows, busy, minimumMinutes } = input;
   if (!ownerId.trim()) throw new Fault(403, 'TUTORING_ACCESS_DENIED');
@@ -49,6 +51,8 @@ export async function previewTutoring(
     throw new Fault(503, 'MANUAL_ENTRY_AVAILABLE');
   }
   if (!result) throw new Fault(403, 'TUTORING_ACCESS_DENIED');
+  if (approvedStamp !== undefined && (!approvedStamp || approvedStamp !== result.stamp))
+    throw new Fault(409, 'RECONFIRM_TUTORING');
   try {
     const confirmed = result.sessions.flatMap(({ state, interval }) => {
       if (state === 'confirmed' || state === 'scheduled') return [interval];
@@ -61,7 +65,7 @@ export async function previewTutoring(
     const study = freeWindows(windows, occupied, minimumMinutes, now);
     // Calendar availability is filtered by campus hours. It cannot define all study time.
     const suggestions = freeWindows(intersect(study, result.windows), [], minimumMinutes, now);
-    return { busy: occupied, study, suggestions };
+    return { busy: occupied, study, suggestions, ...(result.stamp ? { stamp: result.stamp } : {}) };
   } catch (error) {
     if (error instanceof Fault) throw error;
     throw new Fault(503, 'INVALID_PROVIDER_RESPONSE');

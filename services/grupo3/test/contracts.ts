@@ -15,8 +15,11 @@ type Operation = {
   requestBody?: Content & { required: boolean };
   responses: Record<string, Content>;
   'x-confirmationPolicy': string;
+  'x-permission': string;
+  'x-agent-alias': string;
+  'x-timeoutSeconds': number;
 };
-type OpenAPI = {
+export type OpenAPI = {
   components: { schemas: Schemas };
   paths: Record<string, Record<string, Operation>>;
 };

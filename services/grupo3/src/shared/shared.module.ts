@@ -20,8 +20,11 @@ export class SharedModule implements OnApplicationBootstrap, OnModuleDestroy {
   async onApplicationBootstrap() {
     if (!this.platform.onRevocation) return;
     this.unsubscribe = this.platform.onRevocation(async (ownerId) => {
-      this.access.revoke(ownerId);
-      await this.db.purgeOwner(ownerId);
+      try {
+        await this.access.revoke(ownerId);
+      } finally {
+        await this.db.purgeOwner(ownerId);
+      }
     });
     await this.db.purgeExpired();
     this.timer = setInterval(() => {

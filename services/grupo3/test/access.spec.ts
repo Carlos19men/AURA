@@ -61,6 +61,34 @@ it.each(['chronostudy_create', 'chronostudy_revise', 'veritas_audit'] as const)(
   },
 );
 
+it('binds the confirmed RefCheck selection to the write and requires delegated read access', async () => {
+  const grant = {
+    ...confirmation,
+    operation: 'veritas_audit',
+    refCheck: { auditId: 'review-1', version: 2 },
+  };
+  const owner = { ...session, scopes: ['veritas:audit'] };
+  const write = (approval: Confirmation) =>
+    setup(owner, approval).write(headers, 'veritas_audit', grant.body);
+  await expect(write(grant)).rejects.toMatchObject({ status: 403 });
+  owner.scopes.push('refcheck:read');
+  const linked = await write(grant);
+  for (const refCheck of [
+    undefined,
+    { auditId: 'review-2', version: 2 },
+    { auditId: 'review-1', version: 3 },
+  ]) {
+    const changed = await write({ ...grant, refCheck });
+    expect(changed.digest).not.toBe(linked.digest);
+  }
+  for (const refCheck of [
+    { auditId: '..', version: 1 },
+    { auditId: 'review-1', version: 0 },
+  ]) {
+    await expect(write({ ...grant, refCheck })).rejects.toMatchObject({ status: 403 });
+  }
+});
+
 it('scopes rate limits to the student and service', async () => {
   const guard = setup({ ...session, scopes: ['chronostudy:read', 'veritas:read'] });
   for (let i = 0; i < 30; i++) await guard.read(headers, 'chronostudy:read');

@@ -6,6 +6,7 @@ import { Platform, type Confirmation } from '../../src/shared/access.js';
 import { Database } from '../../src/shared/database.js';
 import { openTestDatabase } from './setup.js';
 import { Documents, METADATA } from '../../src/veritas/documents.js';
+import { RefCheck } from '../../src/veritas/refcheck.js';
 import type { Send } from '../../src/veritas/providers.js';
 
 export async function testServer(options?: {
@@ -13,6 +14,9 @@ export async function testServer(options?: {
   send?: Send;
   academics?: SyncAcademia;
   academicRead?: boolean;
+  refCheck?: RefCheck;
+  refCheckRead?: boolean;
+  scopes?: string[];
 }) {
   const ownerId: string = randomUUID(),
     other: string = randomUUID(),
@@ -32,8 +36,9 @@ export async function testServer(options?: {
         ownerId: token === expired ? ownerId : token,
         expiresAt: token === expired ? Date.now() - 1 : Date.now() + 60_000,
         revoked: revoked.has(token),
-        scopes: [
+        scopes: options?.scopes ?? [
           ...(options?.academicRead ? ['syncacademia:read'] : []),
+          ...(options?.refCheckRead ? ['refcheck:read'] : []),
           'chronostudy:create',
           'chronostudy:read',
           'chronostudy:revise',
@@ -51,6 +56,7 @@ export async function testServer(options?: {
     .useValue(platform)
     .overrideProvider(Database)
     .useValue(db);
+  if (options?.refCheck) builder.overrideProvider(RefCheck).useValue(options.refCheck);
   if (options?.academics) builder.overrideProvider(SyncAcademia).useValue(options.academics);
   if (options?.documents && options.send)
     builder
@@ -66,10 +72,11 @@ export async function testServer(options?: {
     body: unknown,
     target = '',
     key: string = randomUUID(),
-    academicStamp?: string,
+    selection?: string | Confirmation['refCheck'],
   ) {
     const id = randomUUID();
-    approvals.set(id, { ownerId, operation, body, target, academicStamp, expiresAt: Date.now() + 60_000 });
+    const binding = typeof selection === 'string' ? { academicStamp: selection } : { refCheck: selection };
+    approvals.set(id, { ownerId, operation, body, target, ...binding, expiresAt: Date.now() + 60_000 });
     return { Authorization: ownerId, 'Idempotency-Key': key, 'X-Confirmation-Id': id };
   }
   function cancel(headers: ReturnType<typeof approve>) {

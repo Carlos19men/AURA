@@ -43,7 +43,8 @@ beforeEach(async () => {
   server = await testServer({
     documents: {
       enabled: false,
-      async size(owner, id) {
+      async release() {},
+      async reserve(owner, id) {
         return owner === server.ownerId && id === 'demo' ? content.length : null;
       },
       async read() {

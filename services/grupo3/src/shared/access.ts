@@ -3,6 +3,7 @@ import type { IncomingHttpHeaders } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { Inject, Injectable } from '@nestjs/common';
 import { Fault } from './http.js';
+import { validPathId } from './provider-read.js';
 
 export type Delegation = { ownerId: string; expiresAt: number; scopes: string[]; revoked?: boolean };
 export type Confirmation = {
@@ -11,6 +12,7 @@ export type Confirmation = {
   target: string;
   body: unknown;
   academicStamp?: string;
+  refCheck?: { auditId: string; version: number };
   expiresAt: number;
 };
 const permission = {
@@ -44,9 +46,14 @@ function digest(input: unknown) {
   return createHash('sha256').update(canonical).digest('hex');
 }
 
+// Bind an approval to one revision without storing a reusable credential or the audit ID.
+export function refCheckStamp({ auditId, version }: NonNullable<Confirmation['refCheck']>) {
+  return digest({ auditId, version });
+}
+
 @Injectable()
 export class Access {
-  private readonly revocationHandlers = new Set<(ownerId: string) => void>();
+  private readonly revocationHandlers = new Set<(ownerId: string) => void | Promise<void>>();
   private readonly active = new Map<AbortController, string>();
   private readonly requests = new Map<string, number[]>();
 
@@ -57,16 +64,16 @@ export class Access {
     return () => this.active.delete(task);
   }
 
-  onRevocation(handler: (ownerId: string) => void) {
+  onRevocation(handler: (ownerId: string) => void | Promise<void>) {
     this.revocationHandlers.add(handler);
     return () => this.revocationHandlers.delete(handler);
   }
 
-  revoke(ownerId: string) {
+  async revoke(ownerId: string) {
     for (const [task, owner] of this.active) {
       if (owner === ownerId) task.abort(new Fault(403, 'ACCESS_REVOKED'));
     }
-    for (const clear of this.revocationHandlers) clear(ownerId);
+    await Promise.all([...this.revocationHandlers].map((clear) => clear(ownerId)));
   }
 
   private async session(headers: IncomingHttpHeaders, scope: string) {
@@ -113,14 +120,27 @@ export class Access {
     ) {
       throw new Fault(403, 'INVALID_CONFIRMATION');
     }
-    const { academicStamp } = grant;
+    const { academicStamp, refCheck } = grant;
+    if (
+      refCheck !== undefined &&
+      (operation !== 'veritas_audit' ||
+        !session.scopes.includes('refcheck:read') ||
+        typeof refCheck?.auditId !== 'string' ||
+        !validPathId(refCheck.auditId) ||
+        refCheck.auditId.length > 128 ||
+        !Number.isSafeInteger(refCheck.version) ||
+        refCheck.version < 1)
+    )
+      throw new Fault(403, 'INVALID_CONFIRMATION');
+    const stamp = refCheck && refCheckStamp(refCheck);
     return {
       ownerId,
       operation,
       key,
       requestId: randomUUID(),
-      digest: digest({ id, target, body, academicStamp }),
+      digest: digest({ id, target, body, academicStamp, refCheckStamp: stamp }),
       academicStamp,
+      refCheckStamp: stamp,
       scopes: session.scopes,
       expiresAt: Math.min(session.expiresAt, grant.expiresAt),
     };

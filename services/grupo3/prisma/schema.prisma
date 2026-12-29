@@ -29,14 +29,15 @@ enum ReviewState {
 }
 
 model Review {
-  id         String      @id @default(uuid()) @db.Uuid
-  ownerId    String
-  documentId String?
-  format     String
-  state      ReviewState @default(queued)
-  result     Json?
-  createdAt  DateTime    @default(now()) @db.Timestamptz(3)
-  expiresAt  DateTime    @db.Timestamptz(3)
+  id            String      @id @default(uuid()) @db.Uuid
+  ownerId       String
+  documentId    String?
+  refCheckStamp String?
+  format        String
+  state         ReviewState @default(queued)
+  result        Json?
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  expiresAt     DateTime    @db.Timestamptz(3)
 
   @@index([state, createdAt])
   @@index([ownerId, id])

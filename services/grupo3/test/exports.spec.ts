@@ -67,3 +67,13 @@ it('does not invent missing authors, titles or dates', async () => {
   expect(textExport(partial, 'ieee').data.content).toBe('');
   expect(textExport(partial, 'apa7').meta.completeness).toBe('partial');
 });
+
+it('keeps support undetermined in download metadata even for a matched paper', async () => {
+  const result = await review.analyze(base, refs, send);
+  const report = textExport(result, 'report');
+  expect(report.meta.warnings.join(' ')).toContain('Respaldo sin determinar');
+  expect(report.data.content.match(/Respaldo sin determinar/g)).toHaveLength(1);
+  const noClaims = textExport({ ...result, claims: [] }, 'report');
+  expect(noClaims.meta.warnings.join(' ')).not.toContain('Respaldo sin determinar');
+  expect(noClaims.data.content).not.toContain('Respaldo sin determinar');
+});

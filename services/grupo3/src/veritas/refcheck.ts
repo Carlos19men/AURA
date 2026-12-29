@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { Injectable } from '@nestjs/common';
 import { validator } from '../contracts.js';
+import { refCheckStamp } from '../shared/access.js';
 import { Fault } from '../shared/http.js';
 import { readJson, validPathId, type ScopedGet } from '../shared/provider-read.js';
 import { uniqueCitationDois } from './documents.js';
@@ -7,20 +9,39 @@ import type { Extraction } from './extraction.js';
 import { VeritasReview } from './review.js';
 import { normalizeDoi, type Send } from './providers.js';
 
-// Simulation of an AURA adapter. Only AURA can bind a completed audit to this student and draft.
+// Only AURA can bind a completed audit to this student and draft.
 type Consent = {
+  ownerId: string;
+  draftId: string;
+  scope: 'refcheck:read';
+  purpose: 'veritas';
+  operationId: string;
   auditId: string;
   version: number;
-  completed: boolean;
   expiresAt: number;
   signal: AbortSignal;
 };
 type Reader = {
   authorize(ownerId: string, documentId: string, scope: 'refcheck:read'): Promise<Consent | null>;
+  operation(id: string, signal: AbortSignal): Promise<unknown>;
   audit(id: string, signal: AbortSignal): Promise<unknown>;
   references(id: string, query: { limit: number; cursor?: string }, signal: AbortSignal): Promise<unknown>;
 };
-type Result<T> = { data: T; meta: { completeness: string; missingFields: string[] } };
+// A stamp identifies the approved revision. It never authorizes a read on its own.
+@Injectable()
+export class RefCheck {
+  forStudent?(ownerId: string, stamp: string, signal: AbortSignal): Reader | null;
+}
+
+type Binding = { stamp: string; signal: AbortSignal };
+type Result<T> = { data: T; meta: { completeness: string; missingFields: string[]; warnings: string[] } };
+type Operation = {
+  operationId: string;
+  kind: string;
+  status: string;
+  expiresAt: string;
+  resultRefs: { kind: string; resourceId: string }[];
+};
 type Audit = {
   auditId: string;
   ownerId: string;
@@ -28,6 +49,7 @@ type Audit = {
   version: number;
   expiresAt: string;
   summary: { total: number };
+  sourceCoverage: { source: string; state: string; basis: string | null; dataAsOf: string | null }[];
 };
 type Reference = {
   referenceId: string;
@@ -44,22 +66,56 @@ const api = JSON.parse(
   readFileSync(new URL('../../../../contracts/grupo2/refcheck.openapi.json', import.meta.url), 'utf8'),
 );
 function result<T>(path: string): (input: unknown) => input is Result<T> {
-  const get = api.paths['/api/v1/refcheck/auditorias/{auditId}' + path].get;
+  const get = api.paths['/api/v1/refcheck/' + path].get;
   return validator<Result<T>>(
     get.responses['200'].content['application/json'].schema,
     api.components.schemas,
   );
 }
-const validAudit = result<Audit>('');
-const validPage = result<Page>('/referencias');
+const validOperation = result<Operation>('operaciones/{operationId}');
+const validAudit = result<Audit>('auditorias/{auditId}');
+const validPage = result<Page>('auditorias/{auditId}/referencias');
 const stop = (status: number) => new Fault(status, 'CONFIRM_INDEPENDENT_REVIEW');
 
-// Only a simulated platform supplies a consent resolver and an owner-scoped HTTP transport.
+// A manual catalog is partial even when it was consulted. Never infer coverage from warning text.
+function catalogCoverage({ data, meta }: Result<Audit>) {
+  const states = new Map(data.sourceCoverage.map((entry) => [entry.source, entry]));
+  const local = states.get('sib_local');
+  if (
+    data.sourceCoverage.length !== 3 ||
+    states.get('crossref')?.state !== 'used' ||
+    states.get('openalex')?.state !== 'used' ||
+    !local
+  )
+    throw stop(409);
+  const fields = meta.missingFields;
+  if (
+    meta.completeness === 'complete' &&
+    !fields.length &&
+    local.state === 'used' &&
+    local.basis === 'library_sync' &&
+    local.dataAsOf
+  )
+    return 'synced';
+  if (meta.completeness !== 'partial') throw stop(409);
+  const onlyLocal = fields.length === 1 && fields[0] === 'sourceCoverage.sib_local';
+  if (onlyLocal && local.state === 'used' && local.basis === 'manual_load' && local.dataAsOf) return 'manual';
+  // The first RC-03 server omitted the field name for an unconfigured local index.
+  const warningOnly = !fields.length && meta.warnings.length === 1;
+  if (local.state !== 'used' && !local.basis && !local.dataAsOf && (onlyLocal || warningOnly))
+    return 'missing';
+  throw stop(409);
+}
+
+// The platform supplies a consent resolver and a transport scoped to one owner.
 export function refCheckReader(authorize: Reader['authorize'], get: ScopedGet): Reader {
   const failure = (status: number) => stop([401, 403].includes(status) ? 403 : 503);
   const root = (id: string) => '/api/v1/refcheck/auditorias/' + encodeURIComponent(id);
   return {
     authorize,
+    operation(id, signal) {
+      return readJson(get, '/api/v1/refcheck/operaciones/' + encodeURIComponent(id), signal, failure);
+    },
     audit(id, signal) {
       return readJson(get, root(id), signal, failure);
     },
@@ -78,8 +134,8 @@ function doi(raw?: string | null) {
     return null;
   }
 }
-function match(citations: readonly string[], items: Reference[]) {
-  return uniqueCitationDois(citations).map((id) => {
+function match(dois: readonly (string | null)[], items: Reference[]) {
+  return dois.map((id) => {
     if (!id) return null;
     const matches = items.filter((r) => doi(r.matchedRecord?.record.doi) === id || doi(r.parsed.doi) === id);
     const item = matches[0];
@@ -112,23 +168,50 @@ async function readAudit(
   citations: readonly string[],
   reader: Reader,
   now?: number,
+  binding?: Binding,
 ) {
   if (!ownerId.trim() || !documentId.trim() || citations.length > 100) throw stop(422);
-  const grant = await reader.authorize(ownerId, documentId, 'refcheck:read').catch((error) => {
-    throw stop(error instanceof Fault && [401, 403].includes(error.status) ? 403 : 503);
-  });
-  if (!grant) throw stop(403);
-  const { auditId, version, signal } = grant;
+  const dois = uniqueCitationDois(citations);
+  if (!dois.some(Boolean)) throw stop(409);
+  async function authorize() {
+    let consent;
+    try {
+      consent = await reader.authorize(ownerId, documentId, 'refcheck:read');
+    } catch (error) {
+      throw stop(error instanceof Fault && [401, 403].includes(error.status) ? 403 : 503);
+    }
+    if (!consent?.signal) throw stop(403);
+    return consent;
+  }
+  let grant = await authorize();
+  const { auditId, version, operationId, signal: permission } = grant;
+  let approvedUntil = grant.expiresAt;
+  if (
+    !Number.isSafeInteger(version) ||
+    version < 1 ||
+    [auditId, operationId].some((id) => typeof id !== 'string' || id.length > 128 || !validPathId(id))
+  )
+    throw stop(409);
+  if (binding && refCheckStamp(grant) !== binding.stamp) throw stop(409);
+  let signal = binding ? AbortSignal.any([binding.signal, permission]) : permission;
   let expiresAt = Infinity;
   const check = () => {
-    if (signal.aborted || !(grant.expiresAt > (now ?? Date.now()))) throw stop(403);
+    const time = now ?? Date.now();
+    approvedUntil = Math.min(approvedUntil, grant.expiresAt);
     if (
-      !grant.completed ||
-      !validPathId(auditId) ||
-      auditId.length > 128 ||
-      !(expiresAt > (now ?? Date.now()))
+      signal.aborted ||
+      grant.signal.aborted ||
+      grant.ownerId !== ownerId ||
+      grant.draftId !== documentId ||
+      grant.scope !== 'refcheck:read' ||
+      grant.purpose !== 'veritas' ||
+      grant.auditId !== auditId ||
+      grant.version !== version ||
+      grant.operationId !== operationId ||
+      !(approvedUntil > time)
     )
-      throw stop(409);
+      throw stop(403);
+    if (!(expiresAt > time)) throw stop(409);
   };
   async function read(fn: () => Promise<unknown>) {
     check();
@@ -142,21 +225,32 @@ async function readAudit(
     check();
     return response;
   }
+  // Until a longer-lived platform receipt is agreed, require G2's own completion proof.
+  const job = await read(() => reader.operation(operationId, signal));
+  if (!validOperation(job)) throw stop(503);
+  if (
+    job.meta.completeness !== 'complete' ||
+    job.meta.missingFields.length ||
+    job.data.operationId !== operationId ||
+    job.data.kind !== 'refcheck_iniciar_auditoria' ||
+    job.data.status !== 'succeeded' ||
+    !job.data.resultRefs.some((ref) => ref.kind === 'audit' && ref.resourceId === auditId)
+  )
+    throw stop(409);
+  expiresAt = Date.parse(job.data.expiresAt);
+
+  let coverage: ReturnType<typeof catalogCoverage> | undefined;
   async function header() {
     const response = await read(() => reader.audit(auditId, signal));
     if (!validAudit(response)) throw stop(503);
-    const { data, meta } = response;
+    const { data } = response;
     if (data.ownerId !== ownerId || data.access !== 'owner') throw stop(403);
-    expiresAt = Date.parse(data.expiresAt);
+    expiresAt = Math.min(expiresAt, Date.parse(data.expiresAt));
     check();
-    // G2 can report missing local catalog coverage on an otherwise completed audit.
-    if (
-      data.auditId !== auditId ||
-      data.version !== version ||
-      data.summary.total > 300 ||
-      meta.missingFields.some((field) => field !== 'sourceCoverage.sib_local')
-    )
-      throw stop(409);
+    if (data.auditId !== auditId || data.version !== version || data.summary.total > 300) throw stop(409);
+    const current = catalogCoverage(response);
+    if (coverage && coverage !== current) throw stop(409);
+    coverage = current;
     return data.summary.total;
   }
   const total = await header();
@@ -178,18 +272,18 @@ async function readAudit(
       cursors.add(cursor);
     }
   } while (cursor !== null);
-  // ReferencePage carries no audit version. Discard the whole read if the version changed.
-  if (
-    refs.length !== total ||
-    new Set(refs.map((r) => r.referenceId)).size !== total ||
-    (await header()) !== total
-  )
-    throw stop(409);
-  const links = match(citations, refs);
-  if (!links.some(Boolean)) throw stop(409);
+  // A notification can be delayed. Refresh central consent and the version missing from ReferencePage.
   async function recheck() {
+    check();
+    grant = await authorize();
+    if (grant.signal !== permission) signal = AbortSignal.any([signal, grant.signal]);
     if ((await header()) !== total) throw stop(409);
+    return coverage;
   }
+  if (refs.length !== total || new Set(refs.map((r) => r.referenceId)).size !== total) throw stop(409);
+  await recheck();
+  const links = match(dois, refs);
+  if (!links.some(Boolean)) throw stop(409);
   return { result: { auditId, version, links }, signal, check, recheck };
 }
 
@@ -198,28 +292,40 @@ export async function refCheckLinks(...args: Parameters<typeof readAudit>) {
   return (await readAudit(...args)).result;
 }
 
-// Local opt-in path. A change or withdrawal during metadata lookup invalidates the whole result.
+// A change or withdrawal during metadata lookup invalidates the whole result.
 export async function reviewWithRefCheck(
   ownerId: string,
   documentId: string,
   draft: Extraction,
   reader: Reader,
   send: Send,
-  now?: number,
+  options: { now?: number; binding?: Binding; review?: VeritasReview; includeRelated?: boolean } = {},
 ) {
   const { result, signal, check, recheck } = await readAudit(
     ownerId,
     documentId,
     draft.citations,
     reader,
-    now,
+    options.now,
+    options.binding,
   );
   const keys = result.links.map((link) => link && { doi: link.doi });
   const authorized: Send = (url, init) => {
     check();
     return send(url, { ...init, signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal });
   };
-  const review = await new VeritasReview().analyze(draft, keys, authorized).finally(check);
-  await recheck();
+  const review = await (options.review ?? new VeritasReview())
+    .analyze(draft, keys, authorized, options.includeRelated)
+    .finally(check);
+  const coverage = await recheck();
+  if (coverage !== 'synced') {
+    review.partial = true;
+    review.warnings.push(
+      coverage === 'manual'
+        ? 'RefCheck consultó un catálogo local de carga manual. La cobertura es parcial.'
+        : 'RefCheck no consultó el catálogo local de la UCAB. La cobertura es parcial.',
+    );
+    if (review.missingFields.length < 100) review.missingFields.push('refcheck.sourceCoverage.sib_local');
+  }
   return review;
 }

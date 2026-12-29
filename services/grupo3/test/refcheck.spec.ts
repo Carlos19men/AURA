@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { readFileSync } from 'node:fs';
+import { example, verifiedAudit } from './fixtures/refcheck.js';
 import { expect, it, vi } from 'vitest';
 import { refCheckLinks, refCheckReader, reviewWithRefCheck } from '../src/veritas/refcheck.js';
 import { VeritasReview } from '../src/veritas/review.js';
@@ -10,36 +10,25 @@ import { renderFindings } from '../src/veritas/report.js';
 import { inspectPassage } from '../src/veritas/passage.js';
 import type { Send } from '../src/veritas/providers.js';
 
-const api = JSON.parse(
-  readFileSync(new URL('../../../contracts/grupo2/refcheck.openapi.json', import.meta.url), 'utf8'),
-);
-const example = (suffix: string) =>
-  structuredClone(
-    api.paths['/api/v1/refcheck/auditorias/{auditId}' + suffix].get.responses['200'].content[
-      'application/json'
-    ].example,
-  );
 const now = Date.parse('2026-12-10T12:00:00Z');
 function fixture() {
-  const header = example(''),
-    page = example('/referencias');
+  const { header, page, item, doi, operation } = verifiedAudit();
   const { auditId, version, ownerId } = header.data;
-  const item = page.data.items[0];
-  page.data.items = [item];
-  const doi = item.matchedRecord.record.doi;
-  const summary = header.data.summary;
-  summary.total = 1;
-  summary.byStatus = Object.fromEntries(
-    Object.keys(summary.byStatus).map((key) => [key, key === 'verified' ? 1 : 0]),
-  );
-  summary.needsManualReview = 0;
-  Object.assign(item, { status: 'verified', discrepancies: [], needsManualReview: false });
-  item.parsed.year = item.matchedRecord.record.year;
-  page.data.page.nextCursor = null;
   const task = new AbortController();
-  const consent = { auditId, version, completed: true, expiresAt: now + 60000, signal: task.signal };
+  const consent = {
+    auditId,
+    version,
+    operationId: operation.data.operationId,
+    ownerId,
+    draftId: 'selected-draft',
+    scope: 'refcheck:read' as const,
+    purpose: 'veritas' as const,
+    expiresAt: now + 60000,
+    signal: task.signal,
+  };
   const reader = {
     authorize: vi.fn(async () => consent as typeof consent | null),
+    operation: vi.fn(async () => structuredClone(operation)),
     audit: vi.fn(async () => structuredClone(header)),
     references: vi.fn(async () => structuredClone(page)),
   };
@@ -48,7 +37,7 @@ function fixture() {
     'Unrelated citation 10.5555/other',
   ];
   const run = () => refCheckLinks(ownerId, 'selected-draft', citations, reader, now);
-  return { run, reader, header, page, task, consent, citations, item, doi, ownerId };
+  return { run, reader, header, page, task, consent, citations, item, doi, ownerId, operation };
 }
 
 it('checks owner and version around pagination and returns only the matched identifiers and provenance', async () => {
@@ -108,12 +97,12 @@ it('checks owner and version around pagination and returns only the matched iden
 });
 
 it('stops before the first read without current permission for a completed review', async () => {
-  const { reader, run, consent } = fixture();
+  const { reader, run, consent, operation } = fixture();
   reader.authorize.mockResolvedValueOnce(null);
   await expect(run()).rejects.toMatchObject({ status: 403 });
-  consent.completed = false;
+  operation.data.status = 'processing';
   await expect(run()).rejects.toMatchObject({ status: 409 });
-  consent.completed = true;
+  operation.data.status = 'succeeded';
   consent.expiresAt = now;
   await expect(run()).rejects.toMatchObject({ status: 403 });
   expect(reader.audit).not.toHaveBeenCalled();
@@ -221,7 +210,7 @@ async function linkedDraft() {
   );
   const message = { DOI: doi, title: ['Study'], type: 'journal-article', 'updated-by': [] };
   const send = vi.fn<Send>(async () => Response.json({ message }));
-  const analyze = () => reviewWithRefCheck(ownerId, 'selected-draft', draft, reader, send, now);
+  const analyze = () => reviewWithRefCheck(ownerId, 'selected-draft', draft, reader, send, { now });
   return { ...context, doi, statement, message, send, analyze, draft };
 }
 
@@ -259,24 +248,33 @@ it('makes no metadata request on denial and discards a result if the audit versi
   expect(send).toHaveBeenCalledTimes(1);
 });
 
-it('interrupts metadata work on revocation without retrying on a second provider', async () => {
-  const { task, send, analyze } = await linkedDraft();
-  send.mockImplementationOnce(async (_url, init) => {
-    task.abort();
-    init.signal!.throwIfAborted();
-    return new Response(null, { status: 404 });
-  });
-  await expect(analyze()).rejects.toMatchObject({ status: 403, code: 'CONFIRM_INDEPENDENT_REVIEW' });
-  expect(send.mock.calls[0]![1].signal?.aborted).toBe(true);
-  expect(send).toHaveBeenCalledTimes(1);
-});
+it.each(['initial', 'refreshed'])(
+  'interrupts metadata work on revocation of the %s grant without a second provider',
+  async (timing) => {
+    const { task, send, analyze, consent, reader } = await linkedDraft();
+    const refreshed = new AbortController();
+    reader.authorize
+      .mockResolvedValueOnce(consent)
+      .mockResolvedValue({ ...consent, signal: refreshed.signal });
+    send.mockImplementationOnce(async (_url, init) => {
+      (timing === 'initial' ? task : refreshed).abort();
+      init.signal!.throwIfAborted();
+      return new Response(null, { status: 404 });
+    });
+    await expect(analyze()).rejects.toMatchObject({ status: 403, code: 'CONFIRM_INDEPENDENT_REVIEW' });
+    expect(send.mock.calls[0]![1].signal?.aborted).toBe(true);
+    expect(send).toHaveBeenCalledTimes(1);
+  },
+);
 
 it('uses only the authorized audit and pagination fields over loopback HTTP', async () => {
-  const { ownerId, reader, header, consent, page, citations, doi } = fixture();
+  const { ownerId, reader, header, consent, page, citations, doi, operation } = fixture();
   const key = 'Bearer ' + randomUUID();
   const calls: string[] = [];
   const id = (consent.auditId = 'audit/2?x=1');
   header.data.auditId = id;
+  operation.data.resultRefs[0].resourceId = id;
+  const job = '/api/v1/refcheck/operaciones/' + consent.operationId;
   header.data.summary.total = 2;
   header.data.summary.byStatus.verified = 2;
   const second = structuredClone(page);
@@ -291,7 +289,16 @@ it('uses only the authorized audit and pagination fields over loopback HTTP', as
   const provider = createServer((req, res) => {
     calls.push(req.url!);
     if (req.method !== 'GET' || req.headers.authorization !== key) return res.writeHead(403).end();
-    const value = req.url === root ? header : req.url === first ? page : req.url === last ? second : null;
+    const value =
+      req.url === job
+        ? operation
+        : req.url === root
+          ? header
+          : req.url === first
+            ? page
+            : req.url === last
+              ? second
+              : null;
     res.writeHead(value ? 200 : 404, { 'content-type': 'application/json' }).end(JSON.stringify(value));
   });
   provider.listen(0, '127.0.0.1');
@@ -303,12 +310,12 @@ it('uses only the authorized audit and pagination fields over loopback HTTP', as
     );
     const links = await refCheckLinks(ownerId, 'selected-draft', citations, http, now);
     expect(links.links.map((link) => link?.doi)).toEqual([doi, undefined]);
-    expect(calls).toEqual([root, first, last, root]);
+    expect(calls).toEqual([job, root, first, last, root]);
     reader.authorize.mockResolvedValueOnce(null);
     await expect(refCheckLinks(ownerId, 'selected-draft', citations, http, now)).rejects.toMatchObject({
       status: 403,
     });
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(5);
   } finally {
     provider.closeAllConnections();
     await new Promise<void>((resolve) => provider.close(() => resolve()));
@@ -320,7 +327,8 @@ it('stops a slow RefCheck body at three seconds and never follows redirects or r
   try {
     const { reader, ownerId, citations, consent } = fixture();
     const get = vi.fn(async (_path: string, _init: RequestInit) => new Response(new ReadableStream()));
-    const run = () => refCheckLinks(ownerId, 'draft', citations, refCheckReader(reader.authorize, get), now);
+    const run = () =>
+      refCheckLinks(ownerId, 'selected-draft', citations, refCheckReader(reader.authorize, get), now);
     const pending = expect(run()).rejects.toMatchObject({ status: 503, code: 'CONFIRM_INDEPENDENT_REVIEW' });
     await vi.advanceTimersByTimeAsync(3000);
     await pending;
@@ -340,4 +348,186 @@ it('treats a DOI as repeated when it also appears in a multi-work citation', asy
   const { run, citations, doi } = fixture();
   citations[1] = 'Also see 10.5555/other and https://doi.org/' + doi.toUpperCase();
   await expect(run()).rejects.toMatchObject({ status: 409 });
+});
+
+it.each([
+  { ownerId: 'another-student' },
+  { draftId: 'another-draft' },
+  { purpose: 'tutoring' },
+  { scope: 'veritas:read' },
+  { operationId: '..' },
+])(
+  'requires consent for the exact student, draft and purpose before any RefCheck call %j',
+  async (change) => {
+    const { reader, run, consent } = fixture();
+    Object.assign(consent, change);
+    await expect(run()).rejects.toMatchObject({ code: 'CONFIRM_INDEPENDENT_REVIEW' });
+    expect(reader.operation).not.toHaveBeenCalled();
+    expect(reader.audit).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  { status: 'processing' },
+  { status: 'failed' },
+  { kind: 'other' },
+  { operationId: 'other' },
+  { expiresAt: new Date(now).toISOString() },
+  { resultRefs: [] },
+  { resultRefs: [{ kind: 'audit', resourceId: 'other', url: '/other' }] },
+])('rejects a job that cannot prove completion of the selected audit %j', async (change) => {
+  const { run, reader, operation } = fixture();
+  Object.assign(operation.data, change);
+  await expect(run()).rejects.toMatchObject({ code: 'CONFIRM_INDEPENDENT_REVIEW' });
+  expect(reader.audit).not.toHaveBeenCalled();
+  expect(reader.references).not.toHaveBeenCalled();
+});
+
+it('refuses incomplete proof or unexplained partial coverage before reading references', async () => {
+  const { run, reader, operation, header } = fixture();
+  operation.meta.completeness = 'partial';
+  await expect(run()).rejects.toMatchObject({ code: 'CONFIRM_INDEPENDENT_REVIEW' });
+  operation.meta.completeness = 'complete';
+  header.meta.missingFields = [];
+  header.meta.warnings = [];
+  await expect(run()).rejects.toMatchObject({ code: 'CONFIRM_INDEPENDENT_REVIEW' });
+  expect(reader.references).not.toHaveBeenCalled();
+});
+
+it.each([{ fields: [] }, { fields: ['sourceCoverage.sib_local'] }])(
+  'reports the missing local catalog for both G2 response shapes %#',
+  async ({ fields }) => {
+    const { header, analyze } = await linkedDraft();
+    header.meta.missingFields = fields;
+    const result = await analyze();
+    expect(result.partial).toBe(true);
+    expect(result.warnings.join(' ')).toContain('catálogo local');
+    expect(result.missingFields).toContain('refcheck.sourceCoverage.sib_local');
+    expect(renderFindings(result)).toContain('catálogo local');
+  },
+);
+
+it.each(['missing source', 'unavailable provider', 'extra source', 'unknown field', 'contradiction'])(
+  'rejects unsupported partial coverage with %s',
+  async (reason) => {
+    const { header, reader, run } = fixture();
+    const coverage = header.data.sourceCoverage;
+    if (reason === 'missing source') coverage.shift();
+    if (reason === 'unavailable provider') coverage[0].state = 'unavailable';
+    if (reason === 'extra source') coverage.push(coverage[0]);
+    if (reason === 'unknown field') header.meta.missingFields = ['summary'];
+    if (reason === 'contradiction') coverage[2].state = 'used';
+    await expect(run()).rejects.toMatchObject({ code: 'CONFIRM_INDEPENDENT_REVIEW' });
+    expect(reader.references).not.toHaveBeenCalled();
+  },
+);
+
+it('distinguishes a complete audit from a contradictory coverage claim', async () => {
+  const { header, analyze } = await linkedDraft();
+  Object.assign(header.meta, { completeness: 'complete', warnings: [], missingFields: [] });
+  await expect(analyze()).rejects.toMatchObject({ code: 'CONFIRM_INDEPENDENT_REVIEW' });
+  Object.assign(header.data.sourceCoverage[2], {
+    state: 'used',
+    basis: 'library_sync',
+    dataAsOf: '2026-12-01T00:00:00Z',
+  });
+  const result = await analyze();
+  expect(result.warnings.join(' ')).not.toContain('catálogo local');
+  expect(result.missingFields).not.toContain('refcheck.sourceCoverage.sib_local');
+});
+
+it.each(['absent', 'repeated', 'invalid', 'ambiguous'])(
+  'keeps the audit private if a usable DOI is %s',
+  async (reason) => {
+    const { reader, run, citations, doi } = fixture();
+    const entry =
+      reason === 'absent'
+        ? 'No DOI'
+        : reason === 'invalid'
+          ? '10.5555/../unsafe'
+          : reason === 'ambiguous'
+            ? doi + ' and 10.1234/extra'
+            : doi;
+    citations.splice(0, citations.length, entry, ...(reason === 'repeated' ? [doi] : []));
+    await expect(run()).rejects.toMatchObject({ status: 409, code: 'CONFIRM_INDEPENDENT_REVIEW' });
+    expect(reader.authorize).not.toHaveBeenCalled();
+    expect(reader.operation).not.toHaveBeenCalled();
+  },
+);
+
+it('discards the result when the consent is reassigned during a read', async () => {
+  const { reader, run, consent, operation } = fixture();
+  reader.operation.mockImplementationOnce(async () => {
+    consent.draftId = 'another-draft';
+    return operation;
+  });
+  await expect(run()).rejects.toMatchObject({ status: 403, code: 'CONFIRM_INDEPENDENT_REVIEW' });
+  expect(reader.audit).not.toHaveBeenCalled();
+});
+
+it('honors the earlier operation expiry during a longer-lived audit', async () => {
+  vi.useFakeTimers({ now });
+  try {
+    const { operation, reader, page, citations, ownerId } = fixture();
+    operation.data.expiresAt = new Date(now + 1000).toISOString();
+    reader.references.mockImplementationOnce(async () => {
+      vi.setSystemTime(now + 1000);
+      return page;
+    });
+    await expect(refCheckLinks(ownerId, 'selected-draft', citations, reader)).rejects.toMatchObject({
+      status: 409,
+      code: 'CONFIRM_INDEPENDENT_REVIEW',
+    });
+    expect(reader.audit).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps a manual catalog partial even though G2 used it', async () => {
+  const { header, analyze } = await linkedDraft();
+  Object.assign(header.data.sourceCoverage[2], {
+    state: 'used',
+    basis: 'manual_load',
+    dataAsOf: '2026-12-01T00:00:00Z',
+  });
+  const result = await analyze();
+  expect(result.partial).toBe(true);
+  expect(result.missingFields).toContain('refcheck.sourceCoverage.sib_local');
+  expect(renderFindings(result)).toContain('carga manual');
+  expect(renderFindings(result)).not.toContain('no consultó');
+  Object.assign(header.meta, { completeness: 'complete', missingFields: [], warnings: [] });
+  await expect(analyze()).rejects.toMatchObject({ code: 'CONFIRM_INDEPENDENT_REVIEW' });
+});
+
+it('discards an audit when the recorded coverage changes within one revision', async () => {
+  const { header, reader, analyze } = await linkedDraft();
+  const initial = structuredClone(header);
+  reader.audit.mockResolvedValueOnce(initial);
+  Object.assign(header.data.sourceCoverage[2], {
+    state: 'used',
+    basis: 'library_sync',
+    dataAsOf: '2026-12-01T00:00:00Z',
+  });
+  Object.assign(header.meta, { completeness: 'complete', missingFields: [], warnings: [] });
+  await expect(analyze()).rejects.toMatchObject({ status: 409 });
+});
+
+it('rechecks the platform grant before metadata even if a withdrawal signal is delayed', async () => {
+  const { reader, page, send, analyze } = await linkedDraft();
+  reader.references.mockImplementationOnce(async () => {
+    reader.authorize.mockResolvedValue(null);
+    return page;
+  });
+  await expect(analyze()).rejects.toMatchObject({ status: 403, code: 'CONFIRM_INDEPENDENT_REVIEW' });
+  expect(send).not.toHaveBeenCalled();
+});
+it('rejects a replacement grant on the last check without extending the original permission', async () => {
+  const { reader, consent, send, message, analyze } = await linkedDraft();
+  send.mockImplementationOnce(async () => {
+    reader.authorize.mockResolvedValue({ ...consent, operationId: 'new-operation' });
+    return Response.json({ message });
+  });
+  await expect(analyze()).rejects.toMatchObject({ status: 403, code: 'CONFIRM_INDEPENDENT_REVIEW' });
+  expect(send).toHaveBeenCalledTimes(1);
 });

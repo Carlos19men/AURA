@@ -1,7 +1,7 @@
 import { success } from '../shared/http.js';
 import type { Work } from './providers.js';
 import type { ReviewResult } from './review.js';
-import { renderFindings } from './report.js';
+import { renderFindings, reviewWarnings } from './report.js';
 
 export type Style = 'report' | 'apa7' | 'ieee';
 
@@ -46,7 +46,7 @@ function entry(work: Work, style: 'apa7' | 'ieee', number: number) {
 }
 
 export function textExport(result: ReviewResult, style: Style) {
-  const warnings = [...result.warnings];
+  const warnings = reviewWarnings(result);
   const missing = [...result.missingFields];
   let content: string;
   if (style === 'report') {

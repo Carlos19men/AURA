@@ -1,19 +1,36 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { Fault } from '../shared/http.js';
+import { timedRead } from '../shared/provider-read.js';
 import { normalizeDoi, type Key } from './providers.js';
 
 export type Draft = { documentId: string; format: 'pdf' | 'docx' | 'txt' };
 export const METADATA = Symbol('metadata transport');
 
-// An adapter must verify current ownership, purpose and consent at both reads.
-// Only a private, disposable copy may be handed to the extractor.
+// AURA checks ownership, purpose and consent at reservation and again at read time.
+// Return the size only after scheduling expiry of a job-specific temporary copy.
 @Injectable()
 export class Documents {
   readonly enabled: boolean = false;
-  async size(_owner: string, _id: string): Promise<number | null> {
+  async reserve(_owner: string, _documentId: string, _job: string, _deleteBy: Date): Promise<number | null> {
     return null;
   }
-  async read(_owner: string, _id: string, _signal: AbortSignal): Promise<Buffer | null> {
+  async read(_owner: string, _job: string, _signal: AbortSignal): Promise<Buffer | null> {
     return null;
+  }
+  // Idempotent. The original student document is outside this adapter's write scope.
+  async release(_owner: string, _job: string, _signal: AbortSignal): Promise<void> {}
+}
+
+export async function releaseDraft(documents: Documents, owner: string, job: string) {
+  try {
+    await timedRead(
+      (signal) => documents.release(owner, job, signal),
+      undefined,
+      1000,
+      () => new Fault(503, 'DOCUMENT_RELEASE_TIMEOUT'),
+    );
+  } catch {
+    Logger.warn('Temporary draft release could not be confirmed. Platform expiry remains in effect.');
   }
 }
 
