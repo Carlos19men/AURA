@@ -1,3 +1,5 @@
+import type { TokenSettings } from './identity.js';
+
 const MODES = ['local', 'integrated'] as const;
 
 export type Mode = (typeof MODES)[number];
@@ -7,9 +9,15 @@ export interface AppConfig {
   host: string;
   port: number;
   databaseUrl: string | undefined;
+  token: TokenSettings;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
+
+// Public on purpose: it only signs identities for a process bound to this machine.
+export const LOCAL_TOKEN: TokenSettings = { secret: 'grupo2-local-double-not-a-secret-key', issuer: 'grupo2.local' };
+
+const MIN_SECRET_BYTES = 32;
 
 const isMode = (value: string): value is Mode => MODES.some((mode) => mode === value);
 
@@ -22,13 +30,23 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
 
   const mode = read('GRUPO2_MODE') ?? 'integrated';
   const port = read('PORT') ?? '3002';
+  const host = read('HOST') ?? '127.0.0.1';
   const databaseUrl = read('DATABASE_URL');
+  const secret = read('AURA_DELEGATED_TOKEN_SECRET');
+  const issuer = read('AURA_DELEGATED_TOKEN_ISSUER') ?? 'aura.chat-api';
 
   if (!isMode(mode)) problems.push(`GRUPO2_MODE must be one of: ${MODES.join(', ')}`);
   if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) problems.push('PORT must be an integer from 1 to 65535');
+  if (mode === 'local' && !['127.0.0.1', '::1', 'localhost'].includes(host)) problems.push('HOST must be a loopback address when GRUPO2_MODE=local');
   if (databaseUrl === undefined && mode !== 'local') problems.push('DATABASE_URL is required unless GRUPO2_MODE=local');
   if (databaseUrl !== undefined && !isPostgresUrl(databaseUrl)) problems.push('DATABASE_URL must be a PostgreSQL URL');
 
+  if (mode !== 'local' && Buffer.byteLength(secret ?? '') < MIN_SECRET_BYTES) {
+    problems.push(`AURA_DELEGATED_TOKEN_SECRET is required unless GRUPO2_MODE=local, with at least ${MIN_SECRET_BYTES} bytes`);
+  }
+  if (secret === LOCAL_TOKEN.secret) problems.push('AURA_DELEGATED_TOKEN_SECRET must not be the public local key');
+
   if (problems.length > 0 || !isMode(mode)) throw new Error(`Invalid configuration:\n- ${problems.join('\n- ')}`);
-  return { mode, host: read('HOST') ?? '127.0.0.1', port: Number(port), databaseUrl };
+  const token = mode === 'local' || secret === undefined ? LOCAL_TOKEN : { secret, issuer };
+  return { mode, host, port: Number(port), databaseUrl, token };
 }

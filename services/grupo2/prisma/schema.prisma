@@ -1,0 +1,56 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "./client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  schemas  = ["grupo2"]
+}
+
+model Job {
+  id        String   @id
+  service   String
+  owner     String
+  kind      String
+  status    String
+  completed Int
+  total     Int?
+  created   DateTime @db.Timestamptz(3)
+  updated   DateTime @db.Timestamptz(3)
+  expires   DateTime @db.Timestamptz(3)
+  deadline  DateTime @db.Timestamptz(3)
+  token     String?
+  lease     DateTime? @db.Timestamptz(3)
+  result    Json?    @db.JsonB
+  error     Json?    @db.JsonB
+
+  @@index([service, owner, status])
+  @@index([expires])
+  @@map("jobs")
+  @@schema("grupo2")
+}
+
+model Receipt {
+  subject String
+  kind    String
+  key     String
+  digest  String
+  result  Json     @db.JsonB
+  expires DateTime @db.Timestamptz(3)
+
+  @@id([subject, kind, key])
+  @@index([expires])
+  @@map("receipts")
+  @@schema("grupo2")
+}
+
+model UsedConfirmation {
+  digest  String   @id
+  expires DateTime @db.Timestamptz(3)
+
+  @@index([expires])
+  @@map("confirmations")
+  @@schema("grupo2")
+}
