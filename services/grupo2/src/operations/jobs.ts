@@ -121,6 +121,9 @@ export class Jobs {
       const publish = await processJob(job);
       return await this.finish(job,publish);
     } catch (error) {
+      if (error instanceof ProblemException && error.code === 'EXTERNAL_AUTHORIZATION_REQUIRED') {
+        return this.finish(job, null, error.code);
+      }
       if (error instanceof JobFailure) return this.finish(job,null,error.code);
       const code = error instanceof ProblemException ? error.code : 'INTERNAL_ERROR';
       // The message can carry user data.

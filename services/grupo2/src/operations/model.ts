@@ -6,7 +6,8 @@ export const policies = {
 
 export type Kind = keyof typeof policies;
 // Failures caused by the student's source. Retrying without changing it fails again.
-const sourceFailures = ['INVALID_OR_INSUFFICIENT_INPUT', 'NO_PARSEABLE_REFERENCES', 'TOO_MANY_REFERENCES'] as const;
+const sourceFailures = ['INVALID_OR_INSUFFICIENT_INPUT', 'NO_PARSEABLE_REFERENCES', 'TOO_MANY_REFERENCES',
+  'DOCUMENT_TOO_LARGE', 'REFERENCES_SECTION_NOT_FOUND', 'EXTERNAL_AUTHORIZATION_REQUIRED'] as const;
 export type SourceFailure = (typeof sourceFailures)[number];
 export type Failure = 'INTERNAL_ERROR' | 'PROCESSING_DEADLINE_EXCEEDED' | 'DEPENDENCY_UNAVAILABLE' | SourceFailure;
 
@@ -31,7 +32,7 @@ export function outcome(kind: Kind, id: string, resourceId: string | null, failu
     return { status: 'failed', resultRefs: [], error: {
       code: failure, type: 'about:blank', title: 'Trabajo fallido', requestId: id,
       detail: 'El trabajo no pudo finalizar.', instance: accepted(kind, id).statusUrl,
-      status: invalid ? 422 : failure === 'INTERNAL_ERROR' ? 500 : failure === 'DEPENDENCY_UNAVAILABLE' ? 503 : 504,
+      status: failure === 'EXTERNAL_AUTHORIZATION_REQUIRED' ? 403 : failure === 'DOCUMENT_TOO_LARGE' ? 413 : invalid ? 422 : failure === 'INTERNAL_ERROR' ? 500 : failure === 'DEPENDENCY_UNAVAILABLE' ? 503 : 504,
       retryable: !invalid,
     } };
   }
