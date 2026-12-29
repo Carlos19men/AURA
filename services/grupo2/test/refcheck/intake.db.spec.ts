@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DOCUMENT_READER, type LocalDocuments } from '../../src/refcheck/documents/reader.js';
+import { ProblemException } from '../../src/shared/problem.js';
 import { Jobs } from '../../src/operations/jobs.js';
 import { REFERENCE_ANALYZER, type ReferenceAnalyzer } from '../../src/refcheck/intake/analyzer.js';
 import { IntakeWorker } from '../../src/refcheck/intake/worker.js';
 import { contractError, NOW, startApp, tokenFor } from '../http/harness.js';
 
 const START = 'refcheck_iniciar_auditoria';
+const CITATIONS = 'refcheck_consultar_cruce_citas';
 const POLL = 'refcheck_consultar_operacion';
 const HOUR = 60 * 60 * 1000;
 
@@ -18,10 +21,11 @@ const jobs = app.get(Jobs);
 const worker = app.get(IntakeWorker);
 const analyzer = app.get<ReferenceAnalyzer>(REFERENCE_ANALYZER);
 
+const analyzeLocally = analyzer.analyze.bind(analyzer);
 const run = `rc01-${randomUUID()}`;
 let student = '';
 
-const bearer = (id: typeof START | typeof POLL, sub: string) => {
+const bearer = (id: typeof START | typeof POLL | typeof CITATIONS, sub: string) => {
   const iat = Math.floor(clock.now.getTime() / 1000);
   return { authorization: `Bearer ${tokenFor(id, { sub, iat, nbf: iat, exp: iat + 120 })}` };
 };
@@ -64,6 +68,47 @@ afterAll(async () => {
   await close();
 });
 
+describe('analysis and citation check', () => {
+  const selection = { kind: 'google_docs', connectionId: 'demo-local', externalDocumentId: 'demo-ieee' };
+  const reader = app.get<LocalDocuments>(DOCUMENT_READER);
+  const submitDocument = () => send('POST', '/api/v1/refcheck/auditorias',
+    { ...bearer(START, student), 'idempotency-key': randomUUID() }, { label: null, styleHint: 'auto', source: selection });
+
+  it('publishes diagnostics and grouped markers only to the owner', async () => {
+    vi.spyOn(reader, 'authorize').mockImplementation((owner) => {
+      if (owner !== student) throw new ProblemException('EXTERNAL_AUTHORIZATION_REQUIRED');
+    });
+    const reply = await submitDocument();
+    expect(reply.status).toBe(202);
+    await worker.tick();
+    const { data } = await poll(jobOf(reply).statusUrl);
+    expect(data.status).toBe('succeeded');
+    const url = '/api/v1/refcheck/auditorias/' + data.resultRefs[0]?.resourceId + '/citas';
+    const check = await send('GET', url, bearer(CITATIONS, student));
+    expect(contractError(CITATIONS, 200, check.body)).toBeNull();
+    expect(check.body.data).toMatchObject({ applicable: true, citationsWithoutReference: [{ marker: '[3]', occurrences: 2 }],
+      uncitedReferences: [{ position: 2 }] });
+    expect((await send('GET', url, bearer(CITATIONS, student + '-other'))).status).toBe(404);
+    const saved = await jobs.transaction(db => db.$queryRaw<unknown[]>`SELECT a.analysis, a.citations, a.citations_without_reference, r.diagnosis, r.raw_text
+      FROM grupo2.audits a JOIN grupo2.audit_references r ON a.id=r.audit_id WHERE a.owner=${student} ORDER BY r.position`);
+    expect(saved).toHaveLength(2);
+    expect(saved[0]).toMatchObject({ citations_without_reference: 2, analysis: { summary: { total: 2 } }, diagnosis: { status: 'verified' } });
+    expect(JSON.stringify(saved)).not.toContain('Texto de demostración');
+    expect(await count('audit_inputs')).toBe(0);
+  });
+
+  it('does not publish when consent is revoked after admission', async () => {
+    const grant = vi.spyOn(reader, 'authorize').mockImplementation(() => undefined);
+    const reply = await submitDocument();
+    expect(reply.status).toBe(202);
+    grant.mockImplementation(() => { throw new ProblemException('EXTERNAL_AUTHORIZATION_REQUIRED'); });
+    await worker.tick();
+    const { data } = await poll(jobOf(reply).statusUrl);
+    expect(data).toMatchObject({ status: 'failed', error: { code: 'EXTERNAL_AUTHORIZATION_REQUIRED' } });
+    expect([await count('audits'), await count('audit_inputs')]).toEqual([0, 0]);
+  });
+});
+
 describe('starting an audit from pasted text', () => {
   it('accepts three entries, reports progress and ends in one audit', async () => {
     const reply = await start(list(3));
@@ -79,6 +124,7 @@ describe('starting an audit from pasted text', () => {
       await report(2);
       clock.now = new Date(clock.now.getTime() + 2000);
       expect((await poll(statusUrl)).data.progress.completed).toBe(2);
+      return analyzeLocally(_entries, _style, report);
     });
     expect(await worker.tick()).toBe(true);
 
@@ -162,6 +208,7 @@ describe('starting an audit from pasted text', () => {
       clock.now = new Date(clock.now.getTime() + 31_000);
       await worker.tick();
       lost = await report(1).catch((error: unknown) => error);
+      return analyzeLocally(_entries, _style, report);
     });
     await worker.tick();
     expect(lost).toBeInstanceOf(Error);
@@ -178,9 +225,10 @@ describe('starting an audit from pasted text', () => {
       analyze.mockImplementationOnce(async (_again, _hint, recovered) => {
         await recovered(1);
         expect((await poll(statusUrl)).data.progress).toMatchObject({ completed: 2, total: 3 });
-        await recovered(3);
+        return analyzeLocally(_again, _hint, recovered);
       });
       await worker.tick();
+      return analyzeLocally(_entries, _style, report);
     });
     await worker.tick();
     expect((await poll(statusUrl)).data).toMatchObject({ status: 'succeeded', progress: { completed: 3, total: 3 } });
