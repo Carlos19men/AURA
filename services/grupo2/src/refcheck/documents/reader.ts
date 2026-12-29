@@ -36,11 +36,23 @@ export class LocalDocuments implements DocumentReader {
   }
 }
 
-export function splitDocument(document: string) {
+export const referenceHeading = (line: string) =>
+  /^(?:referencias(?: bibliogr[aá]ficas)?|bibliograf[ií]a|references|bibliography):?$/i.test(line.trim());
+
+export function checkDocument(document: string, previous = 0) {
   if (typeof document !== 'string' || document.includes('\0')) throw new JobFailure('INVALID_OR_INSUFFICIENT_INPUT');
-  if (document.length > 1_000_000 && Array.from(document).length > 1_000_000) throw new JobFailure('DOCUMENT_TOO_LARGE');
+  let characters = previous;
+  for (let index = 0; index < document.length; index++) {
+    if ((document.codePointAt(index) ?? 0) > 0xffff) index++;
+    if (++characters > 1_000_000) throw new JobFailure('DOCUMENT_TOO_LARGE');
+  }
+  return characters;
+}
+
+export function splitDocument(document: string) {
+  checkDocument(document);
   const lines = document.split(/\r\n?|\n|\u2028|\u2029/);
-  const heading = lines.findIndex(line => /^(?:referencias(?: bibliogr[aá]ficas)?|bibliograf[ií]a|references|bibliography):?$/i.test(line.trim()));
+  const heading = lines.findIndex(referenceHeading);
   if (heading < 0) throw new JobFailure('REFERENCES_SECTION_NOT_FOUND');
   const end = lines.findIndex((line, i) => i > heading && /^(?:anexos?|ap[eé]ndices?|appendix|appendices)\b/i.test(line.trim()));
   return {
