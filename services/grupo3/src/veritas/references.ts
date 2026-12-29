@@ -19,9 +19,10 @@ export class SourcesUnavailable extends Error {
   }
 }
 
-function finding(citation: string, source: Provider, match: Match, work?: Work) {
+function finding(citation: string, source: Provider, match: Match, work?: Work, limited = false) {
   const publication = work?.publication ?? 'unknown';
   return {
+    limited,
     work: work ?? null,
     citation,
     source,
@@ -37,17 +38,35 @@ function finding(citation: string, source: Provider, match: Match, work?: Work) 
 
 async function resolve(citation: string, key: Key, send: Send) {
   let failed: Provider | undefined;
+  let limited: Provider | undefined;
+  let candidate: Work | undefined;
   for (const source of ['Crossref', 'OpenAlex'] as const) {
-    let works: Work[];
+    let page;
     try {
-      works = await search(source, key, send);
+      page = await search(source, key, send);
     } catch {
       failed = source;
       continue;
     }
-    if (works.length > 1) return finding(citation, source, 'ambiguous');
-    if (works.length === 1) return finding(citation, source, 'matched', works[0]);
+    const [work] = page.works;
+    if (page.works.length > 1 || (work && candidate && work.url !== candidate.url))
+      return finding(citation, source, 'ambiguous');
+    if (!page.complete) {
+      limited ??= source;
+      candidate ??= work;
+      continue;
+    }
+    if (work) {
+      // A full fallback page can confirm the first record without losing its metadata.
+      if (candidate && limited) {
+        if (work.notice === 'retracted' && candidate.notice !== 'retracted')
+          return finding(citation, source, 'matched', { ...candidate, notice: work.notice });
+        return finding(citation, limited, 'matched', candidate);
+      }
+      return finding(citation, source, 'matched', work);
+    }
   }
+  if (limited) return finding(citation, limited, 'unavailable', undefined, true);
   return failed ? finding(citation, failed, 'unavailable') : finding(citation, 'OpenAlex', 'not_found');
 }
 
@@ -56,16 +75,19 @@ export async function checkReferences(references: readonly Reference[], send: Se
   if (references.length > 100) throw new RangeError('At most 100 citations are supported');
   if (references.some((r) => !r.citation.trim())) throw new RangeError('Missing citation');
   const keys = references.map(bibliographicKey);
-  const findings: Omit<ReturnType<typeof finding>, 'work'>[] = [];
+  const findings: Omit<ReturnType<typeof finding>, 'work' | 'limited'>[] = [];
   const records: (Work | null)[] = [];
   const missingFields: string[] = [];
+  let limitedCount = 0;
   for (const [index, reference] of references.entries()) {
-    const { work, ...result } = await resolve(reference.citation, keys[index]!, send);
+    const { work, limited, ...result } = await resolve(reference.citation, keys[index]!, send);
+    if (limited) limitedCount++;
     records.push(work);
     if (result.match === 'unavailable') missingFields.push('findings[' + index + '].recordUrl');
     findings.push(result);
   }
-  if (findings.length && missingFields.length === findings.length) throw new SourcesUnavailable();
+  if (findings.length && !limitedCount && missingFields.length === findings.length)
+    throw new SourcesUnavailable();
   const warnings: string[] = [];
   if (findings.some((item) => item.match === 'matched')) {
     warnings.push('Indicador orientativo por tipo de publicación. No certifica la afirmación.');
@@ -73,6 +95,8 @@ export async function checkReferences(references: readonly Reference[], send: Se
   if (findings.some((item) => item.match === 'not_found')) {
     warnings.push('Una búsqueda sin resultados no demuestra que la referencia sea inventada.');
   }
-  if (missingFields.length) warnings.push('No se pudieron consultar todas las fuentes.');
+  if (limitedCount)
+    warnings.push('La búsqueda por título y año quedó incompleta. Incluya el DOI para identificar la obra.');
+  if (missingFields.length > limitedCount) warnings.push('No se pudieron consultar todas las fuentes.');
   return { findings, missingFields, warnings, records };
 }

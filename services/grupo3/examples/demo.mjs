@@ -41,6 +41,7 @@ const metadata = async (url) => {
   const first = title === 'Memoria y práctica';
   return Response.json({
     message: {
+      'total-results': 1,
       items: [
         {
           DOI: first ? '10.5555/synthetic-1' : '10.5555/synthetic-2',
@@ -55,6 +56,7 @@ const metadata = async (url) => {
 };
 const result = await review.analyze(draft, keys, metadata);
 assert.equal(result.findings.length, 2);
+assert.ok(result.findings.every((finding) => finding.match === 'matched'));
 console.log(
   'VeritasAcademia · Fixture metadata ·',
   result.claims.length,

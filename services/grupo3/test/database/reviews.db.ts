@@ -33,7 +33,7 @@ const send = vi.fn(async (url: URL) => {
     author: [{ given: 'Ana', family: first ? 'Pérez' : 'Díaz' }],
     published: { 'date-parts': [[first ? 2025 : 2024]] },
   };
-  return Response.json({ message: { items: [item] } });
+  return Response.json({ message: { 'total-results': 1, items: [item] } });
 });
 beforeEach(async () => {
   send.mockClear();

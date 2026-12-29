@@ -2,9 +2,32 @@
 
 One NestJS workspace hosts [ChronoStudy](../../contracts/grupo3/CHRONOSTUDY.md) and [VeritasAcademia](../../contracts/grupo3/VERITAS.md). The seven private operations use the proposed schemas in [contracts/grupo3](../../contracts/grupo3). The platform, storage and academic schedule connections are pending approval. The default server rejects private requests with HTTP 401.
 
+## Try the browser demo
+
+Use Node.js 24.15 or later in the 24.x series, npm 10 or later and PostgreSQL server tools. Run `npm ci --workspace grupo3-api` once from the repository root. Set `PG_BIN` to the PostgreSQL bin directory if the tools are outside your path.
+
+```sh
+bash services/grupo3/examples/interactive/run.sh
+```
+
+Open [AURA on this computer](http://127.0.0.1:4313/). The launcher builds G3, migrates a disposable PostgreSQL cluster on a private Unix socket and runs the seven operations on loopback. Each browser gets its own demonstration identity. Ctrl+C stops the service and removes the temporary database. Downloaded copies remain on disk. Append `--test` to the command to run the [integration checks](examples/interactive/check.mjs) in a fresh cluster.
+
+- **ChronoStudy** covers one evaluation, one study window and an optional class in Caracas time. Enter 12.5 as the manual weight and use *Ir al campo* to correct it to 20. Change the end time to 09:30 to leave 30 minutes pending. Save, revise to 10:00 and compare the original. Under *Opciones de estudio*, the optional Boomerang example reserves 09:00–10:00 and leaves 50 minutes pending.
+- **VeritasAcademia** accepts editable text or an authorized PDF with text, DOCX or UTF-8 TXT. Confirm the example, reopen the job from *Historial* and download the report and both bibliographies. Check the comparison between 2025 and 2024. The suggested study stays out of the bibliography and the 40% claim remains unverified. The optional RefCheck example applies only to the unchanged sample. It includes one verified reference and omits two.
+- **Public records** are available from *Probar el caso de PLOS ONE*. The [sample](examples/interactive/sample.js) includes a [correction](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0316292), a [retraction](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0310195) and an ambiguous title. Both bibliography downloads identify the affected entries in export order and omit the ambiguous one.
+- **Recovery** starts with a blank form under *Nueva revisión* or *Ingresar borrador*. Paste the text again or choose the file and grant fresh approval. *Restablecer ejemplo* loads the fictional draft. If no reference matches uniquely, the report remains available and the page explains why the bibliography is empty.
+
+The browser uses the real planner, extraction, queue and exporters. The [local adapters](examples/interactive/local.mjs) replace university sign-in, confirmations, file storage and provider calls. [Group 2 responses](examples/interactive/examples-g2.mjs) are fictional. The catalogue combines fixtures with selected Crossref fields captured on 29 December 2026. The browser demo makes no external lookups. Following a publisher link opens the notice outside AURA. The shared chat, university access and support for a claim require separate verification.
+
+### Check the public example
+
+After building G3, optionally run `node services/grupo3/examples/check-public.mjs` from the repository root. This [separate network check](examples/check-public.mjs) fetches six fixed public identifiers from Crossref. It verifies both directions of each notice and compares two 2021 editorials. It accepts no draft, requires no key and leaves the saved example unchanged.
+
+For title and year searches, a single exact result on an incomplete page cannot identify a work. The service tries a [title search](https://help.openalex.org/api/searching/) with the second provider. Conflicting candidates stay ambiguous. An incomplete lookup with no unique confirmation produces a partial result and asks for the DOI. A complete failure of both providers still fails the review. Bibliography warnings use positions after omissions and stay separate from the API's plain-text citations.
+
 ## Run the offline demonstration
 
-Use Node.js 24 and npm 10 or later. The local baseline used Node.js 24.21, npm 11.19, TypeScript 6.0.3, NestJS 12.6.3, Prisma 6.19.3 and PostgreSQL 17.12. The team still needs to confirm these versions. Run the commands at the repository root in a fresh checkout.
+Use Node.js 24.15 or later in the 24.x series and npm 10 or later. The local baseline used Node.js 24.21, npm 11.19, TypeScript 6.0.3, NestJS 12.6.3 and Prisma 6.19.3. The shared environment uses PostgreSQL 17. For isolated tests, PostgreSQL 18.4 is a verified alternative. Fresh clusters on 17.12 and 18.4 applied the same three migrations and passed the same 61 database tests. This comparison covers new databases only. Run the commands at the repository root in a fresh checkout.
 
 ```sh
 npm ci --workspace grupo3-api

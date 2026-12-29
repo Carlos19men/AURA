@@ -53,7 +53,8 @@ function endpoint(source: Provider, key: Key) {
   if ('doi' in key) {
     url.pathname += (crossref ? '/' : '/https://doi.org/') + key.doi;
   } else {
-    url.searchParams.set(crossref ? 'query.bibliographic' : 'search', key.title);
+    if (crossref) url.searchParams.set('query.bibliographic', key.title);
+    else url.searchParams.set('search.title', '"' + key.title.replaceAll('"', ' ') + '"');
     url.searchParams.set(crossref ? 'rows' : 'per_page', '10');
     url.searchParams.set(
       'filter',
@@ -152,13 +153,13 @@ function parseWork(record: Metadata, source: Provider): Work {
   };
 }
 
-export async function search(source: Provider, key: Key, send: Send): Promise<Work[]> {
+export async function search(source: Provider, key: Key, send: Send) {
   const response = await send(endpoint(source, key), {
     signal: AbortSignal.timeout(3000),
     redirect: 'error',
   });
   const single = 'doi' in key;
-  if (response.status === 404 && single) return [];
+  if (response.status === 404 && single) return { works: [], complete: true };
   if (!response.ok) throw new Error('Metadata service unavailable');
   const payload = await response.json();
   const value = source === 'Crossref' ? payload.message : payload;
@@ -174,7 +175,9 @@ export async function search(source: Provider, key: Key, send: Send): Promise<Wo
       candidates.set(work.url, work);
     }
   }
-  return [...candidates.values()];
+  // Count the provider's raw page before filtering and deduplicating exact matches.
+  const total = source === 'Crossref' ? value['total-results'] : payload.meta?.count;
+  return { works: [...candidates.values()], complete: single || total === rows.length };
 }
 
 export type Alternative = { title: string; url: string; reason: string };

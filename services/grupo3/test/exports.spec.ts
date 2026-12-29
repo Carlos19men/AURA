@@ -49,6 +49,59 @@ it('preserves source order, accents and omissions in both plain-text bibliograph
   expect(send.mock.calls).toHaveLength(calls);
 });
 
+it('keeps an incomplete title search out of the report links, suggestions and both bibliographies', async () => {
+  const title = 'Editorial';
+  const item = {
+    DOI: '10.5555/partial',
+    title: [title],
+    author: [{ family: 'García', given: 'Óscar' }],
+    published: { 'date-parts': [[2021]] },
+  };
+  const mock = vi.fn(async (url: URL) =>
+    url.hostname === 'api.crossref.org'
+      ? Response.json({ message: { 'total-results': 23, items: [item] } })
+      : new Response(null, { status: 503 }),
+  );
+  const result = await review.analyze(
+    { ...base, citations: ['García (2021). Editorial.'] },
+    [{ title, year: 2021 }],
+    mock,
+    true,
+  );
+  const report = textExport(result, 'report');
+  expect(report.data.content).toContain('Revisión parcial');
+  expect(report.data.content).toMatch(/título.*DOI/);
+  expect(report.data.content).not.toContain(item.DOI);
+  for (const style of ['apa7', 'ieee'] as const) {
+    const file = textExport(result, style);
+    expect(file.data.content).toBe('');
+    expect(file.meta.warnings.join(' ')).toMatch(/omitidas.+1/);
+    expect(valid(file.data), JSON.stringify(valid.errors)).toBe(true);
+  }
+  expect(mock).toHaveBeenCalledTimes(2);
+});
+
+it('numbers editorial notices after omissions and respects the warning bounds for a full bibliography', async () => {
+  const result = await review.analyze(base, refs, send);
+  const first = result.records[0]!;
+  const last = result.records[2]!;
+  const meta = contract('veritas', 'Meta');
+  const corrected = { ...first, notice: 'corrected' as const };
+  const withdrawn = { ...last, notice: 'retracted' as const };
+  for (const style of ['apa7', 'ieee'] as const) {
+    const partial = textExport({ ...result, records: [null, corrected, withdrawn] }, style);
+    expect(partial.meta.warnings.join(' ')).toMatch(/Corrección.*1.*Retiro.*2/);
+    expect(partial.data.content).not.toMatch(/Corrección|Retiro/);
+    const all = textExport({ ...result, citationCount: 100, records: Array(100).fill(withdrawn) }, style);
+    expect(meta(all.meta), JSON.stringify(meta.errors)).toBe(true);
+    const positions = all.meta.warnings
+      .filter((w) => w.startsWith('Retiro'))
+      .join(' ')
+      .match(/\d+/g);
+    expect(positions?.map(Number)).toEqual(Array.from({ length: 100 }, (_, i) => i + 1));
+  }
+});
+
 it('exports empty text with an explanation if no records can be resolved', async () => {
   const unresolved = await review.analyze(base, refs, async () => new Response(null, { status: 404 }));
   const empty = await review.analyze({ ...base, citations: [], warnings: ['NO_CITATIONS'] }, [], send);

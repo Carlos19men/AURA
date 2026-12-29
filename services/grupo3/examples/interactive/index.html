@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#075949" />
+    <title>AURA · ChronoStudy</title>
+    <link rel="icon" href="/aura.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Saltar al contenido</a>
+    <header>
+      <div class="wrap bar">
+        <div class="brand"><img src="/aura.svg" alt="" width="36" height="36" />AURA</div>
+        <nav aria-label="Herramientas">
+          <a href="#chrono" id="chrono"><span data-icon="time"></span>ChronoStudy</a>
+          <a href="#veritas" id="veritas"><span data-icon="book"></span>VeritasAcademia</a>
+        </nav>
+        <div class="controls">
+          <button class="text" id="history" aria-haspopup="dialog">
+            <span data-icon="history"></span>Historial
+          </button>
+          <button class="local" id="help" aria-haspopup="dialog" aria-label="Acerca de la sesión local">
+            <span></span>Sesión local
+          </button>
+        </div>
+      </div>
+    </header>
+    <main id="main" class="wrap" tabindex="-1">
+      <p role="status">Abriendo la sesión local…</p>
+      <noscript>Active JavaScript para utilizar esta demostración.</noscript>
+    </main>
+    <dialog aria-labelledby="dialog-title">
+      <div class="dialog-title">
+        <h2 id="dialog-title"></h2>
+        <button type="button" aria-label="Cerrar" class="icon" id="close">
+          <span data-icon="close"></span>
+        </button>
+      </div>
+      <div id="dialog-content"></div>
+    </dialog>
+    <div id="toast" role="status"></div>
+  </body>
+</html>

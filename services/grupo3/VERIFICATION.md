@@ -10,18 +10,18 @@ This maps the [18 original requirements](../../docs/REQUERIMIENTOS_GRUPO_3.md) t
 | RF-CS-04 | With 30 assessments and 90 minutes available, the plan reports 2,320 minutes pending. One missed and one completed session leave 2,280 pending after the next 80 minutes are scheduled. | [Planner](test/planner.spec.ts), [HTTP and PostgreSQL](test/database/plans.db.ts) | Repeat in the shared chat with students |
 | RF-CS-05 | Two 40-minute sessions fit a 90-minute window. Unequal 30- and 50-minute windows also fit 80 minutes. | [Planner](test/planner.spec.ts) | Validate the estimation rule |
 | RF-CS-06 | A confirmed revision has its own ID. Missed work carries forward and the original stays accessible. | [Planner](test/planner.spec.ts), [HTTP plans](test/database/plans.db.ts) | Real confirmation and cancellation in chat |
-| RF-CS-07 | Two iCalendar exports parsed back to the expected session times in Caracas. | [HTTP plans](test/database/plans.db.ts) | Import on the target device |
-| RNF-CS-01 | The offline prototype fits the tested mobile and desktop widths. | [Six chat views](../../docs/BOCETOS_GRUPO_3.html) | Real mobile and desktop interaction under V-01 |
-| RNF-CS-02 | The exported calendar parses locally without synchronizing. | [Calendar checks](test/database/plans.db.ts) | Airplane mode on the student's device |
+| RF-CS-07 | A revised browser download imported into a separate calendar at 08:30–09:10 and 09:20–10:00 Caracas time. | [HTTP plans](test/database/plans.db.ts), [interactive checks](examples/interactive/check.mjs) | Import on the target device |
+| RNF-CS-01 | Chrome supported keyboard creation, revision and cancellation. Eight input errors led back to the correct field. All six views fit at nine widths from 320 to 1440 CSS pixels. | [Browser demo](README.md#try-the-browser-demo) | Physical phone and student observation under V-01 |
+| RNF-CS-02 | A private khal calendar imported and displayed both events with process networking denied. | [Calendar checks](test/database/plans.db.ts) | Airplane mode on the student's device |
 | RF-VA-01 | PDF, DOCX and TXT yield the same sentence and two citations. Scans require a replacement. | [Extraction](test/extraction.spec.ts), [temporary copies](test/database/temporary-drafts.db.ts) | Authorized upload and actual storage expiry |
-| RF-VA-02 | Exact, ambiguous, absent and unavailable matches remain distinct. | [Lookup](test/references.spec.ts), [linked reviews](test/database/linked-reviews.db.ts) | AURA approval under A-03 |
+| RF-VA-02 | A single candidate on a truncated page stays unresolved until uniquely confirmed. Contradictory identifiers stay ambiguous. | [Lookup](test/references.spec.ts), [linked reviews](test/database/linked-reviews.db.ts) | AURA approval under A-03 |
 | RF-VA-03 | Retraction, correction, no reported notice and unknown coverage remain distinct. | [Lookup](test/references.spec.ts), [report](test/review.spec.ts) | Review known publications with the group |
 | RF-VA-04 | Proposed indicators are 75, 60, 35 and 20. Unknown records stay unscored. | [Lookup](test/references.spec.ts) | Ratify provisional indicators |
-| RF-VA-05 | The report gives up to three comparison links or an empty list. A synthetic 40% claim yields a locator only for a matching sentence. Status and downloads leave support undetermined. | [Related works](test/review.spec.ts), [passages](test/passage.spec.ts), [warnings](test/exports.spec.ts) | Approve evidence rules and access under A-05 |
+| RF-VA-05 | The report gives up to three comparison links or an empty list. The local UI and report explain a 2025 vs. 2024 comparison. Neither bibliography includes the suggested work. The 40% claim stays undetermined. | [Related works](test/review.spec.ts), [passages](test/passage.spec.ts), [browser checks](examples/interactive/check.mjs) | Approve evidence rules and access under A-05 |
 | RF-VA-06 | Basic APA 7 and IEEE preserve accents and source order. Unresolved entries are omitted with warnings. | [Exports](test/exports.spec.ts) | Reconcile APA edition, ordering and omissions with RefCheck |
 | RNF-VA-01 | For both services, an owner succeeds, an expired session returns 401, a different account receives 404 and revocation returns 403. | [Access](test/access.spec.ts), [plans](test/database/plans.db.ts), [reviews](test/database/reviews.db.ts) | University sign-in and real delegated access under A-01 |
-| RNF-VA-02 | Public metadata lookup was checked separately with a public DOI. Simulated outages cover fallback, partial results and failure. | [Provider logic](src/veritas/providers.ts), [lookup tests](test/references.spec.ts) | Production limits and approved access |
-| RNF-VA-03 | UTF-8 report and two bibliography styles preserve names and accents. Premature exports return 409. | [Exports](test/exports.spec.ts), [reopened files](test/database/chat.db.ts) | Private downloads from the integrated chat |
+| RNF-VA-02 | Six public Crossref records confirmed a correction, a retraction and two different works titled Editorial in 2021. A live timeout exercised the OpenAlex fallback. | [Public check](examples/check-public.mjs), [lookup tests](test/references.spec.ts) | Authorized drafts and university accounts under V-02 |
+| RNF-VA-03 | Chrome reopened the report and both bibliographies. Editorial warnings use the final order after omissions. The public sample omits one entry. The RefCheck sample omits two. Premature exports return 409. | [Exports](test/exports.spec.ts), [interactive checks](examples/interactive/check.mjs) | Private downloads from the integrated chat |
 
 ## Cross-service checks
 
@@ -31,10 +31,25 @@ This maps the [18 original requirements](../../docs/REQUERIMIENTOS_GRUPO_3.md) t
 - [RefCheck](test/refcheck.spec.ts) validates G2 operations, audit headers and pages against OpenAPI. [Linked jobs](test/database/linked-reviews.db.ts) test separate consent, identity, revision changes, early withdrawal, loss of a notification, independent recovery and idempotency. The [offline example](examples/demo.mjs) covers partial reuse and rejection of a new version.
 - [Boomerang](test/boomerang.spec.ts) separates calendar suggestions from commitments. [Reader tests](test/tutoring-reader.spec.ts) cover both filters, pagination, conflicting states, stable ordering, equivalent time offsets and partial results.
 - [Chat operations](test/database/chat.db.ts) call all seven aliases over loopback with individual permissions. They reopen an iCalendar file and three UTF-8 downloads. The shared chat and university identity remain pending. The [delegation diagnostic](examples/aura.mjs) checks the actual chat issuer separately from simulated confirmations.
-- [Temporary drafts](test/database/temporary-drafts.db.ts) use private files to exercise successful and interrupted reservations, failure, timeout, restart and revocation. G3 releases only the job copy. Platform deletion still requires a live check.
+- [Temporary drafts](test/database/temporary-drafts.db.ts) use private files to exercise successful and interrupted reservations, failure, timeout, restart and revocation. The [local adapter test](examples/interactive/check.mjs) advances a controlled clock to the ten-minute limit, denies a late read and clears the copy even when the cleanup callback is delayed. Platform deletion still requires a live check.
 - [Plan](test/database/plans.db.ts) and [review](test/database/reviews.db.ts) tests withdraw synthetic confirmations before the three write operations. Rejected requests leave no new rows or receipts. Authorized downloads need no confirmation. Platform cancellation and the shared chat remain unverified.
 - [Receipts](test/database/receipts.db.ts) check concurrent retries, payload conflicts, rollback, expiration and owner-specific deletion.
 - [Review jobs](test/database/reviews.db.ts) exercise one operation ID across reconnection, a five-second polling interval, a 300-second deadline, recovery, failure, revocation and seven-day retention.
 - [Startup](test/startup.spec.ts) checks both modules and the default denial of private requests.
+
+## Shared chat rehearsal
+
+Proposed for A-01 and INT-01. Platform integrates the six [chat views](../../docs/FLUJOS_GRUPO_3.md) and binds the university session, conversation and confirmations to the student. G3 supplies the operations in [ChronoStudy](../../contracts/grupo3/CHRONOSTUDY.md) and [VeritasAcademia](../../contracts/grupo3/VERITAS.md). Confirm the integration contact, hosts, delegation verifier, revocation delivery and storage adapter with Platform. Run the following cases with two authorized accounts and a synthetic draft. Record status, timing and outcome without identifiers, tokens or document contents.
+
+| View | Chat action | Expected G3 observation |
+|---|---|---|
+| 01 · Availability | Cancel before approval, then confirm the exact schedule twice with the same key. | No write on cancel. One plan on replay of `chronostudy_create`. |
+| 02 · Plan | Open the selected version and its calendar with each account. | `chronostudy_read` and `chronostudy_export` serve the owner only. The other account receives 404. |
+| 03 · Revision | Discard an adjustment, then confirm a new end time for the original plan. | `chronostudy_revise` returns a new ID. Both versions remain readable. |
+| 04 · Draft | Pass the private upload reference, format and explicit approval. | `veritas_audit` accepts one job. Storage reserves an owner-specific copy and schedules deletion before acknowledgement. |
+| 05 · Progress | Disconnect and reopen the conversation. | `veritas_status` follows the same job every five seconds. Verify a 300-second bound including queue time. |
+| 06 · Report | Inspect omissions, compare a claim and a reference, and reopen the three downloads. | `veritas_export` requires current read permission. A suggested work is not automatically cited. |
+
+Cancel each of the three writes before dispatch. Reject altered or revoked approvals. Reads and downloads require no additional confirmation. Check release of the temporary copy at termination and deletion by ten minutes even if G3 stops. Preserve the student's source. Revoke access during processing, then check that the status and downloads are inaccessible. Verify seven-day expiry for completed reports and thirty-day expiry for plans.
 
 Platform authorization, source integrations and joint validation (INT-01, V-01 and V-02) remain open. The team must review `api/grupo3` before delivery to `develop`.

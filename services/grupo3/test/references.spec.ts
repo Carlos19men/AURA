@@ -61,6 +61,78 @@ it('accepts only distinct, exact title and year matches in a bibliographic searc
   expect(fetcher).toHaveBeenCalledOnce();
 });
 
+const titleRef = { citation: 'Autor (2021). Editorial.', title: 'Editorial', year: 2021 };
+const editorial = { ...crossref, title: ['Editorial'], published: { 'date-parts': [[2021]] } };
+const fallback = { ...openalex, title: 'Editorial', publication_year: 2021 };
+
+it('does not assign the only exact title on a truncated fallback page after a timeout', async () => {
+  const fetcher = vi.fn(async (url: URL) => {
+    if (url.hostname === 'api.crossref.org') throw new DOMException('Timeout', 'TimeoutError');
+    return Response.json({ meta: { count: 246436 }, results: [fallback, openalex] });
+  });
+  const result = await checkReferences([titleRef], fetcher);
+  expect(result.findings[0]).toMatchObject({
+    match: 'unavailable',
+    recordUrl: null,
+    score: null,
+    notice: 'unknown',
+    source: 'OpenAlex',
+  });
+  expect(validFinding(result.findings[0])).toBe(true);
+  expect(result.records).toEqual([null]);
+  expect(result.missingFields).toEqual(['findings[0].recordUrl']);
+  expect(result.warnings.join(' ')).toMatch(/título.*DOI/);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it('accepts a unique complete title result and preserves Crossref metadata when the same DOI is confirmed', async () => {
+  const fetcher = vi.fn(async (url: URL) =>
+    url.hostname === 'api.crossref.org'
+      ? Response.json({
+          message: {
+            'total-results': 120,
+            items: [{ ...editorial, 'updated-by': [{ type: 'correction' }] }],
+          },
+        })
+      : Response.json({ meta: { count: 2 }, results: [fallback, openalex] }),
+  );
+  const result = await checkReferences([titleRef], fetcher);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(fetcher.mock.calls[1]![0].searchParams.get('search.title')).toBe('"Editorial"');
+  expect(result.findings[0]).toMatchObject({ match: 'matched', source: 'Crossref', notice: 'corrected' });
+  expect(result.missingFields).toEqual([]);
+});
+
+it('keeps conflicting exact identifiers ambiguous across providers', async () => {
+  const result = await checkReferences([titleRef], async (url) =>
+    url.hostname === 'api.crossref.org'
+      ? Response.json({ message: { 'total-results': 15, items: [editorial] } })
+      : Response.json({ meta: { count: 1 }, results: [{ ...fallback, doi: '10.5555/other' }] }),
+  );
+  expect(result.findings[0]).toMatchObject({ match: 'ambiguous', recordUrl: null, score: null });
+  expect(result.records).toEqual([null]);
+});
+
+it('does not lose a retraction reported while confirming the same work', async () => {
+  const result = await checkReferences([titleRef], async (url) =>
+    url.hostname === 'api.crossref.org'
+      ? Response.json({ message: { 'total-results': 15, items: [editorial] } })
+      : Response.json({ meta: { count: 1 }, results: [{ ...fallback, is_retracted: true }] }),
+  );
+  expect(result.findings[0]).toMatchObject({ match: 'matched', notice: 'retracted', source: 'OpenAlex' });
+  expect(result.records[0]?.notice).toBe('retracted');
+});
+
+it('does not infer uniqueness from a missing total or lack of matches on the first page', async () => {
+  const result = await checkReferences([titleRef], async (url) =>
+    url.hostname === 'api.crossref.org'
+      ? Response.json({ message: { items: [editorial] } })
+      : Response.json({ meta: { count: 40 }, results: [openalex] }),
+  );
+  expect(result.findings[0]).toMatchObject({ match: 'unavailable', recordUrl: null });
+  expect(result.warnings.join(' ')).toContain('DOI');
+});
+
 it('treats a search without results as unresolved', async () => {
   const result = await checkReferences([ref], async () => missing());
   expect(result.findings[0]).toMatchObject({

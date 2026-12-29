@@ -53,9 +53,18 @@ export function textExport(result: ReviewResult, style: Style) {
     content = renderFindings(result);
   } else {
     const rows: string[] = [];
+    const notices = { corrected: [] as number[], retracted: [] as number[] };
     for (const work of result.records) {
-      if (work?.authors.length && work.year && work.title.trim())
-        rows.push(entry(work, style, rows.length + 1));
+      if (!work?.authors.length || !work.year || !work.title.trim()) continue;
+      rows.push(entry(work, style, rows.length + 1));
+      if (work.notice === 'corrected' || work.notice === 'retracted') notices[work.notice].push(rows.length);
+    }
+    // Refer to the exported order. Keep each warning under the 128-character limit.
+    for (const kind of ['corrected', 'retracted'] as const) {
+      const label = kind === 'corrected' ? 'Corrección' : 'Retiro';
+      const positions = notices[kind];
+      for (let i = 0; i < positions.length; i += 20)
+        warnings.push(label + ' · Posición en la bibliografía · ' + positions.slice(i, i + 20).join(', '));
     }
     const omitted = result.citationCount - rows.length;
     if (omitted) {

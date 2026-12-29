@@ -101,7 +101,7 @@ it('keeps a match found only by title and publication year out of the passage lo
     'updated-by': [],
   };
   const result = await review.analyze(draft, draft.citations.map(keyFromCitation), async () =>
-    Response.json({ message: { items: [item] } }),
+    Response.json({ message: { 'total-results': 1, items: [item] } }),
   );
   expect(result.findings[0]?.match).toBe('matched');
   expect(result.records[0]?.doi).toBe(doi);
