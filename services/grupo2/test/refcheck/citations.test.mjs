@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import formats from 'ajv-formats';
 import { splitDocument, LocalDocuments } from '../../dist/refcheck/documents/reader.js';
+import { GoogleDocuments } from '../../dist/refcheck/documents/google.js';
 import { crossCheck, inspectCitations } from '../../dist/refcheck/citations/check.js';
 import { parse } from '../../dist/refcheck/analysis/parse.js';
 
@@ -103,4 +104,91 @@ test('RC-05 flags partial coverage for unsupported, ambiguous or truncated marke
   const unknown = inspectCitations('[1, 2] (Vega, 2020; Ríos, 2022)', 'unknown', examples);
   assert.deepEqual(unknown.report.uncitedReferences, []);
   assert.equal(unknown.incomplete, false);
+});
+
+const picked = { kind: 'google_docs', connectionId: 'demo-local', externalDocumentId: 'demo-ieee' };
+const paragraph = (...runs) => ({ paragraph: { elements: runs.map(content => ({ textRun: { content } })) } });
+const tab = (content, childTabs = []) => ({ documentTab: { body: { content } }, childTabs });
+const payload = (...tabs) => ({ documentId: picked.externalDocumentId, tabs });
+function docs(get, overrides = {}) {
+  const grant = { ...picked, owner: 'student-a', signal: new AbortController().signal, expiresAt: Date.now() + 60_000, get, ...overrides };
+  return new GoogleDocuments(async () => grant);
+}
+
+test('RC-05 reads a selected Google document in tab order, keeps split runs and isolates the references', async () => {
+  let calls = 0;
+  const reader = docs(async (url, init) => {
+    calls++;
+    const target = new URL(url);
+    assert.equal(target.origin + target.pathname, 'https://docs.googleapis.com/v1/documents/demo-ieee');
+    assert.equal(target.searchParams.get('includeTabsContent'), 'true');
+    assert.equal(target.searchParams.get('suggestionsViewMode'), 'PREVIEW_WITHOUT_SUGGESTIONS');
+    assert.deepEqual([init.method, init.redirect, init.cache], ['GET', 'error', 'no-store']);
+    const table = { tableRows: [{ tableCells: [{ content: [paragraph('PRIVADO [', '3], [3].\n')] }] }] };
+    const notes = paragraph('Notas finales\n');
+    notes.paragraph.paragraphStyle = { namedStyleType: 'HEADING_1' };
+    return Response.json(payload(
+      tab([{ sectionBreak: {} }, { tableOfContents: { content: [paragraph('Referencias\n')] } }, paragraph('Texto [1].\n')], [
+        tab([{ table }]),
+        tab([paragraph('Refer', 'encias\n'), paragraph('[1] A. Vega, “Redes”, 2022.\n'), paragraph('[2] B. Paz, “Mapas”, 2021.\n'),
+          notes, paragraph('PRIVADO\n')]),
+      ]),
+      tab([paragraph('NOTA PRIVADA\n')]),
+    ));
+  });
+  await reader.authorize('student-a', picked);
+  assert.equal(calls, 0);
+  const { body, bibliography } = splitDocument(await reader.read('student-a', picked));
+  assert.equal(calls, 1);
+  assert.equal(bibliography.trim(), '[1] A. Vega, “Redes”, 2022.\n[2] B. Paz, “Mapas”, 2021.');
+  const result = crossCheck(body, 'ieee', refs);
+  assert.deepEqual(result.citationsWithoutReference, [{ marker: '[3]', occurrences: 2 }]);
+  assert.deepEqual(result.uncitedReferences, [{ referenceId: 'r1', position: 2 }]);
+  assert.doesNotMatch(JSON.stringify(result), /PRIVADO|NOTA/);
+});
+
+test('RC-05 checks Picker ownership and expiry before I/O and validates the returned document identity', async () => {
+  let calls = 0;
+  const get = async () => { calls++; return Response.json({ ...payload(), documentId: 'other' }); };
+  const reader = docs(get);
+  const denied = /EXTERNAL_AUTHORIZATION_REQUIRED/;
+  await assert.rejects(reader.read('other', picked), denied);
+  await assert.rejects(reader.read('student-a', { ...picked, connectionId: 'different' }), denied);
+  await assert.rejects(docs(get, { expiresAt: 0 }).read('student-a', picked), denied);
+  for (const externalDocumentId of ['../otro', 'https://example.org', 'demo-ieee/other', 'demo-ieee?key=1']) {
+    await assert.rejects(docs(get, { externalDocumentId }).read('student-a', { ...picked, externalDocumentId }), denied);
+  }
+  assert.equal(calls, 0);
+  await assert.rejects(reader.read('student-a', picked), denied);
+  assert.equal(calls, 1);
+});
+
+test('RC-05 interrupts the response body on revocation and never exposes upstream messages', async () => {
+  const revoke = new AbortController();
+  let cancelled = false;
+  const reader = docs(async () => new Response(new ReadableStream({
+    pull() { revoke.abort(new Error('PRIVADO')); },
+    cancel() { cancelled = true; },
+  }), { headers: { 'content-type': 'application/json' } }), { signal: revoke.signal });
+  await assert.rejects(reader.read('student-a', picked), { message: 'EXTERNAL_AUTHORIZATION_REQUIRED' });
+  assert.equal(cancelled, true);
+  for (const status of [401, 403, 404, 503]) {
+    const upstream = docs(async () => new Response('PRIVADO', { status }));
+    await assert.rejects(upstream.read('student-a', picked), { message: status === 503 ? 'DEPENDENCY_UNAVAILABLE' : 'EXTERNAL_AUTHORIZATION_REQUIRED' });
+  }
+  await assert.rejects(docs(async () => { throw new Error('PRIVADO'); }).read('student-a', picked), { message: 'DEPENDENCY_UNAVAILABLE' });
+});
+
+test('RC-05 rejects binary or incomplete documents and bounds Unicode text across tabs', async () => {
+  const read = async response => docs(async () => response).read('student-a', picked);
+  const text = s => tab([paragraph(s)]);
+  const invalid = /INVALID_OR_INSUFFICIENT_INPUT/;
+  await assert.rejects(read(new Response(new Uint8Array([0, 1]))), invalid);
+  await assert.rejects(read(Response.json(payload({}))), invalid);
+  await assert.rejects(read(Response.json(payload(text('Referencias\n'), text('Bibliografía\n')))), invalid);
+  await assert.rejects(read(Response.json(payload(text('a\0b')))), invalid);
+  await assert.rejects(read(Response.json(payload(), { headers: { 'content-length': '16777217' } })), /DOCUMENT_TOO_LARGE/);
+  const large = text('🙂'.repeat(999_997) + '\n');
+  assert.ok(await read(Response.json(payload(large, text('x\n')))));
+  await assert.rejects(read(Response.json(payload(large, text('xy\n')))), /DOCUMENT_TOO_LARGE/);
 });

@@ -12,6 +12,8 @@ const DETAIL = 'refcheck_consultar_auditoria';
 const REFERENCES = 'refcheck_listar_referencias';
 const REFERENCE = 'refcheck_consultar_referencia';
 const RESOLVE = 'refcheck_resolver_referencia';
+const EXPORT = 'refcheck_exportar_bibliografia';
+const POLL = 'refcheck_consultar_operacion';
 const ROOT = '/api/v1/refcheck/auditorias';
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -19,13 +21,13 @@ const url = process.env.G2_TEST_DATABASE_URL;
 if (!url || !new URL(url).pathname.endsWith('_test')) throw new Error('G2_TEST_DATABASE_URL must name a disposable database ending in _test');
 
 const { app, clock, send, close } = await startApp({ env: { GRUPO2_MODE: 'local', DATABASE_URL: url }, doubles: false, limited: false });
-const jobs = app.get(Jobs);
+const jobs: Jobs = app.get(Jobs);
 const worker = app.get(IntakeWorker);
 const run = `rc03-${randomUUID()}`;
 let student = '';
 
 interface Audit { auditId: string; version: number; label: string | null; summary: { byStatus: Record<string, number> } }
-interface Reference { referenceId: string; position: number; version: number; status: string; candidates: { candidateId: string }[] }
+interface Reference { referenceId: string; position: number; version: number; status: string; candidates: { candidateId: string; record: { title: string } }[] }
 interface Page<T> { items: T[]; page: { nextCursor: string | null } }
 
 const bearer = (id: OperationId, sub: string) => {
@@ -51,21 +53,32 @@ async function audit(text: string, label: string | null = null, sub = student) {
     { label, styleHint: 'auto', source: { kind: 'pasted_references', text } });
   expect(reply.status).toBe(202);
   await worker.tick();
-  const [row] = await jobs.transaction((db) => db.$queryRaw<{ id: string }[]>`SELECT id FROM grupo2.audits WHERE job_id=${(reply.body.data as { operationId: string }).operationId}`);
-  if (!row) throw new Error('The audit was not published');
-  return row.id;
+  const { statusUrl } = reply.body.data as { statusUrl: string };
+  const job = await send('GET', statusUrl, bearer(POLL, sub));
+  expect(job.status).toBe(200);
+  expect(contractError(POLL, 200, job.body)).toBeNull();
+  expect(job.body.data).toMatchObject({ status: 'succeeded' });
+  const { resultRefs } = job.body.data as { resultRefs: { kind: string; resourceId: string }[] };
+  const id = resultRefs.find((item) => item.kind === 'audit')?.resourceId;
+  if (!id) throw new Error('The audit was not published');
+  return id;
 }
 
-async function resolve(auditId: string, { referenceId, version, candidates }: Reference) {
+async function resolve(auditId: string, { referenceId, version, candidates }: Reference, expectedStatus = 200) {
   const body = { expectedVersion: version, decision: { kind: 'select_candidate', candidateId: candidates[0]?.candidateId } };
   const confirmationId = randomUUID();
   app.get<LocalConfirmations>(CONFIRMATIONS).grant(confirmationId, {
     subject: student, operationId: RESOLVE, expiresAt: new Date(clock.now.getTime() + 60_000),
     inputFingerprint: fingerprint({ path: { auditId, referenceId }, query: {}, body }),
   });
-  const reply = await send('PUT', `${ROOT}/${auditId}/referencias/${referenceId}/resolucion`,
-    { ...bearer(RESOLVE, student), 'idempotency-key': randomUUID(), 'x-confirmation-id': confirmationId }, body);
-  expect(reply.status).toBe(200);
+  const headers = { ...bearer(RESOLVE, student), 'idempotency-key': randomUUID(), 'x-confirmation-id': confirmationId };
+  const submit = async () => {
+    const reply = await send('PUT', `${ROOT}/${auditId}/referencias/${referenceId}/resolucion`, headers, body);
+    expect(reply.status).toBe(expectedStatus);
+    expect(contractError(RESOLVE, expectedStatus, reply.body)).toBeNull();
+    return reply.body.data;
+  };
+  return { data: await submit(), replay: submit };
 }
 
 beforeEach(() => {
@@ -231,5 +244,50 @@ describe('RC-03 · references', () => {
     expect((await get(REFERENCES, `/${auditId}/referencias?limit=1&${next}`)).status).toBe(422);
     expect((await references(auditId, '?limit=1')).items).toMatchObject([{ position: 1, version: 2, status: 'with_discrepancies' }]);
     expect((await get(DETAIL, `/${auditId}`)).body.data).toMatchObject({ version: 2, summary: { byStatus: { doubtful: 0, with_discrepancies: 1 } } });
+  });
+});
+
+describe('RC-04 · from the owner’s history to the bibliography', () => {
+  it('uses the displayed candidate once and exports the same revision in both styles', async () => {
+    const diaz = 'Díaz, M. (2023). Bosques del sur. doi:10.9999/bosques';
+    const auditId = await audit([DOUBTFUL, 'Pérez, J. (2010). El río.', diaz, diaz].join('\n'));
+    expect((await list()).items).toMatchObject([{ auditId, version: 1 }]);
+    const first = await references(auditId, '?limit=3');
+    const [row, , other] = first.items;
+    if (!row || !other?.candidates.length || !first.page.nextCursor) throw new Error('First page missing');
+    const path = `/${auditId}/referencias/${row.referenceId}`;
+    const shown = (await get(REFERENCE, path)).body.data as Reference;
+    const [candidate] = shown.candidates;
+    if (!candidate) throw new Error('Candidate missing');
+    expect(shown).toMatchObject({ version: 1, status: 'doubtful', rawText: DOUBTFUL });
+
+    await resolve(auditId, { ...shown, candidates: other.candidates }, 422);
+    const chosen = await resolve(auditId, shown);
+    expect(chosen.data).toMatchObject({ version: 2, statusBasis: 'student_resolution', matchedRecord: candidate });
+    expect(await chosen.replay()).toEqual(chosen.data);
+    await resolve(auditId, shown, 409);
+    expect((await get(REFERENCE, path)).body.data).toEqual(chosen.data);
+    expect((await get(REFERENCES, `/${auditId}/referencias?limit=3&cursor=${cursorOf(first)}`)).status).toBe(422);
+    const revision = { auditId, version: 2, summary: { total: 4, byStatus: { doubtful: 0, with_discrepancies: 1, duplicate: 1 } } };
+    expect((await get(DETAIL, `/${auditId}`)).body.data).toMatchObject(revision);
+    expect((await list()).items).toMatchObject([revision]);
+
+    const [, written, verified, duplicate] = (await references(auditId)).items;
+    if (!written || !verified || !duplicate) throw new Error('Reference missing');
+    const selected = { referenceId: shown.referenceId, basis: 'official_record', formatted: expect.stringContaining(candidate.record.title) };
+    const perez = { referenceId: written.referenceId, basis: 'as_written', formatted: expect.stringContaining('Pérez') };
+    const official = { referenceId: verified.referenceId, basis: 'official_record', formatted: expect.stringContaining('Díaz') };
+    for (const style of ['apa', 'ieee']) {
+      const exportPath = `/${auditId}/bibliografia?style=${style}`;
+      const reply = await get(EXPORT, exportPath);
+      expect(reply.status).toBe(200);
+      const output = reply.body.data as { text: string; entries: { formatted: string }[] };
+      expect(output).toMatchObject({
+        auditId, auditVersion: 2, style, omittedDuplicates: [duplicate.referenceId],
+        entries: style === 'apa' ? [official, perez, selected] : [selected, perez, official],
+      });
+      expect(output.text).toBe(output.entries.map((entry) => entry.formatted).join('\n'));
+      expect((await get(EXPORT, exportPath)).body.data).toEqual(output);
+    }
   });
 });
