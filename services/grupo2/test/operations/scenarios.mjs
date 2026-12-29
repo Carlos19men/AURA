@@ -6,6 +6,7 @@ import { PostgresStore } from '../../dist/operations/database.js';
 import { WriteExecutor } from '../../dist/shared/write-executor.js';
 import { fingerprint } from '../../dist/shared/fingerprint.js';
 import { LocalConfirmations } from '../../dist/shared/confirmations.js';
+import { enqueueManualRound } from '../../dist/boomerang/rounds/admission.js';
 
 export async function exercise(db) {
   const owner = 'fixture-' + randomUUID();
@@ -71,6 +72,47 @@ export async function exercise(db) {
   await a.runOne(round,async ()=>async ()=>'round-1');
   advance(5000);
   assert.equal((await a.read(query(won.operationId,'boomerang'))).resultRefs[0].kind,'round');
+  await exerciseRoundAdmission();
+
+  async function exerciseRoundAdmission() {
+    const manual = () => grant({ ...call(round), actor: {
+      subject: owner, role: 'ADMIN', permissions: new Set(['boomerang:admin']),
+    }, input: { path: {}, query: {}, body: { note: 'PRIVATE-SYNTHETIC-DOC' } } });
+    const saved = [];
+    const submit = c => enqueueManualRound(worker(), c, clock, async (_db, id, note) => {
+      assert.equal(note, c.input.body.note);
+      saved.push(id);
+    });
+    const first = manual();
+    await assert.rejects(submit({ ...first, actor: { ...first.actor, role: 'USER' } }), /ACCESS_DENIED/);
+    await assert.rejects(submit({ ...first, actor: { ...first.actor, permissions: new Set() } }), /ACCESS_DENIED/);
+    await assert.rejects(submit({ ...first, confirmationId: undefined }), /ACCESS_DENIED/);
+    const other = manual();
+    const requests = [first, other];
+    const results = await Promise.allSettled(requests.map(submit));
+    const winner = results.findIndex(r => r.status === 'fulfilled');
+    assert.notEqual(winner, -1);
+    assert.match(results[1 - winner].reason.message, /STATE_CONFLICT/);
+    const accepted = results[winner].value;
+    assert.deepEqual(await submit(requests[winner]), accepted);
+    assert.deepEqual(saved, [accepted.operationId]);
+    await a.runOne(round, async lease => {
+      assert.equal(lease.id, accepted.operationId);
+      await assert.rejects(submit(requests[1 - winner]), /STATE_CONFLICT/);
+      assert.equal(await a.renew(lease, 0, 0), true);
+      return async () => 'manual-1';
+    });
+    assert.equal((await a.read(query(accepted.operationId, 'boomerang'))).status, 'succeeded');
+    // A transaction rejected for concurrency must not consume the losing grant.
+    const retry = await submit(requests[1 - winner]);
+    assert.notEqual(retry.operationId, accepted.operationId);
+    assert.equal(saved.length, 2);
+    await a.runOne(round, async lease => {
+      assert.equal(await a.renew(lease, 0, 0), true);
+      return async () => 'manual-2';
+    });
+    assert.equal((await a.read(query(retry.operationId, 'boomerang'))).status, 'succeeded');
+  }
   const drop=grant(call(del));
   await assert.rejects(a.enqueue(drop,1,async ()=>{throw Error('rollback')}),/rollback/);
   const deletion=await a.enqueue(drop,1);
@@ -91,7 +133,7 @@ export async function exercise(db) {
   await a.expire();
   assert.equal((await a.read(query(timeout.operationId))).error.code,'PROCESSING_DEADLINE_EXCEEDED');
   const dump=await store.run(tx=>tx.$queryRaw`SELECT row_to_json(j) FROM grupo2.jobs j WHERE owner=${owner}`);
-  assert.equal(dump.length,5);
+  assert.equal(dump.length,7);
   assert.ok(!JSON.stringify(dump).includes('PRIVATE-SYNTHETIC-DOC'));
   await exerciseEvents(a,clock,advance,req.requestId,[id,broken.operationId,timeout.operationId]);
   assert.equal((await a.read(query(id))).status,'succeeded');
