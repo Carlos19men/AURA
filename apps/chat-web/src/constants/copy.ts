@@ -9,6 +9,9 @@ export const APP_COPY = {
   GENERIC_ERROR_MESSAGE: 'No se pudo mostrar esta vista. Recarga la página o intenta de nuevo.',
   PROFILE_REGION_LABEL: 'Perfil del estudiante',
   PROFILE_DEFAULT_NAME: 'Estudiante UCAB',
+  LOGOUT_BUTTON: 'Cerrar sesión',
+  LOGOUT_BUSY: 'Cerrando sesión…',
+  LOGOUT_ERROR: 'No se pudo cerrar la sesión. Intenta de nuevo.',
 } as const;
 
 export const ACCESS_COPY = {
@@ -27,7 +30,7 @@ export const CONVERSATION_COPY = {
   MESSAGE_LIST_LABEL: 'Mensajes de la conversación',
   FORM_LABEL: 'Escribe un mensaje',
   INPUT_PLACEHOLDER: 'Escribe tu consulta aquí…',
-  SENDING: 'Enviando mensaje…',
+  SENDING: 'AURA está preparando tu respuesta…',
   RECONCILING: 'Comprobando historial en el servidor…',
   SEND_BUTTON: 'Enviar',
   SEND_BUTTON_BUSY: 'Enviando…',
@@ -45,8 +48,9 @@ export const CONVERSATION_COPY = {
     'El asistente AURA no está configurado en el servidor en este momento. Intenta más tarde.',
   LLM_QUOTA_EXCEEDED:
     'Se agotó temporalmente la cuota del asistente AURA. Intenta de nuevo en unos minutos.',
-  LLM_TIMEOUT:
-    'El asistente AURA tardó demasiado en responder. Intenta de nuevo en unos momentos.',
+  LLM_TIMEOUT: 'El asistente AURA tardó demasiado en responder. Intenta de nuevo en unos momentos.',
+  SCROLL_TO_START: 'Ir al inicio del chat',
+  SCROLL_TO_LATEST: 'Ir a los mensajes recientes',
   LLM_PROVIDER_AUTH_ERROR:
     'El proveedor de IA rechazó las credenciales configuradas en el servidor. Intenta más tarde.',
   LLM_PROVIDER_UNAVAILABLE:
@@ -55,8 +59,7 @@ export const CONVERSATION_COPY = {
     'El asistente AURA devolvió una respuesta vacía. Reformula tu consulta e intenta de nuevo.',
   AGENT_MAX_STEPS_EXCEEDED:
     'El asistente superó el límite de pasos permitidos para responder. Reformula tu consulta e intenta de nuevo.',
-  AGENT_EXECUTION_FAILED:
-    'El asistente AURA no pudo completar la respuesta. Intenta de nuevo.',
+  AGENT_EXECUTION_FAILED: 'El asistente AURA no pudo completar la respuesta. Intenta de nuevo.',
   SESSION_EXPIRED: 'Tu sesión expiró o no está activa. Necesitas una sesión válida para continuar.',
   SESSION_EXPIRED_SEND:
     'Tu sesión expiró o no está activa. Se ocultó el historial anterior y tu texto se conservó para que puedas copiarlo; al revalidar la sesión se descartará el borrador por seguridad.',
@@ -72,8 +75,7 @@ export const CONVERSATION_COPY = {
   CONSULT_BUTTON: 'Consultar apuntes',
   CONSULT_BUTTON_BUSY: 'Consultando apuntes…',
   CONSULTING: 'Consultando tus apuntes privados…',
-  CONSULT_ERROR:
-    'No se pudo consultar tus apuntes. Tu pregunta se conservó; intenta de nuevo.',
+  CONSULT_ERROR: 'No se pudo consultar tus apuntes. Tu pregunta se conservó; intenta de nuevo.',
   CONSULT_VALIDATION_ERROR:
     'La pregunta no es válida o supera el límite permitido. Tu pregunta se conservó; revísala e intenta de nuevo.',
   CONSULT_FORBIDDEN:
@@ -167,10 +169,8 @@ export const CONVERSATION_COPY = {
     'Los datos de importación no son válidos (verifica el UUID del documento, materia y período). Tus datos se conservaron.',
   IMPORT_FORBIDDEN:
     'No tienes permiso para realizar esta operación en SyncNotes. Tus datos se conservaron.',
-  IMPORT_UNAVAILABLE:
-    'El servicio SyncNotes no está disponible temporalmente. Intenta más tarde.',
-  IMPORT_TIMEOUT:
-    'SyncNotes tardó demasiado en responder. Intenta nuevamente en unos momentos.',
+  IMPORT_UNAVAILABLE: 'El servicio SyncNotes no está disponible temporalmente. Intenta más tarde.',
+  IMPORT_TIMEOUT: 'SyncNotes tardó demasiado en responder. Intenta nuevamente en unos momentos.',
   IMPORT_NOT_CONFIGURED:
     'La integración de importación con SyncNotes no está configurada en el servidor en este momento.',
   IMPORT_CONVERSATION_GONE:

@@ -1,15 +1,12 @@
 import { Link } from 'react-router';
-import { AcademicResourcesPanel } from '../components/AcademicResourcesPanel';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/LoadingState';
 import { MessageForm } from '../components/MessageForm';
-import { MessageList } from '../components/MessageList';
-import { NotesConsultationForm } from '../components/NotesConsultationForm';
+import { ConversationTimeline } from '../components/ConversationTimeline';
 import { SessionExpiredState } from '../components/SessionExpiredState';
 import {
   APP_COPY,
   CONVERSATION_COPY,
-  CONVERSATION_HEADER_COPY,
 } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
 import { LoadStatus } from '../hooks/useConversation';
@@ -21,14 +18,10 @@ export function ConversationView() {
     conversation,
     draft,
     setDraft,
-    consultDraft,
-    setConsultDraft,
     effectiveSessionExpired,
     isReady,
-    isUploadBlocked,
     loadStatus,
     handleSessionRevalidate,
-    handleUploadSessionExpired,
   } = useWorkspace();
 
   const {
@@ -38,10 +31,8 @@ export function ConversationView() {
     isReconciling,
     needsReconciliation,
     sendError,
-    consultError,
     retryLoad,
     sendMessage,
-    consultNotes,
     reconcilePendingSend,
   } = conversation;
 
@@ -53,21 +44,14 @@ export function ConversationView() {
     });
   };
 
-  const isSessionExpiredWithAnyDraft =
-    effectiveSessionExpired && (draft.length > 0 || consultDraft.length > 0);
+  const isSessionExpiredWithAnyDraft = effectiveSessionExpired && draft.length > 0;
   const showComposer = isReady || (effectiveSessionExpired && draft.length > 0);
-  const showNotesConsultForm = isReady || (effectiveSessionExpired && consultDraft.length > 0);
   const isComposerBlocked =
     effectiveSessionExpired || needsReconciliation || isReconciling || isConsulting;
-  const isConsultBlocked =
-    effectiveSessionExpired || needsReconciliation || isReconciling || isSending;
 
   return (
-    <section className="card">
-      <div className="chat-header-bar">
-        <h1 className="heading">{CONVERSATION_COPY.TITLE}</h1>
-        <p className="chat-subtitle">{CONVERSATION_HEADER_COPY.SUBTITLE}</p>
-      </div>
+    <section className="conversation-card">
+      <h1 className="visually-hidden">{CONVERSATION_COPY.TITLE}</h1>
 
       {loadStatus === LoadStatus.LOADING ? (
         <LoadingState message={APP_COPY.LOADING_MESSAGES} />
@@ -88,7 +72,9 @@ export function ConversationView() {
         <ErrorState message={CONVERSATION_COPY.LOAD_ERROR} onRetry={retryLoad} />
       ) : null}
 
-      {isReady ? <MessageList messages={messages} /> : null}
+      {isReady ? (
+        <ConversationTimeline messages={messages} isSending={isSending} pendingMessage={draft} />
+      ) : null}
 
       {isReady && sendError ? (
         <ErrorState
@@ -97,8 +83,6 @@ export function ConversationView() {
           retryLabel={needsReconciliation ? CONVERSATION_COPY.CHECK_HISTORY_BUTTON : undefined}
         />
       ) : null}
-
-      {isReady && isSending ? <LoadingState message={CONVERSATION_COPY.SENDING} /> : null}
 
       {isReady && isReconciling ? <LoadingState message={CONVERSATION_COPY.RECONCILING} /> : null}
 
@@ -109,27 +93,6 @@ export function ConversationView() {
           onSubmit={sendMessage}
           isSending={isSending}
           isBlocked={isComposerBlocked}
-        />
-      ) : null}
-
-      {isReady && consultError ? <ErrorState message={consultError} /> : null}
-
-      {isReady && isConsulting ? <LoadingState message={CONVERSATION_COPY.CONSULTING} /> : null}
-
-      {showNotesConsultForm ? (
-        <NotesConsultationForm
-          question={consultDraft}
-          onQuestionChange={setConsultDraft}
-          onSubmit={consultNotes}
-          isConsulting={isConsulting}
-          isBlocked={isConsultBlocked}
-        />
-      ) : null}
-
-      {isReady ? (
-        <AcademicResourcesPanel
-          onSessionExpired={handleUploadSessionExpired}
-          isBlocked={isUploadBlocked}
         />
       ) : null}
 

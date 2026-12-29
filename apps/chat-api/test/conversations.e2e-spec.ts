@@ -110,6 +110,9 @@ describe('Private conversations endpoints (e2e)', () => {
   let generateResponseMock: ReturnType<typeof vi.fn<LlmProviderPort['generateResponse']>>;
   let g1ExecuteMock: ReturnType<typeof vi.fn<G1CatalogExecutorService['execute']>>;
   let getDocumentMetadataMock: ReturnType<typeof vi.fn<DocumentsUseCase['getDocumentMetadata']>>;
+  let listRecentDocumentsMock: ReturnType<
+    typeof vi.fn<DocumentsUseCase['listRecentDocuments']>
+  >;
 
   beforeEach(async () => {
     sessions = new Map<string, StoredSessionWithUser>();
@@ -169,6 +172,9 @@ describe('Private conversations endpoints (e2e)', () => {
         }
         return stored;
       });
+    listRecentDocumentsMock = vi
+      .fn<DocumentsUseCase['listRecentDocuments']>()
+      .mockResolvedValue([]);
 
     const ownerSession = createStoredSession(OWNER_SESSION_TOKEN, {
       id: OWNER_ID,
@@ -441,7 +447,10 @@ describe('Private conversations endpoints (e2e)', () => {
       .overrideProvider(G1CatalogExecutorService)
       .useValue({ execute: g1ExecuteMock })
       .overrideProvider(DocumentsUseCase)
-      .useValue({ getDocumentMetadata: getDocumentMetadataMock })
+      .useValue({
+        getDocumentMetadata: getDocumentMetadataMock,
+        listRecentDocuments: listRecentDocumentsMock,
+      })
       .overrideProvider(PrismaService)
       .useValue({})
       .overrideProvider(ConfigService)
@@ -602,6 +611,87 @@ describe('Private conversations endpoints (e2e)', () => {
     expect(
       runsResponse.body.every((r: { status: string }) => r.status === AgentRunStatus.SUCCEEDED),
     ).toBe(true);
+    expect(generateResponseMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('should execute G1 consult notes from a chat turn and persist citations and recent document context', async () => {
+    const created = await request(app.getHttpServer())
+      .post(CONVERSATIONS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({ title: 'Consulta con herramientas' });
+    const conversationId = created.body.id as string;
+
+    const documentId = '550e8400-e29b-41d4-a716-446655440099';
+    const recentDocument: PublicStoredDocument = {
+      documentId,
+      fileName: 'Apuntes Nube.pdf',
+      mediaType: 'application/pdf',
+      extension: '.pdf',
+      sizeBytes: 8_192,
+      checksumSha256: 'a'.repeat(64),
+      purpose: 'academic_notes',
+      createdAt: new Date('2026-12-28T10:00:00.000Z'),
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    listRecentDocumentsMock.mockResolvedValueOnce([recentDocument]);
+    generateResponseMock
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+            arguments: { question: '¿Qué es serverless?' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: 'Según tus apuntes, serverless delega la gestión de servidores.',
+        model: 'gemini-3.5-flash-lite',
+      });
+
+    const turn = await request(app.getHttpServer())
+      .post(`${CONVERSATIONS_URL}/${conversationId}/messages`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({ content: '¿Qué dicen mis apuntes sobre serverless?' });
+
+    expect(turn.status).toBe(HttpStatus.CREATED);
+    expect(turn.body.assistantMessage).toMatchObject({
+      role: ChatMessageRole.ASSISTANT,
+      content: 'Según tus apuntes, serverless delega la gestión de servidores.',
+      answerStatus: NotesAnswerStatus.ANSWERED,
+      citations: [
+        expect.objectContaining({
+          materialId: '33333333-3333-4333-8333-333333333331',
+          title: 'Apuntes Nube',
+          locator: 'página 3',
+        }),
+      ],
+      limitations: [],
+    });
+
+    expect(generateResponseMock).toHaveBeenCalledTimes(2);
+    const firstGenerationInput = generateResponseMock.mock.calls[0][0];
+    expect(firstGenerationInput.tools?.map((tool) => tool.name)).toContain(
+      G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+    );
+    expect(firstGenerationInput.systemPrompt).toContain(documentId);
+    expect(firstGenerationInput.systemPrompt).toContain('Apuntes Nube.pdf');
+    expect(listRecentDocumentsMock).toHaveBeenCalledWith(OWNER_ID);
+    expect(g1ExecuteMock).toHaveBeenCalledWith({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+      callerContext: G1CallerContext.AGENT,
+      user: expect.objectContaining({ userId: OWNER_ID, role: ChatUserRole.USER }),
+      input: { body: { question: '¿Qué es serverless?' } },
+    });
+
+    const reloaded = await request(app.getHttpServer())
+      .get(`${CONVERSATIONS_URL}/${conversationId}`)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+
+    expect(reloaded.status).toBe(HttpStatus.OK);
+    expect(reloaded.body.messages).toHaveLength(2);
+    expect(reloaded.body.messages[1].citations).toHaveLength(1);
     expect(generateResponseMock).toHaveBeenCalledTimes(2);
   });
 

@@ -47,7 +47,7 @@ export interface CreateOwnedConversationInput {
 /** Input accepted by the use case when appending a user message to an owned conversation. */
 export interface SendUserMessageInput {
   conversationId: string;
-  ownerId: string;
+  user: AuthenticatedUser;
   content: string;
 }
 
@@ -187,9 +187,10 @@ export class ConversationsUseCase {
    * reply, and records the AgentRun execution state.
    */
   async sendMessage(input: SendUserMessageInput): Promise<SendUserMessageResult> {
+    const ownerId = input.user.userId;
     const userMessage = await this.conversationsRepository.addMessage({
       conversationId: input.conversationId,
-      ownerId: input.ownerId,
+      ownerId,
       role: ChatMessageRole.USER,
       content: input.content.trim(),
     });
@@ -202,20 +203,28 @@ export class ConversationsUseCase {
 
     const conversation = await this.conversationsRepository.getConversationWithMessages(
       input.conversationId,
-      input.ownerId,
+      ownerId,
     );
 
     const history = conversation ? conversation.messages : [userMessage];
+    const recentDocuments = await this.documentsUseCase.listRecentDocuments(ownerId);
 
     const execution = await this.agentExecutionService.executeTurn({
       conversationId: input.conversationId,
+      user: input.user,
       history,
-      persistAssistantMessage: async (assistantContent: string): Promise<ConversationMessage> => {
+      recentDocuments,
+      persistAssistantMessage: async (assistantContent, metadata): Promise<ConversationMessage> => {
         const persistedAssistant = await this.conversationsRepository.addMessage({
           conversationId: input.conversationId,
-          ownerId: input.ownerId,
+          ownerId,
           role: ChatMessageRole.ASSISTANT,
           content: assistantContent,
+          ...(metadata?.answerStatus !== undefined
+            ? { answerStatus: metadata.answerStatus }
+            : {}),
+          ...(metadata?.citations !== undefined ? { citations: metadata.citations } : {}),
+          ...(metadata?.limitations !== undefined ? { limitations: metadata.limitations } : {}),
         });
 
         if (!persistedAssistant) {

@@ -9,14 +9,38 @@ export const LlmRole = {
   USER: 'user',
   ASSISTANT: 'assistant',
   SYSTEM: 'system',
+  TOOL: 'tool',
 } as const;
 
 export type LlmRole = (typeof LlmRole)[keyof typeof LlmRole];
 
-/** Single chat turn passed to an LLM provider. */
+/** JSON-schema tool declaration exposed to the LLM for function calling. */
+export interface LlmToolDeclaration {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+/** Single tool invocation requested by the LLM model. */
+export interface LlmToolCall {
+  id?: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  thoughtSignature?: string;
+}
+
+/** Tool invocation result passed back to the LLM model. */
+export interface LlmToolResult {
+  name: string;
+  result: unknown;
+}
+
+/** Single chat turn or tool exchange passed to an LLM provider. */
 export interface LlmMessage {
   role: LlmRole;
   content: string;
+  toolCalls?: LlmToolCall[];
+  toolResult?: LlmToolResult;
 }
 
 /** Input contract for generating a single assistant reply. */
@@ -25,6 +49,7 @@ export interface LlmGenerateInput {
   systemPrompt?: string;
   maxOutputTokens?: number;
   timeoutMs?: number;
+  tools?: LlmToolDeclaration[];
 }
 
 /** Optional token usage metadata reported by the provider. */
@@ -40,6 +65,7 @@ export interface LlmGenerateResult {
   model: string;
   finishReason?: string;
   usage?: LlmUsage;
+  toolCalls?: LlmToolCall[];
 }
 
 /** Sanitized error thrown by LLM providers without leaking secrets or raw credentials. */

@@ -10,6 +10,7 @@ import { DOCUMENT_STORAGE, DOCUMENTS_REPOSITORY } from './documents.constants.js
 import { PrismaDocumentsRepository } from './infrastructure/persistence/prisma-documents.repository.js';
 import { LocalDocumentStorageAdapter } from './infrastructure/storage/local-document-storage.adapter.js';
 import { DocumentsController } from './presentation/documents.controller.js';
+import { InternalDocumentController } from './presentation/internal-document.controller.js';
 
 /** Private platform document storage module (CHAT-13). */
 @Module({
@@ -29,7 +30,7 @@ import { DocumentsController } from './presentation/documents.controller.js';
       },
     }),
   ],
-  controllers: [DocumentsController],
+  controllers: [DocumentsController, InternalDocumentController],
   providers: [
     DocumentsUseCase,
     PrismaDocumentsRepository,

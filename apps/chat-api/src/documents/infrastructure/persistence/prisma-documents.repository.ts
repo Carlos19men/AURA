@@ -41,6 +41,21 @@ export class PrismaDocumentsRepository implements DocumentsRepositoryPort {
     });
   }
 
+  async listRecentActiveByOwner(
+    ownerId: string,
+    limit: number,
+    now: Date,
+  ): Promise<StoredDocumentRecord[]> {
+    return this.prisma.storedDocument.findMany({
+      where: {
+        ownerId,
+        expiresAt: { gt: now },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    });
+  }
+
   async deleteByIdAndOwner(documentId: string, ownerId: string): Promise<boolean> {
     const result = await this.prisma.storedDocument.deleteMany({
       where: {

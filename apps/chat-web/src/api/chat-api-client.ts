@@ -142,6 +142,10 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
     });
   }
 
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
   try {
     return (await response.json()) as T;
   } catch {
@@ -156,6 +160,11 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
 /** Fetches the authenticated student's session summary (name and email). */
 export function getCurrentSession(): Promise<SessionSummary> {
   return request<SessionSummary>('/auth/session', { method: 'GET' });
+}
+
+/** Revokes the active session and clears its server-managed cookie. */
+export function logout(): Promise<void> {
+  return request<void>('/auth/logout', { method: 'POST' });
 }
 
 /** Lists private conversations owned by the active session user. */
@@ -368,7 +377,9 @@ function isValidResourceItem(candidate: unknown): candidate is ResourceItem {
     typeof item.campus !== 'string' ||
     typeof item.location !== 'string' ||
     (item.capacity !== undefined &&
-      (typeof item.capacity !== 'number' || !Number.isInteger(item.capacity) || item.capacity < 0)) ||
+      (typeof item.capacity !== 'number' ||
+        !Number.isInteger(item.capacity) ||
+        item.capacity < 0)) ||
     !isStringArray(item.capabilities) ||
     !isStringArray(item.conditions) ||
     item.requiresOnSiteConfirmation !== true ||
@@ -397,11 +408,7 @@ function isValidResourceItem(candidate: unknown): candidate is ResourceItem {
   }
 
   for (const rawException of item.knownExceptions as unknown[]) {
-    if (
-      typeof rawException !== 'object' ||
-      rawException === null ||
-      Array.isArray(rawException)
-    ) {
+    if (typeof rawException !== 'object' || rawException === null || Array.isArray(rawException)) {
       return false;
     }
     const exception = rawException as Record<string, unknown>;

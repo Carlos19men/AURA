@@ -58,7 +58,7 @@ export function MessageForm({
 
   return (
     <form className="message-form" onSubmit={handleSubmit} aria-busy={isSending}>
-      <label className="message-form-label" htmlFor={inputId}>
+      <label className="visually-hidden" htmlFor={inputId}>
         {CONVERSATION_COPY.FORM_LABEL}
       </label>
       <div className="message-form-row">

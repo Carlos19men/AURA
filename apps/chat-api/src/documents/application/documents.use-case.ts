@@ -204,6 +204,12 @@ export class DocumentsUseCase {
     };
   }
 
+  /** Lists recent non-expired documents owned by the user, newest first. */
+  async listRecentDocuments(ownerId: string, limit = 5): Promise<PublicStoredDocument[]> {
+    const records = await this.repository.listRecentActiveByOwner(ownerId, limit, new Date());
+    return records.map(toPublicStoredDocument);
+  }
+
   /**
    * Deletes bytes, sidecar metadata, and database row strictly for the authenticated owner.
    * Returns 404 with no side effects when the document does not exist or belongs to another user.

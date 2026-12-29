@@ -262,6 +262,130 @@ describe('GeminiLlmAdapter', () => {
     }
   });
 
+  it('should send tool declarations, map tool call history, and return functionCall parts with thoughtSignature', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { thought: true, text: 'internal reasoning' },
+                  {
+                    functionCall: {
+                      name: 'syncnotes_consultar_apuntes',
+                      args: { question: '¿Qué es serverless?' },
+                    },
+                    thoughtSignature: 'sig-abc',
+                  },
+                ],
+              },
+              finishReason: 'STOP',
+            },
+          ],
+          modelVersion: 'gemini-3.5-flash-lite',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    const adapter = new GeminiLlmAdapter(createConfig(), fetchMock);
+
+    const result = await adapter.generateResponse({
+      systemPrompt: 'Eres AURA.',
+      messages: [
+        { role: LlmRole.USER, content: 'Consulta mis apuntes' },
+        {
+          role: LlmRole.ASSISTANT,
+          content: '',
+          toolCalls: [
+            {
+              name: 'syncnotes_consultar_apuntes',
+              arguments: { question: 'x' },
+              thoughtSignature: 'sig-prev',
+            },
+          ],
+        },
+        {
+          role: LlmRole.TOOL,
+          content: '',
+          toolResult: {
+            name: 'syncnotes_consultar_apuntes',
+            result: { answer: 'ok', citations: [] },
+          },
+        },
+      ],
+      tools: [
+        {
+          name: 'syncnotes_consultar_apuntes',
+          description: 'Consulta apuntes',
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            properties: { question: { type: 'string' } },
+            required: ['question'],
+          },
+        },
+      ],
+    });
+
+    expect(result).toEqual({
+      text: '',
+      model: 'gemini-3.5-flash-lite',
+      finishReason: 'STOP',
+      usage: undefined,
+      toolCalls: [
+        {
+          name: 'syncnotes_consultar_apuntes',
+          arguments: { question: '¿Qué es serverless?' },
+          thoughtSignature: 'sig-abc',
+        },
+      ],
+    });
+
+    const parsedBody = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string) as {
+      tools?: unknown;
+      contents?: unknown;
+    };
+    expect(parsedBody.tools).toEqual([
+      {
+        functionDeclarations: [
+          {
+            name: 'syncnotes_consultar_apuntes',
+            description: 'Consulta apuntes',
+            parameters: {
+              type: 'OBJECT',
+              properties: { question: { type: 'STRING' } },
+              required: ['question'],
+            },
+          },
+        ],
+      },
+    ]);
+    expect(parsedBody.contents).toEqual([
+      { role: 'user', parts: [{ text: 'Consulta mis apuntes' }] },
+      {
+        role: 'model',
+        parts: [
+          {
+            functionCall: { name: 'syncnotes_consultar_apuntes', args: { question: 'x' } },
+            thoughtSignature: 'sig-prev',
+          },
+        ],
+      },
+      {
+        role: 'user',
+        parts: [
+          {
+            functionResponse: {
+              name: 'syncnotes_consultar_apuntes',
+              response: { answer: 'ok', citations: [] },
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
   it('should map empty candidate text to LLM_EMPTY_RESPONSE (502)', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify({ candidates: [{ content: { parts: [] } }] }), {

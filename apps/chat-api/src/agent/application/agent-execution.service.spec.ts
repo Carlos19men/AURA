@@ -2,18 +2,38 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EnvKey } from '../../common/constants/app.constants.js';
-import { ChatMessageRole } from '../../conversations/conversations.constants.js';
+import { ChatMessageRole, ChatUserRole, NotesAnswerStatus } from '../../conversations/conversations.constants.js';
 import type { ConversationMessage } from '../../conversations/domain/conversations.types.js';
+import { DelegatedAudience } from '../../auth/domain/delegated-token.types.js';
+import type { AuthenticatedUser } from '../../auth/domain/session.types.js';
+import type { DocumentsUseCase } from '../../documents/application/documents.use-case.js';
+import type { PublicStoredDocument } from '../../documents/domain/documents.types.js';
+import type { G1CatalogExecutorService } from '../../g1-catalog/application/g1-catalog-executor.service.js';
+import {
+  G1CallerContext,
+  G1HttpMethod,
+  G1OperationId,
+} from '../../g1-catalog/g1-catalog.constants.js';
 import type { LlmProviderPort } from '../../providers/application/llm-provider.port.js';
-import { LlmProviderError } from '../../providers/domain/llm-provider.types.js';
+import { LlmProviderError, LlmRole } from '../../providers/domain/llm-provider.types.js';
 import { LlmErrorCode, LlmProviderName } from '../../providers/providers.constants.js';
-import { AgentRunStatus } from '../agent.constants.js';
-import type { AgentRunRecord } from '../domain/agent.types.js';
+import { AgentErrorCode, AgentRunStatus } from '../agent.constants.js';
+import type {
+  AgentRunRecord,
+  AssistantMessageMetadata,
+} from '../domain/agent.types.js';
 import { AgentExecutionService } from './agent-execution.service.js';
 import type { AgentRunsRepositoryPort } from './agent-runs.repository.port.js';
 
 const CONVERSATION_ID = '2f7f3822-2ce4-4b2c-9881-51a653924c72';
 const RUN_ID = '91a1c3f4-51a4-4f6a-8c3e-6b4e93db1a22';
+
+const OWNER_USER: AuthenticatedUser = {
+  userId: '00000000-0000-4000-8000-000000000001',
+  email: 'owner@est.ucab.edu.ve',
+  displayName: 'Owner Student',
+  role: ChatUserRole.USER,
+};
 
 function makeRun(overrides: Partial<AgentRunRecord> = {}): AgentRunRecord {
   return {
@@ -30,6 +50,8 @@ function makeRun(overrides: Partial<AgentRunRecord> = {}): AgentRunRecord {
 
 describe('AgentExecutionService', () => {
   let generateResponseMock: ReturnType<typeof vi.fn<LlmProviderPort['generateResponse']>>;
+  let g1ExecuteMock: ReturnType<typeof vi.fn<G1CatalogExecutorService['execute']>>;
+  let getDocumentMetadataMock: ReturnType<typeof vi.fn<DocumentsUseCase['getDocumentMetadata']>>;
   let createRunMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['createRun']>>;
   let markRunningMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['markRunning']>>;
   let markSucceededMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['markSucceeded']>>;
@@ -39,6 +61,8 @@ describe('AgentExecutionService', () => {
 
   beforeEach(() => {
     generateResponseMock = vi.fn<LlmProviderPort['generateResponse']>();
+    g1ExecuteMock = vi.fn<G1CatalogExecutorService['execute']>();
+    getDocumentMetadataMock = vi.fn<DocumentsUseCase['getDocumentMetadata']>();
     createRunMock = vi.fn<AgentRunsRepositoryPort['createRun']>().mockResolvedValue(makeRun());
     markRunningMock = vi
       .fn<AgentRunsRepositoryPort['markRunning']>()
@@ -90,7 +114,20 @@ describe('AgentExecutionService', () => {
       [EnvKey.GEMINI_MAX_OUTPUT_TOKENS]: 512,
     });
 
-    service = new AgentExecutionService(llmProvider, runsRepository, configService);
+    const g1CatalogExecutor = {
+      execute: g1ExecuteMock,
+    } as unknown as G1CatalogExecutorService;
+    const documentsUseCase = {
+      getDocumentMetadata: getDocumentMetadataMock,
+    } as unknown as DocumentsUseCase;
+
+    service = new AgentExecutionService(
+      llmProvider,
+      runsRepository,
+      configService,
+      g1CatalogExecutor,
+      documentsUseCase,
+    );
   });
 
   it('should persist QUEUED -> RUNNING -> SUCCEEDED transitions and assistant message on success', async () => {
@@ -119,6 +156,7 @@ describe('AgentExecutionService', () => {
 
     const result = await service.executeTurn({
       conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
       history: [userMessage],
       persistAssistantMessage,
     });
@@ -133,6 +171,219 @@ describe('AgentExecutionService', () => {
     expect(result.model).toBe('gemini-3.5-flash-lite');
   });
 
+  it('should expose safe G1 tools and persist citations captured from consult notes tool results', async () => {
+    const userMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000010',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: '¿Qué es serverless?',
+      sequence: 1,
+      createdAt: new Date('2026-12-27T15:00:00.000Z'),
+    };
+    const assistantMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000011',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: 'Según tus apuntes, serverless delega la gestión de servidores.',
+      sequence: 2,
+      citations: [],
+      limitations: [],
+      answerStatus: NotesAnswerStatus.ANSWERED,
+      createdAt: new Date('2026-12-27T15:00:01.000Z'),
+    };
+    generateResponseMock
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+            arguments: { question: '¿Qué es serverless?' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: 'Según tus apuntes, serverless delega la gestión de servidores.',
+        model: 'gemini-3.5-flash-lite',
+      });
+    g1ExecuteMock.mockResolvedValue({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+      service: DelegatedAudience.SYNCNOTES,
+      method: G1HttpMethod.POST,
+      resolvedPath: '/api/v1/syncnotes/consultas',
+      status: 200,
+      durationMs: 12,
+      data: {
+        answerStatus: NotesAnswerStatus.ANSWERED,
+        answer: 'Serverless delega la gestión de servidores.',
+        citations: [
+          {
+            materialId: 'mat-1',
+            title: 'Apuntes Nube',
+            locator: 'página 3',
+            excerpt: 'Serverless delega la gestión de servidores.',
+            url: 'javascript:alert(1)',
+            authorizationToken: 'must-not-leak',
+          },
+        ],
+        limitations: ['Solo se evaluaron apuntes propios.'],
+      },
+    });
+    const recentDocument: PublicStoredDocument = {
+      documentId: 'doc-apuntes-01',
+      fileName: 'Apuntes Nube.pdf',
+      mediaType: 'application/pdf',
+      extension: '.pdf',
+      sizeBytes: 2048,
+      checksumSha256: 'a'.repeat(64),
+      purpose: 'academic_notes',
+      createdAt: new Date('2026-12-27T14:00:00.000Z'),
+      expiresAt: new Date('2027-01-26T14:00:00.000Z'),
+    };
+    const persistAssistantMessage = vi.fn().mockResolvedValue(assistantMessage);
+
+    const result = await service.executeTurn({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      history: [userMessage],
+      recentDocuments: [recentDocument],
+      persistAssistantMessage,
+    });
+
+    expect(generateResponseMock).toHaveBeenCalledTimes(2);
+    const firstInput = generateResponseMock.mock.calls[0][0];
+    const toolNames = (firstInput.tools ?? []).map((tool) => tool.name);
+    expect(toolNames).toEqual(
+      expect.arrayContaining([
+        G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
+        G1OperationId.SYNCNOTES_LISTAR_MATERIALES,
+        G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
+        G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+        G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
+      ]),
+    );
+    expect(toolNames).not.toContain(G1OperationId.SYNCNOTES_RETIRAR_MATERIAL);
+    expect(firstInput.systemPrompt).toContain('doc-apuntes-01');
+    expect(firstInput.systemPrompt).toContain('Apuntes Nube.pdf');
+
+    expect(g1ExecuteMock).toHaveBeenCalledWith({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+      callerContext: G1CallerContext.AGENT,
+      user: OWNER_USER,
+      input: { body: { question: '¿Qué es serverless?' } },
+    });
+
+    const secondInput = generateResponseMock.mock.calls[1][0];
+    expect(secondInput.messages.at(-1)).toMatchObject({
+      role: LlmRole.TOOL,
+      toolResult: {
+        name: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+        result: {
+          answerStatus: NotesAnswerStatus.ANSWERED,
+          answer: 'Serverless delega la gestión de servidores.',
+          citations: [
+            expect.objectContaining({
+              materialId: 'mat-1',
+              title: 'Apuntes Nube',
+              locator: 'página 3',
+            }),
+          ],
+          limitations: ['Solo se evaluaron apuntes propios.'],
+        },
+      },
+    });
+
+    expect(persistAssistantMessage).toHaveBeenCalledWith(
+      'Según tus apuntes, serverless delega la gestión de servidores.',
+      {
+        answerStatus: NotesAnswerStatus.ANSWERED,
+        citations: [
+          expect.objectContaining({
+            materialId: 'mat-1',
+            title: 'Apuntes Nube',
+            locator: 'página 3',
+            excerpt: 'Serverless delega la gestión de servidores.',
+          }),
+        ],
+        limitations: ['Solo se evaluaron apuntes propios.'],
+      },
+    );
+    const persistedMetadata = persistAssistantMessage.mock.calls[0]?.[1] as
+      | AssistantMessageMetadata
+      | undefined;
+    expect(persistedMetadata?.citations?.[0]).not.toHaveProperty('url');
+    expect(persistedMetadata?.citations?.[0]).not.toHaveProperty('authorizationToken');
+    expect(result.run.status).toBe(AgentRunStatus.SUCCEEDED);
+  });
+
+  it('should fail with AGENT_MAX_STEPS_EXCEEDED when tool calls exhaust maxSteps', async () => {
+    generateResponseMock.mockResolvedValue({
+      text: '',
+      model: 'gemini-3.5-flash-lite',
+      toolCalls: [
+        {
+          name: G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
+          arguments: {},
+        },
+      ],
+    });
+    g1ExecuteMock.mockResolvedValue({
+      operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
+      service: DelegatedAudience.SYNCACADEMIA,
+      method: G1HttpMethod.GET,
+      resolvedPath: '/api/v1/syncacademia/recursos',
+      status: 200,
+      durationMs: 8,
+      data: {
+        data: { items: [], page: { nextCursor: null } },
+        meta: {
+          requestId: 'req-1',
+          generatedAt: '2026-12-27T15:00:00.000Z',
+          completeness: 'complete',
+          warnings: [],
+          missingFields: [],
+        },
+      },
+    });
+    const persistAssistantMessage = vi.fn();
+
+    try {
+      await service.executeTurn({
+        conversationId: CONVERSATION_ID,
+        user: OWNER_USER,
+        history: [
+          {
+            id: '00000000-0000-4000-8000-000000000010',
+            conversationId: CONVERSATION_ID,
+            role: ChatMessageRole.USER,
+            content: 'Busca laboratorios',
+            sequence: 1,
+            createdAt: new Date('2026-12-27T15:00:00.000Z'),
+          },
+        ],
+        persistAssistantMessage,
+      });
+      expect.unreachable('Expected HttpException to be thrown');
+    } catch (error) {
+      expect(error).toBeInstanceOf(HttpException);
+      const httpError = error as HttpException;
+      expect(httpError.getStatus()).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
+      expect(httpError.getResponse()).toMatchObject({
+        code: AgentErrorCode.AGENT_MAX_STEPS_EXCEEDED,
+        details: { agentRunId: RUN_ID },
+      });
+    }
+
+    expect(generateResponseMock).toHaveBeenCalledTimes(3);
+    expect(persistAssistantMessage).not.toHaveBeenCalled();
+    expect(markFailedMock).toHaveBeenCalledWith(
+      RUN_ID,
+      expect.any(Date),
+      AgentErrorCode.AGENT_MAX_STEPS_EXCEEDED,
+    );
+    expect(markSucceededMock).not.toHaveBeenCalled();
+  });
+
   it('should mark run FAILED with LLM_QUOTA_EXCEEDED and throw explicit 429 error on quota exhaustion', async () => {
     generateResponseMock.mockRejectedValue(new LlmProviderError(LlmErrorCode.LLM_QUOTA_EXCEEDED));
     const persistAssistantMessage = vi.fn();
@@ -140,6 +391,7 @@ describe('AgentExecutionService', () => {
     try {
       await service.executeTurn({
         conversationId: CONVERSATION_ID,
+        user: OWNER_USER,
         history: [
           {
             id: '00000000-0000-4000-8000-000000000010',

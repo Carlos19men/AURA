@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -45,6 +45,7 @@ const OWNER_SESSION_TOKEN = 'documents-owner-session-token';
 const OTHER_SESSION_TOKEN = 'documents-other-session-token';
 const MISSING_DOCUMENT_ID = '00000000-0000-4000-8000-000000000999';
 const TEST_MAX_BYTES = 2048;
+const INTERNAL_SECRET = 'test-internal-document-secret-at-least-32-chars';
 
 const VALID_PDF_BYTES = Buffer.concat([
   Buffer.from('%PDF-1.7\n'),
@@ -142,6 +143,16 @@ describe('Private documents endpoints (e2e)', () => {
         }
         return record;
       },
+      async listRecentActiveByOwner(
+        ownerId: string,
+        limit: number,
+        now: Date,
+      ): Promise<StoredDocumentRecord[]> {
+        return Array.from(documents.values())
+          .filter((record) => record.ownerId === ownerId && record.expiresAt.getTime() > now.getTime())
+          .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
+          .slice(0, limit);
+      },
       async deleteByIdAndOwner(documentId: string, ownerId: string): Promise<boolean> {
         const record = documents.get(documentId);
         if (!record || record.ownerId !== ownerId) {
@@ -152,6 +163,7 @@ describe('Private documents endpoints (e2e)', () => {
     };
 
     const configValues: Record<string, unknown> = {
+      [EnvKey.AURA_DELEGATED_TOKEN_SECRET]: INTERNAL_SECRET,
       [EnvKey.CHAT_DOCUMENT_STORAGE_DIR]: tempDir,
       [EnvKey.CHAT_MAX_DOCUMENT_BYTES]: TEST_MAX_BYTES,
       [EnvKey.CHAT_DOCUMENT_RETENTION_DAYS]: 30,
@@ -190,6 +202,47 @@ describe('Private documents endpoints (e2e)', () => {
       process.env[EnvKey.CHAT_DOCUMENT_STORAGE_DIR] = previousStorageDirEnv;
     }
     rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('should serve only owned study bytes with a fresh signed service request', async () => {
+    const upload = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .field('purpose', DocumentPurpose.ACADEMIC_NOTES)
+      .attach('file', VALID_PDF_BYTES, {
+        filename: 'notes.pdf',
+        contentType: AllowedDocumentMediaType.PDF,
+      })
+      .expect(HttpStatus.CREATED);
+    const documentId = upload.body.documentId as string;
+    const url = `/internal/documents/${documentId}/content`;
+    const signedRequest = (ownerId: string, time = String(Date.now())) => ({
+      'x-aura-document-owner': ownerId,
+      'x-aura-document-time': time,
+      'x-aura-document-signature': createHmac('sha256', INTERNAL_SECRET)
+        .update(`aura.internal-document-read.v1\n${documentId}\n${ownerId}\n${time}`)
+        .digest('hex'),
+    });
+
+    await request(app.getHttpServer()).get(url).expect(HttpStatus.UNAUTHORIZED);
+    await request(app.getHttpServer())
+      .get(url)
+      .set(signedRequest(OWNER_ID, String(Date.now() - 60_000)))
+      .expect(HttpStatus.UNAUTHORIZED);
+    await request(app.getHttpServer())
+      .get(url)
+      .set({ ...signedRequest(OWNER_ID), 'x-aura-document-signature': '0'.repeat(64) })
+      .expect(HttpStatus.UNAUTHORIZED);
+    await request(app.getHttpServer())
+      .get(url)
+      .set(signedRequest(OTHER_USER_ID))
+      .expect(HttpStatus.NOT_FOUND);
+    const success = await request(app.getHttpServer())
+      .get(url)
+      .set(signedRequest(OWNER_ID))
+      .expect(HttpStatus.OK);
+    expect(success.body).toEqual(VALID_PDF_BYTES);
+    expect(success.headers['x-aura-document-checksum']).toBe(upload.body.checksumSha256);
   });
 
   it('should reject unauthenticated requests to all document endpoints with 401', async () => {

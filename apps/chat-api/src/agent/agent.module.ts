@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { DocumentsModule } from '../documents/documents.module.js';
 import { G1CatalogModule } from '../g1-catalog/g1-catalog.module.js';
 import { ProvidersModule } from '../providers/providers.module.js';
 import { AGENT_RUNS_REPOSITORY } from './agent.constants.js';
@@ -7,7 +8,7 @@ import { PrismaAgentRunsRepository } from './infrastructure/persistence/prisma-a
 
 /** Agent module exposing bounded execution orchestration and run persistence. */
 @Module({
-  imports: [ProvidersModule, G1CatalogModule],
+  imports: [ProvidersModule, G1CatalogModule, DocumentsModule],
   providers: [
     AgentExecutionService,
     PrismaAgentRunsRepository,

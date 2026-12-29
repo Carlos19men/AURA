@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatMessageRole, NotesImportStatus } from '../api/chat-api.types';
 import type { ConversationDetail } from '../api/chat-api.types';
 import { AppRoutes } from '../App';
+import { AcademicResourcesPanel } from '../components/AcademicResourcesPanel';
 import { APP_COPY, CONVERSATION_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
 import { createFakeChatApi } from '../test-utils/fake-chat-api';
@@ -611,244 +612,15 @@ describe('ConversationView', () => {
     expect(api.sendMessagePostCount).toBe(1);
   });
 
-  it('should consult private notes with visible citations without calling Gemini and preserve citations after reload', async () => {
+  it('should show only the conversational composer when the chat is ready', async () => {
     const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
     vi.stubGlobal('fetch', api.fetch);
-
-    renderConversation();
-    await screen.findByText('Buenas tardes AURA');
-
-    const consultInput = screen.getByLabelText(
-      CONVERSATION_COPY.CONSULT_FORM_LABEL,
-    ) as HTMLInputElement;
-    const consultButton = screen.getByRole('button', { name: CONVERSATION_COPY.CONSULT_BUTTON });
-
-    fireEvent.change(consultInput, { target: { value: '¿Qué es serverless?' } });
-    fireEvent.click(consultButton);
-
-    await screen.findByText('Según tus apuntes: ¿Qué es serverless?');
-    expect(screen.getByText(CONVERSATION_COPY.ANSWER_STATUS_ANSWERED)).toBeTruthy();
-    expect(screen.getByText('Apuntes Nube - Unidad 2')).toBeTruthy();
-    expect(screen.getByText(/Ubicación: página 4/)).toBeTruthy();
-    expect(screen.getByText(/Materia: INF-101/)).toBeTruthy();
-    expect(screen.getByText(/Período: 2026-1/)).toBeTruthy();
-    expect(screen.getByText(/Versión: v1/)).toBeTruthy();
-    expect(screen.getByText(/Documento: doc-nube-01/)).toBeTruthy();
-    expect(
-      screen.getByText('Serverless delega la gestión de servidores al proveedor cloud.'),
-    ).toBeTruthy();
-
-    await waitFor(() => {
-      expect(consultInput.value).toBe('');
-    });
-    expect(api.consultNotesPostCount).toBe(1);
-    expect(api.sendMessagePostCount).toBe(0);
-    expect(screen.getAllByRole('listitem')).toHaveLength(4);
-
-    // Reload conversation via GET and verify citations remain visible without re-POSTing.
-    cleanup();
-    renderConversation();
-
-    await screen.findByText('Según tus apuntes: ¿Qué es serverless?');
-    expect(screen.getByText('Apuntes Nube - Unidad 2')).toBeTruthy();
-    expect(screen.getByText(/Ubicación: página 4/)).toBeTruthy();
-    expect(
-      screen.getByText('Serverless delega la gestión de servidores al proveedor cloud.'),
-    ).toBeTruthy();
-    expect(api.consultNotesPostCount).toBe(1);
-    expect(api.sendMessagePostCount).toBe(0);
-  });
-
-  it('should render insufficient_evidence visually distinct from technical errors with limitations', async () => {
-    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
-    vi.stubGlobal('fetch', api.fetch);
-
-    renderConversation();
-    await screen.findByText('Buenas tardes AURA');
-
-    const consultInput = screen.getByLabelText(
-      CONVERSATION_COPY.CONSULT_FORM_LABEL,
-    ) as HTMLInputElement;
-    const consultButton = screen.getByRole('button', { name: CONVERSATION_COPY.CONSULT_BUTTON });
-
-    api.setNextConsultMode('insufficient_evidence');
-    fireEvent.change(consultInput, { target: { value: '¿Qué dice de física cuántica?' } });
-    fireEvent.click(consultButton);
-
-    await screen.findByText('No se encontró evidencia suficiente en tus apuntes autorizados.');
-    expect(screen.getByText(CONVERSATION_COPY.ANSWER_STATUS_INSUFFICIENT)).toBeTruthy();
-    expect(
-      screen.getByText('No hay fragmentos relevantes para responder la pregunta.'),
-    ).toBeTruthy();
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.queryByText(CONVERSATION_COPY.CITATIONS_HEADING)).toBeNull();
-    await waitFor(() => {
-      expect(consultInput.value).toBe('');
-    });
-  });
-
-  it('should show explicit G1 error while preserving the consultation question and persisting no messages', async () => {
-    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
-    vi.stubGlobal('fetch', api.fetch);
-
-    renderConversation();
-    await screen.findByText('Buenas tardes AURA');
-
-    const consultInput = screen.getByLabelText(
-      CONVERSATION_COPY.CONSULT_FORM_LABEL,
-    ) as HTMLInputElement;
-    const consultButton = screen.getByRole('button', { name: CONVERSATION_COPY.CONSULT_BUTTON });
-
-    api.setNextConsultFailure('g1-unavailable-503');
-    fireEvent.change(consultInput, { target: { value: 'Pregunta cuando SyncNotes cae' } });
-    fireEvent.click(consultButton);
-
-    const unavailableAlert = await screen.findByRole('alert');
-    expect(unavailableAlert.textContent).toContain(CONVERSATION_COPY.CONSULT_UNAVAILABLE);
-    expect(consultInput.value).toBe('Pregunta cuando SyncNotes cae');
-    expect(screen.getAllByRole('listitem')).toHaveLength(2);
-
-    api.setNextConsultFailure('forbidden-403');
-    fireEvent.click(consultButton);
-
-    await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).toContain(CONVERSATION_COPY.CONSULT_FORBIDDEN);
-    });
-    expect(consultInput.value).toBe('Pregunta cuando SyncNotes cae');
-    expect(screen.getAllByRole('listitem')).toHaveLength(2);
-
-    // Retry once SyncNotes recovers.
-    fireEvent.click(consultButton);
-
-    await screen.findByText('Según tus apuntes: Pregunta cuando SyncNotes cae');
-    await waitFor(() => {
-      expect(consultInput.value).toBe('');
-    });
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getAllByRole('listitem')).toHaveLength(4);
-  });
-
-  it('should block duplicate note consultations while in flight', async () => {
-    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
-    vi.stubGlobal('fetch', api.fetch);
-
-    renderConversation();
-    await screen.findByText('Buenas tardes AURA');
-
-    const consultInput = screen.getByLabelText(
-      CONVERSATION_COPY.CONSULT_FORM_LABEL,
-    ) as HTMLInputElement;
-    const consultButton = screen.getByRole('button', {
-      name: CONVERSATION_COPY.CONSULT_BUTTON,
-    }) as HTMLButtonElement;
-    const form = consultInput.closest('form')!;
-
-    const deferred = api.deferNextConsult();
-    fireEvent.change(consultInput, { target: { value: 'Consulta única de apuntes' } });
-    fireEvent.click(consultButton);
-    await deferred.started;
-
-    const busyButton = screen.getByRole('button', {
-      name: CONVERSATION_COPY.CONSULT_BUTTON_BUSY,
-    }) as HTMLButtonElement;
-    expect(busyButton.disabled).toBe(true);
-    expect(consultInput.readOnly).toBe(true);
-    expect(screen.getByRole('status').textContent).toBe(CONVERSATION_COPY.CONSULTING);
-
-    fireEvent.click(busyButton);
-    fireEvent.submit(form);
-    expect(api.consultNotesPostCount).toBe(1);
-
-    deferred.resolve();
-
-    await screen.findByText('Según tus apuntes: Consulta única de apuntes');
-    expect(api.consultNotesPostCount).toBe(1);
-  });
-
-  it('should safely render citations and limitations as plain text without raw HTML or unsafe links', async () => {
-    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
-    vi.stubGlobal('fetch', api.fetch);
-
     const { container } = renderConversation();
     await screen.findByText('Buenas tardes AURA');
-    expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
-    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
-
-    const consultInput = screen.getByLabelText(
-      CONVERSATION_COPY.CONSULT_FORM_LABEL,
-    ) as HTMLInputElement;
-    const consultButton = screen.getByRole('button', { name: CONVERSATION_COPY.CONSULT_BUTTON });
-
-    api.setNextConsultMode('html-safety');
-    fireEvent.change(consultInput, { target: { value: 'Prueba XSS' } });
-    fireEvent.click(consultButton);
-
-    await screen.findByText('<script>alert("xss")</script> Apunte seguro');
-    expect(screen.getByText('<img src=x onerror=alert(1)> texto literal')).toBeTruthy();
-    expect(screen.getByText('<em>Limitación literal</em>')).toBeTruthy();
-    expect(container.querySelectorAll('script')).toHaveLength(0);
-    expect(container.querySelectorAll('.message-citations a')).toHaveLength(0);
-  });
-
-  it('should enforce 401 privacy isolation during note consultation, preserve draft read-only, and discard it on revalidation', async () => {
-    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
-    vi.stubGlobal('fetch', api.fetch);
-
-    renderConversation();
-    await screen.findByText('Buenas tardes AURA');
-
-    const consultInput = screen.getByLabelText(
-      CONVERSATION_COPY.CONSULT_FORM_LABEL,
-    ) as HTMLInputElement;
-    const consultButton = screen.getByRole('button', {
-      name: CONVERSATION_COPY.CONSULT_BUTTON,
-    }) as HTMLButtonElement;
-
-    api.setNextConsultFailure('unauthorized');
-    fireEvent.change(consultInput, { target: { value: 'Pregunta privada en sesión expirada' } });
-    fireEvent.click(consultButton);
-
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain(CONVERSATION_COPY.SESSION_EXPIRED_SEND);
-    expect(screen.queryByText('Buenas tardes AURA')).toBeNull();
-    expect(screen.queryByRole('list')).toBeNull();
-    expect(consultInput.value).toBe('Pregunta privada en sesión expirada');
-    expect(consultInput.readOnly).toBe(true);
-    expect(consultButton.disabled).toBe(true);
-
-    fireEvent.click(consultButton);
-    expect(api.consultNotesPostCount).toBe(1);
-
-    api.replaceConversations([SECOND_USER_CONVERSATION]);
-    fireEvent.click(screen.getByRole('button', { name: APP_COPY.RETRY_BUTTON }));
-
-    await screen.findByText('Mensaje privado de sesión B');
-    const restoredConsultInput = screen.getByLabelText(
-      CONVERSATION_COPY.CONSULT_FORM_LABEL,
-    ) as HTMLInputElement;
-    expect(restoredConsultInput.value).toBe('');
-    expect(restoredConsultInput.readOnly).toBe(false);
-  });
-
-  it('should create a conversation automatically on first notes consultation when none exists', async () => {
-    const api = createFakeChatApi({ initialConversations: [] });
-    vi.stubGlobal('fetch', api.fetch);
-
-    renderConversation();
-    await screen.findByText(CONVERSATION_COPY.EMPTY);
-
-    const consultInput = screen.getByLabelText(
-      CONVERSATION_COPY.CONSULT_FORM_LABEL,
-    ) as HTMLInputElement;
-    const consultButton = screen.getByRole('button', { name: CONVERSATION_COPY.CONSULT_BUTTON });
-
-    fireEvent.change(consultInput, { target: { value: 'Primera consulta a apuntes' } });
-    fireEvent.click(consultButton);
-
-    await screen.findByText('Según tus apuntes: Primera consulta a apuntes');
-    expect(api.createConversationPostCount).toBe(1);
-    expect(api.consultNotesPostCount).toBe(1);
-    expect(api.sendMessagePostCount).toBe(0);
+    expect(screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL)).toBeTruthy();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.CONSULT_FORM_LABEL)).toBeNull();
+    expect(screen.queryByRole('button', { name: CONVERSATION_COPY.RESOURCES_BUTTON })).toBeNull();
+    expect(container.querySelectorAll('form')).toHaveLength(1);
   });
 
   it('should upload a private PDF document, display opaque documentId without public links, and not re-upload on reload', async () => {
@@ -1275,12 +1047,18 @@ describe('ConversationView', () => {
     expect(api.createImportPostCount).toBe(1);
   });
 
+});
+
+describe('AcademicResourcesPanel in isolation', () => {
+  function renderResources() {
+    return render(<AcademicResourcesPanel onSessionExpired={vi.fn()} isBlocked={false} />);
+  }
+
   it('should query guidance academic resources with filters, display source/on-site confirmation/warnings, and render plain text safely', async () => {
     const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
     vi.stubGlobal('fetch', api.fetch);
 
-    const { container } = renderConversation();
-    await screen.findByText('Buenas tardes AURA');
+    const { container } = renderResources();
     expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
     expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
 
@@ -1341,8 +1119,7 @@ describe('ConversationView', () => {
     const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
     vi.stubGlobal('fetch', api.fetch);
 
-    renderConversation();
-    await screen.findByText('Buenas tardes AURA');
+    renderResources();
 
     api.setNextResourcesMode('empty');
     fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.RESOURCES_BUTTON }));
@@ -1356,8 +1133,7 @@ describe('ConversationView', () => {
     const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
     vi.stubGlobal('fetch', api.fetch);
 
-    renderConversation();
-    await screen.findByText('Buenas tardes AURA');
+    renderResources();
 
     const queryButton = screen.getByRole('button', {
       name: CONVERSATION_COPY.RESOURCES_BUTTON,
@@ -1400,25 +1176,17 @@ describe('ConversationView', () => {
     expect(api.queryResourcesGetCount).toBe(3);
   });
 
-  it('should enforce 401 session expiration from AcademicResourcesPanel and hide private sections until revalidated', async () => {
+  it('should notify the parent when a resource request returns 401', async () => {
     const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
     vi.stubGlobal('fetch', api.fetch);
 
-    renderConversation();
-    await screen.findByText('Buenas tardes AURA');
+    const onSessionExpired = vi.fn();
+    render(<AcademicResourcesPanel onSessionExpired={onSessionExpired} isBlocked={false} />);
 
     api.setNextResourcesMode('unauthorized');
     fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.RESOURCES_BUTTON }));
 
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain(CONVERSATION_COPY.SESSION_EXPIRED);
-    expect(screen.queryByText('Buenas tardes AURA')).toBeNull();
-    expect(screen.queryByLabelText(CONVERSATION_COPY.RESOURCES_KIND_LABEL)).toBeNull();
-
-    api.replaceConversations([SECOND_USER_CONVERSATION]);
-    fireEvent.click(screen.getByRole('button', { name: APP_COPY.RETRY_BUTTON }));
-
-    await screen.findByText('Mensaje privado de sesión B');
-    expect(screen.getByLabelText(CONVERSATION_COPY.RESOURCES_KIND_LABEL)).toBeTruthy();
+    await waitFor(() => expect(onSessionExpired).toHaveBeenCalledOnce());
+    expect(screen.queryByText('Laboratorio de Computación 1')).toBeNull();
   });
 });

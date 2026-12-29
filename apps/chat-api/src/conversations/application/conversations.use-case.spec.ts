@@ -83,6 +83,9 @@ describe('ConversationsUseCase', () => {
   >;
   let g1ExecuteMock: ReturnType<typeof vi.fn<G1CatalogExecutorService['execute']>>;
   let getDocumentMetadataMock: ReturnType<typeof vi.fn<DocumentsUseCase['getDocumentMetadata']>>;
+  let listRecentDocumentsMock: ReturnType<
+    typeof vi.fn<DocumentsUseCase['listRecentDocuments']>
+  >;
   let useCase: ConversationsUseCase;
 
   beforeEach(() => {
@@ -101,6 +104,9 @@ describe('ConversationsUseCase', () => {
     listRunsForConversationMock = vi.fn<AgentExecutionService['listRunsForConversation']>();
     g1ExecuteMock = vi.fn<G1CatalogExecutorService['execute']>();
     getDocumentMetadataMock = vi.fn<DocumentsUseCase['getDocumentMetadata']>();
+    listRecentDocumentsMock = vi
+      .fn<DocumentsUseCase['listRecentDocuments']>()
+      .mockResolvedValue([]);
 
     const repository: ConversationsRepositoryPort = {
       getOrCreateUserByGoogleSub: vi.fn<ConversationsRepositoryPort['getOrCreateUserByGoogleSub']>(),
@@ -122,6 +128,7 @@ describe('ConversationsUseCase', () => {
     } as unknown as G1CatalogExecutorService;
     const documentsUseCase = {
       getDocumentMetadata: getDocumentMetadataMock,
+      listRecentDocuments: listRecentDocumentsMock,
     } as unknown as DocumentsUseCase;
 
     useCase = new ConversationsUseCase(
@@ -292,7 +299,7 @@ describe('ConversationsUseCase', () => {
 
     const result = await useCase.sendMessage({
       conversationId: CONVERSATION_ID,
-      ownerId: OWNER_ID,
+      user: OWNER_USER,
       content: '  Primer mensaje  ',
     });
 
@@ -308,11 +315,113 @@ describe('ConversationsUseCase', () => {
       role: ChatMessageRole.ASSISTANT,
       content: 'Respuesta del asistente',
     });
+    expect(listRecentDocumentsMock).toHaveBeenCalledWith(OWNER_ID);
+    expect(executeTurnMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: CONVERSATION_ID,
+        user: OWNER_USER,
+        recentDocuments: [],
+      }),
+    );
     expect(result).toEqual({
       userMessage: persistedUser,
       assistantMessage: persistedAssistant,
       agentRun: persistedRun,
     });
+  });
+
+  it('should pass recent owner documents to the agent and persist consultation metadata', async () => {
+    const persistedUser: ConversationMessage = {
+      id: '6c4598c4-ef7f-4a45-8c04-7bc49f359e0d',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: '¿Qué es serverless?',
+      sequence: 1,
+      answerStatus: null,
+      citations: null,
+      limitations: null,
+      createdAt: new Date('2026-12-26T22:05:00.000Z'),
+    };
+    const citation = {
+      materialId: '33333333-3333-4333-8333-333333333331',
+      title: 'Apuntes Nube',
+      locator: 'página 3',
+      excerpt: 'Serverless delega la gestión de servidores.',
+    };
+    const persistedAssistant: ConversationMessage = {
+      id: '7d5609d5-fa80-4b56-9d15-8cd50a460f1e',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: 'Respuesta con citas',
+      sequence: 2,
+      answerStatus: NotesAnswerStatus.ANSWERED,
+      citations: [citation],
+      limitations: ['Solo se evaluaron apuntes propios.'],
+      createdAt: new Date('2026-12-26T22:05:01.000Z'),
+    };
+    const persistedRun: AgentRunRecord = {
+      id: RUN_ID,
+      conversationId: CONVERSATION_ID,
+      status: AgentRunStatus.SUCCEEDED,
+      startedAt: new Date('2026-12-26T22:05:00.100Z'),
+      finishedAt: new Date('2026-12-26T22:05:01.000Z'),
+      errorCode: null,
+      createdAt: new Date('2026-12-26T22:05:00.050Z'),
+    };
+    const recentDocument: PublicStoredDocument = {
+      documentId: 'doc-1',
+      fileName: 'Apuntes Nube.pdf',
+      mediaType: 'application/pdf',
+      extension: '.pdf',
+      sizeBytes: 2_048,
+      checksumSha256: 'a'.repeat(64),
+      purpose: 'academic_notes',
+      createdAt: new Date('2026-12-26T21:00:00.000Z'),
+      expiresAt: new Date('2027-01-25T21:00:00.000Z'),
+    };
+    addMessageMock.mockResolvedValueOnce(persistedUser).mockResolvedValueOnce(persistedAssistant);
+    getConversationWithMessagesMock.mockResolvedValue({
+      id: CONVERSATION_ID,
+      ownerId: OWNER_ID,
+      title: 'Apuntes',
+      createdAt: new Date('2026-12-26T22:00:00.000Z'),
+      updatedAt: new Date('2026-12-26T22:05:00.000Z'),
+      messages: [persistedUser],
+    });
+    listRecentDocumentsMock.mockResolvedValue([recentDocument]);
+    executeTurnMock.mockImplementation(async (turnInput) => {
+      const assistantMessage = await turnInput.persistAssistantMessage('Respuesta con citas', {
+        answerStatus: NotesAnswerStatus.ANSWERED,
+        citations: [citation],
+        limitations: ['Solo se evaluaron apuntes propios.'],
+      });
+      return { run: persistedRun, assistantMessage, model: 'gemini-3.5-flash-lite' };
+    });
+
+    const result = await useCase.sendMessage({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      content: '  ¿Qué es serverless?  ',
+    });
+
+    expect(listRecentDocumentsMock).toHaveBeenCalledWith(OWNER_ID);
+    expect(executeTurnMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: CONVERSATION_ID,
+        user: OWNER_USER,
+        recentDocuments: [recentDocument],
+      }),
+    );
+    expect(addMessageMock).toHaveBeenNthCalledWith(2, {
+      conversationId: CONVERSATION_ID,
+      ownerId: OWNER_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: 'Respuesta con citas',
+      answerStatus: NotesAnswerStatus.ANSWERED,
+      citations: [citation],
+      limitations: ['Solo se evaluaron apuntes propios.'],
+    });
+    expect(result.assistantMessage).toEqual(persistedAssistant);
   });
 
   it('should list persisted agent runs for an owned conversation', async () => {
@@ -349,7 +458,7 @@ describe('ConversationsUseCase', () => {
     try {
       await useCase.sendMessage({
         conversationId: CONVERSATION_ID,
-        ownerId: OTHER_USER_ID,
+        user: OTHER_USER,
         content: 'Intento no autorizado',
       });
       expect.unreachable('Expected NotFoundException to be thrown');
@@ -359,6 +468,7 @@ describe('ConversationsUseCase', () => {
         code: ConversationErrorCode.CONVERSATION_NOT_FOUND,
       });
     }
+    expect(listRecentDocumentsMock).not.toHaveBeenCalled();
     expect(executeTurnMock).not.toHaveBeenCalled();
   });
 

@@ -314,7 +314,7 @@ export class ConversationsController {
   ): Promise<SendMessageResponseDto> {
     return this.conversationsUseCase.sendMessage({
       conversationId,
-      ownerId: user.userId,
+      user,
       content: body.content,
     });
   }

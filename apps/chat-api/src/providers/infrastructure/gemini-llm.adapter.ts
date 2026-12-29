@@ -13,6 +13,8 @@ import {
   LlmMessage,
   LlmProviderError,
   LlmRole,
+  LlmToolCall,
+  LlmToolDeclaration,
   LlmUsage,
 } from '../domain/llm-provider.types.js';
 import {
@@ -23,13 +25,27 @@ import {
   LlmProviderName,
 } from '../providers.constants.js';
 
+interface GeminiFunctionCall {
+  id?: string;
+  name?: string;
+  args?: unknown;
+}
+
 interface GeminiContentPart {
   text?: string;
+  thought?: boolean;
+  thoughtSignature?: string;
+  functionCall?: GeminiFunctionCall;
+  functionResponse?: {
+    id?: string;
+    name?: string;
+    response?: Record<string, unknown>;
+  };
 }
 
 interface GeminiContent {
   role: 'user' | 'model';
-  parts: Array<{ text: string }>;
+  parts: GeminiContentPart[];
 }
 
 interface GeminiGenerateRequest {
@@ -40,6 +56,13 @@ interface GeminiGenerateRequest {
   generationConfig?: {
     maxOutputTokens?: number;
   };
+  tools?: Array<{
+    functionDeclarations: Array<{
+      name: string;
+      description: string;
+      parameters: Record<string, unknown>;
+    }>;
+  }>;
 }
 
 interface GeminiGenerateResponse {
@@ -66,13 +89,114 @@ interface GeminiErrorEnvelope {
 
 type FetchFn = typeof fetch;
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Converts JSON Schema keywords into the uppercase type form accepted by Gemini parameters. */
+function toGeminiSchema(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(toGeminiSchema);
+  }
+  if (!isPlainRecord(value)) {
+    return value;
+  }
+
+  const converted: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === 'additionalProperties' || key === '$schema') {
+      continue;
+    }
+    if (key === 'type' && typeof entry === 'string') {
+      converted.type = entry.toUpperCase();
+      continue;
+    }
+    converted[key] = toGeminiSchema(entry);
+  }
+  return converted;
+}
+
+function mapDeclarations(
+  tools: LlmToolDeclaration[],
+): GeminiGenerateRequest['tools'] {
+  return [
+    {
+      functionDeclarations: tools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        parameters: toGeminiSchema(tool.parameters) as Record<string, unknown>,
+      })),
+    },
+  ];
+}
+
+function appendContent(
+  contents: GeminiContent[],
+  role: 'user' | 'model',
+  parts: GeminiContentPart[],
+): void {
+  if (parts.length === 0) {
+    return;
+  }
+  const last = contents[contents.length - 1];
+  if (last && last.role === role) {
+    last.parts.push(...parts);
+    return;
+  }
+  contents.push({ role, parts });
+}
+
 function mapMessagesToGeminiContents(messages: LlmMessage[]): GeminiContent[] {
-  return messages
-    .filter((message) => message.role !== LlmRole.SYSTEM && message.content.trim().length > 0)
-    .map((message) => ({
-      role: message.role === LlmRole.ASSISTANT ? 'model' : 'user',
-      parts: [{ text: message.content }],
-    }));
+  const contents: GeminiContent[] = [];
+
+  for (const message of messages) {
+    if (message.role === LlmRole.SYSTEM) {
+      continue;
+    }
+
+    if (message.role === LlmRole.TOOL) {
+      if (!message.toolResult) {
+        continue;
+      }
+      const result = message.toolResult.result;
+      const response = isPlainRecord(result)
+        ? result
+        : { result: result === undefined ? null : result };
+      appendContent(contents, 'user', [
+        {
+          functionResponse: {
+            name: message.toolResult.name,
+            response,
+          },
+        },
+      ]);
+      continue;
+    }
+
+    const trimmed = message.content.trim();
+    if (message.role === LlmRole.ASSISTANT) {
+      const parts: GeminiContentPart[] = [];
+      if (trimmed.length > 0) {
+        parts.push({ text: trimmed });
+      }
+      for (const call of message.toolCalls ?? []) {
+        parts.push({
+          functionCall: { name: call.name, args: call.arguments },
+          ...(call.thoughtSignature !== undefined
+            ? { thoughtSignature: call.thoughtSignature }
+            : {}),
+        });
+      }
+      appendContent(contents, 'model', parts);
+      continue;
+    }
+
+    if (trimmed.length > 0) {
+      appendContent(contents, 'user', [{ text: trimmed }]);
+    }
+  }
+
+  return contents;
 }
 
 function isAbortError(error: unknown): boolean {
@@ -94,20 +218,37 @@ function mapUsage(raw?: GeminiGenerateResponse['usageMetadata']): LlmUsage | und
   };
 }
 
-function extractResponseText(payload: GeminiGenerateResponse): {
+function extractResponse(payload: GeminiGenerateResponse): {
   text: string;
   finishReason?: string;
+  toolCalls: LlmToolCall[];
 } {
   const firstCandidate = payload.candidates?.[0];
   const parts = firstCandidate?.content?.parts ?? [];
-  const text = parts
-    .map((part) => (typeof part.text === 'string' ? part.text : ''))
-    .join('')
-    .trim();
+  const texts: string[] = [];
+  const toolCalls: LlmToolCall[] = [];
+
+  for (const part of parts) {
+    if (part.thought !== true && typeof part.text === 'string') {
+      texts.push(part.text);
+    }
+    const call = part.functionCall;
+    if (call && typeof call.name === 'string' && call.name.trim().length > 0) {
+      toolCalls.push({
+        ...(typeof call.id === 'string' && call.id.trim().length > 0 ? { id: call.id } : {}),
+        name: call.name,
+        arguments: isPlainRecord(call.args) ? call.args : {},
+        ...(typeof part.thoughtSignature === 'string' && part.thoughtSignature.length > 0
+          ? { thoughtSignature: part.thoughtSignature }
+          : {}),
+      });
+    }
+  }
 
   return {
-    text,
+    text: texts.join('').trim(),
     finishReason: firstCandidate?.finishReason,
+    toolCalls,
   };
 }
 
@@ -159,6 +300,10 @@ export class GeminiLlmAdapter implements LlmProviderPort {
       };
     }
 
+    if (input.tools && input.tools.length > 0) {
+      requestBody.tools = mapDeclarations(input.tools);
+    }
+
     const endpoint = `${GEMINI_API_BASE_URL}/models/${encodeURIComponent(model)}:generateContent`;
     const controller = new AbortController();
     const timer = setTimeout(() => {
@@ -196,8 +341,8 @@ export class GeminiLlmAdapter implements LlmProviderPort {
       throw new LlmProviderError(LlmErrorCode.LLM_PROVIDER_UNAVAILABLE);
     }
 
-    const { text, finishReason } = extractResponseText(payload);
-    if (text.length === 0) {
+    const { text, finishReason, toolCalls } = extractResponse(payload);
+    if (text.length === 0 && toolCalls.length === 0) {
       throw new LlmProviderError(LlmErrorCode.LLM_EMPTY_RESPONSE);
     }
 
@@ -206,6 +351,7 @@ export class GeminiLlmAdapter implements LlmProviderPort {
       model: payload.modelVersion ?? model,
       finishReason,
       usage: mapUsage(payload.usageMetadata),
+      ...(toolCalls.length > 0 ? { toolCalls } : {}),
     };
   }
 
