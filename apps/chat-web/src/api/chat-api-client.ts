@@ -19,6 +19,7 @@ import type {
   ResourceQueryInput,
   ResourceQueryResponse,
   SendMessageResponse,
+  SessionSummary,
   StoredDocument,
 } from './chat-api.types';
 
@@ -150,6 +151,11 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
       message: 'Received an invalid JSON response from chat-api.',
     });
   }
+}
+
+/** Fetches the authenticated student's session summary (name and email). */
+export function getCurrentSession(): Promise<SessionSummary> {
+  return request<SessionSummary>('/auth/session', { method: 'GET' });
 }
 
 /** Lists private conversations owned by the active session user. */

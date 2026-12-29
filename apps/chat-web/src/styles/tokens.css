@@ -1,23 +1,30 @@
 :root {
-  /* Colours */
-  --color-bg: #f8fafc;
+  /* UCAB Institutional Colours: Dark Blue (#15355c) + Chalk White (#e3e2de) */
+  --color-bg: #e3e2de;
   --color-surface: #ffffff;
-  --color-surface-subtle: #eef2f6;
-  --color-text: #0f172a;
-  --color-text-muted: #475569;
-  --color-border: #cbd5e1;
-  --color-primary: #1d4ed8;
-  --color-primary-hover: #1e40af;
+  --color-surface-subtle: #ecebe7;
+  --color-sidebar-bg: #15355c;
+  --color-sidebar-surface: #1d4473;
+  --color-sidebar-active: #24528a;
+  --color-sidebar-border: #2a5a94;
+  --color-sidebar-text: #f5f4f0;
+  --color-sidebar-muted: #c7d4e5;
+  --color-accent: #c99700;
+  --color-text: #102033;
+  --color-text-muted: #45566b;
+  --color-border: #c9c7c0;
+  --color-primary: #15355c;
+  --color-primary-hover: #0f2744;
   --color-primary-text: #ffffff;
-  --color-focus: #1d4ed8;
-  --color-disabled-bg: #e2e8f0;
-  --color-disabled-text: #475569;
+  --color-focus: #15355c;
+  --color-disabled-bg: #d4d3ce;
+  --color-disabled-text: #566475;
   --color-error-bg: #fef2f2;
   --color-error-border: #dc2626;
   --color-error-text: #991b1b;
-  --color-notice-bg: #eff6ff;
-  --color-notice-border: #2563eb;
-  --color-notice-text: #1e3a8a;
+  --color-notice-bg: #edf2f8;
+  --color-notice-border: #15355c;
+  --color-notice-text: #15355c;
 
   /* Spacing (4px base) */
   --space-1: 4px;
@@ -38,11 +45,12 @@
   --font-size-sm: 0.875rem;
   --font-size-base: 1rem;
   --font-size-lg: 1.25rem;
-  --font-size-xl: 1.75rem;
+  --font-size-xl: 1.5rem;
   --line-height-base: 1.5;
 
   /* Layout */
   --layout-max-width: 720px;
+  --sidebar-width: 280px;
   --border-width: 1px;
   --border-width-strong: 2px;
 }

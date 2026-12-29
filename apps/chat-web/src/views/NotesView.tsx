@@ -1,0 +1,79 @@
+import { Link } from 'react-router';
+import { ErrorState } from '../components/ErrorState';
+import { LoadingState } from '../components/LoadingState';
+import { NotesImportPanel } from '../components/NotesImportPanel';
+import { SessionExpiredState } from '../components/SessionExpiredState';
+import { APP_COPY, CONVERSATION_COPY, NOTES_PAGE_COPY } from '../constants/copy';
+import { ROUTES } from '../constants/routes';
+import { LoadStatus } from '../hooks/useConversation';
+import { useWorkspace } from '../hooks/WorkspaceContext';
+
+/** Dedicated view for registering and importing study notes into SyncNotes. */
+export function NotesView() {
+  const {
+    conversation,
+    importDocumentId,
+    setImportDocumentId,
+    importSubjectId,
+    setImportSubjectId,
+    importPeriodId,
+    setImportPeriodId,
+    importPurpose,
+    setImportPurpose,
+    effectiveSessionExpired,
+    isReady,
+    isUploadBlocked,
+    loadStatus,
+    handleSessionRevalidate,
+  } = useWorkspace();
+
+  return (
+    <section className="card">
+      <div className="chat-header-bar">
+        <h1 className="heading">{NOTES_PAGE_COPY.TITLE}</h1>
+        <p className="chat-subtitle">{NOTES_PAGE_COPY.SUBTITLE}</p>
+      </div>
+
+      {loadStatus === LoadStatus.LOADING ? (
+        <LoadingState message={APP_COPY.LOADING_MESSAGES} />
+      ) : null}
+
+      {effectiveSessionExpired && loadStatus !== LoadStatus.LOADING ? (
+        <SessionExpiredState
+          message={CONVERSATION_COPY.SESSION_EXPIRED}
+          onRetry={handleSessionRevalidate}
+        />
+      ) : null}
+
+      {loadStatus === LoadStatus.ERROR && !effectiveSessionExpired ? (
+        <ErrorState message={CONVERSATION_COPY.LOAD_ERROR} onRetry={conversation.retryLoad} />
+      ) : null}
+
+      {isReady ? (
+        <NotesImportPanel
+          documentId={importDocumentId}
+          onDocumentIdChange={setImportDocumentId}
+          subjectId={importSubjectId}
+          onSubjectIdChange={setImportSubjectId}
+          periodId={importPeriodId}
+          onPeriodIdChange={setImportPeriodId}
+          purpose={importPurpose}
+          onPurposeChange={setImportPurpose}
+          imports={conversation.imports}
+          isCreatingImport={conversation.isCreatingImport}
+          refreshingImportId={conversation.refreshingImportId}
+          importError={conversation.importError}
+          isBlocked={isUploadBlocked}
+          onCreateImport={conversation.createImport}
+          onRefreshImport={conversation.refreshImport}
+        />
+      ) : null}
+
+      <div className="actions">
+        <Link className="button button-secondary" to={ROUTES.CONVERSATION}>
+          {NOTES_PAGE_COPY.BACK_TO_CHAT}
+        </Link>
+      </div>
+    </section>
+  );
+}

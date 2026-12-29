@@ -3,7 +3,10 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ROUTES } from './constants/routes';
 import { AccessView } from './views/AccessView';
 import { ConversationView } from './views/ConversationView';
+import { MaterialsView } from './views/MaterialsView';
 import { NotFoundView } from './views/NotFoundView';
+import { NotesView } from './views/NotesView';
+import { WorkspaceLayout } from './views/WorkspaceLayout';
 
 /** Route definitions shared between the browser app and router-based tests. */
 export function AppRoutes() {
@@ -11,7 +14,11 @@ export function AppRoutes() {
     <ErrorBoundary>
       <Routes>
         <Route path={ROUTES.ACCESS} element={<AccessView />} />
-        <Route path={ROUTES.CONVERSATION} element={<ConversationView />} />
+        <Route element={<WorkspaceLayout />}>
+          <Route path={ROUTES.CONVERSATION} element={<ConversationView />} />
+          <Route path={ROUTES.NOTES} element={<NotesView />} />
+          <Route path={ROUTES.MATERIALS} element={<MaterialsView />} />
+        </Route>
         <Route path={ROUTES.NOT_FOUND} element={<NotFoundView />} />
       </Routes>
     </ErrorBoundary>

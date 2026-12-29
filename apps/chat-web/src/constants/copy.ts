@@ -1,11 +1,14 @@
 /** User-visible Spanish copy for the chat web application. */
 export const APP_COPY = {
   BRAND_NAME: 'AURA Chat',
+  BRAND_SUBTITLE: 'Asesoría UCAB',
   SKIP_TO_MAIN: 'Saltar al contenido principal',
   LOADING_MESSAGES: 'Cargando tu conversación…',
   RETRY_BUTTON: 'Reintentar',
   GENERIC_ERROR_TITLE: 'Ocurrió un error inesperado',
   GENERIC_ERROR_MESSAGE: 'No se pudo mostrar esta vista. Recarga la página o intenta de nuevo.',
+  PROFILE_REGION_LABEL: 'Perfil del estudiante',
+  PROFILE_DEFAULT_NAME: 'Estudiante UCAB',
 } as const;
 
 export const ACCESS_COPY = {
@@ -227,3 +230,58 @@ export const NOT_FOUND_COPY = {
   DESCRIPTION: 'La ruta que buscas no existe en AURA Chat.',
   BACK_HOME: 'Volver al inicio',
 } as const;
+
+export const SIDEBAR_COPY = {
+  REGION_LABEL: 'Navegación y materiales del chat',
+  ACTIONS_HEADING: 'Secciones y materiales',
+  CHAT_BUTTON: 'Chat de asesoría',
+  ADD_NOTES_BUTTON: 'Agregar apuntes',
+  NEW_MATERIAL_BUTTON: 'Nuevo material',
+  HISTORY_HEADING: 'Historial de chats',
+  HISTORY_NAV_LABEL: 'Historial de conversaciones',
+} as const;
+
+export const NOTES_PAGE_COPY = {
+  TITLE: 'Agregar apuntes',
+  SUBTITLE: 'Registra e importa apuntes privados en SyncNotes por identificador de documento.',
+  BACK_TO_CHAT: 'Volver al chat',
+} as const;
+
+export const MATERIALS_PAGE_COPY = {
+  TITLE: 'Nuevo material',
+  SUBTITLE: 'Sube un archivo privado (PDF o XLSX) para usarlo en tus apuntes o consultas.',
+  BACK_TO_CHAT: 'Volver al chat',
+} as const;
+
+export const CONVERSATION_HEADER_COPY = {
+  SUBTITLE: 'Consulta y asesoría estudiantil · UCAB',
+} as const;
+
+export interface MockChatHistoryItem {
+  id: string;
+  title: string;
+  meta: string;
+}
+
+export const MOCK_CHAT_HISTORY: readonly MockChatHistoryItem[] = [
+  {
+    id: 'mock-current',
+    title: 'Sesión actual de asesoría',
+    meta: 'En curso · Hoy',
+  },
+  {
+    id: 'mock-schedule',
+    title: 'Revisión de horario 2026-1',
+    meta: 'SyncAcademia · Ayer',
+  },
+  {
+    id: 'mock-cloud',
+    title: 'Apuntes de Computación en la Nube',
+    meta: 'SyncNotes · Hace 3 días',
+  },
+  {
+    id: 'mock-labs',
+    title: 'Disponibilidad de laboratorios',
+    meta: 'Campus Montalbán · Hace 1 semana',
+  },
+] as const;

@@ -314,6 +314,13 @@ export interface ResourceQueryResponse {
   meta: ResourceQueryMeta;
 }
 
+/** Public session summary returned by GET /auth/session. */
+export interface SessionSummary {
+  userId: string;
+  email: string;
+  displayName: string | null;
+}
+
 /** Standardized error payload returned by chat-api. */
 export interface ApiErrorPayload {
   code?: string;

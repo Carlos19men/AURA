@@ -52,12 +52,24 @@ const SECOND_USER_CONVERSATION: ConversationDetail = {
   ],
 };
 
-function renderConversation() {
+function renderConversation(initialEntry: string = ROUTES.CONVERSATION) {
   return render(
-    <MemoryRouter initialEntries={[ROUTES.CONVERSATION]}>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <AppRoutes />
     </MemoryRouter>,
   );
+}
+
+function goToMaterialsSection() {
+  fireEvent.click(screen.getByRole('button', { name: /\+?\s*Nuevo material/i }));
+}
+
+function goToNotesSection() {
+  fireEvent.click(screen.getByRole('button', { name: /\+?\s*Agregar apuntes/i }));
+}
+
+function goToChatSection() {
+  fireEvent.click(screen.getByRole('button', { name: /Chat de asesoría/i }));
 }
 
 afterEach(() => {
@@ -759,6 +771,8 @@ describe('ConversationView', () => {
 
     const { container } = renderConversation();
     await screen.findByText('Buenas tardes AURA');
+    expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
 
     const consultInput = screen.getByLabelText(
       CONVERSATION_COPY.CONSULT_FORM_LABEL,
@@ -843,6 +857,10 @@ describe('ConversationView', () => {
 
     const { container } = renderConversation();
     await screen.findByText('Buenas tardes AURA');
+    expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
+
+    goToMaterialsSection();
 
     const fileInput = screen.getByLabelText(
       CONVERSATION_COPY.UPLOAD_FILE_LABEL,
@@ -878,8 +896,8 @@ describe('ConversationView', () => {
 
     // Reloading the view must never automatically re-POST the uploaded file.
     cleanup();
-    renderConversation();
-    await screen.findByText('Buenas tardes AURA');
+    renderConversation(ROUTES.MATERIALS);
+    await screen.findByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL);
     expect(api.uploadDocumentPostCount).toBe(1);
   });
 
@@ -889,6 +907,7 @@ describe('ConversationView', () => {
 
     renderConversation();
     await screen.findByText('Buenas tardes AURA');
+    goToMaterialsSection();
 
     const fileInput = screen.getByLabelText(
       CONVERSATION_COPY.UPLOAD_FILE_LABEL,
@@ -926,6 +945,7 @@ describe('ConversationView', () => {
 
     renderConversation();
     await screen.findByText('Buenas tardes AURA');
+    goToMaterialsSection();
 
     const fileInput = screen.getByLabelText(
       CONVERSATION_COPY.UPLOAD_FILE_LABEL,
@@ -966,6 +986,7 @@ describe('ConversationView', () => {
 
     renderConversation();
     await screen.findByText('Buenas tardes AURA');
+    goToMaterialsSection();
 
     const fileInput = screen.getByLabelText(
       CONVERSATION_COPY.UPLOAD_FILE_LABEL,
@@ -989,9 +1010,10 @@ describe('ConversationView', () => {
     api.replaceConversations([SECOND_USER_CONVERSATION]);
     fireEvent.click(screen.getByRole('button', { name: APP_COPY.RETRY_BUTTON }));
 
-    await screen.findByText('Mensaje privado de sesión B');
-    expect(screen.getByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeTruthy();
+    await screen.findByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL);
     expect(screen.queryByText('privado.pdf')).toBeNull();
+    goToChatSection();
+    await screen.findByText('Mensaje privado de sesión B');
   });
 
   it('should not render PrivateDocumentUpload when initial session load returns 401', async () => {
@@ -1014,6 +1036,10 @@ describe('ConversationView', () => {
 
     const { container } = renderConversation();
     await screen.findByText('Buenas tardes AURA');
+    expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
+
+    goToMaterialsSection();
 
     // 1. Upload private PDF via CHAT-13 component
     const fileInput = screen.getByLabelText(
@@ -1031,7 +1057,8 @@ describe('ConversationView', () => {
 
     await screen.findByText('550e8400-e29b-41d4-a716-446655440001');
 
-    // 2. documentId is automatically prefilled in NotesImportPanel
+    // 2. Switch to Notes section; documentId is automatically prefilled in NotesImportPanel
+    goToNotesSection();
     const docIdInput = screen.getByLabelText(
       CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL,
     ) as HTMLInputElement;
@@ -1064,7 +1091,7 @@ describe('ConversationView', () => {
 
     // 3. Reload view: persisted import is recovered via GET without any extra POST
     cleanup();
-    renderConversation();
+    renderConversation(ROUTES.NOTES);
     await screen.findByText('op-syncnotes-1');
     expect(screen.getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
     expect(api.createImportPostCount).toBe(1);
@@ -1107,8 +1134,8 @@ describe('ConversationView', () => {
     const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
     vi.stubGlobal('fetch', api.fetch);
 
-    renderConversation();
-    await screen.findByText('Buenas tardes AURA');
+    renderConversation(ROUTES.NOTES);
+    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
 
     const docIdInput = screen.getByLabelText(
       CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL,
@@ -1184,7 +1211,7 @@ describe('ConversationView', () => {
     });
     vi.stubGlobal('fetch', api.fetch);
 
-    renderConversation();
+    renderConversation(ROUTES.NOTES);
     await screen.findByText('op-user-a-only');
     expect(screen.getByText('privado-usuario-a.pdf')).toBeTruthy();
 
@@ -1203,10 +1230,11 @@ describe('ConversationView', () => {
     api.replaceConversations([SECOND_USER_CONVERSATION]);
     fireEvent.click(screen.getByRole('button', { name: APP_COPY.RETRY_BUTTON }));
 
-    await screen.findByText('Mensaje privado de sesión B');
+    await screen.findByText(CONVERSATION_COPY.IMPORT_LIST_EMPTY);
     expect(screen.queryByText('op-user-a-only')).toBeNull();
     expect(screen.queryByText('privado-usuario-a.pdf')).toBeNull();
-    expect(screen.getByText(CONVERSATION_COPY.IMPORT_LIST_EMPTY)).toBeTruthy();
+    goToChatSection();
+    await screen.findByText('Mensaje privado de sesión B');
   });
 
   it('should not block chat conversation rendering when initial listNotesImports fails', async () => {
@@ -1217,17 +1245,19 @@ describe('ConversationView', () => {
     renderConversation();
 
     await screen.findByText('Buenas tardes AURA');
+    expect(screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL)).toBeTruthy();
+
+    goToNotesSection();
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain(CONVERSATION_COPY.IMPORT_LIST_ERROR);
-    expect(screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL)).toBeTruthy();
   });
 
   it('should create a conversation automatically on first import when none exists', async () => {
     const api = createFakeChatApi({ initialConversations: [] });
     vi.stubGlobal('fetch', api.fetch);
 
-    renderConversation();
-    await screen.findByText(CONVERSATION_COPY.EMPTY);
+    renderConversation(ROUTES.NOTES);
+    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
 
     fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL), {
       target: { value: '550e8400-e29b-41d4-a716-446655440001' },
@@ -1251,6 +1281,8 @@ describe('ConversationView', () => {
 
     const { container } = renderConversation();
     await screen.findByText('Buenas tardes AURA');
+    expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
 
     const kindSelect = screen.getByLabelText(
       CONVERSATION_COPY.RESOURCES_KIND_LABEL,
