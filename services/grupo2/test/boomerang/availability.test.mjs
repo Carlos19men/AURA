@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
+import { availabilityReader } from '../../dist/boomerang/availability/adapters.js';
 import { AvailabilityReader } from '../../dist/boomerang/availability/reader.js';
 import { ProblemException } from '../../dist/shared/problem.js';
 
@@ -16,6 +17,24 @@ const range = { from: at('08:00'), to: at('11:00') };
 const calendar = { state: 'connected', scope: 'freebusy_readonly' };
 const prefs = { modalities: ['in_person'], campusIds: ['A'], sessionMinutes: 45 };
 const reading = { readAt: at('07:30'), busy: [slot('09:00', '10:15')] };
+
+test('BM-02 · only local mode uses the synthetic hours and busy slots, including across midnight', async () => {
+  const profiles = { forAvailability: async (owner, signal) => {
+    assert.equal(owner, 'self');
+    assert.equal(signal.aborted, false);
+    return { calendar, preferences: { ...prefs, campusIds: ['campus-example-01'] } };
+  } };
+  const clock = () => new Date(at('07:30'));
+  const integrated = availabilityReader({ mode: 'integrated' }, profiles, clock);
+  await assert.rejects(integrated.read('self', range), { code: 'DEPENDENCY_UNAVAILABLE' });
+  const local = availabilityReader({ mode: 'local' }, profiles, clock);
+  const result = await local.read('self', { from: at('10:15'), to: '2026-12-15T13:00:00Z' });
+  assert.ok(validate(result), JSON.stringify(validate.errors));
+  assert.deepEqual(result.windows, [
+    slot('10:15', '11:00'), { startAt: '2026-12-15T08:00:00-04:00', endAt: '2026-12-15T09:00:00-04:00' },
+  ]);
+  assert.equal(result.basis.readAt, at('07:30'));
+});
 
 function reader(preferences = prefs, overrides = {}) {
   return new AvailabilityReader({
