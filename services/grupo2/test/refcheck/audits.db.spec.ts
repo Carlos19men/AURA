@@ -141,10 +141,29 @@ describe('RC-03 · one audit', () => {
       summary: { total: 3, byStatus: { verified: 1, doubtful: 1, not_found: 1 } },
       citationCheck: { applicable: false, citationsWithoutReference: null, uncitedReferences: null }, shares: [],
     });
-    expect(reply.body.meta).toMatchObject({ completeness: 'partial', warnings: [expect.stringContaining('catálogo local')] });
+    const partial = { completeness: 'partial', warnings: [expect.stringContaining('catálogo local')], missingFields: ['sourceCoverage.sib_local'] };
+    expect(reply.body.meta).toMatchObject(partial);
+    expect((await get(LIST, '')).body.meta).toMatchObject(partial);
+  });
 
-    await jobs.transaction((db) => db.$executeRaw`UPDATE grupo2.audits SET analysis=jsonb_set(analysis,'{sourceCoverage,2,state}','"used"') WHERE id=${auditId}`);
-    expect((await get(DETAIL, `/${auditId}`)).body.meta).toMatchObject({ completeness: 'complete', warnings: [] });
+  it('keeps manual coverage partial on headers and history, without downgrading complete reference pages', async () => {
+    const auditId = await audit(VERIFIED);
+    const setBasis = async (basis: 'manual_load' | 'library_sync') => {
+      const local = { source: 'sib_local', state: 'used', basis, dataAsOf: clock.now.toISOString() };
+      await jobs.transaction((db) => db.$executeRaw`UPDATE grupo2.audits
+        SET analysis=jsonb_set(analysis,'{sourceCoverage,2}',${JSON.stringify(local)}::jsonb)
+        WHERE id=${auditId}`);
+    };
+    const complete = { completeness: 'complete', warnings: [], missingFields: [] };
+    const partial = { completeness: 'partial', warnings: [expect.stringContaining('carga manual')], missingFields: ['sourceCoverage.sib_local'] };
+    await setBasis('manual_load');
+    expect((await get(DETAIL, `/${auditId}`)).body.meta).toMatchObject(partial);
+    expect((await get(LIST, '')).body.meta).toMatchObject(partial);
+    expect((await get(REFERENCES, `/${auditId}/referencias`)).body.meta).toMatchObject(complete);
+
+    await setBasis('library_sync');
+    expect((await get(DETAIL, `/${auditId}`)).body.meta).toMatchObject(complete);
+    expect((await get(LIST, '')).body.meta).toMatchObject(complete);
   });
 
   it('hides every read from another student and after the expiry', async () => {
