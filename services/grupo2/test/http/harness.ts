@@ -7,6 +7,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
+import { Jobs } from '../../src/operations/jobs.js';
 import { AppModule } from '../../src/app.module.js';
 import { CLOCK } from '../../src/shared/clock.js';
 import { LOCAL_TOKEN, loadConfig } from '../../src/shared/config.js';
@@ -166,6 +167,17 @@ export async function startApp({ env = { GRUPO2_MODE: 'local' } as NodeJS.Proces
     .overrideProvider(CLOCK)
     .useValue(() => clock.now);
   if (!limited) builder.overrideProvider(RateLimiter).useValue({ consume: () => undefined });
+  // Keep grants scoped to this test app. Other suites and concurrent callers own their own rows.
+  const digests = new Set<string>();
+  if (env.GRUPO2_MODE === 'local' && env.DATABASE_URL && new URL(env.DATABASE_URL).pathname.endsWith('_test')) {
+    class TrackedConfirmations extends LocalConfirmations {
+      override grant(id: string, grant: Parameters<LocalConfirmations['grant']>[1]) {
+        super.grant(id, grant);
+        digests.add(fingerprint(id));
+      }
+    }
+    builder.overrideProvider(CONFIRMATIONS).useValue(new TrackedConfirmations());
+  }
   const module = await builder.compile();
   const app = module.createNestApplication<NestExpressApplication>({ ...HTTP_OPTIONS, logger: false });
   configureHttp(app);
@@ -202,7 +214,18 @@ export async function startApp({ env = { GRUPO2_MODE: 'local' } as NodeJS.Proces
     ...(policyOf(id).confirmation ? { 'x-confirmation-id': confirm(id) } : {}),
   });
 
-  return { app, world, clock, send, call, confirm, validHeaders, close: () => app.close() };
+  const close = async () => {
+    try {
+      if (digests.size) {
+        const jobs: Jobs = app.get(Jobs);
+        await jobs.transaction(db => db.$executeRaw`DELETE FROM grupo2.confirmations
+          WHERE digest IN (SELECT jsonb_array_elements_text(${JSON.stringify([...digests])}::jsonb))`);
+      }
+    } finally {
+      await app.close();
+    }
+  };
+  return { app, world, clock, send, call, confirm, validHeaders, close };
 }
 
 export type App = Awaited<ReturnType<typeof startApp>>;

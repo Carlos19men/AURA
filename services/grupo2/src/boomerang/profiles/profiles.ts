@@ -80,6 +80,19 @@ export class Profiles {
     return this.present(row, calendar);
   }
 
+  // Pausing rounds does not revoke the owner's permission to read their own availability.
+  // Keep offers, grades, needs, participant IDs and queue priority out of the calendar adapter.
+  async forAvailability(owner: string, signal: AbortSignal) {
+    type Projection = Pick<ProfileRow, 'state'> & Pick<ProfileUpdate['preferences'], 'modalities' | 'campusIds' | 'sessionMinutes'>;
+    const [row] = await this.jobs.transaction((db) => db.$queryRaw<Projection[]>`
+      SELECT state, modalities, campus_ids AS "campusIds", session_minutes AS "sessionMinutes"
+      FROM grupo2.profiles WHERE owner=${owner}`);
+    signal.throwIfAborted();
+    if (!row) return null;
+    const { state, modalities, campusIds, sessionMinutes } = row;
+    return { state, preferences: { modalities, campusIds, sessionMinutes }, calendar: await this.calendars.of(owner) };
+  }
+
   async save(call: Call) {
     const owner = call.actor.subject;
     // Outside the transaction, because a real adapter can be slow.
@@ -132,16 +145,24 @@ export class Profiles {
       SELECT id, subject_id AS "subjectId", state FROM grupo2.topics
       WHERE id IN (SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb)) ORDER BY id FOR SHARE`;
     const topics = new Map(rows.map((row) => [row.id, row]));
-    // A full replacement sends back what the profile already had, including topics retired since then.
-    const kept = new Set([...(previous?.offers ?? []), ...(previous?.needs ?? [])].flatMap((entry) => entry.topicIds));
+    // Keep retired topics only in the original list and at most as often as before.
     const errors: FieldError[] = [];
-    for (const [list, entries] of Object.entries({ offers, needs })) {
+    for (const list of ['offers', 'needs'] as const) {
+      const entries = list === 'offers' ? offers : needs;
+      const kept = new Map<string, number>();
+      for (const entry of previous?.[list] ?? []) {
+        for (const id of entry.topicIds) kept.set(id, (kept.get(id) ?? 0) + 1);
+      }
       for (const [i, entry] of entries.entries()) {
         for (const [j, id] of entry.topicIds.entries()) {
           const topic = topics.get(id);
           const path = `/${list}/${i}/topicIds/${j}`;
           if (topic?.subjectId !== entry.subjectId) errors.push({ path, message: 'is not a topic of this subject' });
-          else if (topic.state !== 'active' && !kept.has(id)) errors.push({ path, message: 'is retired' });
+          else if (topic.state !== 'active') {
+            const available = kept.get(id) ?? 0;
+            if (!available) errors.push({ path, message: 'is retired' });
+            else kept.set(id, available - 1);
+          }
         }
       }
     }

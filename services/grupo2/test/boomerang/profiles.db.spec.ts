@@ -147,6 +147,17 @@ describe('BM-01 · profile', () => {
 });
 
 describe('BM-01 · eligibility', () => {
+  it('keeps retired topics in place but rejects moving or duplicating them', async () => {
+    await keep(topic);
+    const old = offer({ topicIds: [topic] });
+    expect((await save(draft({ offers: [old] }))).status).toBe(200);
+    await keep(topic, { expectedVersion: 1, state: 'retired' });
+    const moved = draft({ expectedVersion: 1, offers: [], needs: [need({ subjectId: MATH, topicIds: [topic] })] });
+    expect(pathsOf(await save(moved))).toEqual(['/needs/0/topicIds/0']);
+    expect(pathsOf(await save(draft({ expectedVersion: 1, offers: [old, old] })))).toEqual(['/offers/1/topicIds/0']);
+    expect((await save(draft({ expectedVersion: 1, offers: [old], state: 'paused' }))).status).toBe(200);
+  });
+
   it('saves a profile without calendar and lets a volunteer take part without needs', async () => {
     calendar.set(student, 'not_connected');
     const volunteer = draft({ role: 'volunteer_tutor', needs: [] });
@@ -174,6 +185,41 @@ describe('BM-01 · eligibility', () => {
     } finally {
       subjects.restore(PHYSICS);
     }
+  });
+});
+
+describe('BM-02 · availability of the verified owner', () => {
+  const id = 'boomerang_consultar_disponibilidad';
+  const url = '/api/v1/boomerang/disponibilidad?from=2026-12-28T12:00:00Z&to=2026-12-28T15:00:00Z';
+  const get = (sub = student, query = '') => checked(id, send('GET', url + query, bearer(id, sub)));
+
+  it('reads the saved duration without exposing profile or calendar details', async () => {
+    expect((await get()).status).toBe(404);
+    expect((await save(draft())).status).toBe(200);
+    const result = await get();
+    expect(result.status).toBe(200);
+    expect(result.headers.get('cache-control')).toContain('no-store');
+    expect(result.body.meta?.completeness).toBe('partial');
+    expect(result.body.data).toMatchObject({ minMinutes: 60, windows: [
+      { startAt: '2026-12-28T08:00:00-04:00', endAt: '2026-12-28T09:00:00-04:00' },
+    ] });
+    expect((await get(student + '-other')).status).toBe(404);
+    expect((await get(student, '&participantId=other')).status).toBe(422);
+    const change = draft({ expectedVersion: 1, preferences: { ...preferences, sessionMinutes: 45 }, state: 'paused' });
+    expect((await save(change)).status).toBe(200);
+    expect((await get()).body.data).toMatchObject({ minMinutes: 45, windows: [
+      { startAt: '2026-12-28T08:00:00-04:00' }, { startAt: '2026-12-28T10:15:00-04:00' },
+    ] });
+  });
+
+  it('distinguishes a closed campus, revocation and calendar outage', async () => {
+    const campus = { ...preferences, modalities: ['in_person'], campusIds: ['campus-example-02'] };
+    expect((await save(draft({ preferences: campus }))).status).toBe(200);
+    expect((await get()).body.data).toMatchObject({ windows: [] });
+    calendar.set(student, 'revoked');
+    expect((await get()).body.code).toBe('EXTERNAL_AUTHORIZATION_REQUIRED');
+    calendar.set(student, 'error');
+    expect((await get()).body.code).toBe('DEPENDENCY_UNAVAILABLE');
   });
 });
 

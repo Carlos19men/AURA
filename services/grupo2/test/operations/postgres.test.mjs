@@ -11,6 +11,7 @@ test('API-04: PostgreSQL aislado, dos ejecutores y reinicio', async () => {
   const db = new PrismaClient({datasourceUrl:url});
   try {
     const [{ count }] = await db.$queryRaw`SELECT (
+      (SELECT count(*) FROM grupo2.outbox) +
       (SELECT count(*) FROM grupo2.jobs) +
       (SELECT count(*) FROM grupo2.receipts) +
       (SELECT count(*) FROM grupo2.confirmations)

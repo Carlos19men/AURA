@@ -2,7 +2,7 @@
 
 API del Grupo 2. Un solo proceso NestJS con dos módulos de negocio: RefCheck, que verifica referencias, y Boomerang, que organiza intercambios de tutorías.
 
-**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. BM-01 añade el perfil y los temas de Boomerang. Las otras 28 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
+**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. RC-04 añade la resolución y la exportación. RC-05 añade el cruce de citas. RC-07 incorpora fuentes, búsqueda y mantenimiento del catálogo. BM-01 añade perfil y temas, y BM-02 la consulta de disponibilidad. Las otras 21 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
 
 ## Arranque local
 
@@ -44,7 +44,7 @@ npm run check -w grupo2-api
 npm run test:db -w grupo2-api
 ```
 
-`test:db` necesita además `G2_TEST_DATABASE_URL`, con una base desechable cuyo nombre termine en `_test`. Ejecutarla sin otros consumidores.
+`test:db` necesita además `G2_TEST_DATABASE_URL`, con una base desechable cuyo nombre termine en `_test`. Ejecutarla sin otros consumidores. Cada suite limpia las confirmaciones que emitió. Ejecutar `test:db` dos veces consecutivas para comprobar el aislamiento.
 
 ## Admisión de auditorías (RC-01)
 
@@ -56,19 +56,96 @@ npm run test:db -w grupo2-api
 | Lista en blanco | 422 |
 | Otra auditoría del estudiante en curso | 409 `STATE_CONFLICT` |
 | Sexto inicio en 60 minutos | 429 con `Retry-After` |
-| Google Docs, hasta RC-05 | 503 |
+| Documento fuera de la selección local | 403. En modo integrado el analizador sigue desactivado (503) |
 | Ninguna entrada reconocible o más de 300 | El trabajo falla con `NO_PARSEABLE_REFERENCES` o `TOO_MANY_REFERENCES` |
 
 - **Segmentación provisional.** Cada párrafo es una entrada, como define el contrato. Una lista copiada de un PDF con líneas partidas genera entradas de más. Solo se descarta el encabezado; lo que no parece una referencia se conserva para el informe.
 - **Texto pegado.** Se guarda en `audit_inputs` hasta que termina el trabajo. Después solo quedan las entradas, en `audit_references`.
 - **Un trabajo a la vez por proceso.** Una auditoría lenta retrasa las siguientes. Al cerrar, el proceso espera a que termine la actual. Revisarlo al conectar proveedores reales en RC-07.
 
-### Relevo a Ángel · RC-02
+### Análisis de referencias · RC-02
 
-1. Implementar `ReferenceAnalyzer` (`src/refcheck/intake/analyzer.ts`) y registrarlo en `refcheck.module.ts`. El doble actual no comprueba nada y solo existe en modo local. En modo integrado el inicio responde 503 hasta que haya un analizador real.
-2. Llamar a `report` con margen antes de 30 segundos. Si un ejecutor se detiene, otro repite el análisis desde la primera entrada.
-3. Ampliar el valor que devuelve `analyze` con los diagnósticos y guardarlos en la función de publicación de `intake.ts`, con las columnas que falten en `audits` y `audit_references`.
-4. Sustituir `segment` si la segmentación lo requiere.
+El analizador local usa ejemplos inventados de Crossref y OpenAlex. El tercer paso consulta las fichas activas del proyecto. El SIB sintético solo se usa en pruebas unitarias. No establece que una obra real exista o respalde una afirmación. En modo integrado no se registran los dobles y el inicio devuelve 503.
+
+Cada entrada conserva su posición, ID y texto. Se interpretan hasta 4096 caracteres por entrada. La regla `synthetic-v1` pondera título (68 %), autores (22 %) y año (10 %). Un DOI o ISBN coincidente y compatible con el título prima sobre la puntuación textual. El umbral de aceptación es 0,90 y el de duda 0,55. Empates a menos de 0,05 entre obras distintas requieren revisión. Son reglas de prueba pendientes de calibración.
+
+Un DOI erróneo tiene prioridad sobre duplicidad. Solo un candidato inequívoco puede establecer un duplicado. Le siguen falta de coincidencia, duda y discrepancia frente a verificación. Una entrada sin campos útiles queda fuera de cobertura. La caída de una fuente obligatoria interrumpe el análisis. El índice local puede quedar indisponible.
+
+### Cruce de citas local · RC-05
+
+Enviar al POST existente como `student-a` con `refcheck:write` y una clave de idempotencia nueva en una base de prueba local.
+
+```json
+{
+  "label": "Prueba IEEE",
+  "styleHint": "auto",
+  "source": { "kind": "google_docs", "connectionId": "demo-local", "externalDocumentId": "demo-ieee" }
+}
+```
+
+Sondear `statusUrl`. Con el ID de auditoría en `resultRefs` y permiso `refcheck:read`, consultar `GET /api/v1/refcheck/auditorias/{auditId}/citas`. Se espera `[3]` dos veces y la segunda referencia sin citar. Una lista pegada devuelve `applicable=false`. El lector solo simula una selección. Faltan Picker, el custodio de credenciales de plataforma, la lectura de Google y la compartición de RC-06.
+
+Se reconocen listas y rangos IEEE (`[1, 2]`, `[1–3]`, `[1]–[3]`), grupos APA separados por punto y coma, coautores y páginas. Las posiciones de un rango cuentan para el tope de 5000. Una lista IEEE con una o más posiciones ausentes se informa una vez por aparición, tal como está escrita. En APA se compara primero autor y año y luego se distinguen los coautores. Si solo se extrajo un autor y la coincidencia es única, se señala como provisional. Un marcador ambiguo queda sin vincular. El cruce devuelve `meta.completeness=partial` si encuentra ambigüedades, formatos que no puede resolver, truncamiento o un análisis de documento anterior a esta versión. No se conservan párrafos del cuerpo. El lector rechaza más de un millón de caracteres o la ausencia de una sección de referencias.
+
+### Decisiones y exportación local · RC-04
+
+La resolución y la bibliografía usan las filas de RC-02. No dependen de las rutas de consulta de RC-03 para las pruebas. La interfaz necesitará esas rutas para mostrar las versiones y los candidatos.
+
+| Acción | Condiciones | Resultado |
+| --- | --- | --- |
+| `PUT /api/v1/refcheck/auditorias/{auditId}/referencias/{referenceId}/resolucion` | Propietario, `refcheck:write`, `Idempotency-Key` y `X-Confirmation-Id` confirmado para la ruta, decisión y versión | `ReferenceResult` actualizado. Solo acepta referencias dudosas o resueltas antes por el estudiante. |
+| `GET /api/v1/refcheck/auditorias/{auditId}/bibliografia?style=apa` | Propietario, `refcheck:read` y estilo obligatorio `apa` o `ieee` | `Bibliography` con versión, entradas, texto y duplicados omitidos. |
+
+Ejemplo de decisión. Usar la versión y el ID de candidato de la referencia que se muestra al propietario.
+
+```json
+{"expectedVersion":1,"decision":{"kind":"select_candidate","candidateId":"crossref-10.9999/datos-a"}}
+```
+
+Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{"kind":"no_candidate_matches"}}` con la versión que corresponda y una confirmación nueva. Una versión desactualizada da 409. Una opción ajena a la referencia da 422. La transacción bloquea la auditoría, actualiza el diagnóstico y vuelve a calcular los conteos. La auditoría y la referencia incrementan su versión solo al confirmar un cambio. La prueba de integración emite permisos locales con `LocalConfirmations`. No hay una ruta que permita al cliente autoconfirmarse.
+
+`test/refcheck/resolution.test.mjs` fija los ejemplos Pérez, entrada sin resolver, Díaz y duplicado. Los perfiles locales `g2-apa7-es-v1` y `g2-ieee-es-v1` usan campos CSL-JSON y producen texto plano. El primero ordena alfabéticamente en español y el segundo respeta la posición original. Los registros verificados o elegidos aportan sus metadatos. Para el resto se usan los campos escritos o la línea original si no pudo extraerse título. Ninguna salida modifica el documento.
+
+**Pendiente de validación con Grupo 3 y plataforma.** Los perfiles locales cubren los campos de `BibRecord`. Faltan las hojas CSL oficiales y su motor, la ratificación de edición y orden, la vista previa y descarga en la interfaz, la autorización integrada y la lectura compartida de RC-06. Las auditorías antiguas de RC-01 sin diagnóstico requieren repetir el análisis.
+
+### Catálogo local y tesis · RC-07
+
+1. Registrar un archivo MARCXML individual en el flujo autorizado de documentos. Con el servicio compilado, ejecutar en `services/grupo2` el ejemplo siguiente usando la ruta y el identificador asignados. La vista previa trabaja sin red y sin escrituras.
+
+   ```sh
+   node dist/refcheck/catalog/preview.js 223667 doc-sib-223667 ./bib-223667.marcxml
+   ```
+
+2. Revisar la identidad, título, autores, tutores, año, institución, cota y alertas. Conservar `evidence` con el archivo en el mecanismo documental. Ahí están la fecha de extracción y la huella de los bytes. La vinculación automática al archivo de plataforma queda pendiente. El servicio conserva la referencia declarada, URL canónica, identificador remoto, huella de la ficha revisada, revisor y fecha de revisión del servidor. No interpreta un `documentId` como certificación.
+3. Para publicar, enviar únicamente `draft` corregido a `PUT /api/v1/refcheck/catalogo-local/{recordId}` con `refcheck:admin`, confirmación vinculada a ruta y contenido, y clave de idempotencia. Las fichas SIB usan `sib-<biblionumber>` y la URL de la ficha como nota. La importación de archivo requiere `library_export` y `documentId`. La transcripción usa `manual_entry` y una referencia de origen. Solo se acepta `project_review`. Para editar o retirar usar la versión vigente en `expectedVersion`. Un 409 exige cotejar la corrección anterior. La revisión institucional sigue pendiente de D05.
+4. Probar `GET /api/v1/refcheck/fuentes` y `GET /api/v1/refcheck/catalogo-local?q=botanica&kind=thesis&year=2021&limit=20` con `refcheck:read`. El cursor exige los mismos filtros, tamaño y versión del catálogo. Ante un 422 por actualización, repetir desde la primera página. Una carga manual siempre tiene cobertura parcial. Un índice sin configurar o inaccesible devuelve una página vacía con un aviso. Los cambios no recalculan auditorías terminadas.
+5. `SibProvider` está desactivado por defecto. Solo admite identificadores previamente seleccionados y una vía explícita. Para habilitarlo hace falta comprobar desde AURA la exportación y REST separadamente. Ninguna lectura del estudiante llama a Koha. No hay sincronización automática. Los cinco controles reducidos corresponden a las fichas públicas indicadas en `test/refcheck/marc-fixtures.mjs`.
+
+### Boomerang e integración con otros grupos
+
+| Componente probado | Qué debe integrarse después |
+| --- | --- |
+| BM-02 calcula disponibilidad desde horarios y ocupaciones, con límite local de diez consultas por minuto | Conectado al perfil de BM-01. Faltan Calendar, horarios acordados y cuota compartida entre procesos |
+| BM-04 y BM-06 seleccionan combinaciones completas en muestras pequeñas. Priorizan cobertura, espera y calidad, con desempate estable | BM-03 debe generar las opciones. Faltan la ronda transaccional, planificación semanal, optimizador a escala y mediciones |
+| BM-08 calcula minutos, saldo y reputación. Los puntos requieren reglas de simulación explícitas | BM-05 debe aportar las sesiones. Faltan cierre, persistencia, endpoints y aprobación de D08 |
+| INT-01 ensaya consentimiento, paginación, revocación y cambios de versión con datos sintéticos | Probar RC-03 con el consumidor de G3 y acordar cómo acreditar un trabajo después de siete días |
+
+Los cálculos de rondas y saldos siguen sin rutas públicas. Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Las pruebas de A-03 incluyen automáticamente las muestras de API-06 si están presentes.
+
+### Eventos recuperables · INT-03
+
+La sexta migración registra el evento terminal de RefCheck junto al trabajo, también ante un fallo o vencimiento. `recordChange` recibe la transacción y los destinatarios del intercambio o sesión cuando BM-05 y BM-08 estén conectados. `Outbox.deliverOne` reserva una fila, confirma la reserva y entrega fuera de la transacción. El adaptador debe respetar la señal de cancelación y confirmar la entrega. No hay transporte, temporizador de envío ni suscripción configurados.
+
+La entrega admite repeticiones. Conservar el `eventId` y la última versión por tipo, recurso y destinatario. La prueba local cubre fallos, duplicados, reordenamiento, dos destinatarios y validación contra AsyncAPI. La política provisional reintenta con espera creciente hasta 24 horas y purga los registros a los siete días. `metrics()` expone pendientes, vencidos, reintentos pendientes y fecha más antigua. Si se pierde un aviso, consultar la URL autorizada del trabajo antes de su vencimiento. Tras vencer, usar el historial autorizado de RC-03 cuando esté disponible.
+
+Para revertir, parar trabajadores y entregas y respaldar el catálogo y los eventos pendientes. Desactivar el disparador `record_audit_terminal` solo al retirar la captura de eventos. Mantener las tablas y la columna opcional `jobs.request_id` mientras existan datos que reconciliar.
+
+### Relevo a Ricardo · RC-03
+
+1. Aplicar las siete migraciones de G2 en orden y ejecutar `npm run check -w grupo2-api` sin `DATABASE_URL` para las pruebas sin base. Para `test:db` utilizar exclusivamente la base desechable indicada arriba. `npm run test:analysis -w grupo2-api` permite repetir la muestra tras compilar.
+2. Leer `audits.analysis` con `summary`, `detectedStyle`, `scoring` y `sourceCoverage`. Los conteos de citas se guardan en las columnas de RC-01 y el detalle en `audits.citations`. Las auditorías previas tienen diagnóstico nulo. No presentar esos nulos como verificaciones correctas.
+3. Para cada fila de `audit_references` combinar `diagnosis` con `id` como `referenceId`, `raw_text` como `rawText` y `position`. Ordenar por posición, conservar la versión y validar propietario y vencimiento antes de paginar. Reservar para RC-03 las rutas de historial, detalle y referencias. Después de una resolución, devolver la versión nueva de la auditoría y de la referencia, el resumen y el diagnóstico actualizado. Una segunda página no debe mezclar versiones.
+4. Para revertir, detener nuevas admisiones y vaciar la cola de documentos antes de volver al ejecutor de RC-01, que requiere texto. Conservar copia de las columnas nuevas. Quitarlas perdería diagnósticos y marcadores.
 
 ## Comprobaciones
 
@@ -116,7 +193,7 @@ Los esquemas se leen de `contracts/grupo2/` al arrancar. Una imagen de contenedo
 - **Identificador visible.** `participantId` es aleatorio. La identidad del estudiante solo está en `profiles.owner`.
 - **Dobles locales.** Asignaturas `subject-example-01` a `04`, sedes `campus-example-01` y `02`. Solo `student-a` tiene el calendario conectado. En modo integrado las escrituras responden 503 hasta tener el catálogo común (D03) y nadie figura con calendario (D04).
 
-**Relevo a Ángel · BM-02.** Exponer desde `Profiles` una lectura de estado, modalidades, sedes y duración para el calculador de ventanas. La conexión llega por `CalendarConnections` (`src/boomerang/calendar.ts`).
+**Disponibilidad propia · BM-02.** `GET /api/v1/boomerang/disponibilidad?from=2026-12-29T12:00:00Z&to=2026-12-29T19:00:00Z` requiere `boomerang:read` y un perfil propio. Ajustar las fechas al horizonte vigente. `Profiles.forAvailability` solo lee estado, modalidades, sedes y duración. La conexión llega por `CalendarConnections`. El modo local declara cobertura parcial y utiliza horarios de prueba diarios de Caracas. La primera sede abre de 08 a 11, la segunda de 13 a 17 y la modalidad en línea de 08 a 18. La ocupación simulada va de 09:00 a 10:15. En integrado no se usan estas muestras. Las respuestas privadas no se almacenan en caché.
 
 **Relevo a BM-04 y BM-05.** `profiles.queue_priority` ya existe y el reemplazo del perfil no la modifica; la escribe la ronda. BM-05 debe contar los intercambios de la semana en `Profiles.present`, que hoy usa cero porque todavía no pueden existir.
 

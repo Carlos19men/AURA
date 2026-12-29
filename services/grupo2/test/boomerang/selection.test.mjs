@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { selectRound } from '../../dist/boomerang/rounds/selection.js';
+
+const capacity = (ids, n = 1, priority = '') => new Map([...ids].map(id => [id, {
+  queuePriority: priority.includes(id), remaining: new Map([['a', n], ['b', 1]]),
+}]));
+const option = (id, ids, start, quality = 1, exchangeKey = id, week = 'a') => ({
+  id, quality, exchangeKey,
+  members: [...ids].map(id => ({ id, slots: [[start, start + 60]], weeks: [week] })),
+});
+const ids = result => result.selected.map(o => o.id);
+
+test('BM-04 · coverage beats priority, priority beats quality, stable ID breaks ties', () => {
+  const people = capacity('ABCDEF', 1, 'D');
+  const options = [
+    option('best-quality', 'ABC', 0, 99), option('priority', 'ABD', 0, 3),
+    option('alt', 'ACD', 0, 4), option('tie', 'ACD', 0, 4),
+  ];
+  assert.deepEqual(ids(selectRound(options, people)), ['alt']);
+  assert.deepEqual(ids(selectRound(options.toReversed(), people)), ['alt']);
+  options.push(option('other', 'EF', 0));
+  assert.deepEqual(ids(selectRound(options, people)), ['alt', 'other']);
+  const pairs = [option('AC', 'AC', 0), option('BF', 'BF', 0), options[1]];
+  assert.deepEqual(ids(selectRound(pairs, people)), ['AC', 'BF']);
+});
+
+test('BM-06 · personal overlap, weekly quotas, alternatives and distinct people', () => {
+  const people = capacity('ABCDE', 2, 'A');
+  const choices = [
+    option('1', 'AB', 0, 2), option('2', 'AC', 60), option('3', 'AD', 30, 50),
+    option('4', 'AE', 500, 1, '4', 'b'), option('5', 'AB', 60, 1, '1'),
+  ];
+  const result = selectRound(choices, people);
+  assert.deepEqual(ids(result), ['1', '2', '4']);
+  assert.equal(result.matchedParticipants, 4);
+  assert.equal(result.prioritizedParticipants, 1);
+  assert.equal(result.quality, 4);
+  assert.equal(result.solution, 'optimal');
+  assert.deepEqual(ids(selectRound([choices[0], choices[4]], people)), ['1']);
+  assert.deepEqual(ids(selectRound(choices, capacity('ABCDE'))), ['3', '4']);
+});
+
+test('BM-06 · empty is optimal, incomplete proof is feasible, timeout without an incumbent fails', () => {
+  const people = capacity('ABC');
+  assert.deepEqual(selectRound([], people), {
+    solution: 'optimal', matchedParticipants: 0, prioritizedParticipants: 0, quality: 0, selected: [],
+  });
+  const options = [option('1', 'AB', 0), option('2', 'ABC', 60)];
+  let tick = 0;
+  const result = selectRound(options, people, { now: () => tick++, budgetMs: 2 });
+  assert.deepEqual(ids(result), ['1']);
+  assert.equal(result.solution, 'feasible_time_limit');
+  assert.throws(() => selectRound(options, people, { now: () => tick++, budgetMs: 1 }), /PROCESSING_DEADLINE_EXCEEDED/);
+  assert.throws(() => selectRound([options[0], options[0]], people), /INVALID_ROUND_OPTION/);
+  assert.throws(() => selectRound(options, people, { budgetMs: 600_001 }), /ROUND_LIMIT/);
+  assert.deepEqual(ids(selectRound(options, capacity('ABC', 0))), []);
+});
+
+test('BM-06 · compare the small selector with independent subset enumeration', () => {
+  // All sessions are synchronous or disjoint in this fixture, so (person, start) captures every collision.
+  const options = [
+    option('a', 'AB', 0, 11), option('b', 'CD', 0, 1), option('c', 'ABC', 60, 5),
+    option('d', 'AE', 60, 7), option('e', 'CE', 0, 3), option('f', 'DE', 60, 9),
+  ];
+  for (const limit of [1, 2]) {
+    const people = capacity('ABCDE', limit, 'AC');
+    const feasible = [];
+    for (let mask = 0; mask < 2 ** options.length; mask++) {
+      const picked = options.filter((_, i) => mask & (1 << i));
+      const members = picked.flatMap(o => o.members);
+      if (new Set(members.map(m => m.id + m.slots[0][0])).size !== members.length) continue;
+      const names = [...new Set(members.map(m => m.id))];
+      if (names.some(id => members.filter(m => m.id === id).length > limit)) continue;
+      feasible.push({
+        count: names.length, priority: names.filter(id => 'AC'.includes(id)).length,
+        quality: picked.reduce((sum, o) => sum + o.quality, 0), ids: picked.map(o => o.id).join(''),
+      });
+    }
+    feasible.sort((a, b) => b.count - a.count || b.priority - a.priority || b.quality - a.quality || a.ids.localeCompare(b.ids));
+    assert.equal(ids(selectRound(options.toReversed(), people)).join(''), feasible[0].ids);
+  }
+});

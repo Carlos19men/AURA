@@ -90,6 +90,7 @@ model Job {
   lease     DateTime? @db.Timestamptz(3)
   result    Json?    @db.JsonB
   error     Json?    @db.JsonB
+  requestId String? @map("request_id")
   input     AuditInput?
 
   @@index([service, owner, status])
@@ -126,7 +127,8 @@ model AuditInput {
   job       Job     @relation(fields: [jobId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   label     String?
   styleHint String  @map("style_hint")
-  text      String
+  text      String?
+  selection Json?   @db.JsonB
 
   @@map("audit_inputs")
   @@schema("grupo2")
@@ -140,6 +142,8 @@ model Audit {
   styleHint                 String           @map("style_hint")
   sourceKind                String           @map("source_kind")
   version                   Int
+  citations                 Json?            @db.JsonB
+  analysis                  Json?            @db.JsonB
   citationApplicable        Boolean          @map("citation_applicable")
   citationsWithoutReference Int?             @map("citations_without_reference")
   uncitedReferences         Int?             @map("uncited_references")
@@ -159,9 +163,55 @@ model AuditReference {
   audit    Audit  @relation(fields: [auditId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   position Int
   id       String @unique
+  diagnosis Json? @db.JsonB
   rawText  String @map("raw_text")
 
   @@id([auditId, position])
   @@map("audit_references")
+  @@schema("grupo2")
+}
+
+model LocalRecord {
+  id                String   @id
+  version           Int
+  kind              String
+  state             String
+  record            Json     @db.JsonB
+  callNumber        String?  @map("call_number")
+  provenance        Json     @db.JsonB
+  reviewer          String
+  reviewedAt        DateTime @map("reviewed_at") @db.Timestamptz(3)
+  sourceOrigin      String   @map("source_origin")
+  remoteId          String?  @map("remote_id")
+  sourceUrl         String?  @map("source_url")
+  recordFingerprint String   @map("record_fingerprint")
+  titleSearch       String   @map("title_search")
+  authorsSearch     String   @map("authors_search")
+  matchKeys         String[] @map("match_keys")
+
+  @@unique([sourceOrigin, remoteId])
+  @@index([state, kind])
+  @@index([matchKeys], type: Gin)
+  @@map("local_records")
+  @@schema("grupo2")
+}
+
+model Outbox {
+  eventId         String    @id @map("event_id")
+  topic           String
+  resourceId      String    @map("resource_id")
+  resourceVersion Int       @map("resource_version")
+  recipient       String
+  occurredAt      DateTime  @map("occurred_at") @db.Timestamptz(3)
+  payload         Json      @db.JsonB
+  attempts        Int       @default(0)
+  nextAt          DateTime  @map("next_at") @db.Timestamptz(3)
+  leaseToken      String?   @map("lease_token")
+  deliveredAt     DateTime? @map("delivered_at") @db.Timestamptz(3)
+
+  @@unique([topic, resourceId, resourceVersion, recipient])
+  @@index([deliveredAt, nextAt])
+  @@index([occurredAt])
+  @@map("outbox")
   @@schema("grupo2")
 }

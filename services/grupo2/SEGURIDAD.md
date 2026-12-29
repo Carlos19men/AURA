@@ -67,6 +67,19 @@ El cuerpo JSON se lee antes de estos controles, con un máximo de 2500 kB. Por e
 - **Entrada.** Repetir en el entorno integrado las pruebas de rechazo del carácter nulo en identidad y datos antes de acceder a PostgreSQL.
 - **Límite por proceso.** Con varias réplicas, el límite de frecuencia se multiplica.
 
-Quedan 28 operaciones sin controlador. La lista `PENDING` excluye ambas consultas de trabajos, el inicio de auditorías y las cuatro operaciones de BM-01.
+Quedan 21 operaciones sin controlador. La matriz incluye los trabajos, las siete operaciones de RefCheck, perfil, temas y disponibilidad de Boomerang.
 
 BM-01 toma al propietario del perfil de la credencial y nunca de la entrada. La calificación y la experiencia son declaradas: `evidence.verified` es siempre `false`. El recibo de un cambio guarda una copia del perfil durante 24 horas; al implementar el borrado, purgarlo con `forget` en la misma transacción. Cada tema conserva la identidad de quien lo revisó por última vez, que no sale por HTTP. El plazo de 30 días que propone el contrato para ese dato está sin implementar.
+
+BM-02 consulta ventanas del titular con `boomerang:read`. La proyección del perfil excluye ofertas y calificaciones. El servicio devuelve intervalos libres con `Cache-Control: private, no-store` y no guarda eventos de calendario.
+
+RC-04 comprueba propietario y vigencia al leer o repetir una decisión. Solo usa candidatos guardados en la referencia. Una elección exige permiso de escritura y confirmación vinculada a la versión y el contenido. El recibo de la decisión incluye una copia de la respuesta durante 24 horas. Al implementar el borrado, purgar los recibos asociados en la misma transacción.
+
+El lector de demostración está limitado al modo local y al documento sintético de `student-a`. Se comprueba el permiso al admitir, leer, renovar y antes de publicar. Se descarta el cuerpo tras procesar el trabajo. Los marcadores y las referencias son datos del estudiante y nunca se interpretan como instrucciones. La lectura de citas exige propietario y auditoría vigente. Incorporar autorizaciones compartidas en RC-06. Separar la base de demostración de la integrada.
+
+## Catálogo y eventos
+
+- La ficha es visible con `refcheck:read`, incluida su procedencia según OpenAPI. Usar identificadores opacos y notas públicas. No incluir datos privados, tokens, enlaces firmados ni contenido del manuscrito. El revisor y la huella interna no salen por HTTP.
+- La entrada MARCXML se limita a 2 000 000 bytes, una ficha y un subconjunto MARC21 UTF-8. Se rechazan DTD, entidades externas y elementos ajenos. El adaptador de red restringe el origen, no sigue redirecciones ni envía credenciales. Una descarga fallida conserva la revisión previa.
+- Las escrituras requieren permiso administrativo y confirmación. La vista previa no autoriza ni publica. `institutional_document` se rechaza hasta tener respaldo verificable.
+- Limitar el acceso a la tabla de eventos y a cada destinatario. Nunca registrar la carga completa. Falta acordar con plataforma el transporte privado, el borrado asociado a la cuenta y las ventanas de retención antes de habilitar publicación externa.
