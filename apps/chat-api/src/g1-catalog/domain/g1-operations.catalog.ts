@@ -33,6 +33,9 @@ import {
 
 const STANDARD_G1_ERROR_STATUSES = [400, 401, 403, 404, 409, 413, 415, 422, 429, 503, 504] as const;
 
+/** Retirement also answers `410` when the confirmation code has expired. */
+const RETIRE_MATERIAL_ERROR_STATUSES = [...STANDARD_G1_ERROR_STATUSES, 410] as const;
+
 const USER_AND_ADMIN_ROLES = [ChatUserRole.USER, ChatUserRole.ADMIN] as const;
 const ADMIN_ONLY_ROLES = [ChatUserRole.ADMIN] as const;
 
@@ -356,7 +359,7 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       idempotencyPolicy: G1IdempotencyPolicy.REQUIRED,
       timeoutMs: 3_000,
       expectedSuccessStatus: 200,
-      errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      errorStatuses: RETIRE_MATERIAL_ERROR_STATUSES,
       validateInput: validateSyncnotesRetireMaterialInput,
       validateOutput: validateSyncnotesRetireMaterialOutput,
     }),

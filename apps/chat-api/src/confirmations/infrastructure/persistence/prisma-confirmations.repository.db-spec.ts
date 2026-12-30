@@ -38,6 +38,7 @@ describe.skipIf(!hasDatabase)('PrismaConfirmationsRepository (DB)', () => {
     const created = await repository.create({
       userId,
       operation: 'syncnotes_retirar_material',
+      parameters: { materialId: 'mat-1', expectedVersion: 1 },
       parametersHash: hash,
       parametersVersion: 'v1',
       expiresAt,
@@ -81,6 +82,7 @@ describe.skipIf(!hasDatabase)('PrismaConfirmationsRepository (DB)', () => {
     const created = await repository.create({
       userId,
       operation: 'syncnotes_retirar_material',
+      parameters: { materialId: 'mat-1', expectedVersion: 1 },
       parametersHash: 'c'.repeat(64),
       parametersVersion: 'v1',
       expiresAt: new Date(Date.now() + 60_000),
@@ -106,5 +108,40 @@ describe.skipIf(!hasDatabase)('PrismaConfirmationsRepository (DB)', () => {
     expect(rejected).toBeNull();
     const persisted = await repository.findById(created.id);
     expect(persisted?.status).toBe(ConfirmationStatus.CONFIRMED);
+  });
+
+  it('should persist parameters verbatim, including nested and escaped values', async () => {
+    const parameters = {
+      materialId: 'mat-1',
+      nested: { list: [1, null, 'ñ'], empty: {} },
+      escaped: 'a\u0000b',
+    };
+    const created = await repository.create({
+      userId,
+      operation: 'syncnotes_retirar_material',
+      parameters,
+      parametersHash: 'e'.repeat(64),
+      parametersVersion: 'v1',
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+
+    const persisted = await repository.findById(created.id);
+    expect(persisted?.parameters).toEqual(parameters);
+  });
+
+  it('should recognize an agent run only for the owner of its conversation', async () => {
+    const conversation = await prisma.conversation.create({
+      data: { ownerId: userId, agentRuns: { create: {} } },
+      include: { agentRuns: true },
+    });
+    const agentRunId = conversation.agentRuns[0]!.id;
+
+    expect(await repository.isAgentRunOwnedBy(agentRunId, userId)).toBe(true);
+    expect(await repository.isAgentRunOwnedBy(agentRunId, randomUUID())).toBe(
+      false,
+    );
+    expect(await repository.isAgentRunOwnedBy(randomUUID(), userId)).toBe(
+      false,
+    );
   });
 });

@@ -59,10 +59,14 @@ function createInMemoryRepo() {
   const records = new Map<string, ConfirmationRecord>();
   return {
     records,
+    async isAgentRunOwnedBy() {
+      return false;
+    },
     async create(input: {
       userId: string;
       agentRunId?: string | null;
       operation: string;
+      parameters: Record<string, unknown>;
       parametersHash: string;
       parametersVersion: string;
       expiresAt: Date;
@@ -72,6 +76,7 @@ function createInMemoryRepo() {
         userId: input.userId,
         agentRunId: input.agentRunId ?? null,
         operation: input.operation,
+        parameters: input.parameters,
         parametersHash: input.parametersHash,
         parametersVersion: input.parametersVersion,
         status: ConfirmationStatus.PENDING,
@@ -231,6 +236,32 @@ describe('Confirmations HTTP & Internal HMAC (CHAT-18)', () => {
       confirmationId,
       status: ConfirmationStatus.CONSUMED,
     });
+  });
+
+  it('should return the confirmed parameters and reject an unknown agent run', async () => {
+    const created = await request(app.getHttpServer())
+      .post('/confirmations')
+      .set('Cookie', USER_1_COOKIE)
+      .send({ operation: OP_RETIRE, parameters: PARAMS })
+      .expect(201);
+    const found = await request(app.getHttpServer())
+      .get(`/confirmations/${created.body.confirmationId as string}`)
+      .set('Cookie', USER_1_COOKIE)
+      .expect(200);
+    expect(found.body.parameters).toEqual(PARAMS);
+
+    const rejected = await request(app.getHttpServer())
+      .post('/confirmations')
+      .set('Cookie', USER_1_COOKIE)
+      .send({
+        operation: OP_RETIRE,
+        parameters: PARAMS,
+        agentRunId: randomUUID(),
+      })
+      .expect(404);
+    expect(rejected.body.code).toBe(
+      ConfirmationErrorCode.CONFIRMATION_AGENT_RUN_NOT_FOUND,
+    );
   });
 
   it('should reject internal verify when HMAC is missing, invalid, or expired', async () => {

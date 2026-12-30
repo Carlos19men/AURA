@@ -60,7 +60,7 @@ Cada esquema y ejemplo reside en OpenAPI. Las reglas de esta tabla y las siguien
 
 ### Errores, reintentos y tiempos propuestos
 
-Se usa data/meta para éxito y Problem Details para fallo. 401 sin identidad; 403 permiso o derecho de publicación insuficiente; 404 recurso no visible/no existente según política común; 409 versión/clave en conflicto o producto dependiente de fuente retirada; 413/415 límites/formato; 422 entrada incompatible; 429 límite; 503 dependencia/capacidad no disponible; 504 plazo excedido. Los detalles no exponen contenido ni la existencia de grupos privados.
+Se usa data/meta para éxito y Problem Details para fallo. 401 sin identidad; 403 permiso o derecho de publicación insuficiente; 404 recurso no visible/no existente según política común; 409 versión/clave en conflicto o producto dependiente de fuente retirada; 410 código de confirmación vencido al retirar material; 413/415 límites/formato; 422 entrada incompatible; 429 límite; 503 dependencia/capacidad no disponible; 504 plazo excedido. Los detalles no exponen contenido ni la existencia de grupos privados.
 
 Las escrituras y los inicios de procesamiento exigen Idempotency-Key (24 h propuestas). Las consultas POST /consultas no tienen efecto de negocio y no exigen esa clave. AudienceChange y retirada exigen expectedVersion; compartir/retirar/publicar también prueba de confirmación. La cabecera de confirmación por sí sola no valida autorización.
 

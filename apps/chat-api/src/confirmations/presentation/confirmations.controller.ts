@@ -49,6 +49,7 @@ function toResponseDto(record: ConfirmationRecord): ConfirmationResponseDto {
   return {
     confirmationId: record.id,
     operation: record.operation,
+    parameters: record.parameters,
     parametersHash: record.parametersHash,
     parametersVersion: record.parametersVersion,
     status: record.status,
@@ -82,6 +83,7 @@ export class ConfirmationsController {
   @ApiCreatedResponse({ type: ConfirmationResponseDto })
   @ApiBadRequestResponse({ type: ConfirmationErrorResponseDto })
   @ApiUnauthorizedResponse({ type: ConfirmationErrorResponseDto })
+  @ApiNotFoundResponse({ type: ConfirmationErrorResponseDto })
   async request(
     @Body() dto: RequestConfirmationDto,
     @CurrentUser() user?: AuthenticatedUser,

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ConfirmationStatus } from '../../../../generated/client/index.js';
+import { ConfirmationStatus, type Prisma } from '../../../../generated/client/index.js';
 import { PrismaService } from '../../../prisma/prisma.service.js';
 import type {
   ConfirmationRecord,
@@ -14,6 +14,7 @@ const CONFIRMATION_SELECT = {
   userId: true,
   agentRunId: true,
   operation: true,
+  parameters: true,
   parametersHash: true,
   parametersVersion: true,
   status: true,
@@ -24,6 +25,17 @@ const CONFIRMATION_SELECT = {
   createdAt: true,
 } as const;
 
+type ConfirmationRow = Prisma.ConfirmationGetPayload<{
+  select: typeof CONFIRMATION_SELECT;
+}>;
+
+function toRecord(row: ConfirmationRow): ConfirmationRecord {
+  return {
+    ...row,
+    parameters: row.parameters as Record<string, unknown> | null,
+  };
+}
+
 /** Prisma implementation of `ConfirmationsRepositoryPort` with atomic transitions. */
 @Injectable()
 export class PrismaConfirmationsRepository
@@ -32,11 +44,12 @@ export class PrismaConfirmationsRepository
   constructor(private readonly prisma: PrismaService) {}
 
   async create(input: CreateConfirmationInput): Promise<ConfirmationRecord> {
-    return this.prisma.confirmation.create({
+    const row = await this.prisma.confirmation.create({
       data: {
         userId: input.userId,
         agentRunId: input.agentRunId ?? null,
         operation: input.operation,
+        parameters: input.parameters as Prisma.InputJsonObject,
         parametersHash: input.parametersHash,
         parametersVersion: input.parametersVersion,
         status: ConfirmationStatus.PENDING,
@@ -44,13 +57,26 @@ export class PrismaConfirmationsRepository
       },
       select: CONFIRMATION_SELECT,
     });
+    return toRecord(row);
+  }
+
+  async isAgentRunOwnedBy(
+    agentRunId: string,
+    userId: string,
+  ): Promise<boolean> {
+    const run = await this.prisma.agentRun.findFirst({
+      where: { id: agentRunId, conversation: { ownerId: userId } },
+      select: { id: true },
+    });
+    return run !== null;
   }
 
   async findById(id: string): Promise<ConfirmationRecord | null> {
-    return this.prisma.confirmation.findUnique({
+    const row = await this.prisma.confirmation.findUnique({
       where: { id },
       select: CONFIRMATION_SELECT,
     });
+    return row ? toRecord(row) : null;
   }
 
   async markExpiredIfActive(id: string, now: Date): Promise<boolean> {

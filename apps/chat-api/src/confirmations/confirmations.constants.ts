@@ -78,6 +78,7 @@ export const ConfirmationErrorCode = {
   CONFIRMATION_NOT_APPROVED: 'CONFIRMATION_NOT_APPROVED',
   CONFIRMATION_INVALID_STATE: 'CONFIRMATION_INVALID_STATE',
   CONFIRMATION_INVALID_PARAMETERS: 'CONFIRMATION_INVALID_PARAMETERS',
+  CONFIRMATION_AGENT_RUN_NOT_FOUND: 'CONFIRMATION_AGENT_RUN_NOT_FOUND',
   CONFIRMATION_INVALID_SERVICE_CREDENTIAL:
     'CONFIRMATION_INVALID_SERVICE_CREDENTIAL',
   CONFIRMATION_SERVICE_UNAVAILABLE: 'CONFIRMATION_SERVICE_UNAVAILABLE',
@@ -108,6 +109,8 @@ export const CONFIRMATION_ERROR_MESSAGES: Record<ConfirmationErrorCode, string> 
       'The confirmation cannot transition from its current state.',
     [ConfirmationErrorCode.CONFIRMATION_INVALID_PARAMETERS]:
       'The confirmation parameters payload is invalid.',
+    [ConfirmationErrorCode.CONFIRMATION_AGENT_RUN_NOT_FOUND]:
+      'The referenced agent run does not exist for this user.',
     [ConfirmationErrorCode.CONFIRMATION_INVALID_SERVICE_CREDENTIAL]:
       'Invalid internal confirmation verification credential.',
     [ConfirmationErrorCode.CONFIRMATION_SERVICE_UNAVAILABLE]:
@@ -131,6 +134,8 @@ export const CONFIRMATION_ERROR_STATUS: Record<ConfirmationErrorCode, HttpStatus
     [ConfirmationErrorCode.CONFIRMATION_INVALID_STATE]: HttpStatus.CONFLICT,
     [ConfirmationErrorCode.CONFIRMATION_INVALID_PARAMETERS]:
       HttpStatus.BAD_REQUEST,
+    [ConfirmationErrorCode.CONFIRMATION_AGENT_RUN_NOT_FOUND]:
+      HttpStatus.NOT_FOUND,
     [ConfirmationErrorCode.CONFIRMATION_INVALID_SERVICE_CREDENTIAL]:
       HttpStatus.UNAUTHORIZED,
     [ConfirmationErrorCode.CONFIRMATION_SERVICE_UNAVAILABLE]:

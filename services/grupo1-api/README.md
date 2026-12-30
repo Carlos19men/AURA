@@ -364,5 +364,5 @@ Un administrador crea o actualiza laboratorios, bibliotecas y salas de estudio. 
 - **Configuración:** `AURA_DELEGATED_TOKEN_SECRET`, `CHAT_API_INTERNAL_URL` y
   `G1_CONFIRMATION_VERIFY_TIMEOUT_MS` (por defecto `3000`, rango `500..10000`).
 - **Uso actual:** `DELETE /api/v1/syncnotes/materials/:materialId` verifica el código contra
-  `chat-api` antes de cualquier escritura (`403` inválido/ajeno/sin aprobar, `409` ya usado,
+  `chat-api` antes de cualquier escritura. Una versión desactualizada responde `409` sin gastar el código (`403` inválido/ajeno/sin aprobar, `409` ya usado,
   `410` vencido, `503` servicio no disponible). Reutilizable directamente por `SA-09`.
