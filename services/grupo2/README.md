@@ -173,16 +173,25 @@ Aplicar primero la [novena migración](prisma/migrations/202612300002_exchange_d
 
 Ambas exigen `boomerang:write`, `Idempotency-Key`, `X-Confirmation-Id` y `expectedVersion`. Cada respuesta aumenta la versión, por lo que los demás deben releer antes de decidir. Primero se comprueba el estado y después la versión. Responder dos veces da `STATE_CONFLICT`.
 
-| Causa | Quién vuelve con prioridad |
-| --- | --- |
-| `rejected`, `response_expired` | Quienes habían aceptado |
-| `cancelled_by_participant` | Todos menos quien canceló |
-| `scheduling_failed` | Todos |
+| Desde | Actor y acción | Hasta y motivo | Versión | Efecto |
+| --- | --- | --- | --- | --- |
+| `proposed` | Integrante acepta y faltan respuestas | `proposed` | +1 | Sin aviso ni agenda |
+| `proposed` | Último integrante acepta | `confirmed` | +1 | Avisa a todos y pide agendar una vez |
+| `proposed` | Integrante rechaza | `cancelled` · `rejected` | +1 | Prioridad a quienes habían aceptado |
+| `proposed` | Ejecutor, al llegar el plazo | `cancelled` · `response_expired` | +1 | Prioridad a quienes habían aceptado |
+| `proposed` ya aceptada, `confirmed` o `scheduled` | Integrante cancela | `cancelled` · `cancelled_by_participant` | +1 | Prioridad a los demás. Retira los eventos si los pudo haber |
+| `confirmed` | Ejecutor crea todos los eventos | `scheduled` | +1 | Avisa a todos. Sesiones en `scheduled` y enlace visible si son virtuales |
+| `confirmed` | Ejecutor falla antes del límite | `confirmed` | Igual | Reintenta al minuto |
+| `confirmed` | Ejecutor llega al límite | `cancelled` · `scheduling_failed` | +1 | Prioridad a todos y retirada de eventos parciales |
+| Cualquiera | Versión antigua, respuesta repetida o fuera de plazo | Sin cambios | Igual | 409. Hay que releer y confirmar de nuevo |
+| `cancelled` | Agenda en curso o reintento | `cancelled` | Igual | Se descarta. Nunca se reactiva |
+
+Toda cancelación avisa a cada integrante. Cancela las sesiones que no llegaron a agendarse, sea cual sea su hora, y las agendadas que no han terminado.
 
 - **Prioridad.** Se gasta al recibir una propuesta nueva. Quien no fue emparejado la conserva. No hay penalización por cancelar varias veces, porque D08 no la define.
-- **Transacción única.** El [cambio de estado](src/boomerang/exchanges/transitions.ts) actualiza el intercambio, sus sesiones, la prioridad y un aviso por integrante. Una aceptación parcial no genera aviso. Las sesiones ya terminadas no se cancelan.
+- **Transacción única.** El [cambio de estado](src/boomerang/exchanges/transitions.ts) actualiza el intercambio, sus sesiones, la prioridad y un aviso por integrante. Una aceptación parcial no genera aviso.
 - **Motivo.** Se guarda junto a quien canceló. Ninguna lectura ni aviso lo muestra.
-- **Trabajo en segundo plano.** El [ejecutor](src/boomerang/scheduling/worker.ts) vence las propuestas y pasa los intercambios de `confirmed` a `scheduled`. Si el calendario falla, reintenta cada minuto. Desiste a las 24 horas de la confirmación o dos horas antes de la primera sesión, lo que ocurra primero, siempre tras un intento.
+- **Trabajo en segundo plano.** El [ejecutor](src/boomerang/scheduling/worker.ts) vence las propuestas y pasa los intercambios de `confirmed` a `scheduled`. Si el calendario falla, reintenta cada minuto. Desiste a las 24 horas de la confirmación o dos horas antes de la primera sesión, lo que ocurra primero. Después de ese límite no reintenta, aunque el calendario se recupere. El primer intento se hace siempre que no haya empezado ninguna sesión.
 - **Eventos huérfanos.** Al cancelar un intercambio confirmado o agendado se retiran sus eventos, con reintentos. Si había un intento en curso, la retirada espera a que termine.
 - **Calendario.** `Meetings` es el punto de conexión para Google (D04). El doble local devuelve enlaces de un dominio reservado. En modo integrado no hay adaptador y no se crean eventos. El adaptador real debe usar un identificador por sesión y respetar la señal de cancelación.
 - **Antes de conectar Google.** El ejecutor hace una tarea de calendario por vez, con un máximo de 20 segundos. Una caída con muchos intercambios pendientes retrasaría también los vencimientos, así que habrá que separarlos. La retirada de eventos se repite sin límite y necesitará uno.
