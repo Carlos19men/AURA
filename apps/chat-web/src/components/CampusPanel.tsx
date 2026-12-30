@@ -1,3 +1,4 @@
+import { getResourceFreshness } from '../utils/resource-freshness';
 import { useCallback, useEffect, useState } from 'react';
 import { queryAcademicResources } from '../api/chat-api-client';
 import type { ResourceItem } from '../api/chat-api.types';
@@ -17,19 +18,6 @@ interface CampusPanelProps {
 function formatResourceSubtitle(item: ResourceItem): string {
   const parts = [item.campus.trim(), item.location.trim()].filter((part) => part.length > 0);
   return parts.join(' · ');
-}
-
-function formatPanelWarning(warning: string): string {
-  if (warning === 'UNVERIFIED_SOURCE') {
-    return CAMPUS_PANEL_COPY.WARNING_UNVERIFIED_SOURCE;
-  }
-  if (warning.startsWith('EXPIRED_REFERENCE:')) {
-    return CAMPUS_PANEL_COPY.WARNING_EXPIRED_REFERENCE;
-  }
-  if (warning.startsWith('STALE_REVIEW:')) {
-    return CAMPUS_PANEL_COPY.WARNING_STALE_REVIEW;
-  }
-  return warning;
 }
 
 function ResourceIcon() {
@@ -54,7 +42,6 @@ function ResourceIcon() {
 export function CampusPanel({ enabled }: CampusPanelProps) {
   const [state, setState] = useState<LoadState>('loading');
   const [items, setItems] = useState<ResourceItem[]>([]);
-  const [warnings, setWarnings] = useState<string[]>([]);
   const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
@@ -69,14 +56,12 @@ export function CampusPanel({ enabled }: CampusPanelProps) {
       .then((response) => {
         if (!isCancelled) {
           setItems(response.data.items);
-          setWarnings(response.meta.warnings);
           setState('ready');
         }
       })
       .catch(() => {
         if (!isCancelled) {
           setItems([]);
-          setWarnings([]);
           setState('error');
         }
       });
@@ -119,20 +104,11 @@ export function CampusPanel({ enabled }: CampusPanelProps) {
         </p>
       )}
 
-      {state === 'ready' && warnings.length > 0 && (
-        <div className="resources-warnings" role="status" aria-live="polite">
-          {warnings.map((warning, index) => (
-            <p key={`${warning}-${index}`} className="resources-warning-item">
-              {formatPanelWarning(warning)}
-            </p>
-          ))}
-        </div>
-      )}
-
       {state === 'ready' && items.length > 0 && (
         <ul className="campus-panel-list">
           {items.map((item) => {
             const subtitle = formatResourceSubtitle(item);
+            const { isExpired, isStale } = getResourceFreshness(item.source);
             return (
               <li key={item.resourceId} className="campus-panel-row">
                 <span className="campus-panel-icon" aria-hidden="true">
@@ -142,6 +118,12 @@ export function CampusPanel({ enabled }: CampusPanelProps) {
                   <strong className="campus-panel-row-name">{item.name}</strong>
                   {subtitle.length > 0 && (
                     <span className="campus-panel-row-meta">{subtitle}</span>
+                  )}
+                  {isExpired && (
+                    <span className="resource-flag">{CAMPUS_PANEL_COPY.WARNING_EXPIRED_REFERENCE}</span>
+                  )}
+                  {!isExpired && isStale && (
+                    <span className="resource-flag">{CAMPUS_PANEL_COPY.WARNING_STALE_REVIEW}</span>
                   )}
                 </div>
               </li>

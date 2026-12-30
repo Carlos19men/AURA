@@ -370,7 +370,6 @@ export const CAMPUS_PANEL_COPY = {
   KIND_LIBRARY: 'Biblioteca',
   KIND_STUDY_ROOM: 'Sala de estudio',
   VIEW_ALL_LINK: 'Ver todos los recursos',
-  WARNING_UNVERIFIED_SOURCE: 'Fuente preliminar sin verificación institucional.',
-  WARNING_EXPIRED_REFERENCE: 'Referencia vencida: confirma presencialmente antes de asistir.',
-  WARNING_STALE_REVIEW: 'Revisión pendiente: más de 30 días sin actualizar.',
+  WARNING_EXPIRED_REFERENCE: 'Vencido: confirma en el sitio',
+  WARNING_STALE_REVIEW: 'Revisión pendiente',
 } as const;
