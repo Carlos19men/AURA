@@ -24,6 +24,7 @@ import {
   type PdfDocumentReader,
 } from '../syncnotes/domain/pdf-extraction.types.js';
 import { SyncnotesImportWorker } from '../syncnotes/infrastructure/import-worker.service.js';
+import { SyncnotesErrorCode } from '../syncnotes/syncnotes.constants.js';
 import { SyncnotesModule } from '../syncnotes/syncnotes.module.js';
 import { buildSn19PdfFixture } from '../syncnotes/testing/sn19-fixtures.js';
 
@@ -251,6 +252,112 @@ describe('SA-21 interrupted import recovery (e2e against real PostgreSQL)', () =
       },
     };
   }
+
+  async function runSyncnotesUntilIdle(documentId: string): Promise<void> {
+    const moduleRef = await Test.createTestingModule({
+      imports: [SyncnotesModule],
+    })
+      .overrideProvider(SYNCNOTES_PDF_DOCUMENT_READER)
+      .useValue(createPdfReader([documentId]))
+      .compile();
+
+    app = moduleRef.createNestApplication();
+    await app.init();
+    await moduleRef.get(SyncnotesImportWorker).waitForIdle();
+    await app.close();
+    app = null;
+  }
+
+  /** Runs a real import so interruption points can be rebuilt from its rows. */
+  async function completeSyncnotesImport() {
+    const documentId = `sa21-sn-cut-${randomUUID()}`;
+    const { material, operation: ingest } = await seedSyncnotesImport({
+      status: OperationStatus.QUEUED,
+      documentId,
+    });
+    await runSyncnotesUntilIdle(documentId);
+
+    const extract = await prisma.processingOperation.findFirstOrThrow({
+      where: { materialId: material.id, operationType: OperationType.EXTRACT },
+    });
+    const normalize = await prisma.processingOperation.findFirstOrThrow({
+      where: { materialId: material.id, operationType: OperationType.NORMALIZE },
+    });
+    return { documentId, materialId: material.id, ingest, extract, normalize };
+  }
+
+  async function rewindToProcessing(operationIds: string[]): Promise<void> {
+    await prisma.processingOperation.updateMany({
+      where: { id: { in: operationIds } },
+      data: { status: OperationStatus.PROCESSING, completedAt: null },
+    });
+  }
+
+  it('should resume the import when the restart interrupted normalization', async () => {
+    const { documentId, materialId, ingest, extract, normalize } =
+      await completeSyncnotesImport();
+    await rewindToProcessing([ingest.id, normalize.id]);
+    await prisma.contentBlock.deleteMany({
+      where: { versionId: normalize.versionId! },
+    });
+    await prisma.materialVersion.update({
+      where: { id: normalize.versionId! },
+      data: { status: MaterialVersionStatus.PROCESSING },
+    });
+
+    await runSyncnotesUntilIdle(documentId);
+
+    const operations = await prisma.processingOperation.findMany({
+      where: { materialId },
+    });
+    const readyVersions = await prisma.materialVersion.findMany({
+      where: { materialId, status: MaterialVersionStatus.READY },
+      include: { _count: { select: { blocks: true } } },
+    });
+    const findById = (id: string) => operations.find((op) => op.id === id);
+    expect(findById(ingest.id)?.status).toBe(OperationStatus.SUCCEEDED);
+    expect(findById(extract.id)?.status).toBe(OperationStatus.SUCCEEDED);
+    expect(findById(normalize.id)).toMatchObject({
+      status: OperationStatus.FAILED,
+      errorCode: SyncnotesErrorCode.IMPORT_INTERRUPTED_BY_RESTART,
+      idempotencyKey: null,
+    });
+    expect(
+      operations.filter((op) => op.operationType === OperationType.EXTRACT),
+    ).toHaveLength(1);
+    expect(readyVersions).toHaveLength(2);
+    expect(readyVersions.every((version) => version._count.blocks > 0)).toBe(
+      true,
+    );
+  });
+
+  it('should not extract again when fragments were saved before the restart', async () => {
+    const { documentId, materialId, ingest, extract, normalize } =
+      await completeSyncnotesImport();
+    await prisma.materialVersion.delete({
+      where: { id: normalize.versionId! },
+    });
+    await prisma.processingOperation.delete({ where: { id: normalize.id } });
+    await rewindToProcessing([ingest.id, extract.id]);
+
+    await runSyncnotesUntilIdle(documentId);
+
+    const extractOperations = await prisma.processingOperation.findMany({
+      where: { materialId, operationType: OperationType.EXTRACT },
+    });
+    const resumed = await prisma.processingOperation.findUnique({
+      where: { id: ingest.id },
+    });
+    expect(resumed?.status).toBe(OperationStatus.SUCCEEDED);
+    expect(extractOperations).toHaveLength(1);
+    expect(extractOperations[0]).toMatchObject({
+      id: extract.id,
+      status: OperationStatus.SUCCEEDED,
+    });
+    expect(await prisma.materialVersion.count({ where: { materialId } })).toBe(
+      2,
+    );
+  });
 
   it('Criterio 1: SyncNotes QUEUED and PROCESSING operations reach a terminal state after module startup', async () => {
     const queuedDocId = `sa21-sn-queued-${randomUUID()}`;
