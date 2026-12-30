@@ -166,6 +166,13 @@ export const DocumentErrorCode = {
 
 export type DocumentErrorCode = (typeof DocumentErrorCode)[keyof typeof DocumentErrorCode];
 
+/** Lifecycle status exposed for owned private documents. */
+export const DocumentStatus = {
+  AVAILABLE: 'available',
+} as const;
+
+export type DocumentStatus = (typeof DocumentStatus)[keyof typeof DocumentStatus];
+
 /** Sanitized private document metadata returned by chat-api (never contains storageKey or public URLs). */
 export interface StoredDocument {
   documentId: string;
@@ -177,6 +184,23 @@ export interface StoredDocument {
   purpose: DocumentPurpose;
   createdAt: string;
   expiresAt: string;
+}
+
+/** Private document item returned in cursor-paginated list responses. */
+export interface DocumentListItem extends StoredDocument {
+  status: DocumentStatus;
+}
+
+/** Cursor-paginated response returned by GET /documents. */
+export interface DocumentListResponse {
+  items: DocumentListItem[];
+  nextCursor: string | null;
+}
+
+/** Optional query parameters accepted by GET /documents. */
+export interface ListDocumentsInput {
+  limit?: number;
+  cursor?: string;
 }
 
 /** Normalized asynchronous status values for SyncNotes material imports. */

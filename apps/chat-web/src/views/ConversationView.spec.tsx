@@ -659,9 +659,10 @@ describe('ConversationView', () => {
     fireEvent.click(uploadButton);
 
     await screen.findByText('550e8400-e29b-41d4-a716-446655440001');
-    expect(screen.getByText(CONVERSATION_COPY.UPLOAD_SUCCESS_TITLE)).toBeTruthy();
-    expect(screen.getByText('horario-ucab.pdf')).toBeTruthy();
-    expect(screen.getByText(`${pdfFile.size} B`)).toBeTruthy();
+    const uploadResult = container.querySelector('.document-upload-result') as HTMLElement;
+    expect(within(uploadResult).getByText(CONVERSATION_COPY.UPLOAD_SUCCESS_TITLE)).toBeTruthy();
+    expect(within(uploadResult).getByText('horario-ucab.pdf')).toBeTruthy();
+    expect(within(uploadResult).getByText(`${pdfFile.size} B`)).toBeTruthy();
     expect(container.querySelectorAll('.document-upload-result a')).toHaveLength(0);
     expect(api.uploadDocumentPostCount).toBe(1);
     expect(api.uploadedDocuments[0]?.purpose).toBe('academic_schedule_import');
@@ -740,7 +741,8 @@ describe('ConversationView', () => {
       name: CONVERSATION_COPY.UPLOAD_BUTTON_BUSY,
     }) as HTMLButtonElement;
     expect(busyButton.disabled).toBe(true);
-    expect(screen.getByRole('status').textContent).toBe(CONVERSATION_COPY.UPLOADING);
+    const uploadSection = form.closest('section')!;
+    expect(within(uploadSection).getByRole('status').textContent).toBe(CONVERSATION_COPY.UPLOADING);
 
     fireEvent.click(busyButton);
     fireEvent.submit(form);

@@ -1047,6 +1047,14 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
         return jsonResponse(stored, 201);
       }
 
+      if (method === 'GET' && /^\/api\/documents(\?|$)/.test(url)) {
+        const items = uploadedDocuments.map((doc) => ({
+          ...doc,
+          status: 'available',
+        }));
+        return jsonResponse({ items, nextCursor: null }, 200);
+      }
+
       const deleteDocumentMatch = /^\/api\/documents\/([^/]+)$/.exec(url);
       if (method === 'DELETE' && deleteDocumentMatch) {
         api.deleteDocumentCount += 1;

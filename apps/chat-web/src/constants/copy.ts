@@ -313,6 +313,37 @@ export const MATERIALS_PAGE_COPY = {
   BACK_TO_CHAT: 'Volver al chat',
 } as const;
 
+export const MATERIALS_LIST_COPY = {
+  TITLE: 'Mis archivos',
+  DESCRIPTION: 'Archivos privados que has subido a tu cuenta.',
+  LOADING: 'Cargando tus archivos…',
+  EMPTY: 'Aún no has subido archivos privados.',
+  ERROR: 'No se pudieron cargar tus archivos. Intenta de nuevo.',
+  RETRY: 'Reintentar',
+  LOAD_MORE: 'Cargar más',
+  LOAD_MORE_BUSY: 'Cargando más…',
+  COLUMN_NAME: 'Nombre',
+  COLUMN_TYPE: 'Tipo',
+  COLUMN_DATE: 'Fecha',
+  COLUMN_STATUS: 'Estado',
+  COLUMN_ACTIONS: 'Acciones',
+  TYPE_PDF: 'PDF',
+  TYPE_XLSX: 'Excel (.xlsx)',
+  TYPE_OTHER: 'Archivo',
+  STATUS_AVAILABLE: 'Disponible',
+  DELETE_BUTTON: 'Eliminar',
+  DELETE_DIALOG_TITLE: 'Eliminar archivo',
+  DELETE_DIALOG_FILE_PREFIX: '¿Deseas eliminar',
+  DELETE_DIALOG_DESCRIPTION:
+    'Este archivo privado se eliminará de forma permanente y ya no podrás descargarlo ni volver a importarlo.',
+  DELETE_DIALOG_NOTES_IMPACT:
+    'Los apuntes que ya fueron importados en SyncNotes no se eliminarán y seguirán disponibles en tus consultas.',
+  DELETE_DIALOG_CANCEL: 'Cancelar',
+  DELETE_DIALOG_CONFIRM: 'Eliminar archivo',
+  DELETE_DIALOG_BUSY: 'Eliminando…',
+  DELETE_ERROR: 'No se pudo eliminar el archivo. Intenta de nuevo.',
+} as const;
+
 export const RESOURCES_PAGE_COPY = {
   TITLE: 'Recursos académicos',
   SUBTITLE:

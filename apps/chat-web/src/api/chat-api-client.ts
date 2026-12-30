@@ -1,6 +1,7 @@
 import { API_BASE_PATH, REQUEST_TIMEOUT_MS } from '../constants/config';
 import {
   AcademicResourceKind,
+  DocumentStatus,
   G1ErrorCode,
   LlmErrorCode,
   NotesImportStatus,
@@ -12,8 +13,11 @@ import type {
   ConsultNotesResponse,
   ConversationDetail,
   ConversationSummary,
+  DocumentListItem,
+  DocumentListResponse,
   DocumentPurpose,
   ImportReference,
+  ListDocumentsInput,
   NotesImportInput,
   ResourceItem,
   ResourceQueryInput,
@@ -604,6 +608,65 @@ export async function uploadDocument(
   }
 
   return candidate as StoredDocument;
+}
+
+const VALID_DOCUMENT_STATUSES = new Set<string>(Object.values(DocumentStatus));
+
+function isValidDocumentListItem(candidate: unknown): candidate is DocumentListItem {
+  if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
+    return false;
+  }
+  const item = candidate as Partial<DocumentListItem>;
+  return (
+    typeof item.documentId === 'string' &&
+    item.documentId.trim().length > 0 &&
+    typeof item.fileName === 'string' &&
+    typeof item.mediaType === 'string' &&
+    typeof item.extension === 'string' &&
+    typeof item.sizeBytes === 'number' &&
+    typeof item.createdAt === 'string' &&
+    typeof item.expiresAt === 'string' &&
+    typeof item.status === 'string' &&
+    VALID_DOCUMENT_STATUSES.has(item.status)
+  );
+}
+
+/** Lists active private documents owned by the authenticated session user. */
+export async function listDocuments(
+  input: ListDocumentsInput = {},
+): Promise<DocumentListResponse> {
+  const params = new URLSearchParams();
+  if (input.limit !== undefined) {
+    params.set('limit', String(input.limit));
+  }
+  const trimmedCursor = input.cursor?.trim();
+  if (trimmedCursor) {
+    params.set('cursor', trimmedCursor);
+  }
+  const queryString = params.toString();
+  const path = queryString ? `/documents?${queryString}` : '/documents';
+
+  const result = await request<unknown>(path, { method: 'GET' });
+  if (typeof result !== 'object' || result === null || Array.isArray(result)) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      message: 'Received an invalid documents list response from chat-api.',
+    });
+  }
+
+  const candidate = result as Partial<DocumentListResponse>;
+  if (
+    !Array.isArray(candidate.items) ||
+    !candidate.items.every(isValidDocumentListItem) ||
+    (candidate.nextCursor !== null && typeof candidate.nextCursor !== 'string')
+  ) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      message: 'Received an incomplete documents list response from chat-api.',
+    });
+  }
+
+  return candidate as DocumentListResponse;
 }
 
 /** Deletes a private document owned by the authenticated session user. */
