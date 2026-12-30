@@ -93,8 +93,8 @@ La vista `/conversation` consume los endpoints reales de `chat-api` (CHAT-05 y C
 
 ## Consulta de apuntes privados con citas (CHAT-12)
 
-- **Vista dedicada Apuntes (`/notes`), separada del chat Gemini**: accesible desde el botón
-  **Apuntes** de la barra lateral, la vista `/notes` muestra `NotesConsultationForm` debajo de la
+- **Vista dedicada Mis apuntes (`/notes`), separada del chat Gemini**: accesible desde el botón
+  **Mis apuntes** de la barra lateral, la vista `/notes` muestra `NotesConsultationForm` debajo de la
   subida e incorporación de archivos, con la etiqueta **Pregunta a tus apuntes** y el botón
   **Consultar apuntes**. Envía únicamente
   `POST /api/conversations/:conversationId/g1/syncnotes/consultations` con
@@ -103,7 +103,7 @@ La vista `/conversation` consume los endpoints reales de `chat-api` (CHAT-05 y C
 - **Resultado inmediato y visualización segura de citas, limitaciones y evidencia insuficiente**:
   - `useConversation` guarda la última consulta realizada desde el formulario (`lastConsultation`,
     par pregunta/respuesta) sin deducirla del historial del chat, y la limpia al iniciar otra
-    consulta, al vencer la sesión (`401`) y al recargar o revalidar.
+    consulta, al cambiar de conversación, al vencer la sesión (`401`) y al recargar o revalidar.
   - `NotesView` renderiza `lastConsultation` reutilizando `MessageList` dentro de una región
     accesible (`aria-live="polite"`), mostrando citas (`citations`: título, ubicación/localizador
     como página en PDF u hoja y celdas en Excel, metadatos disponibles como materia, período,

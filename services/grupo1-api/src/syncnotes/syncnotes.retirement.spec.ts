@@ -720,8 +720,8 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .set('x-owner-id', owner.id)
       .expect(200)
       .expect((res) => {
-        expect(res.body.items).toHaveLength(1);
-        expect(res.body.items[0].materialId).toBe(material.id);
+        expect(res.body.data.items).toHaveLength(1);
+        expect(res.body.data.items[0].materialId).toBe(material.id);
       });
 
     await request(server)
@@ -729,7 +729,7 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .set('x-owner-id', viewer.id)
       .expect(200)
       .expect((res) => {
-        expect(res.body.blockCount).toBe(1);
+        expect(res.body.data.blockCount).toBe(1);
       });
 
     await request(server)
@@ -741,8 +741,8 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       })
       .expect(200)
       .expect((res) => {
-        expect(res.body.answerStatus).toBe('answered');
-        expect(res.body.citations).toHaveLength(1);
+        expect(res.body.data.answerStatus).toBe('answered');
+        expect(res.body.data.citations).toHaveLength(1);
       });
 
     // Owner retires material with explicit confirmation and matching expectedVersion=2
@@ -754,7 +754,7 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .set('idempotency-key', 'idem-retire-owner-01')
       .expect(200);
 
-    expect(retireRes.body).toMatchObject({
+    expect(retireRes.body.data).toMatchObject({
       materialId: material.id,
       ownerId: owner.id,
       ownerExternalId: owner.externalId,
@@ -781,8 +781,8 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
         retentionUntil: null,
       },
     });
-    expect(typeof retireRes.body.retiredAt).toBe('string');
-    expect(retireRes.body.purgePolicy.summary).toContain('pending');
+    expect(typeof retireRes.body.data.retiredAt).toBe('string');
+    expect(retireRes.body.data.purgePolicy.summary).toContain('pending');
 
     // Verify logical retirement only: records are NOT physically deleted
     expect(store.materials.get(material.id)?.status).toBe(
@@ -800,7 +800,7 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
         .set('x-owner-id', actor.id)
         .expect(200)
         .expect((res) => {
-          expect(res.body.items).toEqual([]);
+          expect(res.body.data.items).toEqual([]);
         });
 
       await request(server)
@@ -840,8 +840,8 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
         })
         .expect(200)
         .expect((res) => {
-          expect(res.body.answerStatus).toBe('insufficient_evidence');
-          expect(res.body.citations).toEqual([]);
+          expect(res.body.data.answerStatus).toBe('insufficient_evidence');
+          expect(res.body.data.citations).toEqual([]);
         });
 
       await request(server)
@@ -1030,8 +1030,8 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .set('x-confirmation-id', 'confirm-race-02')
       .expect(200)
       .expect((res) => {
-        expect(res.body.status).toBe('REVOKED');
-        expect(res.body.version).toBe(3);
+        expect(res.body.data.status).toBe('REVOKED');
+        expect(res.body.data.version).toBe(3);
       });
   });
 
@@ -1078,10 +1078,10 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .set('idempotency-key', 'retire-key-01')
       .expect(200);
 
-    expect(first.body.alreadyRevoked).toBe(false);
-    expect(first.body.idempotentReplay).toBe(false);
-    expect(first.body.previousStatus).toBe('ACTIVE');
-    const initialRetiredAt = first.body.retiredAt;
+    expect(first.body.data.alreadyRevoked).toBe(false);
+    expect(first.body.data.idempotentReplay).toBe(false);
+    expect(first.body.data.previousStatus).toBe('ACTIVE');
+    const initialRetiredAt = first.body.data.retiredAt;
 
     // Second authorized retry with same Idempotency-Key -> idempotent 200, stable retiredAt
     const second = await request(server)
@@ -1092,12 +1092,12 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .set('idempotency-key', 'retire-key-01')
       .expect(200);
 
-    expect(second.body.status).toBe('REVOKED');
-    expect(second.body.state).toBe('revoked');
-    expect(second.body.previousStatus).toBe('REVOKED');
-    expect(second.body.alreadyRevoked).toBe(true);
-    expect(second.body.idempotentReplay).toBe(true);
-    expect(second.body.retiredAt).toBe(initialRetiredAt);
+    expect(second.body.data.status).toBe('REVOKED');
+    expect(second.body.data.state).toBe('revoked');
+    expect(second.body.data.previousStatus).toBe('REVOKED');
+    expect(second.body.data.alreadyRevoked).toBe(true);
+    expect(second.body.data.idempotentReplay).toBe(true);
+    expect(second.body.data.retiredAt).toBe(initialRetiredAt);
 
     // Third authorized retry without Idempotency-Key -> still idempotent 200
     const third = await request(server)
@@ -1107,10 +1107,10 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .set('x-confirmation-id', 'confirm-idem-02')
       .expect(200);
 
-    expect(third.body.alreadyRevoked).toBe(true);
-    expect(third.body.idempotentReplay).toBe(true);
-    expect(third.body.idempotencyKey).toBeNull();
-    expect(third.body.retiredAt).toBe(initialRetiredAt);
+    expect(third.body.data.alreadyRevoked).toBe(true);
+    expect(third.body.data.idempotentReplay).toBe(true);
+    expect(third.body.data.idempotencyKey).toBeNull();
+    expect(third.body.data.retiredAt).toBe(initialRetiredAt);
 
     // Reusing same Idempotency-Key for a different material -> 409 IDEMPOTENCY_KEY_CONFLICT
     await request(server)
@@ -1188,9 +1188,9 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .set('x-confirmation-id', 'confirm-base-01')
       .expect(200)
       .expect((res) => {
-        expect(res.body.version).toBe(1);
-        expect(res.body.status).toBe('REVOKED');
-        expect(res.body.affectedResources.versionsBlocked).toBe(0);
+        expect(res.body.data.version).toBe(1);
+        expect(res.body.data.status).toBe('REVOKED');
+        expect(res.body.data.affectedResources.versionsBlocked).toBe(0);
       });
 
     await request(server)
@@ -1200,9 +1200,9 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .set('x-confirmation-id', 'confirm-archived-01')
       .expect(200)
       .expect((res) => {
-        expect(res.body.previousStatus).toBe('ARCHIVED');
-        expect(res.body.status).toBe('REVOKED');
-        expect(res.body.alreadyRevoked).toBe(false);
+        expect(res.body.data.previousStatus).toBe('ARCHIVED');
+        expect(res.body.data.status).toBe('REVOKED');
+        expect(res.body.data.alreadyRevoked).toBe(false);
       });
   });
 });
@@ -1355,8 +1355,8 @@ databaseSuite(
         })
         .expect(200)
         .expect((res) => {
-          expect(res.body.answerStatus).toBe('answered');
-          expect(res.body.citations).toHaveLength(1);
+          expect(res.body.data.answerStatus).toBe('answered');
+          expect(res.body.data.citations).toHaveLength(1);
         });
 
       // 2. Unauthorized cross-user and viewer attempts rejected with 403
@@ -1402,7 +1402,7 @@ databaseSuite(
         .set('idempotency-key', 'pg-idem-retire-001')
         .expect(200);
 
-      expect(firstRetire.body).toMatchObject({
+      expect(firstRetire.body.data).toMatchObject({
         materialId: material.id,
         ownerId: ownerA.id,
         ownerExternalId: ownerA.externalId,
@@ -1451,9 +1451,9 @@ databaseSuite(
         .set('idempotency-key', 'pg-idem-retire-001')
         .expect(200);
 
-      expect(secondRetire.body.alreadyRevoked).toBe(true);
-      expect(secondRetire.body.idempotentReplay).toBe(true);
-      expect(secondRetire.body.retiredAt).toBe(firstRetire.body.retiredAt);
+      expect(secondRetire.body.data.alreadyRevoked).toBe(true);
+      expect(secondRetire.body.data.idempotentReplay).toBe(true);
+      expect(secondRetire.body.data.retiredAt).toBe(firstRetire.body.data.retiredAt);
 
       const freshService = new SyncnotesService(
         prisma,
@@ -1471,7 +1471,7 @@ databaseSuite(
       expect(afterRestartRetry.status).toBe('REVOKED');
       expect(afterRestartRetry.alreadyRevoked).toBe(true);
       expect(afterRestartRetry.idempotentReplay).toBe(true);
-      expect(afterRestartRetry.retiredAt).toBe(firstRetire.body.retiredAt);
+      expect(afterRestartRetry.retiredAt).toBe(firstRetire.body.data.retiredAt);
 
       // 7. Immediate denial across list, detail, content, consultation, and operation for ownerA & viewerB
       for (const actor of [ownerA, viewerB]) {
@@ -1480,7 +1480,7 @@ databaseSuite(
           .set('x-owner-id', actor.id)
           .expect(200)
           .expect((res) => {
-            expect(res.body.items).toEqual([]);
+            expect(res.body.data.items).toEqual([]);
           });
 
         await request(server)
@@ -1520,8 +1520,8 @@ databaseSuite(
           })
           .expect(200)
           .expect((res) => {
-            expect(res.body.answerStatus).toBe('insufficient_evidence');
-            expect(res.body.citations).toEqual([]);
+            expect(res.body.data.answerStatus).toBe('insufficient_evidence');
+            expect(res.body.data.citations).toEqual([]);
           });
 
         await request(server)

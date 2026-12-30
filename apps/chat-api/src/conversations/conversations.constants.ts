@@ -59,6 +59,15 @@ export const MESSAGE_CONTENT_MIN_LENGTH = 1;
 /** Maximum trimmed character length accepted for a user message. */
 export const MESSAGE_CONTENT_MAX_LENGTH = 10_000;
 
+/** Throttler bucket name applied to the message sending route. */
+export const MESSAGE_RATE_LIMIT_NAME = 'send-message';
+
+/** Rate-limit window in milliseconds for sending messages (1 minute). */
+export const MESSAGE_RATE_LIMIT_TTL_MS = 60_000;
+
+/** Maximum number of messages an authenticated user may send per rate-limit window. */
+export const MESSAGE_RATE_LIMIT_MAX = 20;
+
 /** Minimum trimmed character length required for a SyncNotes consultation question. */
 export const SYNCNOTES_QUESTION_MIN_LENGTH = 1;
 
@@ -104,6 +113,7 @@ export const ConversationErrorCode = {
   CONVERSATION_VALIDATION_ERROR: 'CONVERSATION_VALIDATION_ERROR',
   IMPORT_NOT_FOUND: 'IMPORT_NOT_FOUND',
   IMPORT_INVALID_ID: 'IMPORT_INVALID_ID',
+  MESSAGE_RATE_LIMIT_EXCEEDED: 'MESSAGE_RATE_LIMIT_EXCEEDED',
 } as const;
 
 export type ConversationErrorCode =
@@ -116,6 +126,8 @@ export const CONVERSATION_ERROR_MESSAGES: Record<ConversationErrorCode, string> 
   [ConversationErrorCode.CONVERSATION_VALIDATION_ERROR]: 'Request payload validation failed.',
   [ConversationErrorCode.IMPORT_NOT_FOUND]: 'Import reference was not found.',
   [ConversationErrorCode.IMPORT_INVALID_ID]: 'Import ID must be a valid UUID.',
+  [ConversationErrorCode.MESSAGE_RATE_LIMIT_EXCEEDED]:
+    'Message rate limit exceeded. Please wait before sending more messages.',
 };
 
 /** Standardized error response payload for conversations failures. */

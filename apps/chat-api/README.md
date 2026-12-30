@@ -350,10 +350,13 @@ sin reimportar el material:
 - **Endpoints de conversación y ejecuciones**:
   - `POST /conversations/:conversationId/messages`: persiste el mensaje `USER`, ejecuta el turno
     LLM acotado dentro de los límites configurados, persiste la respuesta `ASSISTANT` y registra
-    el `AgentRun` (`201 Created` con `{ userMessage, assistantMessage, agentRun }`). Ante cuota
-    agotada (`429`, `LLM_QUOTA_EXCEEDED`), clave ausente (`503`, `LLM_NOT_CONFIGURED`), tiempo
-    agotado (`504`, `LLM_TIMEOUT`) o fallo/respuesta vacía del proveedor (`502`), devuelve error
-    explícito con `code` y persiste el `AgentRun` como `FAILED`.
+    el `AgentRun` (`201 Created` con `{ userMessage, assistantMessage, agentRun }`). Protegido con
+    límite de frecuencia por usuario autenticado (`@nestjs/throttler`: **20 mensajes por minuto**);
+    al superarlo responde `429 Too Many Requests` con código estable `MESSAGE_RATE_LIMIT_EXCEEDED`
+    y `details: { limit, ttlMs, retryAfterSeconds }`. Ante cuota agotada (`429`,
+    `LLM_QUOTA_EXCEEDED`), clave ausente (`503`, `LLM_NOT_CONFIGURED`), tiempo agotado (`504`,
+    `LLM_TIMEOUT`) o fallo/respuesta vacía del proveedor (`502`), devuelve error explícito con
+    `code` y persiste el `AgentRun` como `FAILED`.
   - `GET /conversations/:conversationId/runs`: lista las ejecuciones persistidas (`agent_runs`) de
     una conversación propia sin volver a invocar al proveedor LLM (`200 OK`, o `404` si no
     pertenece al usuario).

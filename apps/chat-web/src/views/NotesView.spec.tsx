@@ -166,13 +166,13 @@ describe('NotesView (CHAT-12 / AUR-74)', () => {
     renderAtRoute(ROUTES.CONVERSATION);
     await screen.findByText('Buenas tardes AURA');
 
-    const notesNavButton = screen.getByRole('button', { name: /^\+?\s*Apuntes$/i });
-    expect(SIDEBAR_COPY.ADD_NOTES_BUTTON).toBe('Apuntes');
+    const notesNavButton = screen.getByRole('button', { name: SIDEBAR_COPY.ADD_NOTES_BUTTON });
+    expect(SIDEBAR_COPY.ADD_NOTES_BUTTON).toBe('Mis apuntes');
     expect(screen.queryByRole('button', { name: /\+?\s*Agregar apuntes/i })).toBeNull();
     fireEvent.click(notesNavButton);
 
     expect(screen.getByRole('heading', { level: 1, name: NOTES_PAGE_COPY.TITLE })).toBeTruthy();
-    expect(NOTES_PAGE_COPY.TITLE).toBe('Apuntes');
+    expect(NOTES_PAGE_COPY.TITLE).toBe('Mis apuntes');
     expect(screen.getByText(NOTES_PAGE_COPY.SUBTITLE)).toBeTruthy();
     expect(notesNavButton.getAttribute('aria-current')).toBe('page');
 
@@ -231,10 +231,10 @@ describe('NotesView (CHAT-12 / AUR-74)', () => {
       question: '¿Qué mide la derivada según mis apuntes?',
     });
 
-    // Materiales también refleja el nuevo nombre «Apuntes».
-    fireEvent.click(screen.getByRole('button', { name: /\+?\s*Nuevo material/i }));
+    // Materiales también refleja el nombre «Mis apuntes».
+    fireEvent.click(screen.getByRole('button', { name: SIDEBAR_COPY.NEW_MATERIAL_BUTTON }));
     expect(screen.getByText(MATERIALS_PAGE_COPY.SUBTITLE)).toBeTruthy();
-    expect(MATERIALS_PAGE_COPY.SUBTITLE).toContain('Apuntes');
+    expect(MATERIALS_PAGE_COPY.SUBTITLE).toContain('Mis apuntes');
     expect(MATERIALS_PAGE_COPY.SUBTITLE).not.toContain('Agregar apuntes');
   });
 
@@ -504,7 +504,7 @@ describe('NotesView (CHAT-12 / AUR-74)', () => {
     fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.SEND_BUTTON }));
     await deferredSend.started;
 
-    fireEvent.click(screen.getByRole('button', { name: /^\+?\s*Apuntes$/i }));
+    fireEvent.click(screen.getByRole('button', { name: SIDEBAR_COPY.ADD_NOTES_BUTTON }));
 
     const consultInput = screen.getByLabelText(
       CONVERSATION_COPY.CONSULT_FORM_LABEL,

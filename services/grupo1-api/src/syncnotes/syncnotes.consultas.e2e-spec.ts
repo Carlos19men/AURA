@@ -485,13 +485,13 @@ describe('SyncNotes Consultations E2E (SN-14)', () => {
         subjectId: 'subject-e2e-clean',
       })
       .expect(200);
-    expect(answeredRes.body.answerStatus).toBe('answered');
-    expect(answeredRes.body.limitations).toEqual([]);
-    expect(answeredRes.body.citations).toHaveLength(1);
-    expect(answeredRes.body.citations[0]?.blockId).toBe(stub.readyBlock.id);
+    expect(answeredRes.body.data.answerStatus).toBe('answered');
+    expect(answeredRes.body.data.limitations).toEqual([]);
+    expect(answeredRes.body.data.citations).toHaveLength(1);
+    expect(answeredRes.body.data.citations[0]?.blockId).toBe(stub.readyBlock.id);
 
     await request(app.getHttpServer())
-      .get(answeredRes.body.citations[0].url)
+      .get(answeredRes.body.data.citations[0].url)
       .set('x-owner-id', stub.ownerA.id)
       .expect(200);
 
@@ -504,12 +504,12 @@ describe('SyncNotes Consultations E2E (SN-14)', () => {
         subjectId: 'subject-e2e-clean',
       })
       .expect(200);
-    expect(unsupportedRes.body.answerStatus).toBe('insufficient_evidence');
-    expect(unsupportedRes.body.citations).toEqual([]);
-    expect(unsupportedRes.body.limitations.length).toBeGreaterThanOrEqual(2);
-    expect(unsupportedRes.body.answer).not.toContain('colesterol');
+    expect(unsupportedRes.body.data.answerStatus).toBe('insufficient_evidence');
+    expect(unsupportedRes.body.data.citations).toEqual([]);
+    expect(unsupportedRes.body.data.limitations.length).toBeGreaterThanOrEqual(2);
+    expect(unsupportedRes.body.data.answer).not.toContain('colesterol');
     expect(
-      unsupportedRes.body.limitations.some((item: string) =>
+      unsupportedRes.body.data.limitations.some((item: string) =>
         item.includes('colesterol'),
       ),
     ).toBe(true);
@@ -523,14 +523,14 @@ describe('SyncNotes Consultations E2E (SN-14)', () => {
         subjectId: 'subject-e2e-mixed',
       })
       .expect(200);
-    expect(partialMixedRes.body.answerStatus).toBe('answered');
-    expect(partialMixedRes.body.citations).toHaveLength(1);
-    expect(partialMixedRes.body.citations[0]?.blockId).toBe(
+    expect(partialMixedRes.body.data.answerStatus).toBe('answered');
+    expect(partialMixedRes.body.data.citations).toHaveLength(1);
+    expect(partialMixedRes.body.data.citations[0]?.blockId).toBe(
       stub.mixedReadyBlock.id,
     );
-    expect(partialMixedRes.body.limitations.length).toBeGreaterThanOrEqual(1);
-    expect(partialMixedRes.body.limitations[0]).toContain('Cobertura parcial');
-    expect(partialMixedRes.body.limitations[0]).toContain(
+    expect(partialMixedRes.body.data.limitations.length).toBeGreaterThanOrEqual(1);
+    expect(partialMixedRes.body.data.limitations[0]).toContain('Cobertura parcial');
+    expect(partialMixedRes.body.data.limitations[0]).toContain(
       'Anexo Caído de Redes',
     );
 
@@ -544,14 +544,14 @@ describe('SyncNotes Consultations E2E (SN-14)', () => {
         subjectId: 'subject-e2e-clean',
       })
       .expect(200);
-    expect(partialQuestionRes.body.answerStatus).toBe('answered');
-    expect(partialQuestionRes.body.citations).toHaveLength(1);
-    expect(partialQuestionRes.body.answer).not.toContain('Raft');
-    expect(partialQuestionRes.body.limitations).toHaveLength(1);
-    expect(partialQuestionRes.body.limitations[0]).toContain(
+    expect(partialQuestionRes.body.data.answerStatus).toBe('answered');
+    expect(partialQuestionRes.body.data.citations).toHaveLength(1);
+    expect(partialQuestionRes.body.data.answer).not.toContain('Raft');
+    expect(partialQuestionRes.body.data.limitations).toHaveLength(1);
+    expect(partialQuestionRes.body.data.limitations[0]).toContain(
       'Cobertura parcial',
     );
-    expect(partialQuestionRes.body.limitations[0]).toContain('raft');
+    expect(partialQuestionRes.body.data.limitations[0]).toContain('raft');
 
     // 5. Unavailable sources -> HTTP 503 SOURCE_UNAVAILABLE (scope & targeted)
     await request(app.getHttpServer())
@@ -588,12 +588,12 @@ describe('SyncNotes Consultations E2E (SN-14)', () => {
         subjectId: 'subject-e2e-mixed',
       })
       .expect(200);
-    expect(intruderBroad.body.answerStatus).toBe('insufficient_evidence');
-    expect(intruderBroad.body.citations).toEqual([]);
-    expect(intruderBroad.body.limitations.length).toBeGreaterThanOrEqual(1);
-    expect(intruderBroad.body.answer).not.toContain('DNS');
+    expect(intruderBroad.body.data.answerStatus).toBe('insufficient_evidence');
+    expect(intruderBroad.body.data.citations).toEqual([]);
+    expect(intruderBroad.body.data.limitations.length).toBeGreaterThanOrEqual(1);
+    expect(intruderBroad.body.data.answer).not.toContain('DNS');
     expect(
-      intruderBroad.body.limitations.some((item: string) =>
+      intruderBroad.body.data.limitations.some((item: string) =>
         item.includes('Anexo Caído'),
       ),
     ).toBe(false);
@@ -746,11 +746,11 @@ databaseSuite('SyncNotes Consultations PostgreSQL E2E (SN-14)', () => {
             subjectId: subject,
           })
           .expect(200);
-        expect(partialRes.body.answerStatus).toBe('answered');
-        expect(partialRes.body.citations).toHaveLength(1);
-        expect(partialRes.body.limitations.length).toBeGreaterThanOrEqual(1);
-        expect(partialRes.body.limitations[0]).toContain('Cobertura parcial');
-        expect(partialRes.body.limitations[0]).toContain(
+        expect(partialRes.body.data.answerStatus).toBe('answered');
+        expect(partialRes.body.data.citations).toHaveLength(1);
+        expect(partialRes.body.data.limitations.length).toBeGreaterThanOrEqual(1);
+        expect(partialRes.body.data.limitations[0]).toContain('Cobertura parcial');
+        expect(partialRes.body.data.limitations[0]).toContain(
           'Práctica E2E No Disponible',
         );
 
@@ -763,9 +763,9 @@ databaseSuite('SyncNotes Consultations PostgreSQL E2E (SN-14)', () => {
             subjectId: subject,
           })
           .expect(200);
-        expect(noSupportRes.body.answerStatus).toBe('insufficient_evidence');
-        expect(noSupportRes.body.citations).toEqual([]);
-        expect(noSupportRes.body.limitations.length).toBeGreaterThanOrEqual(2);
+        expect(noSupportRes.body.data.answerStatus).toBe('insufficient_evidence');
+        expect(noSupportRes.body.data.citations).toEqual([]);
+        expect(noSupportRes.body.data.limitations.length).toBeGreaterThanOrEqual(2);
 
         // Targeted unavailable source -> 503 SOURCE_UNAVAILABLE
         await request(app.getHttpServer())

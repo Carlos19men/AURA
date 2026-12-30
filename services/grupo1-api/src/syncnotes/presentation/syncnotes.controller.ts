@@ -65,6 +65,11 @@ import {
   RetireMaterialResponseDto,
 } from './dto/retire-material.dto.js';
 import {
+  SyncnotesMetaDto,
+  wrapSyncnotesEnvelope,
+  type SyncnotesEnvelope,
+} from './syncnotes-envelope.js';
+import {
   SyncnotesProblemDetailsDto,
   SyncnotesProblemDetailsFilter,
 } from './syncnotes-problem-details.js';
@@ -89,6 +94,7 @@ import { ApiGetOperationStatus } from './swagger/syncnotes-operations.swagger.js
 /** HTTP controller exposing SyncNotes material management and consultations. */
 @ApiTags(SYNCNOTES_SWAGGER_TAG)
 @ApiExtraModels(
+  SyncnotesMetaDto,
   OperationStatusDto,
   OperationResultRefDto,
   SyncnotesErrorDto,
@@ -134,14 +140,16 @@ export class SyncnotesController {
     @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
     @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
     @Headers(HttpHeader.AUTHORIZATION) authorizationHeader?: string,
-  ): Promise<ListMaterialsResponseDto> {
-    return this.syncnotesService.listMaterials(query, {
+    @Headers(SyncnotesHeader.REQUEST_ID) requestIdHeader?: string | string[],
+  ): Promise<SyncnotesEnvelope<ListMaterialsResponseDto>> {
+    const result = await this.syncnotesService.listMaterials(query, {
       queryActorId: parseQueryOwnerId(query),
       headerActorId: ownerIdHeader,
       scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
       authorizationHeader,
       requiredScopes: [DelegatedScope.SYNCNOTES_READ],
     });
+    return wrapSyncnotesEnvelope(result, requestIdHeader);
   }
 
   /** Answers extractive questions over authorized study note blocks. */
@@ -156,8 +164,9 @@ export class SyncnotesController {
     @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
     @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
     @Headers(HttpHeader.AUTHORIZATION) authorizationHeader?: string,
-  ): Promise<ConsultationResponseDto> {
-    return this.syncnotesService.consultNotes(dto, {
+    @Headers(SyncnotesHeader.REQUEST_ID) requestIdHeader?: string | string[],
+  ): Promise<SyncnotesEnvelope<ConsultationResponseDto>> {
+    const result = await this.syncnotesService.consultNotes(dto, {
       ownerId: parseBodyOwnerId(dto),
       queryActorId: parseOwnerIdQuery(ownerIdQuery),
       headerActorId: ownerIdHeader,
@@ -165,6 +174,7 @@ export class SyncnotesController {
       authorizationHeader,
       requiredScopes: [DelegatedScope.SYNCNOTES_READ],
     });
+    return wrapSyncnotesEnvelope(result, requestIdHeader);
   }
 
   /** Registers and queues an authorized material reference for ingestion. */
@@ -181,17 +191,18 @@ export class SyncnotesController {
     @Headers(SyncnotesHeader.REQUEST_ID) requestIdHeader?: string | string[],
     @Headers(HttpHeader.AUTHORIZATION) authorizationHeader?: string,
     @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
-  ): Promise<ImportMaterialAcceptedDto> {
+  ): Promise<SyncnotesEnvelope<ImportMaterialAcceptedDto>> {
     const correlationId = extractCorrelationIdFromHeaders({
       correlationId: correlationIdHeader,
       requestId: requestIdHeader,
     });
-    return this.syncnotesService.importMaterial(dto, {
+    const result = await this.syncnotesService.importMaterial(dto, {
       idempotencyKey: idempotencyKeyHeader,
       authorizationHeader,
       headerActorId: ownerIdHeader,
       ...(correlationId !== undefined ? { correlationId } : {}),
     });
+    return wrapSyncnotesEnvelope(result, requestIdHeader ?? correlationId);
   }
 
   /** Retrieves authorized structured blocks and locators for a material. */
@@ -205,14 +216,16 @@ export class SyncnotesController {
     @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
     @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
     @Headers(HttpHeader.AUTHORIZATION) authorizationHeader?: string,
-  ): Promise<MaterialContentResponseDto> {
-    return this.syncnotesService.getMaterialContent(materialId, query, {
+    @Headers(SyncnotesHeader.REQUEST_ID) requestIdHeader?: string | string[],
+  ): Promise<SyncnotesEnvelope<MaterialContentResponseDto>> {
+    const result = await this.syncnotesService.getMaterialContent(materialId, query, {
       queryActorId: parseQueryOwnerId(query),
       headerActorId: ownerIdHeader,
       scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
       authorizationHeader,
       requiredScopes: [DelegatedScope.SYNCNOTES_READ],
     });
+    return wrapSyncnotesEnvelope(result, requestIdHeader);
   }
 
   /** Retrieves the authorized detail card of a study material. */
@@ -226,14 +239,16 @@ export class SyncnotesController {
     @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
     @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
     @Headers(HttpHeader.AUTHORIZATION) authorizationHeader?: string,
-  ): Promise<MaterialDetailResponseDto> {
-    return this.syncnotesService.getMaterialDetail(materialId, {
+    @Headers(SyncnotesHeader.REQUEST_ID) requestIdHeader?: string | string[],
+  ): Promise<SyncnotesEnvelope<MaterialDetailResponseDto>> {
+    const result = await this.syncnotesService.getMaterialDetail(materialId, {
       queryActorId: parseQueryOwnerId(query),
       headerActorId: ownerIdHeader,
       scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
       authorizationHeader,
       requiredScopes: [DelegatedScope.SYNCNOTES_READ],
     });
+    return wrapSyncnotesEnvelope(result, requestIdHeader);
   }
 
   /** Logically retires a study material (status REVOKED). */
@@ -255,12 +270,12 @@ export class SyncnotesController {
     correlationIdHeader?: string | string[],
     @Headers(SyncnotesHeader.REQUEST_ID) requestIdHeader?: string | string[],
     @Headers(HttpHeader.AUTHORIZATION) authorizationHeader?: string,
-  ): Promise<RetireMaterialResponseDto> {
+  ): Promise<SyncnotesEnvelope<RetireMaterialResponseDto>> {
     const correlationId = extractCorrelationIdFromHeaders({
       correlationId: correlationIdHeader,
       requestId: requestIdHeader,
     });
-    return this.syncnotesService.retireMaterial(materialId, query, {
+    const result = await this.syncnotesService.retireMaterial(materialId, query, {
       requester: {
         queryActorId: parseQueryOwnerId(query),
         headerActorId: ownerIdHeader,
@@ -272,6 +287,7 @@ export class SyncnotesController {
       idempotencyKey: idempotencyKeyHeader,
       ...(correlationId !== undefined ? { correlationId } : {}),
     });
+    return wrapSyncnotesEnvelope(result, requestIdHeader ?? correlationId);
   }
 
   /** Retrieves the persisted status of an asynchronous SyncNotes operation. */
@@ -285,13 +301,15 @@ export class SyncnotesController {
     @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
     @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
     @Headers(HttpHeader.AUTHORIZATION) authorizationHeader?: string,
-  ): Promise<OperationStatusDto> {
-    return this.syncnotesService.getOperationStatus(operationId, {
+    @Headers(SyncnotesHeader.REQUEST_ID) requestIdHeader?: string | string[],
+  ): Promise<SyncnotesEnvelope<OperationStatusDto>> {
+    const result = await this.syncnotesService.getOperationStatus(operationId, {
       queryActorId: ownerIdQuery,
       headerActorId: ownerIdHeader,
       scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
       authorizationHeader,
       requiredScopes: [DelegatedScope.SYNCNOTES_READ],
     });
+    return wrapSyncnotesEnvelope(result, requestIdHeader);
   }
 }

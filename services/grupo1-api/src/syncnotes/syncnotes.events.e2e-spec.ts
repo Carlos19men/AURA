@@ -222,8 +222,8 @@ databaseSuite(
           })
           .expect(202);
 
-        const materialId = importRes.body.materialId as string;
-        const operationId = importRes.body.operationId as string;
+        const materialId = importRes.body.data.materialId as string;
+        const operationId = importRes.body.data.operationId as string;
         createdMaterialIds.push(materialId);
 
         await worker.waitForOperation(operationId);
@@ -289,8 +289,8 @@ databaseSuite(
           .set('x-confirmation-id', 'confirm-e2e-retire-01')
           .set('x-request-id', 'req-e2e-retire-202')
           .expect(200);
-        expect(retireRes.body.status).toBe('REVOKED');
-        expect(retireRes.body.alreadyRevoked).toBe(false);
+        expect(retireRes.body.data.status).toBe('REVOKED');
+        expect(retireRes.body.data.alreadyRevoked).toBe(false);
 
         const persistedMaterial = await prisma.studyMaterial.findUnique({
           where: { id: materialId },
@@ -332,7 +332,7 @@ databaseSuite(
           .set('x-confirmation-id', 'confirm-e2e-retire-02')
           .set('x-correlation-id', 'corr-e2e-retire-replay')
           .expect(200);
-        expect(replayRes.body.alreadyRevoked).toBe(true);
+        expect(replayRes.body.data.alreadyRevoked).toBe(true);
         expect(transport.deliveries).toHaveLength(2);
       } finally {
         await worker.waitForIdle();

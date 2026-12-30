@@ -6,7 +6,7 @@ const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const required = [
   'apps/chat-web',
   'apps/chat-api',
-  'services/grupo1',
+  'services/grupo1-api',
   'services/grupo2',
   'services/grupo3',
   'services/grupo4',

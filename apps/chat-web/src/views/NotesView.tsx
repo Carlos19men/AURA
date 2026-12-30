@@ -40,8 +40,8 @@ export function NotesView() {
   const isConsultationBlocked = isUploadBlocked || conversation.isSending;
 
   return (
-    <section className="card">
-      <div className="chat-header-bar">
+    <section className="workspace-view">
+      <div className="workspace-view-header">
         <h1 className="heading">{NOTES_PAGE_COPY.TITLE}</h1>
         <p className="chat-subtitle">{NOTES_PAGE_COPY.SUBTITLE}</p>
       </div>

@@ -1,30 +1,44 @@
 :root {
-  /* UCAB Institutional Colours: Dark Blue (#15355c) + Chalk White (#e3e2de) */
-  --color-bg: #e3e2de;
+  /* AURA Chat — Glass desktop palette (UCAB Guayana: #40B4E5 & #0b4f8a) */
+  --color-bg: #f6f7f9;
+  --color-bg-glow: radial-gradient(48% 42% at 62% 0%, rgba(64, 180, 229, 0.09) 0, transparent 70%);
   --color-surface: #ffffff;
-  --color-surface-subtle: #ecebe7;
-  --color-sidebar-bg: #15355c;
-  --color-sidebar-surface: #1d4473;
-  --color-sidebar-active: #24528a;
-  --color-sidebar-border: #2a5a94;
-  --color-sidebar-text: #f5f4f0;
-  --color-sidebar-muted: #c7d4e5;
-  --color-accent: #c99700;
-  --color-text: #102033;
-  --color-text-muted: #45566b;
-  --color-border: #c9c7c0;
-  --color-primary: #15355c;
-  --color-primary-hover: #0f2744;
+  --color-surface-subtle: rgba(255, 255, 255, 0.6);
+  --color-surface-row: #ffffff;
+  --color-glass-shell: rgba(255, 255, 255, 0.5);
+  --color-glass-panel: rgba(255, 255, 255, 0.45);
+  --color-glass-main: rgba(255, 255, 255, 0.72);
+  --color-glass-border: rgba(255, 255, 255, 0.65);
+  --color-glass-divider: rgba(12, 26, 46, 0.07);
+  --color-glass-inset: rgba(255, 255, 255, 0.7);
+  --color-glass-fallback: rgba(250, 251, 252, 0.96);
+  --color-sidebar-bg: rgba(243, 244, 246, 0.7);
+  --color-sidebar-surface: rgba(255, 255, 255, 0.8);
+  --color-sidebar-active: #ffffff;
+  --color-sidebar-border: rgba(12, 26, 46, 0.07);
+  --color-sidebar-text: #0c1a2e;
+  --color-sidebar-muted: #4a5d78;
+  --color-accent: #40b4e5;
+  --color-text: #0c1a2e;
+  --color-text-muted: #4a5d78;
+  --color-text-placeholder: #66788f;
+  --color-border: rgba(12, 26, 46, 0.08);
+  --color-primary: #0b4f8a;
+  --color-primary-hover: #083d6b;
   --color-primary-text: #ffffff;
-  --color-focus: #15355c;
-  --color-disabled-bg: #d4d3ce;
-  --color-disabled-text: #566475;
+  --color-focus: #40b4e5;
+  --color-disabled-bg: #edf2f7;
+  --color-disabled-text: #4a5d78;
   --color-error-bg: #fef2f2;
-  --color-error-border: #dc2626;
+  --color-error-border: #f5c2c2;
   --color-error-text: #991b1b;
-  --color-notice-bg: #edf2f8;
-  --color-notice-border: #15355c;
-  --color-notice-text: #15355c;
+  --color-notice-bg: #e8f5fc;
+  --color-notice-border: #c5e4f5;
+  --color-notice-text: #0b4f8a;
+  --color-selection-bg: rgba(64, 180, 229, 0.24);
+  --color-selection-text: #0c1a2e;
+  --color-scrollbar-thumb: rgba(12, 26, 46, 0.18);
+  --color-scrollbar-thumb-hover: rgba(12, 26, 46, 0.32);
 
   /* Spacing (4px base) */
   --space-1: 4px;
@@ -34,23 +48,44 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  --space-10: 40px;
 
   /* Radius */
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  --radius-sm: 10px;
+  --radius-md: 13px;
+  --radius-lg: 20px;
+  --radius-win: 0;
+  --radius-pill: 9999px;
+
+  /* Glass & Elevation Shadows */
+  --blur-shell: blur(48px) saturate(1.6);
+  --shadow-win: none;
+  --shadow-sm: 0 6px 16px -8px rgba(12, 26, 46, 0.4);
+  --shadow-md: 0 10px 24px -14px rgba(12, 26, 46, 0.35);
+  --shadow-lg: 0 18px 40px -22px rgba(12, 26, 46, 0.35);
+  --shadow-bubble: 0 12px 24px -14px rgba(11, 79, 138, 0.8);
 
   /* Typography */
-  --font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-family:
+    'Geist Variable', 'Geist', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue',
+    Arial, sans-serif;
+  --font-size-xs: 0.75rem;
   --font-size-sm: 0.875rem;
-  --font-size-base: 1rem;
-  --font-size-lg: 1.25rem;
-  --font-size-xl: 1.5rem;
+  --font-size-base: 0.875rem;
+  --font-size-md: 0.9375rem;
+  --font-size-lg: 1rem;
+  --font-size-xl: 1.3125rem;
   --line-height-base: 1.5;
 
   /* Layout */
   --layout-max-width: 720px;
-  --sidebar-width: 280px;
+  --win-max-width: 100vw;
+  --win-max-height: 100dvh;
+  --win-gutter: 0px;
+  --rail-width: 76px;
+  --sidebar-width: 284px;
+  --sidebar-width-compact: 260px;
+  --context-width: 296px;
   --border-width: 1px;
   --border-width-strong: 2px;
 }
