@@ -386,7 +386,7 @@ export function mapPersistedResourceToItem(
   const knownExceptions = sanitizeKnownExceptions(record.knownExceptions);
 
   const item: AcademicResourceItem = {
-    resourceId: record.id,
+    resourceId: record.externalId ?? record.id,
     kind: mapResourceTypeToKind(record.resourceType),
     name: record.name.trim(),
     campus,

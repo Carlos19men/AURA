@@ -315,6 +315,7 @@ model AcademicEvent {
 
 model InstitutionalResource {
   id                         String                      @id @default(uuid()) @db.Uuid
+  externalId                 String?                     @unique @map("external_id")
   resourceType               InstitutionalResourceType   @map("resource_type")
   name                       String
   campus                     String                      @default("No especificado")
@@ -343,6 +344,22 @@ model InstitutionalResource {
   @@index([campus])
   @@index([sourceId])
   @@map("institutional_resources")
+}
+
+model ReferenceIdempotencyKey {
+  id                String   @id @default(uuid()) @db.Uuid
+  idempotencyKey    String   @unique @map("idempotency_key")
+  referenceId       String   @map("reference_id")
+  actorId           String   @map("actor_id")
+  requestHash       String   @map("request_hash")
+  responseVersion   Int      @map("response_version")
+  responseUpdatedAt DateTime @map("response_updated_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+  expiresAt         DateTime @map("expires_at")
+
+  @@index([referenceId])
+  @@index([expiresAt])
+  @@map("reference_idempotency_keys")
 }
 
 model ResourceAvailability {

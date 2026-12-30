@@ -227,4 +227,114 @@ describe('SyncnotesImportWorker (SN-06)', () => {
 
     expect(prismaMock.processingOperation.updateMany).not.toHaveBeenCalled();
   });
+
+  it('should recover queued and processing INGEST operations and fail orphan non-INGEST operations on startup (SA-21)', async () => {
+    const queuedIngestId = '00000000-0000-4000-8000-000000000101';
+    const processingIngestId = '00000000-0000-4000-8000-000000000102';
+    const orphanExtractId = '00000000-0000-4000-8000-000000000103';
+    const orphanVersionId = '00000000-0000-4000-8000-000000000203';
+    const processingMaterialId = '00000000-0000-4000-8000-000000000302';
+
+    const prismaMock = {
+      processingOperation: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: queuedIngestId,
+            materialId: MATERIAL_ID,
+            versionId: null,
+            operationType: 'INGEST',
+            status: 'QUEUED',
+          },
+          {
+            id: processingIngestId,
+            materialId: processingMaterialId,
+            versionId: null,
+            operationType: 'INGEST',
+            status: 'PROCESSING',
+          },
+          {
+            id: orphanExtractId,
+            materialId: MATERIAL_ID,
+            versionId: orphanVersionId,
+            operationType: 'EXTRACT',
+            status: 'PROCESSING',
+          },
+        ]),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi.fn().mockResolvedValue(makePersistedOperation()),
+      },
+      materialVersion: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+
+    const executedIds: string[] = [];
+    const executor: SyncnotesImportJobExecutor = {
+      execute: vi.fn(async (context) => {
+        executedIds.push(context.operationId);
+      }),
+    };
+
+    prismaMock.processingOperation.findUnique.mockImplementation(
+      async ({ where }: { where: { id: string } }) =>
+        makePersistedOperation({ id: where.id }),
+    );
+
+    const worker = new SyncnotesImportWorker(
+      prismaMock as unknown as PrismaService,
+      executor,
+    );
+
+    const recoveredCount = await worker.recoverInterruptedOperations();
+    expect(recoveredCount).toBe(3);
+
+    expect(prismaMock.materialVersion.updateMany).toHaveBeenCalledWith({
+      where: { materialId: processingMaterialId, status: 'PROCESSING' },
+      data: { status: 'FAILED' },
+    });
+    expect(prismaMock.processingOperation.updateMany).toHaveBeenCalledWith({
+      where: { id: processingIngestId, status: 'PROCESSING' },
+      data: { status: 'QUEUED' },
+    });
+    expect(prismaMock.processingOperation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: orphanExtractId,
+          status: { in: ['QUEUED', 'PROCESSING'] },
+        },
+        data: expect.objectContaining({
+          status: 'FAILED',
+          errorCode: 'IMPORT_INTERRUPTED_BY_RESTART',
+        }),
+      }),
+    );
+    expect(prismaMock.materialVersion.updateMany).toHaveBeenCalledWith({
+      where: { id: orphanVersionId, status: 'PROCESSING' },
+      data: { status: 'FAILED' },
+    });
+
+    await worker.waitForIdle();
+    expect(executedIds).toContain(queuedIngestId);
+    expect(executedIds).toContain(processingIngestId);
+    expect(executedIds).not.toContain(orphanExtractId);
+
+    await worker.onModuleDestroy();
+  });
+
+  it('should not fail startup when database lookup fails during recovery (SA-21)', async () => {
+    const prismaMock = {
+      processingOperation: {
+        findMany: vi.fn().mockRejectedValue(new Error('DB temporarily down')),
+        updateMany: vi.fn(),
+        findUnique: vi.fn(),
+      },
+    };
+
+    const worker = new SyncnotesImportWorker(
+      prismaMock as unknown as PrismaService,
+    );
+
+    await expect(worker.recoverInterruptedOperations()).resolves.toBe(0);
+    await worker.onModuleDestroy();
+  });
 });

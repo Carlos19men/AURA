@@ -329,3 +329,26 @@ Fixtures sintéticos reproducibles en [src/syncnotes/testing/sn19-fixtures.ts](s
   - Si un recurso carece de fuente verificada, `meta.warnings` incluye `UNVERIFIED_SOURCE`, `meta.missingFields` incluye `"source"` y `meta.completeness` pasa a `"partial"`.
 - **Migración y seed:** la migración `20261228160000_add_institutional_resource_catalog_fields` amplía `institutional_resources` y `resource_availability` conservando valores por defecto compatibles, y `prisma/seed.mjs` carga fixtures sintéticos de biblioteca, laboratorio y sala de estudio.
 - **Alcance y límites de `CHAT-11 / AUR-73`:** esta rama implementa recursos institucionales orientativos (sin reservas ni disponibilidad en tiempo real); migración, seed y recorrido con base real siguen pendientes de verificar. Las rutas de **agenda académica** (`SA-10`) y **evaluaciones** (`SA-12`) no están disponibles/verificadas en este checkout. `SA-12` figura Done en Linear: comprobar su entrega antes de duplicarla. `SA-14` corresponde a recursos y sigue Todo en Linear: contrastar sus criterios con esta implementación. Ver [estado y correspondencia](../../docs/ESTADO_IMPLEMENTACION.md).
+
+---
+
+## 9. SyncAcademia: mantenimiento de recursos (`SA-13` / `AUR-38`)
+
+Un administrador crea o actualiza laboratorios, bibliotecas y salas de estudio. Los cambios se ven en
+`GET /api/v1/syncacademia/recursos`.
+
+- **Ruta:** `PUT /api/v1/syncacademia/referencias/:referenceId`
+  (`operationId: syncacademia_mantener_referencia`). Solo acepta `kind: "resource"`; las evaluaciones y
+  fechas académicas responden `422`.
+- **Autorización:** scope `syncacademia:admin`. Un estudiante recibe `403` y no cambia ningún dato. En
+  desarrollo (`G1_AUTH_MODE=local_double`) se usa `Authorization: Bearer local-admin-001`.
+- **Cabeceras obligatorias:** `Idempotency-Key` y `X-Confirmation-Id`.
+- **Versión:** `expectedVersion: 0` crea el recurso; para actualizar se envía la versión actual. Una
+  versión atrasada responde `409` sin sobrescribir ni dejar fuentes huérfanas.
+- **Idempotencia:** repetir la misma solicitud con la misma clave devuelve el primer resultado durante la
+  vigencia de la clave; reutilizarla con otro contenido responde `409`.
+- **Identificador:** un recurso nuevo conserva el `referenceId` enviado como `resourceId`. Los recursos
+  del seed se actualizan con el `resourceId` que devuelve el listado.
+- **Seed:** `prisma/seed.mjs` no sobrescribe los recursos que un administrador ya modificó.
+- **Límite actual:** la confirmación solo tiene un doble local. Con `G1_AUTH_MODE=integrated` toda
+  confirmación se rechaza con `403` hasta conectar el servicio real de confirmaciones (`CHAT-18` / `AUR-83`).

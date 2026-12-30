@@ -2,11 +2,22 @@ import {
   Inject,
   Injectable,
   Logger,
+  OnApplicationBootstrap,
   OnModuleDestroy,
   Optional,
 } from '@nestjs/common';
-import { MaterialStatus, Prisma } from '@prisma/client';
+import {
+  MaterialStatus,
+  MaterialVersionStatus,
+  OperationStatus,
+  OperationType,
+  Prisma,
+} from '@prisma/client';
 import { PrismaService } from './prisma.service.js';
+import {
+  SyncnotesErrorCode,
+  SyncnotesErrorMessage,
+} from '../syncnotes.constants.js';
 import { SYNCNOTES_IMPORT_PURPOSES } from '../presentation/dto/import-material.dto.js';
 import {
   DEFAULT_OPERATION_RETENTION_DAYS,
@@ -140,7 +151,9 @@ export async function defaultExecuteImportJob(
 }
 
 @Injectable()
-export class SyncnotesImportWorker implements OnModuleDestroy {
+export class SyncnotesImportWorker
+  implements OnApplicationBootstrap, OnModuleDestroy
+{
   private readonly logger = new Logger(SyncnotesImportWorker.name);
   private readonly executor: SyncnotesImportJobExecutor;
   private readonly clock: SyncnotesClock;
@@ -170,6 +183,138 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
     this.eventPublisher =
       eventPublisher ??
       new SyncnotesDomainEventPublisherService(undefined, this.clock);
+  }
+
+  async onApplicationBootstrap(): Promise<void> {
+    await this.recoverInterruptedOperations();
+  }
+
+  /**
+   * Recovers operations left in QUEUED or PROCESSING across a restart.
+   * Orphan EXTRACT/NORMALIZE operations are settled first, so a resumed INGEST
+   * never deduplicates against an interrupted attempt. INGEST operations are then
+   * reset (if needed) and re-enqueued.
+   */
+  async recoverInterruptedOperations(): Promise<number> {
+    if (
+      this.destroyed ||
+      typeof this.prisma.processingOperation?.findMany !== 'function'
+    ) {
+      return 0;
+    }
+
+    try {
+      const pending = await this.prisma.processingOperation.findMany({
+        where: {
+          status: { in: ['QUEUED', 'PROCESSING'] },
+        },
+        orderBy: { createdAt: 'asc' },
+        select: {
+          id: true,
+          materialId: true,
+          versionId: true,
+          operationType: true,
+          status: true,
+          version: { select: { status: true } },
+        },
+      });
+
+      const ingestOperations = pending.filter(
+        (op) => op.operationType === OperationType.INGEST,
+      );
+      const orphanOperations = pending.filter(
+        (op) => op.operationType !== OperationType.INGEST,
+      );
+
+      for (const op of orphanOperations) {
+        await this.settleOrphanOperation({
+          operationId: op.id,
+          versionId: op.versionId,
+          versionStatus: op.version?.status ?? null,
+        });
+      }
+
+      for (const op of ingestOperations) {
+        if (op.status === 'PROCESSING') {
+          if (typeof this.prisma.materialVersion?.updateMany === 'function') {
+            await this.prisma.materialVersion.updateMany({
+              where: { materialId: op.materialId, status: 'PROCESSING' },
+              data: { status: 'FAILED' },
+            });
+          }
+
+          const reset = await this.prisma.processingOperation.updateMany({
+            where: { id: op.id, status: 'PROCESSING' },
+            data: { status: 'QUEUED' },
+          });
+          if (reset.count > 0) {
+            this.enqueue(op.id);
+          }
+          continue;
+        }
+
+        this.enqueue(op.id);
+      }
+
+      if (pending.length > 0) {
+        this.logger.log(
+          `Recovered ${pending.length} interrupted SyncNotes processing operation(s) on startup`,
+        );
+      }
+
+      return pending.length;
+    } catch (error) {
+      this.logger.warn(
+        `Failed to recover interrupted SyncNotes operations on startup: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+      return 0;
+    }
+  }
+
+  /**
+   * Settles an EXTRACT/NORMALIZE operation whose process died. Blocks and the READY
+   * status are written atomically, so a READY version means the work was completed.
+   */
+  private async settleOrphanOperation(params: {
+    operationId: string;
+    versionId: string | null;
+    versionStatus: MaterialVersionStatus | null;
+  }): Promise<void> {
+    const { operationId, versionId, versionStatus } = params;
+
+    if (versionStatus === MaterialVersionStatus.READY) {
+      await this.prisma.processingOperation.updateMany({
+        where: {
+          id: operationId,
+          status: { in: [OperationStatus.QUEUED, OperationStatus.PROCESSING] },
+        },
+        data: {
+          status: OperationStatus.SUCCEEDED,
+          completedAt: this.clock.now(),
+          errorCode: null,
+          errorMessage: null,
+        },
+      });
+      return;
+    }
+
+    await this.markFailed(
+      operationId,
+      SyncnotesErrorCode.IMPORT_INTERRUPTED_BY_RESTART,
+      SyncnotesErrorMessage.IMPORT_INTERRUPTED_BY_RESTART,
+      { clearIdempotencyKey: true },
+    );
+    if (
+      versionId !== null &&
+      typeof this.prisma.materialVersion?.updateMany === 'function'
+    ) {
+      await this.prisma.materialVersion.updateMany({
+        where: { id: versionId, status: MaterialVersionStatus.PROCESSING },
+        data: { status: MaterialVersionStatus.FAILED },
+      });
+    }
   }
 
   enqueue(
@@ -454,6 +599,7 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
     operationId: string,
     errorCode: string,
     errorMessage: string,
+    options?: { clearIdempotencyKey?: boolean },
   ): Promise<void> {
     try {
       const now = this.clock.now();
@@ -468,6 +614,7 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
           retentionUntil: calculateFailedOperationRetentionUntil(now),
           errorCode,
           errorMessage,
+          ...(options?.clearIdempotencyKey ? { idempotencyKey: null } : {}),
         },
       });
     } catch (persistError) {
