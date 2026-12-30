@@ -64,7 +64,7 @@ function createHarness(params: {
     params.verifier,
   );
 
-  return { service, retireAtomically };
+  return { service, retireAtomically, repository };
 }
 
 describe('SyncnotesRetirementService confirmation verification (CHAT-18)', () => {
@@ -125,6 +125,98 @@ describe('SyncnotesRetirementService confirmation verification (CHAT-18)', () =>
     );
 
     expect(response.alreadyRevoked).toBe(true);
+    expect(retireAtomically).not.toHaveBeenCalled();
+  });
+
+  it('should reject a reused Idempotency-Key without consuming the confirmation', async () => {
+    const verifyConfirmation = vi.fn(async () => ({
+      verified: true,
+      mode: 'platform_auth' as const,
+    }));
+    const { service, repository } = createHarness({
+      verifier: { verifyConfirmation },
+    });
+    repository.canFindOperationByIdempotencyKey = () => true;
+    repository.findOperationSummaryByIdempotencyKey = vi.fn(async () => ({
+      id: 'op-1',
+      createdAt: new Date(),
+    })) as never;
+
+    await expect(
+      service.retireMaterial(
+        MATERIAL_ID,
+        { expectedVersion: 2 },
+        {
+          requester: { ownerId: USER_EXTERNAL_ID },
+          confirmationId: CONF_ID,
+          idempotencyKey: 'idem-taken',
+        },
+      ),
+    ).rejects.toMatchObject({ response: { code: 'IDEMPOTENCY_KEY_CONFLICT' } });
+    expect(verifyConfirmation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['accepted', true, 1],
+    ['rejected', false, 0],
+  ])(
+    'should release an expired Idempotency-Key only when the code is %s',
+    async (_case, verified, releases) => {
+      const { service, repository } = createHarness({
+        verifier: {
+          verifyConfirmation: vi.fn(async () => ({
+            verified,
+            mode: 'platform_auth' as const,
+          })),
+        },
+      });
+      const release = vi.fn(async () => undefined);
+      repository.canFindOperationByIdempotencyKey = () => true;
+      repository.canReleaseOperationIdempotencyKey = () => true;
+      repository.releaseOperationIdempotencyKey = release as never;
+      repository.findOperationSummaryByIdempotencyKey = vi.fn(async () => ({
+        id: 'op-1',
+        status: 'SUCCEEDED',
+        createdAt: new Date('2020-01-01T00:00:00.000Z'),
+      })) as never;
+
+      await service
+        .retireMaterial(
+          MATERIAL_ID,
+          { expectedVersion: 2 },
+          {
+            requester: { ownerId: USER_EXTERNAL_ID },
+            confirmationId: CONF_ID,
+            idempotencyKey: 'idem-expired',
+          },
+        )
+        .catch(() => undefined);
+      expect(release).toHaveBeenCalledTimes(releases);
+    },
+  );
+
+  it('should reject a stale version without consuming the confirmation', async () => {
+    const verifyConfirmation = vi.fn(async () => ({
+      verified: true,
+      mode: 'platform_auth' as const,
+    }));
+    const { service, retireAtomically } = createHarness({
+      verifier: { verifyConfirmation },
+    });
+
+    await expect(
+      service.retireMaterial(
+        MATERIAL_ID,
+        { expectedVersion: 1 },
+        {
+          requester: { ownerId: USER_EXTERNAL_ID },
+          confirmationId: CONF_ID,
+          idempotencyKey: 'idem-stale',
+        },
+      ),
+    ).rejects.toMatchObject({ response: { code: 'VERSION_CONFLICT' } });
+
+    expect(verifyConfirmation).not.toHaveBeenCalled();
     expect(retireAtomically).not.toHaveBeenCalled();
   });
 

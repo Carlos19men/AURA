@@ -101,6 +101,16 @@ export class ConfirmationsUseCase {
       );
     }
 
+    const agentRunId = input.agentRunId ?? null;
+    if (
+      agentRunId !== null &&
+      !(await this.repository.isAgentRunOwnedBy(agentRunId, input.userId))
+    ) {
+      throw new ConfirmationException(
+        ConfirmationErrorCode.CONFIRMATION_AGENT_RUN_NOT_FOUND,
+      );
+    }
+
     const ttlSeconds =
       this.config.get<number>(EnvKey.CHAT_CONFIRMATION_TTL_SECONDS) ??
       DEFAULT_CHAT_CONFIRMATION_TTL_SECONDS;
@@ -110,8 +120,9 @@ export class ConfirmationsUseCase {
 
     return this.repository.create({
       userId: input.userId,
-      agentRunId: input.agentRunId ?? null,
+      agentRunId,
       operation: input.operation.trim(),
+      parameters: input.parameters,
       parametersHash,
       parametersVersion: version,
       expiresAt,

@@ -6,6 +6,8 @@ export interface ConfirmationRecord {
   userId: string;
   agentRunId: string | null;
   operation: string;
+  /** Exact action parameters; `null` only for records created before they were stored. */
+  parameters: Record<string, unknown> | null;
   parametersHash: string;
   parametersVersion: string;
   status: ConfirmationStatus;
@@ -21,6 +23,7 @@ export interface CreateConfirmationInput {
   userId: string;
   agentRunId?: string | null;
   operation: string;
+  parameters: Record<string, unknown>;
   parametersHash: string;
   parametersVersion: string;
   expiresAt: Date;
@@ -49,6 +52,8 @@ export interface ConsumeConfirmationInput {
 /** Persistence port encapsulating confirmation storage and atomic transitions. */
 export interface ConfirmationsRepositoryPort {
   create(input: CreateConfirmationInput): Promise<ConfirmationRecord>;
+  /** Returns whether the agent run exists in a conversation owned by the user. */
+  isAgentRunOwnedBy(agentRunId: string, userId: string): Promise<boolean>;
   findById(id: string): Promise<ConfirmationRecord | null>;
   markExpiredIfActive(id: string, now: Date): Promise<boolean>;
   resolveIfPending(

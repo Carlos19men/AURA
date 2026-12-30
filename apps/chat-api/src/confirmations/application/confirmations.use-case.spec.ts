@@ -14,16 +14,23 @@ import {
 
 function createInMemoryRepository(): ConfirmationsRepositoryPort & {
   records: Map<string, ConfirmationRecord>;
+  agentRunOwners: Map<string, string>;
 } {
+  const agentRunOwners = new Map<string, string>();
   const records = new Map<string, ConfirmationRecord>();
   return {
     records,
+    agentRunOwners,
+    async isAgentRunOwnedBy(agentRunId, userId) {
+      return agentRunOwners.get(agentRunId) === userId;
+    },
     async create(input) {
       const record: ConfirmationRecord = {
         id: randomUUID(),
         userId: input.userId,
         agentRunId: input.agentRunId ?? null,
         operation: input.operation,
+        parameters: input.parameters,
         parametersHash: input.parametersHash,
         parametersVersion: input.parametersVersion,
         status: ConfirmationStatus.PENDING,
@@ -114,6 +121,52 @@ describe('ConfirmationsUseCase', () => {
       get: vi.fn(() => 300),
     } as unknown as ConfigService;
     useCase = new ConfirmationsUseCase(repo, config);
+  });
+
+  it('should keep the exact parameters so the student can see what is confirmed', async () => {
+    const created = await useCase.request({
+      userId: 'user-1',
+      operation: OP_RETIRE,
+      parameters: PARAMS,
+    });
+
+    const found = await useCase.getById(created.id, 'user-1');
+    expect(found.parameters).toEqual(PARAMS);
+  });
+
+  it.each([
+    ['nonexistent', undefined],
+    ['owned by another user', 'user-2'],
+  ])('should reject an agent run %s without creating a record', async (_case, owner) => {
+    const agentRunId = randomUUID();
+    if (owner) {
+      repo.agentRunOwners.set(agentRunId, owner);
+    }
+
+    await expect(
+      useCase.request({
+        userId: 'user-1',
+        operation: OP_RETIRE,
+        parameters: PARAMS,
+        agentRunId,
+      }),
+    ).rejects.toMatchObject({
+      code: ConfirmationErrorCode.CONFIRMATION_AGENT_RUN_NOT_FOUND,
+    });
+    expect(repo.records.size).toBe(0);
+  });
+
+  it('should accept an agent run owned by the student', async () => {
+    const agentRunId = randomUUID();
+    repo.agentRunOwners.set(agentRunId, 'user-1');
+
+    const created = await useCase.request({
+      userId: 'user-1',
+      operation: OP_RETIRE,
+      parameters: PARAMS,
+      agentRunId,
+    });
+    expect(created.agentRunId).toBe(agentRunId);
   });
 
   it('should allow valid approved confirmation once and replay with same Idempotency-Key', async () => {

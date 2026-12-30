@@ -518,8 +518,8 @@ exigen un código verificable vinculado a usuario, operación, hash SHA-256 de p
 (`v1`), versión y vencimiento:
 
 - **Rutas de estudiante (solo cookie de sesión; rechazan `Authorization: Bearer` y cabeceras HMAC):**
-  - `POST /confirmations` — crea una confirmación `PENDING` con TTL `CHAT_CONFIRMATION_TTL_SECONDS` (por defecto `300`, rango `30..3600`).
-  - `GET /confirmations/:confirmationId` — consulta una confirmación propia.
+  - `POST /confirmations` — crea una confirmación `PENDING` con TTL `CHAT_CONFIRMATION_TTL_SECONDS` (por defecto `300`, rango `30..3600`). Si se envía `agentRunId`, debe existir y ser del estudiante; si no, responde `404 CONFIRMATION_AGENT_RUN_NOT_FOUND`.
+  - `GET /confirmations/:confirmationId` — consulta una confirmación propia, con los `parameters` exactos que se confirman (`null` en registros anteriores a guardarlos).
   - `POST /confirmations/:confirmationId/approve` — aprueba explícitamente (`PENDING → CONFIRMED`).
   - `POST /confirmations/:confirmationId/reject` — rechaza explícitamente (`PENDING → REJECTED`).
 - **Ruta interna (solo servicio-a-servicio, excluida de Swagger):**

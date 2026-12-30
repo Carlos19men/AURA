@@ -136,38 +136,19 @@ export class SyncnotesRetirementService {
         idempotencyKeyHeader: options?.idempotencyKey,
       });
 
-      const parametersHash = computeConfirmationParametersHash(
-        {
-          materialId: authorized.material.id,
-          expectedVersion: validated.expectedVersion,
-        },
-        CONFIRMATION_PARAMETERS_VERSION_V1,
-      );
-      const verification = await this.confirmationVerifier.verifyConfirmation({
-        confirmationId: validated.confirmationId,
-        actorId: authorized.actor.externalId,
-        operationId: RETIRE_MATERIAL_OPERATION_ID,
-        parametersHash,
-        parametersVersion: CONFIRMATION_PARAMETERS_VERSION_V1,
-        idempotencyKey: validated.idempotencyKey,
-      });
-      if (!verification.verified) {
-        throwForRejectedConfirmation(verification.reason, verification.message);
-      }
-
       const now = this.clock.now();
-
-      if (validated.idempotencyKey !== null) {
-        await assertRetirementIdempotencyKey({
-          repository: this.repository,
-          records: this.retirementIdempotencyRecords,
-          idempotencyKey: validated.idempotencyKey,
-          actorId: authorized.actor.ownerId,
-          materialId: authorized.material.id,
-          expectedVersion: validated.expectedVersion,
-          now,
-        });
-      }
+      const expiredKeyOperationId =
+        validated.idempotencyKey === null
+          ? null
+          : await assertRetirementIdempotencyKey({
+              repository: this.repository,
+              records: this.retirementIdempotencyRecords,
+              idempotencyKey: validated.idempotencyKey,
+              actorId: authorized.actor.ownerId,
+              materialId: authorized.material.id,
+              expectedVersion: validated.expectedVersion,
+              now,
+            });
 
       const [
         versionRows,
@@ -189,6 +170,38 @@ export class SyncnotesRetirementService {
           code: SyncnotesErrorCode.VERSION_CONFLICT,
           message: `Material version mismatch: expected version ${validated.expectedVersion}, current version is ${currentVersion}`,
         });
+      }
+
+      // Consumes the single-use code: key and version conflicts are rejected above,
+      // and every write stays below.
+      const parametersHash = computeConfirmationParametersHash(
+        {
+          materialId: authorized.material.id,
+          expectedVersion: validated.expectedVersion,
+        },
+        CONFIRMATION_PARAMETERS_VERSION_V1,
+      );
+      const verification = await this.confirmationVerifier.verifyConfirmation({
+        confirmationId: validated.confirmationId,
+        actorId: authorized.actor.externalId,
+        operationId: RETIRE_MATERIAL_OPERATION_ID,
+        parametersHash,
+        parametersVersion: CONFIRMATION_PARAMETERS_VERSION_V1,
+        idempotencyKey: validated.idempotencyKey,
+      });
+      if (!verification.verified) {
+        throwForRejectedConfirmation(verification.reason, verification.message);
+      }
+
+      if (
+        validated.idempotencyKey !== null &&
+        expiredKeyOperationId !== null &&
+        this.repository.canReleaseOperationIdempotencyKey()
+      ) {
+        await this.repository.releaseOperationIdempotencyKey(
+          expiredKeyOperationId,
+          validated.idempotencyKey,
+        );
       }
 
       const affectedResources = computeRetirementAffectedResources({

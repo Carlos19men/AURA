@@ -105,7 +105,11 @@ export function recordRetirementIdempotencyKey(
   });
 }
 
-/** Validates a retirement idempotency key against in-memory and persisted operations. */
+/**
+ * Validates a retirement idempotency key against in-memory and persisted
+ * operations without writing. Returns the expired operation still holding the
+ * key, which the caller releases once the confirmation has been verified.
+ */
 export async function assertRetirementIdempotencyKey(params: {
   repository: SyncnotesRepository;
   records: Map<string, RetirementIdempotencyRecord>;
@@ -114,7 +118,7 @@ export async function assertRetirementIdempotencyKey(params: {
   materialId: string;
   expectedVersion: number;
   now: Date;
-}): Promise<void> {
+}): Promise<string | null> {
   const {
     repository,
     records,
@@ -140,13 +144,13 @@ export async function assertRetirementIdempotencyKey(params: {
   }
 
   if (!repository.canFindOperationByIdempotencyKey()) {
-    return;
+    return null;
   }
 
   const existingOperation =
     await repository.findOperationSummaryByIdempotencyKey(idempotencyKey);
   if (!existingOperation) {
-    return;
+    return null;
   }
 
   if (isOperationIdempotencyWindowActive(existingOperation, now)) {
@@ -156,12 +160,7 @@ export async function assertRetirementIdempotencyKey(params: {
     });
   }
 
-  if (repository.canReleaseOperationIdempotencyKey()) {
-    await repository.releaseOperationIdempotencyKey(
-      existingOperation.id,
-      idempotencyKey,
-    );
-  }
+  return existingOperation.id;
 }
 
 /** Computes the affected resource counts for a material retirement response. */

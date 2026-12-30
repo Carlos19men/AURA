@@ -161,6 +161,7 @@ model Confirmation {
   userId                 String             @map("user_id") @db.Uuid
   agentRunId             String?            @map("agent_run_id") @db.Uuid
   operation              String
+  parameters             Json?              @db.Json
   parametersHash         String             @map("parameters_hash")
   parametersVersion      String             @map("parameters_version")
   status                 ConfirmationStatus @default(PENDING)

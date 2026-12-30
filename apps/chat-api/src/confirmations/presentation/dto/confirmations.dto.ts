@@ -67,6 +67,19 @@ export class ConfirmationResponseDto {
   @ApiProperty({ example: 'syncnotes_retirar_material' })
   operation!: string;
 
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: true,
+    nullable: true,
+    description:
+      'Exact action parameters the student is confirming; null for older records.',
+    example: {
+      materialId: '00000000-0000-4000-8000-000000000010',
+      expectedVersion: 2,
+    },
+  })
+  parameters!: Record<string, unknown> | null;
+
   @ApiProperty({ example: 'a'.repeat(64) })
   parametersHash!: string;
 
