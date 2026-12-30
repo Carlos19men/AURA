@@ -1,4 +1,10 @@
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  GoneException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfirmationRejectionReason } from '../../../common/confirmation/confirmation.constants.js';
 import { MaterialStatus } from '@prisma/client';
 import {
   SyncnotesErrorCode,
@@ -211,4 +217,26 @@ export function buildRetirementResponse(params: {
     affectedResources: params.affectedResources,
     purgePolicy: buildMaterialPurgePolicy(params.retentionUntil),
   };
+}
+
+/** Maps a rejected confirmation verification result to its HTTP exception. */
+export function throwForRejectedConfirmation(
+  reason?: string,
+  message?: string,
+): never {
+  const code =
+    reason?.trim() || ConfirmationRejectionReason.CONFIRMATION_NOT_FOUND;
+  const detail =
+    message?.trim() || 'Confirmation code could not be verified for this action.';
+
+  if (code === ConfirmationRejectionReason.CONFIRMATION_ALREADY_USED) {
+    throw new ConflictException({ code, message: detail });
+  }
+  if (code === ConfirmationRejectionReason.CONFIRMATION_EXPIRED) {
+    throw new GoneException({ code, message: detail });
+  }
+  if (code === ConfirmationRejectionReason.CONFIRMATION_SERVICE_UNAVAILABLE) {
+    throw new ServiceUnavailableException({ code, message: detail });
+  }
+  throw new ForbiddenException({ code, message: detail });
 }
