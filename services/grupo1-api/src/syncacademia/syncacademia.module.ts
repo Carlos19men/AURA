@@ -1,11 +1,14 @@
 import { Module } from '@nestjs/common';
 import { PlatformDelegatedTokenVerifierService } from '../common/auth/platform-delegated-token-verifier.service.js';
+import { ChatApiConfirmationVerifierAdapter } from '../common/confirmation/chat-api-confirmation-verifier.adapter.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
+import { AcademicReferencesService } from './application/academic-references.service.js';
 import { AcademicResourcesService } from './application/academic-resources.service.js';
 import { DigitalPdfExtractionService } from './application/digital-pdf-extraction.service.js';
 import { ImportDraftService } from './application/import-draft.service.js';
 import { ImportOperationRunnerService } from './application/import-operation-runner.service.js';
 import { PdfValidationService } from './application/pdf-validation.service.js';
+import { ACADEMIC_REFERENCE_REPOSITORY_PORT } from './application/ports/academic-reference-repository.port.js';
 import { ACADEMIC_RESOURCE_REPOSITORY_PORT } from './application/ports/academic-resource-repository.port.js';
 import { ACTOR_CONTEXT_PORT } from './application/ports/actor-context.port.js';
 import { CONFIRMATION_VERIFIER_PORT } from './application/ports/confirmation-verifier.port.js';
@@ -20,7 +23,9 @@ import { LocalConfirmationVerifierAdapter } from './infrastructure/adapters/loca
 import { LocalDocumentStorageAdapter } from './infrastructure/adapters/local-document-storage.adapter.js';
 import { LocalImportJobExecutorAdapter } from './infrastructure/adapters/local-import-job-executor.adapter.js';
 import { PlatformActorContextAdapter } from './infrastructure/adapters/platform-actor-context.adapter.js';
+import { SyncacademiaConfirmationVerifierAdapter } from './infrastructure/adapters/syncacademia-confirmation-verifier.adapter.js';
 import { PdfValidationConfig } from './infrastructure/config/pdf-validation.config.js';
+import { PrismaAcademicReferenceRepository } from './infrastructure/persistence/prisma-academic-reference.repository.js';
 import { PrismaAcademicResourceRepository } from './infrastructure/persistence/prisma-academic-resource.repository.js';
 import { PrismaResourceCatalogRepository } from './infrastructure/persistence/prisma-resource-catalog.repository.js';
 import { PrismaScheduleImportRepository } from './infrastructure/persistence/prisma-schedule-import.repository.js';
@@ -44,15 +49,19 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     ImportDraftService,
     ImportOperationRunnerService,
     AcademicResourcesService,
+    AcademicReferencesService,
     ResourceCatalogService,
     SyncacademiaService,
     ActorContextGuard,
     PlatformDelegatedTokenVerifierService,
+    ChatApiConfirmationVerifierAdapter,
     LocalConfirmationVerifierAdapter,
+    SyncacademiaConfirmationVerifierAdapter,
     LocalDocumentStorageAdapter,
     LocalActorContextAdapter,
     PlatformActorContextAdapter,
     LocalImportJobExecutorAdapter,
+    PrismaAcademicReferenceRepository,
     PrismaAcademicResourceRepository,
     PrismaResourceCatalogRepository,
     PrismaScheduleImportRepository,
@@ -77,8 +86,12 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
       useExisting: PrismaAcademicResourceRepository,
     },
     {
+      provide: ACADEMIC_REFERENCE_REPOSITORY_PORT,
+      useExisting: PrismaAcademicReferenceRepository,
+    },
+    {
       provide: CONFIRMATION_VERIFIER_PORT,
-      useExisting: LocalConfirmationVerifierAdapter,
+      useExisting: SyncacademiaConfirmationVerifierAdapter,
     },
     {
       provide: RESOURCE_CATALOG_REPOSITORY_PORT,
@@ -92,12 +105,14 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     ImportDraftService,
     ImportOperationRunnerService,
     AcademicResourcesService,
+    AcademicReferencesService,
     ResourceCatalogService,
     SyncacademiaService,
     DOCUMENT_STORAGE_PORT,
     ACTOR_CONTEXT_PORT,
     IMPORT_JOB_EXECUTOR_PORT,
     SCHEDULE_IMPORT_REPOSITORY_PORT,
+    ACADEMIC_REFERENCE_REPOSITORY_PORT,
     ACADEMIC_RESOURCE_REPOSITORY_PORT,
     CONFIRMATION_VERIFIER_PORT,
     RESOURCE_CATALOG_REPOSITORY_PORT,
