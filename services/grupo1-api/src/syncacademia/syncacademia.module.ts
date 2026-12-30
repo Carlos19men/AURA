@@ -6,6 +6,7 @@ import { DigitalPdfExtractionService } from './application/digital-pdf-extractio
 import { ImportDraftService } from './application/import-draft.service.js';
 import { ImportOperationRunnerService } from './application/import-operation-runner.service.js';
 import { PdfValidationService } from './application/pdf-validation.service.js';
+import { ACADEMIC_LOAD_REPOSITORY_PORT } from './application/ports/academic-load-repository.port.js';
 import { ACADEMIC_RESOURCE_REPOSITORY_PORT } from './application/ports/academic-resource-repository.port.js';
 import { ACTOR_CONTEXT_PORT } from './application/ports/actor-context.port.js';
 import { CONFIRMATION_VERIFIER_PORT } from './application/ports/confirmation-verifier.port.js';
@@ -14,6 +15,7 @@ import { IMPORT_JOB_EXECUTOR_PORT } from './application/ports/import-job-executo
 import { RESOURCE_CATALOG_REPOSITORY_PORT } from './application/ports/resource-catalog-repository.port.js';
 import { SCHEDULE_IMPORT_REPOSITORY_PORT } from './application/ports/schedule-import-repository.port.js';
 import { ResourceCatalogService } from './application/resource-catalog.service.js';
+import { ScheduleConfirmationService } from './application/schedule-confirmation.service.js';
 import { SyncacademiaService } from './application/syncacademia.service.js';
 import { LocalActorContextAdapter } from './infrastructure/adapters/local-actor-context.adapter.js';
 import { LocalConfirmationVerifierAdapter } from './infrastructure/adapters/local-confirmation-verifier.adapter.js';
@@ -21,12 +23,14 @@ import { LocalDocumentStorageAdapter } from './infrastructure/adapters/local-doc
 import { LocalImportJobExecutorAdapter } from './infrastructure/adapters/local-import-job-executor.adapter.js';
 import { PlatformActorContextAdapter } from './infrastructure/adapters/platform-actor-context.adapter.js';
 import { PdfValidationConfig } from './infrastructure/config/pdf-validation.config.js';
+import { PrismaAcademicLoadRepository } from './infrastructure/persistence/prisma-academic-load.repository.js';
 import { PrismaAcademicResourceRepository } from './infrastructure/persistence/prisma-academic-resource.repository.js';
 import { PrismaResourceCatalogRepository } from './infrastructure/persistence/prisma-resource-catalog.repository.js';
 import { PrismaScheduleImportRepository } from './infrastructure/persistence/prisma-schedule-import.repository.js';
 import { AcademicResourcesController } from './presentation/academic-resources.controller.js';
 import { ActorContextGuard } from './presentation/guards/actor-context.guard.js';
 import { ResourceCatalogController } from './presentation/resource-catalog.controller.js';
+import { ScheduleConfirmationController } from './presentation/schedule-confirmation.controller.js';
 import { SyncacademiaController } from './presentation/syncacademia.controller.js';
 
 /** NestJS module wiring SyncAcademia presentation, application, and infrastructure layers. */
@@ -36,6 +40,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     SyncacademiaController,
     AcademicResourcesController,
     ResourceCatalogController,
+    ScheduleConfirmationController,
   ],
   providers: [
     PdfValidationConfig,
@@ -45,6 +50,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     ImportOperationRunnerService,
     AcademicResourcesService,
     ResourceCatalogService,
+    ScheduleConfirmationService,
     SyncacademiaService,
     ActorContextGuard,
     PlatformDelegatedTokenVerifierService,
@@ -53,9 +59,14 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     LocalActorContextAdapter,
     PlatformActorContextAdapter,
     LocalImportJobExecutorAdapter,
+    PrismaAcademicLoadRepository,
     PrismaAcademicResourceRepository,
     PrismaResourceCatalogRepository,
     PrismaScheduleImportRepository,
+    {
+      provide: ACADEMIC_LOAD_REPOSITORY_PORT,
+      useExisting: PrismaAcademicLoadRepository,
+    },
     {
       provide: DOCUMENT_STORAGE_PORT,
       useExisting: LocalDocumentStorageAdapter,
@@ -93,11 +104,13 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     ImportOperationRunnerService,
     AcademicResourcesService,
     ResourceCatalogService,
+    ScheduleConfirmationService,
     SyncacademiaService,
     DOCUMENT_STORAGE_PORT,
     ACTOR_CONTEXT_PORT,
     IMPORT_JOB_EXECUTOR_PORT,
     SCHEDULE_IMPORT_REPOSITORY_PORT,
+    ACADEMIC_LOAD_REPOSITORY_PORT,
     ACADEMIC_RESOURCE_REPOSITORY_PORT,
     CONFIRMATION_VERIFIER_PORT,
     RESOURCE_CATALOG_REPOSITORY_PORT,
