@@ -68,24 +68,30 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
   private async calendar() {
     const now = this.clock();
     const task = await this.jobs.transaction(async db => {
-      const [row] = await db.$queryRaw<{ id: string; state: string }[]>`
-        UPDATE grupo2.exchanges SET next_attempt_at=${new Date(+now + retryMs)} WHERE id=(
-          SELECT id FROM grupo2.exchanges WHERE next_attempt_at<=${now} ORDER BY next_attempt_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
-        RETURNING id, state`;
+      // The confirmation asks for the first attempt at its own time. Any later time is a retry.
+      // MATERIALIZED, because a repeated subquery would claim several rows.
+      const [row] = await db.$queryRaw<{ id: string; state: string; confirmedAt: Date | null; retry: boolean }[]>`
+        WITH due AS MATERIALIZED (
+          SELECT id, next_attempt_at FROM grupo2.exchanges WHERE next_attempt_at<=${now}
+          ORDER BY next_attempt_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
+        UPDATE grupo2.exchanges x SET next_attempt_at=${new Date(+now + retryMs)} FROM due
+        WHERE x.id=due.id RETURNING x.id, x.state, x.confirmed_at AS "confirmedAt", due.next_attempt_at>x.confirmed_at AS retry`;
       const meetings = row ? await db.$queryRaw<Meeting[]>`SELECT id AS "sessionId", start_at AS "startAt", end_at AS "endAt",
         modality, campus_id AS "campusId" FROM grupo2.sessions WHERE exchange_id=${row.id}
           AND state=${row.state === 'cancelled' ? 'cancelled' : 'proposed'} ORDER BY start_at,id` : [];
       return row && { ...row, meetings };
     });
     if (!task) return false;
-    await (task.state === 'cancelled' ? this.remove(task.id, task.meetings.map(m => m.sessionId)) : this.create(task.id, task.meetings));
+    await (task.state === 'cancelled' ? this.remove(task.id, task.meetings.map(m => m.sessionId)) : this.create(task));
     return true;
   }
 
-  private async create(id: string, meetings: Meeting[]) {
+  private async create({ id, meetings, confirmedAt, retry }: { id: string; meetings: Meeting[]; confirmedAt: Date | null; retry: boolean }) {
     const first = Math.min(...meetings.map(m => +m.startAt));
+    const limit = Math.min(+(confirmedAt ?? this.clock()) + giveUpMs, first - marginMs);
     let links: Map<string, string> | null = null;
-    if (+this.clock() < first) {
+    // A late confirmation still gets one attempt, as long as no session has started.
+    if (+this.clock() < (retry ? limit : first)) {
       try {
         links = await this.meetings.create(meetings, AbortSignal.timeout(timeoutMs));
       } catch {
@@ -106,7 +112,7 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
         }
         await advance(db, exchange, { state: 'scheduled' }, cause);
         await db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=NULL WHERE id=${id}`;
-      } else if (+cause.now >= Math.min(+(exchange.confirmed_at ?? cause.now) + giveUpMs, first - marginMs)) {
+      } else if (+cause.now >= limit) {
         // Nobody is at fault, so everyone returns with priority.
         await dissolve(db, exchange, 'scheduling_failed', (await membersOf(db, id)).map(m => m.id), cause);
       }

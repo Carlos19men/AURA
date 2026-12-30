@@ -13,7 +13,7 @@ const meetings: Meetings = {
     return Promise.resolve();
   },
 };
-const { clock, worker, exchange, close } = await startExchanges(builder => builder.overrideProvider(MEETINGS).useValue(meetings));
+const { clock, worker, exchange, jobs, close } = await startExchanges(builder => builder.overrideProvider(MEETINGS).useValue(meetings));
 afterAll(close);
 beforeEach(() => {
   clock.now = NOW;
@@ -25,6 +25,17 @@ const confirmed = (shape = {}) => exchange({ state: 'confirmed', answers: accept
 const removedFrom = (id: string) => calendar.removed.filter(session => session.startsWith(id)).sort();
 const minute = 60_000;
 const drain = async () => { while (await worker.tick()); };
+
+it('BM-05 · claims one calendar task at a time even when PostgreSQL expects a nearly empty table', async () => {
+  const waiting = [await confirmed()];
+  // With these statistics the planner may repeat a subquery for every row it finds later.
+  await jobs.transaction(db => db.$executeRaw`ANALYZE grupo2.exchanges`);
+  for (let i = 0; i < 4; i++) waiting.push(await confirmed());
+  await worker.tick();
+  const due = await Promise.all(waiting.map(async x => (await x.stored()).next_attempt_at));
+  expect(due.filter(time => time !== null)).toEqual([NOW, NOW, NOW, NOW]);
+  await drain();
+});
 
 describe('BM-05 · answers that never came', () => {
   it('dissolves a proposal at its deadline, once, with priority for those who had accepted', async () => {
@@ -61,6 +72,27 @@ describe('BM-05 · the worker returns late', () => {
     expect(view).toMatchObject({ state: 'cancelled', cancelReason: 'scheduling_failed' });
     expect(view.sessions.map(s => s.state)).toEqual(['cancelled', 'cancelled']);
     clock.now = new Date(+at(74) + minute);
+    await drain();
+    expect(removedFrom(x.id)).toEqual([x.id + '-0', x.id + '-1']);
+  });
+
+  it.each([
+    ['24 hours after the confirmation', [72, 73], 24],
+    ['2 hours before the first session', [21, 20], 18],
+  ])('does not retry %s even if the calendar works again', async (_name, starts, limit) => {
+    const x = await confirmed({ starts });
+    clock.now = new Date(+at(limit) - 1);
+    calendar.create = down;
+    await drain();
+    expect(await x.read()).toMatchObject({ state: 'confirmed' });
+    let calls = 0;
+    calendar.create = (list, signal) => { calls++; return localMeetings.create(list, signal); };
+    clock.now = new Date(+at(limit) - 1 + minute);
+    await drain();
+    expect(calls).toBe(0);
+    expect(await x.read()).toMatchObject({ state: 'cancelled', cancelReason: 'scheduling_failed', version: 2 });
+    expect(await x.priority()).toEqual([0, 1]);
+    clock.now = new Date(+clock.now + minute);
     await drain();
     expect(removedFrom(x.id)).toEqual([x.id + '-0', x.id + '-1']);
   });

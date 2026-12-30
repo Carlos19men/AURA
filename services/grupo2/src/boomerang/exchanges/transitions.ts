@@ -1,7 +1,7 @@
 import { recordChange } from '../../events/outbox.js';
 import type { Sql } from '../../operations/database.js';
 
-export type Exchange = { id: string; round_id: string; state: string; version: number; response_deadline: Date; confirmed_at: Date | null };
+export type Exchange = { id: string; round_id: string; state: string; version: number; response_deadline: Date };
 type Step = { state: 'confirmed' | 'scheduled' } | {
   state: 'cancelled'; cancelReason: 'rejected' | 'response_expired' | 'cancelled_by_participant' | 'scheduling_failed';
 };
@@ -13,7 +13,7 @@ export type Cause = { now: Date; correlationId: string | null };
  */
 export async function lockExchange(db: Sql, id: string) {
   const [row] = await db.$queryRaw<Exchange[]>`
-    SELECT id, round_id, state, version, response_deadline, confirmed_at FROM grupo2.exchanges WHERE id=${id} FOR UPDATE`;
+    SELECT id, round_id, state, version, response_deadline FROM grupo2.exchanges WHERE id=${id} FOR UPDATE`;
   return row ?? null;
 }
 
