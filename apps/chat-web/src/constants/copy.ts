@@ -15,6 +15,7 @@ export const APP_COPY = {
 } as const;
 
 export const ACCESS_COPY = {
+  WORDMARK: 'AURA',
   TITLE: 'Bienvenido a AURA Chat',
   DESCRIPTION:
     'Inicia sesión con tu cuenta institucional UCAB para acceder a tus conversaciones privadas con AURA.',
