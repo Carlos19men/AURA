@@ -171,6 +171,26 @@ export const CONVERSATION_COPY = {
   IMPORT_STATUS_PROCESSING: 'Procesando',
   IMPORT_STATUS_SUCCEEDED: 'Completada',
   IMPORT_STATUS_FAILED: 'Fallida',
+  IMPORT_FAILURE_CORRUPTED:
+    'El archivo está dañado o incompleto y no se pudo leer. Guarda una copia nueva y vuelve a subirlo.',
+  IMPORT_FAILURE_PROTECTED:
+    'El archivo está protegido con contraseña. Quita la contraseña, guarda una copia sin protección y vuelve a subirlo.',
+  IMPORT_FAILURE_OCR_REQUIRED:
+    'El PDF parece una imagen escaneada sin texto seleccionable. Sube un PDF con texto seleccionable o convierte el documento antes de importarlo.',
+  IMPORT_FAILURE_NO_CONTENT:
+    'El archivo no tiene texto suficiente para importar tus apuntes. Verifica que tenga contenido legible y vuelve a intentarlo.',
+  IMPORT_FAILURE_LIMIT_EXCEEDED:
+    'El archivo tiene demasiadas páginas u hojas para importarlo de una sola vez. Divídelo en archivos más pequeños y vuelve a subirlo.',
+  IMPORT_FAILURE_UNSUPPORTED_FORMAT:
+    'Este formato de archivo no es compatible (por ejemplo, archivos .xls antiguos o libros con macros). Guárdalo como PDF o Excel (.xlsx) sin macros y vuelve a subirlo.',
+  IMPORT_FAILURE_DOCUMENT_UNAVAILABLE:
+    'No se pudo abrir el archivo guardado para importarlo. Vuelve a subir el archivo y registra la importación de nuevo.',
+  IMPORT_FAILURE_TIMEOUT:
+    'La importación tardó demasiado y se detuvo. Intenta de nuevo o divide el documento en archivos más pequeños.',
+  IMPORT_FAILURE_INTERRUPTED:
+    'La importación se interrumpió por un reinicio del servicio. Vuelve a importarlo en unos momentos.',
+  IMPORT_FAILURE_GENERIC:
+    'No se pudo completar la importación del archivo. Verifica el documento o vuelve a intentarlo más tarde.',
   IMPORT_LIST_ERROR:
     'No se pudo cargar el estado de tus importaciones. Puedes seguir usando el chat o recargar más tarde.',
   IMPORT_CREATE_ERROR:
@@ -181,7 +201,7 @@ export const CONVERSATION_COPY = {
     'El documento privado no existe, pertenece a otra sesión o ya venció. Sube un archivo válido e intenta de nuevo.',
   IMPORT_NOT_FOUND: 'No se encontró la importación solicitada en esta conversación.',
   IMPORT_VALIDATION_ERROR:
-    'Los datos de importación no son válidos (verifica el código del documento, la materia y el período). Tus datos se conservaron.',
+    'Los datos de importación no son válidos (verifica el código del documento, la materia, el período y que el archivo mida entre 1 KB y 20 MB). Tus datos se conservaron.',
   IMPORT_FORBIDDEN:
     'No tienes permiso para realizar esta operación en SyncNotes. Tus datos se conservaron.',
   IMPORT_UNAVAILABLE: 'El servicio SyncNotes no está disponible temporalmente. Intenta más tarde.',
