@@ -269,6 +269,8 @@ export function useConversation(): UseConversationResult {
   const sessionExpiredRef = useRef(false);
   const needsReconciliationRef = useRef(false);
   const pendingReconcileRef = useRef<PendingReconciliation | null>(null);
+  // Bumped on every explicit navigation so slower, older loads cannot take over the screen.
+  const navigationTokenRef = useRef(0);
   const isMountedRef = useRef(true);
 
   useEffect(() => {
@@ -300,6 +302,27 @@ export function useConversation(): UseConversationResult {
     if (isMountedRef.current) {
       setNeedsReconciliation(false);
     }
+  }, []);
+
+  /**
+   * Lists a conversation created implicitly by an action and shows it, unless the
+   * student already moved to another conversation while it was being created.
+   */
+  const registerImplicitConversation = useCallback((created: ConversationSummary): void => {
+    const shouldActivate = conversationIdRef.current === null;
+    if (shouldActivate) {
+      conversationIdRef.current = created.id;
+    }
+    if (!isMountedRef.current) {
+      return;
+    }
+    if (shouldActivate) {
+      setActiveConversationId(created.id);
+    }
+    setConversations((previous) => [
+      created,
+      ...previous.filter((item) => item.id !== created.id),
+    ]);
   }, []);
 
   const syncSendingState = useCallback((): void => {
@@ -371,6 +394,9 @@ export function useConversation(): UseConversationResult {
 
   useEffect(() => {
     let active = true;
+    const navigationToken = navigationTokenRef.current;
+    const isCurrent = (): boolean =>
+      active && navigationTokenRef.current === navigationToken;
 
     const load = async (): Promise<void> => {
       setLoadStatus(LoadStatus.LOADING);
@@ -382,6 +408,16 @@ export function useConversation(): UseConversationResult {
       try {
         const list = await listConversations();
         if (!active) {
+          return;
+        }
+
+        if (!isCurrent()) {
+          // The student navigated first: refresh the list but keep their conversation open.
+          const listedIds = new Set(list.map((item) => item.id));
+          setConversations((previous) => [
+            ...previous.filter((item) => !listedIds.has(item.id)),
+            ...list,
+          ]);
           return;
         }
 
@@ -398,7 +434,7 @@ export function useConversation(): UseConversationResult {
           return;
         }
 
-        await loadConversationDetail(list[0].id, () => active);
+        await loadConversationDetail(list[0].id, isCurrent);
       } catch (error) {
         if (!active) {
           return;
@@ -406,6 +442,10 @@ export function useConversation(): UseConversationResult {
 
         if (isUnauthorizedError(error)) {
           expireSession();
+          return;
+        }
+
+        if (!isCurrent()) {
           return;
         }
 
@@ -426,6 +466,7 @@ export function useConversation(): UseConversationResult {
         return;
       }
 
+      navigationTokenRef.current += 1;
       conversationIdRef.current = conversationId;
       setActiveConversationId(conversationId);
       setLoadStatus(LoadStatus.LOADING);
@@ -468,6 +509,8 @@ export function useConversation(): UseConversationResult {
       return;
     }
 
+    navigationTokenRef.current += 1;
+    const navigationToken = navigationTokenRef.current;
     setIsCreatingConversation(true);
     setSendError(null);
     setConsultError(null);
@@ -479,12 +522,16 @@ export function useConversation(): UseConversationResult {
       if (!isMountedRef.current) {
         return;
       }
-      conversationIdRef.current = created.id;
-      setActiveConversationId(created.id);
       setConversations((previous) => [
         created,
         ...previous.filter((item) => item.id !== created.id),
       ]);
+      if (navigationTokenRef.current !== navigationToken) {
+        return;
+      }
+      conversationIdRef.current = created.id;
+      setActiveConversationId(created.id);
+      syncSendingState();
       replaceMessages([]);
       replaceImports([]);
       setLoadStatus(LoadStatus.READY);
@@ -496,13 +543,23 @@ export function useConversation(): UseConversationResult {
         expireSession();
         return;
       }
+      if (navigationTokenRef.current !== navigationToken) {
+        return;
+      }
       setLoadStatus(LoadStatus.ERROR);
     } finally {
       if (isMountedRef.current) {
         setIsCreatingConversation(false);
       }
     }
-  }, [clearPendingReconciliation, expireSession, isCreatingConversation, replaceImports, replaceMessages]);
+  }, [
+    clearPendingReconciliation,
+    expireSession,
+    isCreatingConversation,
+    replaceImports,
+    replaceMessages,
+    syncSendingState,
+  ]);
 
   const retryLoad = useCallback((): void => {
     if (inFlightRef.current) {
@@ -632,18 +689,7 @@ export function useConversation(): UseConversationResult {
           targetConversationId = created.id;
           sendingIdsRef.current.add(created.id);
           inFlightRef.current = false;
-          if (conversationIdRef.current === null) {
-            conversationIdRef.current = created.id;
-            if (isMountedRef.current) {
-              setActiveConversationId(created.id);
-            }
-          }
-          if (isMountedRef.current) {
-            setConversations((previous) => [
-              created,
-              ...previous.filter((item) => item.id !== created.id),
-            ]);
-          }
+          registerImplicitConversation(created);
           syncSendingState();
         }
 
@@ -719,7 +765,13 @@ export function useConversation(): UseConversationResult {
         syncSendingState();
       }
     },
-    [expireSession, reconcileWithServer, replaceMessages, syncSendingState],
+    [
+      expireSession,
+      reconcileWithServer,
+      registerImplicitConversation,
+      replaceMessages,
+      syncSendingState,
+    ],
   );
 
   const consultNotes = useCallback(
@@ -744,7 +796,7 @@ export function useConversation(): UseConversationResult {
         if (!conversationId) {
           const created = await createConversation();
           conversationId = created.id;
-          conversationIdRef.current = created.id;
+          registerImplicitConversation(created);
         }
 
         const response = await consultNotesApi(conversationId, {
@@ -755,12 +807,14 @@ export function useConversation(): UseConversationResult {
           return true;
         }
 
-        replaceMessages(
-          appendUniqueMessages(messagesRef.current, [
-            response.userMessage,
-            response.assistantMessage,
-          ]),
-        );
+        if (conversationIdRef.current === conversationId) {
+          replaceMessages(
+            appendUniqueMessages(messagesRef.current, [
+              response.userMessage,
+              response.assistantMessage,
+            ]),
+          );
+        }
         return true;
       } catch (error) {
         if (!isMountedRef.current) {
@@ -769,6 +823,11 @@ export function useConversation(): UseConversationResult {
 
         if (isUnauthorizedError(error)) {
           expireSession();
+          return false;
+        }
+
+        // Ignore stale errors from a conversation the user already navigated away from.
+        if (conversationIdRef.current !== conversationId) {
           return false;
         }
 
@@ -791,7 +850,7 @@ export function useConversation(): UseConversationResult {
         }
       }
     },
-    [expireSession, replaceMessages],
+    [expireSession, registerImplicitConversation, replaceMessages],
   );
 
   const createImport = useCallback(
@@ -820,7 +879,7 @@ export function useConversation(): UseConversationResult {
         if (!conversationId) {
           const created = await createConversation();
           conversationId = created.id;
-          conversationIdRef.current = created.id;
+          registerImplicitConversation(created);
         }
 
         const createdImport = await createNotesImport(conversationId, {
@@ -833,7 +892,9 @@ export function useConversation(): UseConversationResult {
           return true;
         }
 
-        replaceImports(upsertImportReference(importsRef.current, createdImport));
+        if (conversationIdRef.current === conversationId) {
+          replaceImports(upsertImportReference(importsRef.current, createdImport));
+        }
         return true;
       } catch (error) {
         if (!isMountedRef.current) {
@@ -842,6 +903,11 @@ export function useConversation(): UseConversationResult {
 
         if (isUnauthorizedError(error)) {
           expireSession();
+          return false;
+        }
+
+        // Ignore stale errors from a conversation the user already navigated away from.
+        if (conversationIdRef.current !== conversationId) {
           return false;
         }
 
@@ -864,7 +930,7 @@ export function useConversation(): UseConversationResult {
         }
       }
     },
-    [expireSession, replaceImports],
+    [expireSession, registerImplicitConversation, replaceImports],
   );
 
   const refreshImport = useCallback(
@@ -889,7 +955,9 @@ export function useConversation(): UseConversationResult {
           return true;
         }
 
-        replaceImports(upsertImportReference(importsRef.current, refreshed));
+        if (conversationIdRef.current === conversationId) {
+          replaceImports(upsertImportReference(importsRef.current, refreshed));
+        }
         return true;
       } catch (error) {
         if (!isMountedRef.current) {
@@ -898,6 +966,11 @@ export function useConversation(): UseConversationResult {
 
         if (isUnauthorizedError(error)) {
           expireSession();
+          return false;
+        }
+
+        // Ignore stale errors from a conversation the user already navigated away from.
+        if (conversationIdRef.current !== conversationId) {
           return false;
         }
 
