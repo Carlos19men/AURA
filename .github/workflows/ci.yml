@@ -26,7 +26,6 @@ jobs:
       GOOGLE_CLIENT_SECRET: ''
       SYNCNOTES_CURSOR_SECRET: ci-only-syncnotes-cursor-secret
       SYNCACADEMIA_CURSOR_SECRET: ci-only-syncacademia-cursor-secret
-      AURA_DELEGATED_TOKEN_SECRET: ci-only-delegated-token-secret-32chars
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
