@@ -90,6 +90,71 @@ test('BM-04 · certify 120 interleaved schedules with three places per person an
   assert.equal(result.quality, 6375);
 });
 
+// Chains from BM-03. A pair needs one lesson, a trio needs two consecutive
+// lessons. The middle person is busy for both. Each key has six schedules.
+function chains(layers, sixDays = false) {
+  const choices = [];
+  for (const layer of layers) {
+    for (let turn = 0; turn < 6; turn++) {
+      for (const key of layer) {
+        const starts = key.length === 2 ? [0, 300, 150, 75, 225, 30] : [0, 240, 120, 60, 180, 30];
+        const start = sixDays ? turn * 1440 : starts[turn];
+        const id = String(choices.length).padStart(3, '0');
+        const choice = option(id, key, start, 375, key, sixDays && turn >= 4 ? 'b' : 'a');
+        if (key.length === 3) {
+          const second = [start + 60, start + 120];
+          choice.members[1].slots.push(second);
+          choice.members[2].slots = [second];
+        }
+        choices.push(choice);
+      }
+    }
+  }
+  return choices;
+}
+
+const twoTutors = [
+  ['136', '02'], ['035', '127'], ['03', '124'], ['026', '134'], ['036', '12'],
+  ['034', '126'], ['027', '13'], ['137', '025'], ['037', '125'], ['135', '024'],
+];
+
+function checkChains(choices, limit, covered, exchanges, quality = 375 * exchanges) {
+  const people = capacity('01234567', limit);
+  for (const person of people.values()) person.remaining.set('b', limit);
+  let ticks = 0;
+  const result = selectRound(choices, people, { now: () => ticks++, budgetMs: 6000 });
+  assert.equal(choices.length, 120);
+  assert.equal(result.solution, 'optimal');
+  assert.equal(result.matchedParticipants, covered);
+  assert.equal(result.selected.length, exchanges);
+  assert.equal(result.quality, quality);
+}
+
+test('BM-04 · two tutors each have three weekly places and two days in the next week', () => {
+  checkChains(chains(twoTutors, true), 3, 8, 10);
+});
+
+test('BM-04 · schedule both legs of a chain and reconsider overlapping alternatives', () => {
+  checkChains(chains(twoTutors), 5, 8, 8);
+});
+
+test('BM-04 · covering every learner permits only one urgent lesson in four chains', () => {
+  const choices = chains(twoTutors);
+  for (const choice of choices) {
+    if (choice.exchangeKey.endsWith('4')) choice.quality = 611;
+  }
+  checkChains(choices, 2, 8, 4, 611 + 3 * 375);
+});
+
+test('BM-04 · five tutors competing for four places cannot all be matched', () => {
+  const layers = [
+    ['16', '45'], ['35', '06'], ['257', '46'], ['467', '05'], ['267', '15'], ['367', '25'],
+    ['057', '26'], ['457', '36'], ['067'], ['157'], ['167'], ['357'],
+  ];
+  checkChains(chains(layers), 2, 7, 4);
+  checkChains(chains(layers), 5, 8, 9);
+});
+
 test('BM-04 · an exchange can avoid a full participant through another schedule', () => {
   const people = capacity('ABCD', 2);
   people.get('A').remaining.set('a', 1);
