@@ -11,7 +11,9 @@ const url = process.env.G2_TEST_DATABASE_URL;
 if (!url || !new URL(url).pathname.endsWith('_test') || new URL(url).searchParams.get('schema') !== 'grupo2') {
   throw new Error('Use a disposable _test database with schema=grupo2');
 }
-const { app, clock, send, confirm, close } = await startApp({ env: { GRUPO2_MODE: 'local', DATABASE_URL: url }, doubles: false, limited: false });
+const { app, clock, send, confirm, close } = await startApp({ env: { GRUPO2_MODE: 'local', DATABASE_URL: url }, doubles: false, limited: false,
+  // Without a generator at startup the worker does not poll, so each test runs its own round.
+  configure: builder => builder.overrideProvider(RoundMatcher).useValue(new RoundMatcher()) });
 const jobs: Jobs = app.get(Jobs);
 const matcher: RoundMatcher = app.get(RoundMatcher);
 const worker: ManualRounds = app.get(ManualRounds);

@@ -6,6 +6,7 @@ import { availabilityReader } from './availability/adapters.js';
 import { AvailabilityController } from './availability/availability.controller.js';
 import { AvailabilityReader } from './availability/reader.js';
 import { CALENDAR_CONNECTIONS, LocalCalendarConnections, noCalendarConnections } from './calendar.js';
+import { CycleMatcher } from './matching/matcher.js';
 import { Profiles } from './profiles/profiles.js';
 import { ProfilesController } from './profiles/profiles.controller.js';
 import { RoundMatcher } from './rounds/candidates.js';
@@ -18,7 +19,8 @@ import { TopicsController } from './topics/topics.controller.js';
 @Module({
   controllers: [ProfilesController, TopicsController, AvailabilityController, RoundsController],
   providers: [
-    RoundQueries, RoundMatcher, ManualRounds,
+    RoundQueries, ManualRounds,
+    { provide: RoundMatcher, useClass: CycleMatcher },
     { provide: ACADEMIC_CATALOG, inject: [APP_CONFIG], useFactory: (config: AppConfig) => (config.mode === 'local' ? new LocalAcademicCatalog() : null) },
     {
       provide: CALENDAR_CONNECTIONS,
