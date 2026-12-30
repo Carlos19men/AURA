@@ -232,7 +232,7 @@ export function PrivateDocumentUpload({
         </div>
 
         <div>
-          <button type="submit" className="button button-secondary" disabled={isSubmitDisabled}>
+          <button type="submit" className="button button-primary" disabled={isSubmitDisabled}>
             {isUploading ? CONVERSATION_COPY.UPLOAD_BUTTON_BUSY : CONVERSATION_COPY.UPLOAD_BUTTON}
           </button>
         </div>

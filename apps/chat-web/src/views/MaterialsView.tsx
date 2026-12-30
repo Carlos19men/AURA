@@ -22,8 +22,8 @@ export function MaterialsView() {
   } = useWorkspace();
 
   return (
-    <section className="card">
-      <div className="chat-header-bar">
+    <section className="workspace-view">
+      <div className="workspace-view-header">
         <h1 className="heading">{MATERIALS_PAGE_COPY.TITLE}</h1>
         <p className="chat-subtitle">{MATERIALS_PAGE_COPY.SUBTITLE}</p>
       </div>
