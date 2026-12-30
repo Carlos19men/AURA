@@ -131,7 +131,7 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 | BM-03 genera parejas, tríos y cadenas con horarios. BM-04 admite rondas manuales, guarda propuestas y permite consultar rondas e intercambios propios. BM-05 recoge respuestas y cancelaciones, vence propuestas y simula la agenda | Quedan el disparo semanal, Google Calendar (D04), la reputación de BM-08 y un selector que termine antes en rondas medianas |
 | BM-08 calcula minutos, saldo y reputación con reglas de simulación explícitas | Faltan las transiciones de sesión, el cierre, la persistencia de saldos, las rutas y la aprobación de D08 |
 | INT-01 contrasta el simulador con el lector de VeritasAcademia por HTTP local | Rige el primer vencimiento entre permiso, operación terminada y auditoría. Para ampliar la vigencia haría falta un comprobante verificable acordado con AURA |
-| A-04 comprueba ambas consultas de intercambios por HTTP con el lector y la vista previa de ChronoStudy | Falta repetir con cancelación por API y disponibilidad completa de Calendar |
+| A-04 comprueba por HTTP, con el lector y el planificador de ChronoStudy, las consultas, respuestas y cancelaciones de intercambios | Falta que G3 añada la comprobación final a su lector y repetir con disponibilidad completa de Calendar |
 
 Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Para las rutas con persistencia, aplicar las nueve migraciones y ejecutar `npm run test:db -w grupo2-api` en una base desechable sin otros consumidores. Los saldos aún no tienen rutas públicas.
 
@@ -280,7 +280,16 @@ El lector y el planificador de ChronoStudy consultan la API real de Boomerang. L
 | Paso de confirmado a agendado entre páginas | Lectura completa. Si la tutoría aparece en ambas listas, `503 MANUAL_ENTRY_AVAILABLE` y la siguiente lectura es correcta |
 | Sesiones terminadas o canceladas, o tutoría a la misma hora que la clase | No restan tiempo de nuevo |
 | Sin ventanas sugeridas | Se conserva el horario personal. El plan manual de 31 días no consulta Boomerang |
+| Cancelación o última aceptación durante la lectura, también al revalidar una vista aprobada | `409 RECONFIRM_TUTORING`. Tras cancelar, la vista nueva libera la tutoría y conserva la clase |
+| La comprobación final no responde | `503 MANUAL_ENTRY_AVAILABLE` |
 | Permiso retirado durante la lectura | `403` y ninguna consulta más |
+
+**Comprobación final.** Las consultas del lector no forman una sola instantánea. Un cambio entre ellas puede dejar la misma huella con datos antiguos. Por eso el adaptador del ensayo, antes de entregar la vista y dentro del mismo límite de 5 s:
+
+1. Relee con `GET /intercambios/{exchangeId}` cada intercambio que ocupa la ventana y compara estado y versión.
+2. Relee la primera página de `confirmed` y `scheduled`, donde aparece primero lo más reciente, para detectar una tutoría confirmada durante la lectura.
+
+**Pendiente en G3.** Su lector real aún no hace esta comprobación y puede aceptar una vista obsoleta. El cambio se acuerda con ese grupo. Un cambio posterior a la última lectura solo se detecta en la siguiente revalidación.
 
 Solo salen del lector los intervalos, su estado y una huella. Leer 51 intercambios en dos páginas tarda menos de 0,1 s en local, lejos del límite de 5 s, por lo que no hace falta una proyección reducida.
 

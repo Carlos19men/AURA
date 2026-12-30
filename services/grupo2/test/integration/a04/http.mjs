@@ -22,6 +22,7 @@ const moduleUrl = pathToFileURL(process.argv[2]);
 const { boomerangReader } = await import(moduleUrl.href);
 const { previewTutoring } = await import(new URL('./boomerang.js', moduleUrl).href);
 const { StudyPlanner } = await import(new URL('./planner.js', moduleUrl).href);
+const { Fault } = await import(new URL('../shared/http.js', moduleUrl).href);
 
 const minute = 60_000;
 const day = 1440 * minute;
@@ -39,6 +40,8 @@ const schedule = {
   assessments: [{ evaluationId: 'exam-a04', topic: 'Graphs', dueAt: new Date(noon + day).toISOString(), weightPercent: 40, difficulty: 1, mastery: 3 }],
 };
 const untouched = structuredClone(schedule);
+const occupies = exchange => exchange.sessions.some(x => ['proposed', 'scheduled'].includes(x.state) &&
+  Date.parse(x.startAt) < +at(180) && Date.parse(x.endAt) > +at(0));
 const planner = new StudyPlanner();
 const run = 'a04-' + randomUUID();
 
@@ -94,19 +97,28 @@ async function student(exchanges) {
   const calls = [];
   const received = [];
   const hooks = { before: async () => {}, complete: true, slots: true };
-  const read = boomerangReader(grant, async (path, { signal }) => {
+  const request = async (path, signal) => {
     const url = new URL(path, origin);
     assert.equal(url.origin, origin);
-    calls.push(url.pathname.split('/').at(-1) + (url.searchParams.has('state') ? ':' + url.searchParams.get('state') : ''));
+    const name = url.pathname.split('/').at(-1);
+    calls.push(ids.includes(name) ? 'detalle' : name + (url.searchParams.has('state') ? ':' + url.searchParams.get('state') : ''));
     await hooks.before(calls);
-    const reply = await fetch(url, { signal, redirect: 'error', cache: 'no-store', headers: { authorization: bearer(owner, 'boomerang:read') } });
+    return fetch(url, { signal, redirect: 'error', cache: 'no-store', headers: { authorization: bearer(owner, 'boomerang:read') } });
+  };
+  // State and version of each exchange that takes time from this schedule, as the reader saw them.
+  const seen = new Map();
+  const revision = ({ state, version }) => `${state} ${version}`;
+  const read = boomerangReader(grant, async (path, { signal }) => {
+    const reply = await request(path, signal);
     assert.equal(reply.status, 200);
-    if (!url.pathname.endsWith('/disponibilidad') || !hooks.complete) return reply;
-    // Boomerang marks its simulated calendar as partial. Google will provide complete coverage (D04).
     const body = await reply.json();
-    assert.equal(body.meta.completeness, 'partial');
-    Object.assign(body.meta, { completeness: 'complete', missingFields: [] });
-    if (!hooks.slots) body.data.windows = [];
+    if (path.includes('/intercambios?')) for (const x of body.data.items.filter(occupies)) seen.set(x.exchangeId, revision(x));
+    if (path.includes('/disponibilidad?') && hooks.complete) {
+      // Boomerang marks its simulated calendar as partial. Google will provide complete coverage (D04).
+      assert.equal(body.meta.completeness, 'partial');
+      Object.assign(body.meta, { completeness: 'complete', missingFields: [] });
+      if (!hooks.slots) body.data.windows = [];
+    }
     return Response.json(body);
   });
   const observed = async (...args) => {
@@ -114,7 +126,32 @@ async function student(exchanges) {
     received.push(result);
     return result;
   };
-  const preview = stamp => previewTutoring(owner, schedule, observed, Date.now(), consent.signal, stamp);
+  /** The lists are not one snapshot. Read again what they showed, and look for tutoring confirmed meanwhile. */
+  async function unchanged(signal) {
+    const current = async path => {
+      const reply = await request('/api/v1/boomerang/' + path, signal);
+      if (reply.status !== 200) throw new Error('Boomerang answered ' + reply.status);
+      return (await reply.json()).data;
+    };
+    for (const [id, before] of seen) if (revision(await current('intercambios/' + id)) !== before) return false;
+    for (const state of ['confirmed', 'scheduled']) {
+      // The latest change comes first, so a new confirmation is on the first page.
+      const { items } = await current(`intercambios?state=${state}&limit=50`);
+      if (items.some(x => occupies(x) && seen.get(x.exchangeId) !== revision(x))) return false;
+    }
+    return true;
+  }
+  const preview = async stamp => {
+    seen.clear();
+    // One limit for the whole reading, including the final check.
+    const signal = AbortSignal.any([consent.signal, AbortSignal.timeout(5000)]);
+    const view = await previewTutoring(owner, schedule, observed, Date.now(), consent.signal, stamp);
+    const current = await unchanged(signal).catch(() => {
+      throw consent.signal.aborted ? new Fault(403, 'TUTORING_ACCESS_DENIED') : new Fault(503, 'MANUAL_ENTRY_AVAILABLE');
+    });
+    if (!current) throw new Fault(409, 'RECONFIRM_TUTORING');
+    return view;
+  };
   const plan = async () => {
     const seen = await preview();
     return { ...seen, plan: planner.create({ ...schedule, busy: seen.busy }) };
@@ -230,22 +267,52 @@ async function changesWhilePaging() {
     // Seen in both lists, the reading is refused. It never loses the tutoring.
     if (consistent) assert.deepEqual((await s.preview()).busy, occupied);
     else await assert.rejects(s.preview(), manual);
-    assert.deepEqual(s.calls, ['disponibilidad', 'intercambios:confirmed', 'intercambios:confirmed', 'intercambios:scheduled']);
+    assert.deepEqual(s.calls, ['disponibilidad', 'intercambios:confirmed', 'intercambios:confirmed', 'intercambios:scheduled',
+      ...(consistent ? ['detalle', 'intercambios:confirmed', 'intercambios:scheduled'] : [])]);
     s.hooks.before = async () => {};
     assert.deepEqual((await s.preview()).busy, occupied);
   }
 
-  const s = await busyStudent(1);
-  s.hooks.before = async calls => { if (calls.length === 4) await s.cancel(s.ids[0], 1); };
-  const stale = await s.preview();
-  assert.deepEqual(stale.busy, occupied);
-  s.hooks.before = async () => {};
-  await assert.rejects(s.preview(stale.stamp), reconfirm);
-  const started = performance.now();
-  assert.deepEqual((await s.preview()).busy, [lesson]);
-  const took = performance.now() - started;
+  // Cancelled during the first view, and again while an approved one is read a second time.
+  // Every list still shows it as confirmed, so both fingerprints are stale.
+  let took = 0;
+  for (const approved of [false, true]) {
+    const s = await busyStudent(1);
+    const { stamp } = approved ? await s.preview() : {};
+    s.calls.length = 0;
+    s.hooks.before = async calls => { if (calls.length === 4) await s.cancel(s.ids[0], 1); };
+    await assert.rejects(s.preview(stamp), reconfirm);
+    s.hooks.before = async () => {};
+    const started = performance.now();
+    const fresh = await s.plan();
+    took = Math.max(took, performance.now() - started);
+    // Only the tutoring is released. The class stays.
+    assert.deepEqual(fresh.busy, [lesson]);
+    assert.equal(minutes(fresh.plan), 80);
+  }
   assert.ok(took < 5000);
-  return `cambio de estado entre páginas y cancelación antes de confirmar el plan · 51 intercambios leídos en ${Math.round(took)} ms`;
+
+  // The opposite change: the last acceptance arrives after the list of confirmed exchanges was read.
+  const s = await student([{ state: 'proposed', sessions: [[120, 180, 'proposed']] }]);
+  const { stamp } = await s.preview();
+  s.calls.length = 0;
+  s.hooks.before = async calls => { if (calls.length === 3) await s.accept(s.ids[0], 1); };
+  await assert.rejects(s.preview(stamp), reconfirm);
+  s.hooks.before = async () => {};
+  assert.deepEqual((await s.preview()).busy, occupied);
+  return `cambio de estado entre páginas, cancelación y confirmación durante la lectura · 51 intercambios leídos en ${Math.round(took)} ms`;
+}
+
+async function uncheckedVersion() {
+  const s = await student([{ state: 'confirmed', sessions: [[120, 180, 'proposed']] }]);
+  const { stamp } = await s.preview();
+  s.hooks.before = async calls => { if (calls.at(-1) === 'detalle') throw new Error('Boomerang is down'); };
+  await assert.rejects(s.preview(stamp), manual);
+  s.hooks.before = async () => {};
+  assert.equal((await s.preview(stamp)).stamp, stamp);
+  s.hooks.before = async calls => { if (calls.at(-1) === 'detalle') s.consent.abort(); };
+  await assert.rejects(s.preview(stamp), { status: 403, code: 'TUTORING_ACCESS_DENIED' });
+  return 'sin comprobación final no se entrega la vista';
 }
 
 async function revoked() {
@@ -269,7 +336,7 @@ try {
       (id,state,version,scheduled_at,started_at,completed_at,horizon_from,horizon_to,response_deadline)
       VALUES (${run},'completed',1,${now},${now},${now},${now},${new Date(+now + 14 * day)},${new Date(+now + day)})`;
   });
-  for (const scenario of [lifecycle, onlyCurrentSessions, changesWhilePaging, revoked]) {
+  for (const scenario of [lifecycle, onlyCurrentSessions, changesWhilePaging, uncheckedVersion, revoked]) {
     console.log('INT-02 · ' + await scenario());
   }
   assert.deepEqual(schedule, untouched);
