@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { TestingModuleBuilder } from '@nestjs/testing';
+import { vi } from 'vitest';
+import { ExchangeWorker } from '../../src/boomerang/scheduling/worker.js';
 import { Jobs } from '../../src/operations/jobs.js';
 import { CONFIRMATIONS, type LocalConfirmations } from '../../src/shared/confirmations.js';
 import { fingerprint } from '../../src/shared/fingerprint.js';
@@ -17,14 +19,18 @@ export interface View {
   sessions: { sessionId: string; state: string; meetingUrl: string | null; location: unknown }[];
 }
 
+/** An application whose exchange worker only moves when a test calls `tick`. */
 export async function startExchanges(configure = (_builder: TestingModuleBuilder) => {}) {
   const url = process.env.G2_TEST_DATABASE_URL;
   if (!url || !new URL(url).pathname.endsWith('_test') || new URL(url).searchParams.get('schema') !== 'grupo2') {
     throw new Error('Use a disposable _test database with schema=grupo2');
   }
+  const loop = vi.spyOn(ExchangeWorker.prototype, 'onApplicationBootstrap').mockReturnValue();
   const started = await startApp({ env: { GRUPO2_MODE: 'local', DATABASE_URL: url }, doubles: false, limited: false, configure });
+  loop.mockRestore();
   const { app, clock, send } = started;
   const jobs: Jobs = app.get(Jobs);
+  const worker: ExchangeWorker = app.get(ExchangeWorker);
   const bearer = (operation: OperationId, sub: string) => 'Bearer ' + signToken(
     { aud: policyOf(operation).service, scope: policyOf(operation).permission, role: 'USER', sub }, { now: clock.now });
   const run = 'bm05-' + randomUUID();
@@ -100,5 +106,5 @@ export async function startExchanges(configure = (_builder: TestingModuleBuilder
       await started.close();
     }
   }
-  return { app, clock, send, jobs, exchange, close };
+  return { app, clock, send, jobs, worker, exchange, close };
 }

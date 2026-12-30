@@ -15,13 +15,14 @@ import { RoundMatcher } from './rounds/candidates.js';
 import { RoundQueries } from './rounds/queries.js';
 import { RoundsController } from './rounds/rounds.controller.js';
 import { ManualRounds } from './rounds/worker.js';
+import { ExchangeWorker } from './scheduling/worker.js';
 import { Topics } from './topics/topics.js';
 import { TopicsController } from './topics/topics.controller.js';
 
 @Module({
   controllers: [ProfilesController, TopicsController, AvailabilityController, RoundsController, ExchangesController],
   providers: [
-    RoundQueries, ManualRounds, Exchanges,
+    RoundQueries, ManualRounds, Exchanges, ExchangeWorker,
     { provide: RoundMatcher, useClass: CycleMatcher },
     { provide: ACADEMIC_CATALOG, inject: [APP_CONFIG], useFactory: (config: AppConfig) => (config.mode === 'local' ? new LocalAcademicCatalog() : null) },
     {
