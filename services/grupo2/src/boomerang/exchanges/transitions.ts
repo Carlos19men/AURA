@@ -36,9 +36,9 @@ export async function dissolve(db: Sql, exchange: Exchange, cancelReason: (Step 
   requeue: string[], cause: Cause) {
   const { now } = cause;
   await advance(db, exchange, { state: 'cancelled', cancelReason }, cause);
-  // A session that already ended did take place. The next step settles it.
+  // A scheduled session that already ended did take place. One that was never scheduled did not, whatever its time.
   await db.$executeRaw`UPDATE grupo2.sessions SET state='cancelled'
-    WHERE exchange_id=${exchange.id} AND state IN ('proposed','scheduled') AND end_at>${now}`;
+    WHERE exchange_id=${exchange.id} AND (state='proposed' OR (state='scheduled' AND end_at>${now}))`;
   if (exchange.state !== 'proposed') {
     // Calendar may hold events. An attempt to create them can still be running, so wait until its turn is over.
     await db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=greatest(next_attempt_at,${now}) WHERE id=${exchange.id}`;

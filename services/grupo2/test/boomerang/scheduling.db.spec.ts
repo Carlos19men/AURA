@@ -40,6 +40,32 @@ describe('BM-05 · answers that never came', () => {
   });
 });
 
+describe('BM-05 · the worker returns late', () => {
+  it('leaves no pending session when a proposal expires after its sessions', async () => {
+    const x = await exchange({ answers: ['accepted', 'pending'], starts: [72, 73] });
+    clock.now = at(75);
+    await drain();
+    const view = await x.read();
+    expect(view).toMatchObject({ state: 'cancelled', cancelReason: 'response_expired' });
+    expect(view.sessions.map(s => s.state)).toEqual(['cancelled', 'cancelled']);
+    expect(calendar.removed).toEqual([]);
+  });
+
+  it('removes the event of a past session that was created but never scheduled', async () => {
+    const x = await confirmed({ starts: [72, 80] });
+    calendar.create = down;
+    await drain();
+    clock.now = at(74);
+    await drain();
+    const view = await x.read();
+    expect(view).toMatchObject({ state: 'cancelled', cancelReason: 'scheduling_failed' });
+    expect(view.sessions.map(s => s.state)).toEqual(['cancelled', 'cancelled']);
+    clock.now = new Date(+at(74) + minute);
+    await drain();
+    expect(removedFrom(x.id)).toEqual([x.id + '-0', x.id + '-1']);
+  });
+});
+
 describe('BM-05 · calendar', () => {
   it('schedules a confirmed exchange once and shows the link only then', async () => {
     const x = await confirmed();
