@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { selectRound } from '../../dist/boomerang/rounds/selection.js';
 import { planRound, planRoundForJob } from '../../dist/boomerang/rounds/plan.js';
 import { checkedSelection, optimizeRound, solverInput } from '../../dist/boomerang/rounds/optimizer.js';
@@ -59,6 +62,11 @@ test('BM-06 · distinguish no candidates, loss of lease, timeout and missing CP-
 });
 
 const python = process.env.GRUPO2_BENCHMARK_PYTHON;
+test('BM-06 · give each independent group a chance when one times out', { skip: !python }, async () => {
+  const suite = fileURLToPath(new URL('./solver_test.py', import.meta.url));
+  await promisify(execFile)(python, ['-I', '-B', suite], { windowsHide: true, timeout: 60_000 });
+});
+
 test('BM-06 · compare CP-SAT to the reference including ties, two weeks and priority', { skip: !python }, async () => {
   const roster = capacity('ABCDEFGH', 1, 'B');
   const windows = new Map([...roster.keys()].map(id => [id, [[0, 500]]]));

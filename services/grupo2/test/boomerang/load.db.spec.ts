@@ -56,7 +56,7 @@ it.skipIf(!python)('BM-06 · 500 profiles from HTTP admission to 250 persisted c
     });
 
     const phases: Record<string, number> = {};
-    vi.spyOn(Logger, 'log').mockImplementation((message: unknown) => {
+    const log = vi.spyOn(Logger, 'log').mockImplementation((message: unknown) => {
       if (!message || typeof message !== 'object' || !('event' in message) || message.event !== 'round.plan') return;
       const data = message as Record<string, unknown>;
       for (const key of ['calendarMs', 'generationMs', 'optimizationMs', 'persistenceMs', 'workerMs']) {
@@ -97,7 +97,7 @@ it.skipIf(!python)('BM-06 · 500 profiles from HTTP admission to 250 persisted c
         matchedParticipants: 500, proposedExchanges: 250, cyclesOfTwo: 250, skippedCalendarUnavailable: 0, solution: 'optimal' } }]);
     expect(reads).toHaveBeenCalledTimes(1000);
     // Full affinity, no urgency or rating. Each pair scores round(1000 * 0.3 / 0.8).
-    expect(Logger.log).toHaveBeenCalledWith(expect.objectContaining({
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({
       engine: 'cp-sat', options: 1500, selected: 250, quality: 250 * 375, solution: 'optimal', optimizationUnder600s: true,
     }), ManualRounds.name);
     expect(Object.keys(phases)).toHaveLength(5);

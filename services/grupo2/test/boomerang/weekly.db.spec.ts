@@ -124,7 +124,9 @@ it('BM-06 · two workers admit once at 08:00 Caracas, then a restart cannot repe
   clock.now = NOW;
   const peer = await instance();
   try {
-    expect((await Promise.all([worker.schedule(), peer.worker.schedule()])).sort()).toEqual([false, true]);
+    const admitted = await Promise.all([worker.schedule(), peer.worker.schedule()]);
+    expect(admitted.filter(Boolean)).toHaveLength(1);
+    expect(admitted).toContain(false);
   } finally {
     await peer.close();
   }
