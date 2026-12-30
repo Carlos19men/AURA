@@ -175,6 +175,7 @@ export function ConversationView() {
 
           {showComposer ? (
             <MessageForm
+              key={activeConversationId ?? 'new'}
               draft={draft}
               onDraftChange={setDraft}
               onSubmit={sendMessage}
@@ -219,6 +220,7 @@ export function ConversationView() {
 
           {showComposer ? (
             <MessageForm
+              key={activeConversationId ?? 'new'}
               draft={draft}
               onDraftChange={setDraft}
               onSubmit={sendMessage}

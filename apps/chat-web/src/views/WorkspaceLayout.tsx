@@ -28,7 +28,7 @@ export function WorkspaceLayout() {
   const showsCampusPanel = window.matchMedia?.(CAMPUS_PANEL_MEDIA_QUERY).matches ?? false;
   const location = useLocation();
   const navigate = useNavigate();
-  const [draft, setDraft] = useState('');
+  const [draftsByConversation, setDraftsByConversation] = useState<Record<string, string>>({});
   const [consultDraft, setConsultDraft] = useState('');
   const [importDocumentId, setImportDocumentId] = useState('');
   const [importSubjectId, setImportSubjectId] = useState('');
@@ -80,8 +80,23 @@ export function WorkspaceLayout() {
     startNewConversation,
   } = conversation;
 
+  const effectiveSessionExpired = sessionExpired || uploadSessionExpired;
+  const lastDraftKeyRef = useRef<string>('__new__');
+  const nextDraftKey = activeConversationId ?? '__new__';
+  if (!effectiveSessionExpired) {
+    lastDraftKeyRef.current = nextDraftKey;
+  }
+  const draftKey = effectiveSessionExpired ? lastDraftKeyRef.current : nextDraftKey;
+  const draft = draftsByConversation[draftKey] ?? '';
+  const setDraft = (nextDraft: string): void => {
+    setDraftsByConversation((previous) => ({
+      ...previous,
+      [draftKey]: nextDraft,
+    }));
+  };
+
   const handleSessionRevalidate = (): void => {
-    setDraft('');
+    setDraftsByConversation({});
     setConsultDraft('');
     setImportDocumentId('');
     setImportSubjectId('');
@@ -102,7 +117,6 @@ export function WorkspaceLayout() {
     }
   };
 
-  const effectiveSessionExpired = sessionExpired || uploadSessionExpired;
   const isReady = loadStatus === LoadStatus.READY && !effectiveSessionExpired;
   const isUploadBlocked = effectiveSessionExpired || needsReconciliation || isReconciling;
   const session = useSession(isReady);
@@ -130,7 +144,10 @@ export function WorkspaceLayout() {
 
   const handleNewConversation = (): void => {
     setIsSidebarOpen(false);
-    setDraft('');
+    setDraftsByConversation((previous) => ({
+      ...previous,
+      __new__: '',
+    }));
     void startNewConversation();
     if (location.pathname !== ROUTES.CONVERSATION) {
       void navigate(ROUTES.CONVERSATION);

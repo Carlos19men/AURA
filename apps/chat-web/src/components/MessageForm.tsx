@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { Link } from 'react-router';
 import { MESSAGE_CONTENT_MAX_LENGTH } from '../constants/config';
@@ -24,6 +24,14 @@ export function MessageForm({
 }: MessageFormProps) {
   const inputId = useId();
   const submittingRef = useRef(false);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const handleInputChange = (event: ChangeEvent<HTMLInputElement>): void => {
     if (isSending || isBlocked) {
@@ -41,7 +49,7 @@ export function MessageForm({
     submittingRef.current = true;
     try {
       const sent = await onSubmit(trimmed);
-      if (sent) {
+      if (sent && isMountedRef.current) {
         onDraftChange('');
       }
     } finally {

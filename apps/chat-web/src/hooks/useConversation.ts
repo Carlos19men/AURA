@@ -263,6 +263,7 @@ export function useConversation(): UseConversationResult {
   const messagesRef = useRef<ConversationMessage[]>([]);
   const importsRef = useRef<ImportReference[]>([]);
   const inFlightRef = useRef(false);
+  const sendingIdsRef = useRef<Set<string>>(new Set());
   const creatingImportRef = useRef(false);
   const refreshingImportIdRef = useRef<string | null>(null);
   const sessionExpiredRef = useRef(false);
@@ -301,11 +302,21 @@ export function useConversation(): UseConversationResult {
     }
   }, []);
 
+  const syncSendingState = useCallback((): void => {
+    const activeId = conversationIdRef.current;
+    const isActiveSending = activeId !== null ? sendingIdsRef.current.has(activeId) : inFlightRef.current;
+    if (isMountedRef.current) {
+      setIsSending(isActiveSending);
+    }
+  }, []);
+
   const expireSession = useCallback((): void => {
     conversationIdRef.current = null;
+    sendingIdsRef.current.clear();
     if (isMountedRef.current) {
       setActiveConversationId(null);
       setConversations([]);
+      setIsSending(false);
     }
     replaceMessages([]);
     replaceImports([]);
@@ -424,6 +435,7 @@ export function useConversation(): UseConversationResult {
       clearPendingReconciliation();
       replaceMessages([]);
       replaceImports([]);
+      syncSendingState();
 
       try {
         await loadConversationDetail(
@@ -441,7 +453,14 @@ export function useConversation(): UseConversationResult {
         setLoadStatus(LoadStatus.ERROR);
       }
     },
-    [clearPendingReconciliation, expireSession, loadConversationDetail, replaceImports, replaceMessages],
+    [
+      clearPendingReconciliation,
+      expireSession,
+      loadConversationDetail,
+      replaceImports,
+      replaceMessages,
+      syncSendingState,
+    ],
   );
 
   const startNewConversation = useCallback(async (): Promise<void> => {
@@ -496,7 +515,7 @@ export function useConversation(): UseConversationResult {
     async (pending: PendingReconciliation, isManualRetry: boolean): Promise<boolean> => {
       try {
         const detail = await getConversation(pending.conversationId);
-        if (!isMountedRef.current) {
+        if (!isMountedRef.current || conversationIdRef.current !== pending.conversationId) {
           return false;
         }
 
@@ -525,7 +544,7 @@ export function useConversation(): UseConversationResult {
         );
         return false;
       } catch (reconcileError) {
-        if (!isMountedRef.current) {
+        if (!isMountedRef.current || conversationIdRef.current !== pending.conversationId) {
           return false;
         }
 
@@ -580,38 +599,61 @@ export function useConversation(): UseConversationResult {
 
   const sendMessage = useCallback(
     async (content: string): Promise<boolean> => {
-      if (inFlightRef.current || sessionExpiredRef.current || needsReconciliationRef.current) {
+      const initialConversationId = conversationIdRef.current;
+      if (
+        (initialConversationId !== null && sendingIdsRef.current.has(initialConversationId)) ||
+        sessionExpiredRef.current ||
+        needsReconciliationRef.current
+      ) {
         return false;
       }
 
-      inFlightRef.current = true;
-      setIsSending(true);
-      setSendError(null);
+      if (initialConversationId === null && inFlightRef.current) {
+        return false;
+      }
 
+      setSendError(null);
       const lastSequence = getMaxSequence(messagesRef.current);
-      let conversationId = conversationIdRef.current;
+      let conversationId = initialConversationId;
+      let targetConversationId: string | null = initialConversationId;
+
+      if (initialConversationId !== null) {
+        sendingIdsRef.current.add(initialConversationId);
+        syncSendingState();
+      } else {
+        inFlightRef.current = true;
+        setIsSending(true);
+      }
 
       try {
         if (!conversationId) {
           const created = await createConversation();
           conversationId = created.id;
-          conversationIdRef.current = created.id;
+          targetConversationId = created.id;
+          sendingIdsRef.current.add(created.id);
+          inFlightRef.current = false;
+          if (conversationIdRef.current === null) {
+            conversationIdRef.current = created.id;
+            if (isMountedRef.current) {
+              setActiveConversationId(created.id);
+            }
+          }
           if (isMountedRef.current) {
-            setActiveConversationId(created.id);
             setConversations((previous) => [
               created,
               ...previous.filter((item) => item.id !== created.id),
             ]);
           }
+          syncSendingState();
         }
 
-        const targetConversationId = conversationId;
-        const response = await sendConversationMessage(targetConversationId, content);
+        const resolvedTargetId = conversationId;
+        const response = await sendConversationMessage(resolvedTargetId, content);
         if (!isMountedRef.current) {
           return true;
         }
 
-        if (conversationIdRef.current === targetConversationId) {
+        if (conversationIdRef.current === resolvedTargetId) {
           replaceMessages(
             appendUniqueMessages(messagesRef.current, [
               response.userMessage,
@@ -627,6 +669,11 @@ export function useConversation(): UseConversationResult {
 
         if (isUnauthorizedError(error)) {
           expireSession();
+          return false;
+        }
+
+        // Ignore stale errors from a conversation the user already navigated away from.
+        if (targetConversationId !== null && conversationIdRef.current !== targetConversationId) {
           return false;
         }
 
@@ -664,13 +711,15 @@ export function useConversation(): UseConversationResult {
         setSendError(CONVERSATION_COPY.SEND_ERROR);
         return false;
       } finally {
-        inFlightRef.current = false;
-        if (isMountedRef.current) {
-          setIsSending(false);
+        if (targetConversationId !== null) {
+          sendingIdsRef.current.delete(targetConversationId);
+        } else {
+          inFlightRef.current = false;
         }
+        syncSendingState();
       }
     },
-    [expireSession, reconcileWithServer, replaceMessages],
+    [expireSession, reconcileWithServer, replaceMessages, syncSendingState],
   );
 
   const consultNotes = useCallback(
