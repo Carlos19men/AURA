@@ -28,6 +28,7 @@ export interface PersistedResourceAvailabilityRecord {
 /** Persisted institutional resource row with optional source and active availabilities. */
 export interface PersistedInstitutionalResourceRecord {
   id: string;
+  externalId?: string | null;
   resourceType: 'LIBRARY' | 'LABORATORY' | 'STUDY_ROOM';
   name: string;
   campus: string;

@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
+const SEEDED_RESOURCE_VERSION = 1;
 
 const TEST_PERIOD_START = new Date('2026-01-12T00:00:00.000Z');
 const TEST_PERIOD_END = new Date('2027-06-30T23:59:59.000Z');
@@ -167,7 +168,31 @@ const manualSource = await prisma.academicSource.upsert({
   },
 });
 
-const resource = await prisma.institutionalResource.upsert({
+/** Returns true when an administrator already edited a seeded resource. */
+async function isMaintainedByAdmin(resourceId) {
+  const current = await prisma.institutionalResource.findUnique({
+    where: { id: resourceId },
+    select: { version: true },
+  });
+  return current !== null && current.version > SEEDED_RESOURCE_VERSION;
+}
+
+/** Seeds a resource without overwriting later administrative changes. */
+async function seedResource(args) {
+  const { id } = args.where;
+  return (await isMaintainedByAdmin(id))
+    ? { id }
+    : prisma.institutionalResource.upsert(args);
+}
+
+/** Seeds a weekly window unless an administrator owns the resource schedule. */
+async function seedAvailability(args) {
+  if (!(await isMaintainedByAdmin(args.create.resourceId))) {
+    await prisma.resourceAvailability.upsert(args);
+  }
+}
+
+const resource = await seedResource({
   where: { id: '00000000-0000-4000-8000-000000000104' },
   update: {
     resourceType: 'LIBRARY',
@@ -218,7 +243,7 @@ const resource = await prisma.institutionalResource.upsert({
   },
 });
 
-await prisma.resourceAvailability.upsert({
+await seedAvailability({
   where: { id: '00000000-0000-4000-8000-000000000106' },
   update: {
     resourceId: resource.id,
@@ -246,7 +271,7 @@ await prisma.resourceAvailability.upsert({
   },
 });
 
-const labResource = await prisma.institutionalResource.upsert({
+const labResource = await seedResource({
   where: { id: '00000000-0000-4000-8000-000000000108' },
   update: {
     resourceType: 'LABORATORY',
@@ -295,7 +320,7 @@ const labResource = await prisma.institutionalResource.upsert({
   },
 });
 
-await prisma.resourceAvailability.upsert({
+await seedAvailability({
   where: { id: '00000000-0000-4000-8000-000000000109' },
   update: {
     resourceId: labResource.id,
@@ -323,7 +348,7 @@ await prisma.resourceAvailability.upsert({
   },
 });
 
-const studyRoomResource = await prisma.institutionalResource.upsert({
+const studyRoomResource = await seedResource({
   where: { id: '00000000-0000-4000-8000-000000000110' },
   update: {
     resourceType: 'STUDY_ROOM',
@@ -372,7 +397,7 @@ const studyRoomResource = await prisma.institutionalResource.upsert({
   },
 });
 
-await prisma.resourceAvailability.upsert({
+await seedAvailability({
   where: { id: '00000000-0000-4000-8000-000000000111' },
   update: {
     resourceId: studyRoomResource.id,
@@ -402,7 +427,7 @@ await prisma.resourceAvailability.upsert({
 
 // Expired by validity dates, not by status: INACTIVE rows are hidden from the resources
 // endpoint, so SA-14 could not verify its expiration warning against them.
-const expiredResource = await prisma.institutionalResource.upsert({
+const expiredResource = await seedResource({
   where: { id: EXPIRED_RESOURCE_ID },
   update: {
     resourceType: 'STUDY_ROOM',
@@ -447,7 +472,7 @@ const expiredResource = await prisma.institutionalResource.upsert({
   },
 });
 
-await prisma.resourceAvailability.upsert({
+await seedAvailability({
   where: { id: EXPIRED_AVAILABILITY_ID },
   update: {
     resourceId: expiredResource.id,

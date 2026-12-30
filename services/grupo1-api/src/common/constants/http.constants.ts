@@ -5,6 +5,8 @@ export const HttpHeader = {
   AUTHORIZATION: 'authorization',
   IDEMPOTENCY_KEY: 'Idempotency-Key',
   IDEMPOTENCY_KEY_LOWER: 'idempotency-key',
+  CONFIRMATION_ID: 'X-Confirmation-Id',
+  CONFIRMATION_ID_LOWER: 'x-confirmation-id',
   REQUEST_ID: 'X-Request-Id',
   REQUEST_ID_LOWER: 'x-request-id',
   CORRELATION_ID_LOWER: 'x-correlation-id',
