@@ -35,6 +35,12 @@ export const MIN_RECORD_VERSION = 1;
 /** Number of milliseconds in one hour. */
 export const MS_PER_HOUR = 3_600_000;
 
+/** Number of milliseconds in one calendar day. */
+export const MS_PER_DAY = 86_400_000;
+
+/** Maximum age in Caracas calendar days before a resource review is flagged stale. */
+export const REVIEW_STALE_DAYS = 30;
+
 /** Retention window in hours for administrative idempotency records. */
 export const IDEMPOTENCY_TTL_HOURS = 24;
 
@@ -82,6 +88,8 @@ export const ResourceCatalogWarning = {
     'La referencia registrada ya se encuentra vencida y no se recomendará como actual.',
   EXPIRED_RESOURCE:
     'EXPIRED_REFERENCE: La referencia del recurso está vencida y sus franjas no se muestran como disponibilidad actual.',
+  STALE_REVIEW:
+    'STALE_REVIEW: La última revisión del recurso supera los 30 días y requiere actualización pendiente.',
   LOCAL_CONFIRMATION_DOUBLE:
     'CONFIRMATION_DOUBLE_ACTIVE: X-Confirmation-Id verified through local double ' +
     '(local_double); platform confirmation service is not connected.',

@@ -133,4 +133,28 @@ describe('CampusPanel', () => {
     });
     expect(mockedQueryAcademicResources).toHaveBeenCalledTimes(2);
   });
+
+  it('should render expired and stale review warnings in plain Spanish without technical prefixes', async () => {
+    mockedQueryAcademicResources.mockResolvedValueOnce({
+      ...sampleResponse,
+      meta: {
+        ...sampleResponse.meta,
+        completeness: 'partial',
+        warnings: [
+          'EXPIRED_REFERENCE: La referencia del recurso está vencida y sus franjas no se muestran como disponibilidad actual.',
+          'STALE_REVIEW: La última revisión del recurso supera los 30 días y requiere actualización pendiente.',
+        ],
+      },
+    });
+
+    render(<CampusPanel enabled />);
+
+    await waitFor(() => {
+      expect(screen.getByText(CAMPUS_PANEL_COPY.WARNING_EXPIRED_REFERENCE)).toBeTruthy();
+    });
+
+    expect(screen.getByText(CAMPUS_PANEL_COPY.WARNING_STALE_REVIEW)).toBeTruthy();
+    expect(screen.queryByText(/EXPIRED_REFERENCE/)).toBeNull();
+    expect(screen.queryByText(/STALE_REVIEW/)).toBeNull();
+  });
 });

@@ -19,6 +19,7 @@ import type {
 import { isArbitraryUrlOrUnsafeReference } from './document-reference.js';
 import {
   isResourceExpired,
+  isResourceReviewStale,
   toCaracasIsoDateString,
 } from './resource-catalog.policy.js';
 import {
@@ -380,6 +381,10 @@ export function mapPersistedResourceToItem(
   const isExpired = isResourceExpired(source.validUntil, referenceDate);
   if (isExpired) {
     warnings.push(ResourceCatalogWarning.EXPIRED_RESOURCE);
+  }
+
+  if (isResourceReviewStale(source.reviewedAt, referenceDate)) {
+    warnings.push(ResourceCatalogWarning.STALE_REVIEW);
   }
 
   const campus =

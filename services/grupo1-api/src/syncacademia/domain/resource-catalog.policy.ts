@@ -4,6 +4,8 @@ import {
   LOCAL_TIME_PATTERN,
   MAX_DAY_OF_WEEK,
   MIN_DAY_OF_WEEK,
+  MS_PER_DAY,
+  REVIEW_STALE_DAYS,
   ResourceCatalogErrorDetail,
 } from '../resource-catalog.constants.js';
 import { ACADEMIC_TIMEZONE } from '../syncacademia.constants.js';
@@ -171,6 +173,29 @@ export function isResourceExpired(
   }
 
   return validUntil < toCaracasIsoDateString(referenceDate);
+}
+
+/**
+ * Returns true when a resource's `reviewedAt` timestamp is more than
+ * REVIEW_STALE_DAYS (30) calendar days before the reference date in America/Caracas.
+ */
+export function isResourceReviewStale(
+  reviewedAt: string | Date,
+  referenceDate: Date = new Date(),
+): boolean {
+  const reviewedDate =
+    reviewedAt instanceof Date ? reviewedAt : new Date(reviewedAt);
+  if (Number.isNaN(reviewedDate.getTime())) {
+    return false;
+  }
+
+  const reviewedDay = toCaracasIsoDateString(reviewedDate);
+  const referenceDay = toCaracasIsoDateString(referenceDate);
+  const reviewedUtcMs = Date.parse(`${reviewedDay}T00:00:00.000Z`);
+  const referenceUtcMs = Date.parse(`${referenceDay}T00:00:00.000Z`);
+  const elapsedDays = Math.floor((referenceUtcMs - reviewedUtcMs) / MS_PER_DAY);
+
+  return elapsedDays > REVIEW_STALE_DAYS;
 }
 
 function canonicalizeValue(value: unknown): unknown {

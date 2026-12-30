@@ -119,4 +119,47 @@ describe('mapPersistedResourceToItem', () => {
     expect(result.item.weeklyWindows).toHaveLength(1);
     expect(result.item.weeklyWindows[0]?.dayOfWeek).toBe(2);
   });
+
+  it('should not add stale review warning when last review is exactly 30 days ago in Caracas', () => {
+    const record = buildBaseRecord({
+      validUntil: new Date('2027-12-31T00:00:00.000Z'),
+      reviewedAt: new Date('2026-11-26T14:00:00.000Z'),
+    });
+    // 2026-12-27T02:00:00Z is 2026-12-26 22:00 in America/Caracas (UTC-4) -> day 30
+    const lateEveningCaracas = new Date('2026-12-27T02:00:00.000Z');
+
+    const result = mapPersistedResourceToItem(record, lateEveningCaracas);
+
+    expect(result.warnings).not.toContain(ResourceCatalogWarning.STALE_REVIEW);
+  });
+
+  it('should add stale review warning when last review is 31 days ago in Caracas', () => {
+    const record = buildBaseRecord({
+      validUntil: new Date('2027-12-31T00:00:00.000Z'),
+      reviewedAt: new Date('2026-11-25T14:00:00.000Z'),
+    });
+    // 2026-12-26 in America/Caracas -> day 31
+    const now = new Date('2026-12-26T14:00:00.000Z');
+
+    const result = mapPersistedResourceToItem(record, now);
+
+    expect(result.warnings).toContain(ResourceCatalogWarning.STALE_REVIEW);
+    expect(result.warnings).not.toContain(
+      ResourceCatalogWarning.EXPIRED_RESOURCE,
+    );
+  });
+
+  it('should emit both expired and stale review warnings when resource is expired and stale', () => {
+    const record = buildBaseRecord({
+      validUntil: new Date('2026-12-25T00:00:00.000Z'),
+      reviewedAt: new Date('2026-11-25T14:00:00.000Z'),
+    });
+    const now = new Date('2026-12-26T14:00:00.000Z');
+
+    const result = mapPersistedResourceToItem(record, now);
+
+    expect(result.item.weeklyWindows).toEqual([]);
+    expect(result.warnings).toContain(ResourceCatalogWarning.EXPIRED_RESOURCE);
+    expect(result.warnings).toContain(ResourceCatalogWarning.STALE_REVIEW);
+  });
 });

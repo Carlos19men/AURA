@@ -66,6 +66,12 @@ function formatWarningText(warning: string): string {
   if (warning === 'UNVERIFIED_SOURCE') {
     return CONVERSATION_COPY.RESOURCES_WARNING_UNVERIFIED_SOURCE;
   }
+  if (warning.startsWith('EXPIRED_REFERENCE:')) {
+    return CONVERSATION_COPY.RESOURCES_WARNING_EXPIRED_REFERENCE;
+  }
+  if (warning.startsWith('STALE_REVIEW:')) {
+    return CONVERSATION_COPY.RESOURCES_WARNING_STALE_REVIEW;
+  }
   return warning;
 }
 

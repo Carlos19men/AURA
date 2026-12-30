@@ -252,6 +252,10 @@ export const CONVERSATION_COPY = {
   RESOURCES_MISSING_FIELDS_LABEL: 'Datos faltantes',
   RESOURCES_WARNING_UNVERIFIED_SOURCE:
     'Fuente no verificada institucionalmente: trata esta ficha solo como referencia preliminar.',
+  RESOURCES_WARNING_EXPIRED_REFERENCE:
+    'Esta referencia está vencida. Sus horarios no se muestran como disponibilidad actual; confirma presencialmente antes de asistir.',
+  RESOURCES_WARNING_STALE_REVIEW:
+    'La última revisión de esta referencia tiene más de 30 días. Está pendiente de actualización; verifica la información en el campus.',
   RESOURCES_ERROR_FORBIDDEN:
     'No tienes permiso para consultar los recursos institucionales en SyncAcademia.',
   RESOURCES_ERROR_UNAVAILABLE:
@@ -329,4 +333,7 @@ export const CAMPUS_PANEL_COPY = {
   KIND_LIBRARY: 'Biblioteca',
   KIND_STUDY_ROOM: 'Sala de estudio',
   VIEW_ALL_LINK: 'Ver todos los recursos',
+  WARNING_UNVERIFIED_SOURCE: 'Fuente preliminar sin verificación institucional.',
+  WARNING_EXPIRED_REFERENCE: 'Referencia vencida: confirma presencialmente antes de asistir.',
+  WARNING_STALE_REVIEW: 'Revisión pendiente: más de 30 días sin actualizar.',
 } as const;

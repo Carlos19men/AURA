@@ -19,6 +19,19 @@ function formatResourceSubtitle(item: ResourceItem): string {
   return parts.join(' · ');
 }
 
+function formatPanelWarning(warning: string): string {
+  if (warning === 'UNVERIFIED_SOURCE') {
+    return CAMPUS_PANEL_COPY.WARNING_UNVERIFIED_SOURCE;
+  }
+  if (warning.startsWith('EXPIRED_REFERENCE:')) {
+    return CAMPUS_PANEL_COPY.WARNING_EXPIRED_REFERENCE;
+  }
+  if (warning.startsWith('STALE_REVIEW:')) {
+    return CAMPUS_PANEL_COPY.WARNING_STALE_REVIEW;
+  }
+  return warning;
+}
+
 function ResourceIcon() {
   return (
     <svg
@@ -41,6 +54,7 @@ function ResourceIcon() {
 export function CampusPanel({ enabled }: CampusPanelProps) {
   const [state, setState] = useState<LoadState>('loading');
   const [items, setItems] = useState<ResourceItem[]>([]);
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
@@ -55,12 +69,14 @@ export function CampusPanel({ enabled }: CampusPanelProps) {
       .then((response) => {
         if (!isCancelled) {
           setItems(response.data.items);
+          setWarnings(response.meta.warnings);
           setState('ready');
         }
       })
       .catch(() => {
         if (!isCancelled) {
           setItems([]);
+          setWarnings([]);
           setState('error');
         }
       });
@@ -101,6 +117,16 @@ export function CampusPanel({ enabled }: CampusPanelProps) {
         <p className="campus-panel-status" role="status" aria-live="polite">
           {CAMPUS_PANEL_COPY.EMPTY}
         </p>
+      )}
+
+      {state === 'ready' && warnings.length > 0 && (
+        <div className="resources-warnings" role="status" aria-live="polite">
+          {warnings.map((warning, index) => (
+            <p key={`${warning}-${index}`} className="resources-warning-item">
+              {formatPanelWarning(warning)}
+            </p>
+          ))}
+        </div>
       )}
 
       {state === 'ready' && items.length > 0 && (
