@@ -226,6 +226,15 @@ describe('BM-03 · review of PR 46', () => {
       expect(edges(await generate(input))).toEqual(['cycle A>B:math B>C:art C>A:law']);
     }
   });
+
+  it('chooses the subject that is still useful at the hour of the session', async () => {
+    const needs = [topic('art', [], '2026-12-29'), topic('math', [], '2027-01-02')];
+    for (const list of [needs, needs.toReversed()]) {
+      const [found] = await generate(round({ V: { ...tutor('art'), offers: [topic('art'), topic('math')] }, A: { needs: list } }));
+      expect(found!.sessions[0]!.subjectId).toBe('math');
+      expect(found!.quality).toBe(764);
+    }
+  });
 });
 
 describe('BM-03 · against an independent search', () => {

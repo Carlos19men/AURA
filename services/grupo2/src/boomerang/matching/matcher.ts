@@ -2,7 +2,7 @@ import { setImmediate } from 'node:timers/promises';
 import { Injectable, Logger } from '@nestjs/common';
 import { ProblemException } from '../../shared/problem.js';
 import { type MatchingInput, type Profile, type Proposal, RoundMatcher } from '../rounds/candidates.js';
-import { type Components, type Edge, edgeBetween, endOfDay, scoreOf } from './edges.js';
+import { bestSubject, type Components, type Edge, edgeBetween } from './edges.js';
 import { schedulesFor, type Slot, startsFor } from './schedule.js';
 
 /** `components` explains each session, in the same order. It is for debugging and never leaves the service. */
@@ -78,12 +78,11 @@ export class CycleMatcher extends RoundMatcher {
 }
 
 function candidateOf({ key, kind, edges }: Exchange, slots: Slot[]): Omit<Candidate, 'id'> {
-  const components = edges.map((edge, i) =>
-    // A session after the declared date no longer helps with that evaluation.
-    (edge.neededBy && slots[i]!.end > endOfDay(edge.neededBy) ? { ...edge.components, urgency: 0 } : edge.components));
+  const chosen = edges.map((edge, i) => bestSubject(edge, slots[i]!.end));
   return {
-    exchangeKey: key, kind, components, quality: mean(components.map(scoreOf)),
-    sessions: edges.map(({ teacherId, learnerId, subjectId, topicIds }, i) => {
+    exchangeKey: key, kind, components: chosen.map(({ components }) => components), quality: mean(chosen.map(({ score }) => score)),
+    sessions: edges.map(({ teacherId, learnerId }, i) => {
+      const { subjectId, topicIds } = chosen[i]!;
       const { start, end, campusId } = slots[i]!;
       return { teacherId, learnerId, subjectId, topicIds, start, end, campusId, modality: campusId === null ? 'online' : 'in_person' };
     }),

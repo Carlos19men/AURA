@@ -12,12 +12,17 @@ export interface Components {
   reputation: number | null;
 }
 
-/** Teacher can help learner with this subject at some common hour. Schedules are resolved later. */
-export interface Edge extends Pick<Leg, 'teacherId' | 'learnerId' | 'subjectId' | 'topicIds'> {
-  /** Shared places, online (null) first. */
-  venues: (string | null)[];
+export interface Subject extends Pick<Leg, 'subjectId' | 'topicIds'> {
   neededBy: string | null;
   components: Components;
+}
+
+/** Teacher can help learner at some common hour. The hour decides which subject is best. */
+export interface Edge extends Pick<Leg, 'teacherId' | 'learnerId'> {
+  /** Shared places, online (null) first. */
+  venues: (string | null)[];
+  subjects: Subject[];
+  /** Best score at the earliest common hour. No later hour can improve it. */
   score: number;
 }
 
@@ -25,7 +30,7 @@ export interface Edge extends Pick<Leg, 'teacherId' | 'learnerId' | 'subjectId' 
 const weights = { urgency: 0.5, affinity: 0.3, reputation: 0.2 };
 
 /** Integer from 0 to 1000, so that adding qualities never depends on rounding. */
-export function scoreOf({ affinity, urgency, reputation }: Components) {
+function scoreOf({ affinity, urgency, reputation }: Components) {
   const known = weights.urgency * urgency + weights.affinity * affinity;
   const score = reputation === null
     ? known / (weights.urgency + weights.affinity)
@@ -34,7 +39,7 @@ export function scoreOf({ affinity, urgency, reputation }: Components) {
 }
 
 /** End of the declared day in Caracas. */
-export const endOfDay = (date: string) => Date.parse(date + 'T00:00:00Z') + caracas + day;
+const endOfDay = (date: string) => Date.parse(date + 'T00:00:00Z') + caracas + day;
 
 function urgencyOf(neededBy: string | null, { now, horizon }: MatchingInput) {
   if (!neededBy) return 0;
@@ -57,35 +62,45 @@ function sharedVenues(a: Profile, b: Profile) {
   ];
 }
 
-/** The best subject that teacher can explain to learner, or null when they are not compatible. */
+/** A session after the declared date no longer helps with that evaluation. */
+function componentsAt({ neededBy, components }: Subject, end: number): Components {
+  return neededBy && end > endOfDay(neededBy) ? { ...components, urgency: 0 } : components;
+}
+
+/** The subject with the best score for a session that finishes at `end`. */
+export function bestSubject({ subjects }: Pick<Edge, 'subjects'>, end: number) {
+  return subjects
+    .map(({ subjectId, topicIds, ...rest }) => {
+      const components = componentsAt({ subjectId, topicIds, ...rest }, end);
+      return { subjectId, topicIds, components, score: scoreOf(components) };
+    })
+    .reduce((best, next) => (next.score > best.score || (next.score === best.score && next.subjectId < best.subjectId) ? next : best));
+}
+
+/** What teacher can explain to learner, or null when they are not compatible. */
 export function edgeBetween(teacher: Profile, learner: Profile, input: MatchingInput): Edge | null {
   // Different session lengths are not combined until D08 says how.
   if (teacher.id === learner.id || learner.role !== 'exchange' || teacher.minutes !== learner.minutes) return null;
-  let best: Edge | null = null;
-  let venues: Edge['venues'] | undefined;
+  const subjects: Subject[] = [];
   for (const need of learner.needs) {
     for (const offer of teacher.offers) {
-      if (offer.subjectId !== need.subjectId) continue;
-      const topics = sharedTopics(offer.topicIds, need.topicIds);
+      const topics = offer.subjectId === need.subjectId && sharedTopics(offer.topicIds, need.topicIds);
       if (!topics) continue;
-      if (!venues) {
-        venues = sharedVenues(teacher, learner);
-        // A couple without a common hour must not take the place of one that has it.
-        if (!startsFor({ teacherId: teacher.id, learnerId: learner.id, venues }, teacher.minutes, input).length) return null;
-      }
       const neededBy = need.neededBy ?? null;
-      const components = {
-        affinity: topics.affinity,
-        urgency: urgencyOf(neededBy, input),
-        reputation: teacher.reputation == null ? null : (teacher.reputation - 1) / 4,
-      };
-      const score = scoreOf(components);
-      if (best && (score < best.score || (score === best.score && best.subjectId <= need.subjectId))) continue;
-      best = {
-        teacherId: teacher.id, learnerId: learner.id, subjectId: need.subjectId,
-        topicIds: [...new Set(topics.topicIds)].sort().slice(0, maxTopics), venues, neededBy, components, score,
-      };
+      subjects.push({
+        subjectId: need.subjectId, topicIds: [...new Set(topics.topicIds)].sort().slice(0, maxTopics), neededBy,
+        components: {
+          affinity: topics.affinity, urgency: urgencyOf(neededBy, input),
+          reputation: teacher.reputation == null ? null : (teacher.reputation - 1) / 4,
+        },
+      });
     }
   }
-  return best;
+  if (!subjects.length) return null;
+  const couple = { teacherId: teacher.id, learnerId: learner.id, venues: sharedVenues(teacher, learner) };
+  // A couple without a common hour must not take the place of one that has it.
+  const starts = startsFor(couple, teacher.minutes, input);
+  if (!starts.length) return null;
+  const earliest = Math.min(...starts.map(({ first }) => first)) + teacher.minutes * 60_000;
+  return { ...couple, subjects, score: bestSubject({ subjects }, earliest).score };
 }
