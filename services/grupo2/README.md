@@ -128,20 +128,35 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 | Componente probado | Qué debe integrarse después |
 | --- | --- |
 | BM-02 calcula disponibilidad desde horarios y ocupaciones, con límite local de diez consultas por minuto | Conectado al perfil de BM-01. Faltan Calendar, horarios acordados y cuota compartida entre procesos |
-| BM-04 controla la admisión de rondas y vuelve a verificar plazos, cupos y disponibilidad. El selector prioriza cobertura, espera y calidad | BM-03 debe generar opciones completas. Faltan persistencia de propuestas, consultas, ejecución semanal y mediciones a escala |
-| BM-08 calcula minutos, saldo y reputación. Los puntos requieren reglas de simulación explícitas | BM-05 debe aportar las sesiones. Faltan cierre, persistencia, endpoints y aprobación de D08 |
+| BM-04 admite rondas manuales, guarda propuestas y permite consultar rondas e intercambios propios | Ricardo conecta el generador de BM-03. Quedan el disparo semanal y las mediciones a escala |
+| BM-08 calcula minutos, saldo y reputación con reglas de simulación explícitas | Faltan las transiciones de sesión, el cierre, la persistencia de saldos, las rutas y la aprobación de D08 |
 | INT-01 contrasta el simulador con el lector de VeritasAcademia por HTTP local | Rige el primer vencimiento entre permiso, operación terminada y auditoría. Para ampliar la vigencia haría falta un comprobante verificable acordado con AURA |
-| A-04 contrasta los ejemplos de G2 con el lector y la vista previa de ChronoStudy | Faltan las consultas reales de intercambios, la cancelación y la disponibilidad completa de calendario |
+| A-04 comprueba ambas consultas de intercambios por HTTP con el lector y la vista previa de ChronoStudy | Falta repetir con cancelación por API y disponibilidad completa de Calendar |
 
-Los cálculos de rondas y saldos siguen sin rutas públicas. Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Las pruebas de A-03 incluyen automáticamente las muestras de API-06 si están presentes.
+Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Para las rutas con persistencia, aplicar las ocho migraciones y ejecutar `npm run test:db -w grupo2-api` en una base desechable sin otros consumidores. Los saldos aún no tienen rutas públicas.
 
-La búsqueda síncrona queda para muestras pequeñas. El futuro ejecutor debe esperar `planRoundForJob` y pasarle un reloj en milisegundos y una función que llame a `Jobs.renew` con la reserva, progreso y total actuales. La búsqueda cede el control y comprueba la renovación cada diez segundos. El límite de cálculo sin propuesta produce `PROCESSING_DEADLINE_EXCEEDED`. Si ya existe una propuesta, se devuelve como `feasible_time_limit`. Un plazo de respuesta vencido produce `STATE_CONFLICT`. Verificar otra vez la vigencia antes de publicar.
+### Rondas manuales e intercambios · BM-04
 
-**Relevo para BM-03 y BM-04.** Entregar al selector una [opción](src/boomerang/rounds/selection.ts) por horario completo, con la misma `exchangeKey` para las alternativas del mismo intercambio. Expresar los tiempos en milisegundos desde la época Unix. [planRound](src/boomerang/rounds/plan.ts) recibe los participantes todavía elegibles, cupos y ventanas libres actualizados, el horizonte, el plazo de respuesta y un margen positivo. Una lista vacía de ventanas significa que la persona está ocupada. Si faltan todas las lecturas de calendario, la ronda falla. [enqueueManualRound](src/boomerang/rounds/admission.ts) reserva un solo trabajo activo. El repositorio de rondas debe guardar el motivo y la instantánea en el callback de la transacción. El ejecutor debe comunicar el total con `Jobs.renew` antes de publicar, incluso cuando sea cero.
+Las rutas están bajo `/api/v1/boomerang`. Aplicar primero la [octava migración](prisma/migrations/202612300001_boomerang_rounds/migration.sql), también para el cómputo del cupo semanal del perfil.
+
+- `GET /rondas` y `GET /rondas/{roundId}` requieren lectura. Se muestra primero la próxima ronda programada. Para ver estadísticas, además de lectura, se necesita rol administrativo y permiso de administración o coordinación.
+- `GET /intercambios` y `GET /intercambios/{exchangeId}` muestran solo las sesiones del solicitante. El listado admite `state`, `limit` y `cursor`. El cursor queda vinculado al titular y al filtro. Las consultas de un intercambio ajeno y uno inexistente devuelven 404. Los nombres son alias provisionales.
+- `POST /rondas` exige administración, confirmación, clave de idempotencia y un cuerpo como `{"note":null}`. Mientras falten el generador o los adaptadores de admisión, devuelve `409 STATE_CONFLICT` sin crear un trabajo. Con ellos, devuelve 202 y una URL de seguimiento. Una clave repetida recupera la operación. Otra ronda activa impide un segundo inicio.
+
+El modo local usa calendario y catálogo simulados. La admisión conserva hasta 500 identificadores opacos y sus versiones. Se usan 14 días de horizonte y, provisionalmente, 48 horas de respuesta y dos horas adicionales de margen. El ejecutor comprueba disponibilidad por sede, descuenta reservas y vuelve a validar cambios de perfil, cupos, temas y cruces al publicar. Una caída individual cuenta en `skippedCalendarUnavailable`. Si fallan todas las lecturas, falla el trabajo. Una búsqueda válida sin coincidencias crea una ronda completada con cero propuestas.
+
+El [ejecutor](src/boomerang/rounds/worker.ts) renueva su reserva durante la selección. Al agotar el tiempo, el selector distingue solución factible de ausencia de solución conocida. Guarda la ronda, cada intercambio completo con sus sesiones y respuestas pendientes, los avisos por destinatario y el resultado del trabajo en la misma transacción. Los avisos esperan el transporte de INT-03. Tras reconectar, la interfaz debe volver a consultar el listado desde la primera página y releer el detalle antes de responder.
+
+**Conexión de BM-03 para Ricardo**
+
+1. Implementar [`RoundMatcher.generate(input)`](src/boomerang/rounds/candidates.ts) o registrar su implementación en `BoomerangModule` antes del arranque. Usar `profiles[].id` como identificador de participante. Los tiempos están en milisegundos Unix. El algoritmo recibe ventanas, cupos por semana de Caracas y prioridad. No recibe propietarios ni eventos privados.
+2. Para cada sesión cruzar las ventanas de ambos participantes en `venues.get(id).get(campusId)`. La clave `null` representa la modalidad en línea. Una lectura nula indica un fallo y una lista vacía indica falta de tiempo libre. En cálculos prolongados, ceder el control y llamar a `await input.renew()` cada diez segundos. Detenerse si devuelve falso.
+3. Devolver propuestas completas con `id` único, `exchangeKey` común a los horarios alternativos, `quality`, `kind` y `sessions`. El generador no escribe en la base. BM-04 deriva los participantes, horarios y semanas a partir de las sesiones.
+4. En [publication.db.spec.ts](test/boomerang/publication.db.spec.ts) se inyectan opciones de prueba tras arrancar la aplicación y se ejecuta el trabajo a mano. Al conectar el generador real, mantener estos casos con el proveedor sustituido en pruebas y añadir una ronda completa con el algoritmo real. [rounds.db.spec.ts](test/boomerang/rounds.db.spec.ts) cubre el trío, permisos, cursores y cambios de estado.
 
 ### Eventos recuperables · INT-03
 
-La sexta migración registra el evento terminal de RefCheck junto al trabajo, también ante un fallo o vencimiento. `recordChange` recibe la transacción y los destinatarios del intercambio o sesión cuando BM-05 y BM-08 estén conectados. `Outbox.deliverOne` reserva una fila, confirma la reserva y entrega fuera de la transacción. El adaptador debe respetar la señal de cancelación y confirmar la entrega. No hay transporte, temporizador de envío ni suscripción configurados.
+La sexta migración registra el evento terminal de RefCheck junto al trabajo, también ante un fallo o vencimiento. `recordChange` ya registra una propuesta por destinatario en BM-04. BM-05 y BM-08 deberán registrar sus transiciones en la misma transacción. `Outbox.deliverOne` reserva una fila, confirma la reserva y entrega fuera de la transacción. El adaptador debe respetar la señal de cancelación y confirmar la entrega. No hay transporte, temporizador de envío ni suscripción configurados.
 
 La entrega admite repeticiones. Conservar el `eventId` y la última versión por tipo, recurso y destinatario. La prueba local cubre fallos, duplicados, reordenamiento, dos destinatarios y validación contra AsyncAPI. La política provisional reintenta con espera creciente hasta 24 horas y purga los registros a los siete días. `metrics()` expone pendientes, vencidos, reintentos pendientes y fecha más antigua. Si se pierde un aviso, consultar la URL autorizada del trabajo antes de su vencimiento. Tras vencer, consultar el historial de RC-03 con autorización del propietario y verificar que la auditoría siga vigente.
 
@@ -202,7 +217,15 @@ El ensayo inicia Nest en la interfaz local, crea una auditoría sintética y com
 node services/grupo2/test/integration/a04/interop.mjs ../AURA-G3/services/grupo3/dist/chronostudy/boomerang-reader.js
 ```
 
-El ensayo inyecta respuestas sintéticas de API-06 en el lector de G3. Comprueba los filtros `confirmed` y `scheduled`, la relectura sin cambios y la respuesta `409 RECONFIRM_TUTORING` tras retirar cada intercambio de la lista activa. Solo se libera la tutoría cancelada. Se conserva la ocupación personal. También se prueban la disponibilidad parcial y la revocación del permiso. Este ensayo funciona sin red, credenciales ni base de datos. La prueba por HTTP de INT-02 queda pendiente de las rutas de BM-04 y las transiciones de BM-05.
+El primer ensayo usa ejemplos de API-06 sin base de datos. Comprueba `confirmed`, `scheduled`, reconfirmación, ocupación personal, disponibilidad parcial y revocación.
+
+El segundo ensayo requiere G2 compilado y `G2_TEST_DATABASE_URL` sobre una base aislada terminada en `_test`, migrada con `?schema=grupo2` y sin consumidores concurrentes. Ejecutar desde la raíz del repositorio.
+
+```sh
+node services/grupo2/test/integration/a04/http.mjs ../AURA-G3/services/grupo3/dist/chronostudy/boomerang-reader.js
+```
+
+El lector de ChronoStudy consulta por HTTP las dos listas reales de Boomerang. Se simulan autorización y disponibilidad. El ensayo prepara los intercambios y cancela cada uno por SQL. Se espera `409 RECONFIRM_TUTORING` al reutilizar la vista anterior. Al releer se libera únicamente el intervalo de la tutoría cancelada y se conserva la ocupación personal. INT-02 sigue pendiente de probar las transiciones por API de BM-05 y la disponibilidad completa.
 
 Para revisar el resto con `npm run test:db -w grupo2-api`, comprobar en `audits.db.spec.ts` el recorrido por HTTP desde la selección de candidato hasta APA e IEEE, en `intake.db.spec.ts` la ausencia del texto centinela de Docs en los registros y en `catalog.db.spec.ts` las cinco muestras MARCXML reducidas del SIB. Una importación con versión anterior debe devolver 409 y el retiro de una ficha debe conservar el diagnóstico de la auditoría anterior.
 
@@ -234,7 +257,7 @@ Los esquemas se leen de `contracts/grupo2/` al arrancar. Una imagen de contenedo
 
 **Disponibilidad propia · BM-02.** `GET /api/v1/boomerang/disponibilidad?from=2026-12-29T12:00:00Z&to=2026-12-29T19:00:00Z` requiere `boomerang:read` y un perfil propio. Ajustar las fechas al horizonte vigente. `Profiles.forAvailability` solo lee estado, modalidades, sedes y duración. La conexión llega por `CalendarConnections`. El modo local declara cobertura parcial y utiliza horarios de prueba diarios de Caracas. La primera sede abre de 08 a 11, la segunda de 13 a 17 y la modalidad en línea de 08 a 18. La ocupación simulada va de 09:00 a 10:15. En integrado no se usan estas muestras. Las respuestas privadas no se almacenan en caché.
 
-**Relevo a BM-04 y BM-05.** `profiles.queue_priority` ya existe y el reemplazo del perfil no la modifica; la escribe la ronda. BM-05 debe contar los intercambios de la semana en `Profiles.present`, que hoy usa cero porque todavía no pueden existir.
+**Relevo a BM-05.** El perfil cuenta cada intercambio vigente una vez por semana de Caracas. El reemplazo de perfil conserva `profiles.queue_priority`. Al aceptar, rechazar, vencer o cancelar, actualizar el intercambio completo, sus sesiones, la prioridad que corresponda y el aviso por destinatario en una transacción.
 
 ## Componentes y fronteras
 
