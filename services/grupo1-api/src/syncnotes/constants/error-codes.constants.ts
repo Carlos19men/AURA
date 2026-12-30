@@ -17,6 +17,7 @@ export const SyncnotesErrorCode = {
   MATERIAL_NOT_AUTHORIZED: 'MATERIAL_NOT_AUTHORIZED',
   OPERATION_NOT_AUTHORIZED: 'OPERATION_NOT_AUTHORIZED',
   IMPORT_PROCESSING_FAILED: 'IMPORT_PROCESSING_FAILED',
+  IMPORT_INTERRUPTED_BY_RESTART: 'IMPORT_INTERRUPTED_BY_RESTART',
   MATERIAL_NOT_FOUND: 'MATERIAL_NOT_FOUND',
   MATERIAL_NOT_ACTIVE: 'MATERIAL_NOT_ACTIVE',
   MATERIAL_VERSION_NOT_FOUND: 'MATERIAL_VERSION_NOT_FOUND',
@@ -89,6 +90,8 @@ export const SyncnotesErrorMessage = {
   UNHANDLED_EXCEPTION: 'Unhandled SyncNotes exception',
   UNSUPPORTED_PDF_XLSX: 'Only PDF and XLSX documents are supported',
   ASYNC_IMPORT_FAILED: 'Asynchronous import processing failed',
+  IMPORT_INTERRUPTED_BY_RESTART:
+    'Operation was interrupted by a service restart and can be retried',
   MATERIAL_NOT_FOUND: 'Study material was not found',
   MATERIAL_NOT_OWNED: 'The material does not belong to the requesting user',
   MATERIAL_NOT_AUTHORIZED_ACCESS:

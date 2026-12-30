@@ -126,6 +126,29 @@ export class PrismaScheduleImportRepository
     return this.mapToDetailRecord(operation);
   }
 
+  async findInterruptedImportOperations(): Promise<
+    ImportOperationDetailRecord[]
+  > {
+    if (typeof this.prisma.importOperation?.findMany !== 'function') {
+      return [];
+    }
+
+    const operations = await this.prisma.importOperation.findMany({
+      where: {
+        status: {
+          in: [
+            AcademicImportOperationStatus.QUEUED,
+            AcademicImportOperationStatus.PROCESSING,
+          ],
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+      include: OPERATION_DETAIL_INCLUDE,
+    });
+
+    return operations.map((operation) => this.mapToDetailRecord(operation));
+  }
+
   async createQueuedScheduleImport(
     input: CreateQueuedScheduleImportInput,
   ): Promise<CreatedImportOperationRecord> {

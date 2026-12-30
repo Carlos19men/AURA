@@ -2,17 +2,25 @@ import {
   Inject,
   Injectable,
   Logger,
+  type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from '@nestjs/common';
-import { AcademicImportOperationStatus } from '@prisma/client';
+import {
+  AcademicImportOperationStatus,
+  AcademicImportOperationType,
+} from '@prisma/client';
 import {
   canTransitionOperationStatus,
   mapOutcomeToPrismaStatus,
 } from '../domain/import-operation-state.js';
-import { ImportExecutionOutcome } from '../domain/syncacademia.enums.js';
+import {
+  ImportExecutionOutcome,
+  ImportJobChannel,
+} from '../domain/syncacademia.enums.js';
 import {
   IMPORT_EXECUTION_ERROR_CODE,
   IMPORT_EXECUTION_ERROR_DETAIL,
+  INITIAL_SOURCE_VERSION,
   ImportJobLogEvent,
   ImportProgress,
 } from '../syncacademia.constants.js';
@@ -24,6 +32,7 @@ import {
 } from './ports/import-job-executor.port.js';
 import {
   SCHEDULE_IMPORT_REPOSITORY_PORT,
+  type ImportOperationDetailRecord,
   type ScheduleImportRepositoryPort,
 } from './ports/schedule-import-repository.port.js';
 
@@ -33,10 +42,14 @@ import {
  * requiring an external message broker.
  */
 @Injectable()
-export class ImportOperationRunnerService implements OnModuleDestroy {
+export class ImportOperationRunnerService
+  implements OnApplicationBootstrap, OnModuleDestroy
+{
   private readonly logger = new Logger(ImportOperationRunnerService.name);
   private readonly scheduledTimers = new Set<NodeJS.Immediate>();
   private readonly pendingJobs = new Set<Promise<void>>();
+  private readonly activeOperationIds = new Set<string>();
+  private destroyed = false;
 
   constructor(
     @Inject(SCHEDULE_IMPORT_REPOSITORY_PORT)
@@ -45,18 +58,75 @@ export class ImportOperationRunnerService implements OnModuleDestroy {
     private readonly executor: ImportJobExecutorPort,
   ) {}
 
+  async onApplicationBootstrap(): Promise<void> {
+    await this.recoverInterruptedOperations();
+  }
+
   onModuleDestroy(): void {
+    this.destroyed = true;
     for (const timer of this.scheduledTimers) {
       clearImmediate(timer);
     }
     this.scheduledTimers.clear();
+    this.activeOperationIds.clear();
+  }
+
+  /**
+   * Recovers operations left in `QUEUED` or `PROCESSING` in PostgreSQL after
+   * a service restart and re-schedules them without duplicating active work.
+   */
+  async recoverInterruptedOperations(): Promise<number> {
+    if (
+      this.destroyed ||
+      typeof this.repository.findInterruptedImportOperations !== 'function'
+    ) {
+      return 0;
+    }
+
+    try {
+      const pending = await this.repository.findInterruptedImportOperations();
+
+      for (const operation of pending) {
+        const params = this.buildRecoveryParams(operation);
+        this.scheduleJob(params, {
+          allowResumeProcessing:
+            operation.status === AcademicImportOperationStatus.PROCESSING,
+        });
+      }
+
+      if (pending.length > 0) {
+        this.logger.log(
+          JSON.stringify({
+            event: ImportJobLogEvent.RECOVERED,
+            count: pending.length,
+          }),
+        );
+      }
+
+      return pending.length;
+    } catch (error) {
+      this.logger.warn(
+        `Failed to recover interrupted SyncAcademia operations on startup: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+      return 0;
+    }
   }
 
   /**
    * Schedules deferred execution after a 202 response so acceptance never
    * blocks on or asserts completion of the underlying import job.
    */
-  scheduleJob(params: ScheduleAsyncImportParams): void {
+  scheduleJob(
+    params: ScheduleAsyncImportParams,
+    options?: { allowResumeProcessing?: boolean },
+  ): void {
+    if (this.destroyed || this.activeOperationIds.has(params.operationId)) {
+      return;
+    }
+
+    this.activeOperationIds.add(params.operationId);
     this.logger.log(
       JSON.stringify({
         event: ImportJobLogEvent.SCHEDULED,
@@ -69,10 +139,16 @@ export class ImportOperationRunnerService implements OnModuleDestroy {
 
     const timer = setImmediate(() => {
       this.scheduledTimers.delete(timer);
-      const job = this.runSafely(params);
+      if (this.destroyed) {
+        this.activeOperationIds.delete(params.operationId);
+        return;
+      }
+
+      const job = this.runSafely(params, options);
       this.pendingJobs.add(job);
       void job.finally(() => {
         this.pendingJobs.delete(job);
+        this.activeOperationIds.delete(params.operationId);
       });
     });
 
@@ -84,16 +160,23 @@ export class ImportOperationRunnerService implements OnModuleDestroy {
    * state (`succeeded`, `needs_input`, or `failed`), confirming data strictly
    * on `succeeded`.
    */
-  async processOperation(params: ScheduleAsyncImportParams): Promise<void> {
+  async processOperation(
+    params: ScheduleAsyncImportParams,
+    options?: { allowResumeProcessing?: boolean },
+  ): Promise<void> {
     const existing = await this.repository.findImportOperationById(
       params.operationId,
     );
+    const isResumableProcessing =
+      Boolean(options?.allowResumeProcessing) &&
+      existing?.status === AcademicImportOperationStatus.PROCESSING;
     const canStart =
       Boolean(existing) &&
-      canTransitionOperationStatus(
+      (canTransitionOperationStatus(
         existing!.status,
         AcademicImportOperationStatus.PROCESSING,
-      );
+      ) ||
+        isResumableProcessing);
     if (!canStart) {
       return;
     }
@@ -106,7 +189,7 @@ export class ImportOperationRunnerService implements OnModuleDestroy {
 
     await this.repository.markOperationProcessing({
       operationId: params.operationId,
-      startedAt: new Date(),
+      startedAt: existing?.startedAt ?? new Date(),
       progress: ImportProgress.PROCESSING,
       metadataPatch: {
         channel: params.channel,
@@ -201,9 +284,57 @@ export class ImportOperationRunnerService implements OnModuleDestroy {
     );
   }
 
-  private async runSafely(params: ScheduleAsyncImportParams): Promise<void> {
+  private buildRecoveryParams(
+    operation: ImportOperationDetailRecord,
+  ): ScheduleAsyncImportParams {
+    const metadataChannel = operation.metadata?.channel;
+    const channel =
+      metadataChannel === ImportJobChannel.PDF_SCHEDULE ||
+      metadataChannel === ImportJobChannel.CANVAS_SYNC
+        ? metadataChannel
+        : operation.operationType ===
+            AcademicImportOperationType.SCHEDULE_IMPORT
+          ? ImportJobChannel.PDF_SCHEDULE
+          : ImportJobChannel.CANVAS_SYNC;
+
+    const metadataCorrelationId =
+      typeof operation.metadata?.correlationId === 'string' &&
+      operation.metadata.correlationId.trim().length > 0
+        ? operation.metadata.correlationId
+        : null;
+    const sourceCorrelationId =
+      typeof operation.sourceMetadata?.correlationId === 'string' &&
+      operation.sourceMetadata.correlationId.trim().length > 0
+        ? operation.sourceMetadata.correlationId
+        : null;
+
+    const rawSourceVersion = operation.metadata?.sourceVersion;
+    const sourceVersion =
+      typeof rawSourceVersion === 'number' &&
+      Number.isInteger(rawSourceVersion) &&
+      rawSourceVersion > 0
+        ? rawSourceVersion
+        : INITIAL_SOURCE_VERSION;
+
+    return {
+      operationId: operation.id,
+      channel,
+      correlationId:
+        metadataCorrelationId ?? sourceCorrelationId ?? `corr-${operation.id}`,
+      requestId: operation.requestId ?? `recovery-${operation.id}`,
+      documentId: operation.sourceDocumentId,
+      periodId: operation.periodExternalId,
+      sourceVersion,
+      metadata: operation.metadata,
+    };
+  }
+
+  private async runSafely(
+    params: ScheduleAsyncImportParams,
+    options?: { allowResumeProcessing?: boolean },
+  ): Promise<void> {
     try {
-      await this.processOperation(params);
+      await this.processOperation(params, options);
     } catch {
       this.logger.warn(
         JSON.stringify({

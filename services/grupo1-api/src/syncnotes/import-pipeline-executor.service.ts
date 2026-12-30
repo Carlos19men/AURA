@@ -1,4 +1,9 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
+import {
+  MaterialVersionStatus,
+  OperationStatus,
+  OperationType,
+} from '@prisma/client';
 import { ContentNormalizationService } from './application/content-normalization.service.js';
 import {
   SyncnotesImportJobContext,
@@ -6,6 +11,7 @@ import {
   SyncnotesProcessingError,
   defaultExecuteImportJob,
 } from './infrastructure/import-worker.service.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
 import { PdfExtractionService } from './application/pdf-extraction.service.js';
 import {
   SYNCNOTES_PDF_DOCUMENT_READER,
@@ -31,6 +37,8 @@ export class SyncnotesImportPipelineExecutor
     @Optional()
     @Inject(SYNCNOTES_XLSX_DOCUMENT_READER)
     private readonly xlsxReader?: XlsxDocumentReader,
+    @Optional()
+    private readonly prisma?: PrismaService,
   ) {}
 
   async execute(context: SyncnotesImportJobContext): Promise<void> {
@@ -40,6 +48,63 @@ export class SyncnotesImportPipelineExecutor
       ? context.source.metadata
       : null;
     const format = metadata?.format;
+
+    if (format !== 'pdf' && format !== 'xlsx') {
+      return;
+    }
+
+    if (
+      this.prisma &&
+      typeof this.prisma.materialVersion?.findFirst === 'function'
+    ) {
+      const existingNormalized = await this.prisma.materialVersion.findFirst({
+        where: {
+          materialId: context.materialId,
+          status: MaterialVersionStatus.READY,
+          operations: {
+            some: {
+              operationType: OperationType.NORMALIZE,
+              status: OperationStatus.SUCCEEDED,
+            },
+          },
+        },
+        select: { id: true },
+      });
+      if (existingNormalized) {
+        return;
+      }
+
+      const existingExtracted = await this.prisma.materialVersion.findFirst({
+        where: {
+          materialId: context.materialId,
+          status: MaterialVersionStatus.READY,
+          operations: {
+            some: {
+              operationType: OperationType.EXTRACT,
+              status: OperationStatus.SUCCEEDED,
+            },
+          },
+        },
+        orderBy: { versionNumber: 'desc' },
+        select: { id: true },
+      });
+      if (existingExtracted) {
+        const normalized =
+          await this.contentNormalization.normalizeMaterialVersion({
+            materialId: context.materialId,
+            ownerId: context.ownerId,
+            sourceVersionId: existingExtracted.id,
+          });
+        if (normalized.status !== 'normalized') {
+          throw new SyncnotesProcessingError(
+            normalized.error?.code ?? 'NORMALIZATION_FAILED',
+            normalized.error?.message ??
+              `${format.toUpperCase()} normalization failed`,
+          );
+        }
+        return;
+      }
+    }
 
     if (format === 'pdf') {
       if (!this.pdfReader) {

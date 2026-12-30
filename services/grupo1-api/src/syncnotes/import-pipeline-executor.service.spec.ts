@@ -8,6 +8,7 @@ import {
 import type { PdfExtractionService } from './application/pdf-extraction.service.js';
 import type { XlsxExtractionService } from './application/xlsx-extraction.service.js';
 import type { ContentNormalizationService } from './application/content-normalization.service.js';
+import type { PrismaService } from './infrastructure/prisma.service.js';
 import type { PdfDocumentReader } from './domain/pdf-extraction.types.js';
 import type { XlsxDocumentReader } from './domain/xlsx-extraction.types.js';
 
@@ -272,5 +273,69 @@ describe('SyncnotesImportPipelineExecutor (SN-19)', () => {
         err.code === 'MATERIAL_NOT_ACTIVE',
     );
     expect(mocks.pdfExtraction.extractMaterialPdf).not.toHaveBeenCalled();
+  });
+
+  it('skips extraction and normalization when a READY normalized version already exists (SA-21)', async () => {
+    const mocks = createMocks();
+    const prismaMock = {
+      materialVersion: {
+        findFirst: vi.fn().mockResolvedValueOnce({ id: 'version-norm-1' }),
+      },
+    } as unknown as PrismaService;
+
+    const executor = new SyncnotesImportPipelineExecutor(
+      mocks.pdfExtraction,
+      mocks.xlsxExtraction,
+      mocks.contentNormalization,
+      mocks.pdfReader,
+      mocks.xlsxReader,
+      prismaMock,
+    );
+
+    await executor.execute(buildContext('pdf'));
+
+    expect(mocks.pdfExtraction.extractMaterialPdf).not.toHaveBeenCalled();
+    expect(mocks.xlsxExtraction.extractMaterialXlsx).not.toHaveBeenCalled();
+    expect(
+      mocks.contentNormalization.normalizeMaterialVersion,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('skips extraction and reuses existing READY extracted version when resuming (SA-21)', async () => {
+    const mocks = createMocks();
+    const prismaMock = {
+      materialVersion: {
+        findFirst: vi
+          .fn()
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce({ id: 'version-extract-1' }),
+      },
+    } as unknown as PrismaService;
+
+    mocks.contentNormalization.normalizeMaterialVersion.mockResolvedValue({
+      status: 'normalized',
+      versionId: 'version-norm-1',
+    });
+
+    const executor = new SyncnotesImportPipelineExecutor(
+      mocks.pdfExtraction,
+      mocks.xlsxExtraction,
+      mocks.contentNormalization,
+      mocks.pdfReader,
+      mocks.xlsxReader,
+      prismaMock,
+    );
+
+    const ctx = buildContext('pdf');
+    await executor.execute(ctx);
+
+    expect(mocks.pdfExtraction.extractMaterialPdf).not.toHaveBeenCalled();
+    expect(
+      mocks.contentNormalization.normalizeMaterialVersion,
+    ).toHaveBeenCalledWith({
+      materialId: ctx.materialId,
+      ownerId: ctx.ownerId,
+      sourceVersionId: 'version-extract-1',
+    });
   });
 });

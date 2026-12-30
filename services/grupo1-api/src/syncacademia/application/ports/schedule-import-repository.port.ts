@@ -116,6 +116,8 @@ export interface ScheduleImportRepositoryPort {
     operationId: string,
   ): Promise<ImportOperationDetailRecord | null>;
 
+  findInterruptedImportOperations(): Promise<ImportOperationDetailRecord[]>;
+
   createQueuedScheduleImport(
     input: CreateQueuedScheduleImportInput,
   ): Promise<CreatedImportOperationRecord>;
