@@ -7,6 +7,8 @@ import { WriteExecutor } from '../../dist/shared/write-executor.js';
 import { fingerprint } from '../../dist/shared/fingerprint.js';
 import { LocalConfirmations } from '../../dist/shared/confirmations.js';
 import { enqueueManualRound } from '../../dist/boomerang/rounds/admission.js';
+import { planRoundForJob } from '../../dist/boomerang/rounds/plan.js';
+import { selectRound } from '../../dist/boomerang/rounds/selection.js';
 
 export async function exercise(db) {
   const owner = 'fixture-' + randomUUID();
@@ -112,6 +114,29 @@ export async function exercise(db) {
       return async () => 'manual-2';
     });
     assert.equal((await a.read(query(retry.operationId, 'boomerang'))).status, 'succeeded');
+
+    for (const [code, status, retryable] of [
+      ['PROCESSING_DEADLINE_EXCEEDED', 504, true], ['STATE_CONFLICT', 409, false],
+    ]) {
+      const operation = await submit(manual());
+      await a.runOne(round, async lease => {
+        if (code === 'STATE_CONFLICT') {
+          await planRoundForJob([], {
+            roster: new Map(), windows: new Map(), horizon: [0, 50000], responseDeadline: 10, marginMs: 1, now: 1,
+          }, { now: () => 10, renew: () => a.renew(lease, 0, 0) });
+        } else {
+          let tick = 0;
+          const members = ['a', 'b'].map(id => ({ id, weeks: ['w'], slots: [[10, 20]] }));
+          selectRound([{ id: 'test', exchangeKey: 'one', quality: 1, members }], new Map(),
+            { now: () => tick++, budgetMs: 1 });
+        }
+        return async () => 'unexpected';
+      });
+      const result = await a.read(query(operation.operationId, 'boomerang'));
+      assert.equal(result.status, 'failed');
+      assert.deepEqual(result.resultRefs, []);
+      assert.deepEqual([result.error.code, result.error.status, result.error.retryable], [code, status, retryable]);
+    }
   }
   const drop=grant(call(del));
   await assert.rejects(a.enqueue(drop,1,async ()=>{throw Error('rollback')}),/rollback/);
@@ -133,7 +158,7 @@ export async function exercise(db) {
   await a.expire();
   assert.equal((await a.read(query(timeout.operationId))).error.code,'PROCESSING_DEADLINE_EXCEEDED');
   const dump=await store.run(tx=>tx.$queryRaw`SELECT row_to_json(j) FROM grupo2.jobs j WHERE owner=${owner}`);
-  assert.equal(dump.length,7);
+  assert.equal(dump.length,9);
   assert.ok(!JSON.stringify(dump).includes('PRIVATE-SYNTHETIC-DOC'));
   await exerciseEvents(a,clock,advance,req.requestId,[id,broken.operationId,timeout.operationId]);
   assert.equal((await a.read(query(id))).status,'succeeded');
