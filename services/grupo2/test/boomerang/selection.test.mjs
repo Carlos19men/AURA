@@ -64,6 +64,42 @@ test('BM-04 · prove the optimum for 120 schedules of eight people within a fixe
   assert.deepEqual(ids(result), ['AB-00', 'CD-00', 'EF-00', 'GH-00']);
 });
 
+test('BM-04 · certify 120 interleaved schedules with three places per person and week', () => {
+  // BM-03 order, reduced to one overlapping slot per day. People 0 and 1
+  // each appear in eight exchanges but can use only three days plus two.
+  const groups = [
+    ['14', '35', '26', '07'], ['04', '16', '37', '25'], ['014', '27', '36'],
+    ['016', '34'], ['17', '06', '24'], ['05'], ['017'], ['15'], ['015'],
+  ];
+  const people = capacity('01234567', 3);
+  for (const person of people.values()) person.remaining.set('b', 3);
+  const options = [];
+  for (const group of groups) {
+    for (let day = 0; day < 6; day++) {
+      for (const key of group) {
+        options.push(option(String(options.length).padStart(3, '0'), key, day * 60, 375, key, day < 4 ? 'a' : 'b'));
+      }
+    }
+  }
+  let ticks = 0;
+  const result = selectRound(options, people, { now: () => ticks++, budgetMs: 5000 });
+  assert.equal(options.length, 120);
+  assert.equal(result.solution, 'optimal');
+  assert.equal(result.matchedParticipants, 8);
+  assert.equal(result.selected.length, 17);
+  assert.equal(result.quality, 6375);
+});
+
+test('BM-04 · an exchange can avoid a full participant through another schedule', () => {
+  const people = capacity('ABCD', 2);
+  people.get('A').remaining.set('a', 1);
+  const choices = [
+    option('1', 'AB', 0), option('2', 'CD', 0),
+    option('3', 'AC', 60, 1, 'shared'), option('4', 'BD', 60, 1, 'shared'),
+  ];
+  assert.deepEqual(ids(selectRound(choices, people)), ['1', '2', '4']);
+});
+
 test('BM-04 · a complete matching can still improve on quality or add another week', () => {
   const people = capacity('ABCD', 1, 'AD');
   const choices = [
