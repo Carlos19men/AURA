@@ -1,4 +1,5 @@
 import { ProblemException } from '../../shared/problem.js';
+import { compareCoverage, qualityCeiling, roundBounds } from './bounds.js';
 
 // BM-03 supplies complete sessions and quality. BM-04 derives the charged
 // weeks and participant slots from those sessions. Times are epoch milliseconds.
@@ -59,57 +60,42 @@ function sameChoice(a: RoundOption, b: RoundOption) {
     });
 }
 
-// A person required by d exchanges with room for only c must miss at least
-// d - c keys. Take the largest deficit: one omitted key can help several people.
-function* exchangeBound(ordered: readonly RoundOption[], capacity: ReadonlyMap<string, Capacity>) {
-  const required = new Map<string, Set<string>>();
-  const starts = new Map<string, Map<string, Set<number>>>();
-  for (const [i, { exchangeKey, members }] of ordered.entries()) {
-    if (i && i % 256 === 0) yield;
-    // Only people common to every schedule of this key are mandatory.
-    const common = required.get(exchangeKey);
-    if (common) {
-      for (const id of common) {
-        if (!members.some(member => member.id === id)) common.delete(id);
-      }
-    } else {
-      required.set(exchangeKey, new Set(members.map(member => member.id)));
-    }
-    for (const { id, weeks, slots } of members) {
-      // Each selection charges at least its first week. Two occupied slots
-      // with the same start always overlap, even if their durations differ.
-      const week = weeks[0]!;
-      const limit = capacity.get(id)?.remaining.get(week) ?? 0;
-      if (!Number.isInteger(limit) || limit <= 0) continue;
-      let byWeek = starts.get(id);
-      if (!byWeek) {
-        byWeek = new Map();
-        starts.set(id, byWeek);
-      }
-      let times = byWeek.get(week);
-      if (!times) {
-        times = new Set();
-        byWeek.set(week, times);
-      }
-      if (times.size < limit) times.add(slots[0]![0]);
+// For compact rounds only, account for the slots and quotas already taken.
+// Filtering by time makes this bound specific to this branch's schedules.
+function* remainingBounds(
+  options: readonly RoundOption[], selected: RoundOption[], capacity: ReadonlyMap<string, Capacity>,
+) {
+  const remaining = new Map(capacity);
+  for (const option of selected) {
+    for (const { id, weeks } of option.members) {
+      const person = remaining.get(id)!;
+      const places = new Map(person.remaining);
+      for (const week of new Set(weeks)) places.set(week, places.get(week)! - 1);
+      remaining.set(id, { ...person, remaining: places });
     }
   }
-  const demand = new Map<string, number>();
-  let keys = 0;
-  for (const common of required.values()) {
-    if (++keys % 256 === 0) yield;
-    for (const id of common) demand.set(id, (demand.get(id) ?? 0) + 1);
-  }
-  let deficit = 0;
-  for (const [id, count] of demand) {
-    let room = 0;
-    for (const times of starts.get(id)?.values() ?? []) room += times.size;
-    deficit = Math.max(deficit, count - room);
-  }
-  return required.size - deficit;
+  const available = options.filter(option => fits(option, selected, capacity));
+  const bounds = yield* roundBounds(available, remaining);
+  return { available, remaining, exchanges: bounds.exchanges };
 }
 
-// Once everyone reachable has been matched, priority is also maximal. Bound
+// A solution covering everyone has to use some schedule for each person.
+// Bound each person's best such schedule, then take the tightest ceiling.
+function* fullCoverageLimit(
+  options: readonly RoundOption[], capacity: ReadonlyMap<string, Capacity>, limit: number,
+) {
+  const ceilings = new Map<string, number>();
+  for (const [i, option] of options.entries()) {
+    if (i && i % 16 === 0) yield;
+    if (!fits(option, [], capacity) || option.members.every(m => ceilings.get(m.id) === limit)) continue;
+    const rest = yield* remainingBounds(options, [option], capacity);
+    const bound = Math.min(limit, 1 + rest.exchanges);
+    for (const { id } of option.members) ceilings.set(id, Math.max(ceilings.get(id) ?? 0, bound));
+  }
+  return Math.min(limit, ...ceilings.values());
+}
+
+// Once coverage and priority can at best tie the incumbent, bound
 // additional quality by taking at most one schedule per exchange and charging
 // at least two participant-week places for each additional exchange.
 function* canImproveQuality(
@@ -207,7 +193,9 @@ export function* searchRound<T extends RoundOption>(
     const following = ordered[i + 1];
     if (following && sameChoice(ordered[i]!, following)) afterChoice[i] = afterChoice[i + 1]!;
   }
-  const exchangeLimit = yield* exchangeBound(ordered, capacity);
+  const bounds = yield* roundBounds(ordered, capacity);
+  let fullLimit: number | undefined;
+  let fullQuality = Infinity;
   let best = { selected: [] as T[], matchedParticipants: 0, prioritizedParticipants: 0, quality: 0 };
   const selected: T[] = [];
   const resume: { next: number; retry: number; matched: number; quality: number }[] = [];
@@ -224,9 +212,37 @@ export function* searchRound<T extends RoundOption>(
     }
     // Equal scores cannot replace the earlier lexicographic winner. Recompute
     // only when entering a branch or returning to it, not for each failed fit.
-    if (next === ordered.length || matched + remaining[next]! < best.matchedParticipants ||
-        (checkBound && best.matchedParticipants === reachable.size &&
-          !(yield* canImproveQuality(ordered, next, selected, capacity, quality, best.quality, exchangeLimit)))) {
+    let prune = next === ordered.length || matched + remaining[next]! < best.matchedParticipants;
+    if (!prune && checkBound) {
+      const full = best.matchedParticipants === reachable.size;
+      const coverage = full ? 0 : compareCoverage(bounds, selected, capacity, best);
+      prune = coverage < 0;
+      if (coverage === 0) {
+        // Probe individual schedules only if a compact search outlives its
+        // first batch. Large rounds keep the inexpensive global bound.
+        const probe = ordered.length <= 256 && steps >= 128;
+        if (full && probe && fullLimit === undefined) {
+          fullLimit = yield* fullCoverageLimit(ordered, capacity, bounds.exchanges);
+          fullQuality = yield* qualityCeiling(ordered, capacity, fullLimit, 0, { groups: bounds.groups, selected: [] });
+        }
+        if (full && best.quality >= fullQuality) break;
+        const limit = fullLimit ?? bounds.exchanges;
+        prune = !(yield* canImproveQuality(ordered, next, selected, capacity, quality, best.quality, limit));
+        if (!prune && probe && selected.length) {
+          const branch = yield* remainingBounds(ordered.slice(next), selected, capacity);
+          const count = Math.min(branch.exchanges, limit - selected.length);
+          const cover = full ? { groups: bounds.groups, selected } : undefined;
+          const upper = yield* qualityCeiling(branch.available, branch.remaining, count, quality, cover);
+          if (count <= 0 || upper <= best.quality) {
+            // This bound depends on exact times. Never suppress an earlier
+            // schedule change just because the current one cannot improve.
+            for (const frame of resume) frame.next = frame.retry;
+            prune = true;
+          }
+        }
+      }
+    }
+    if (prune) {
       if (!resume.length) break;
       selected.pop();
       ({ next, matched, quality } = resume.pop()!);
