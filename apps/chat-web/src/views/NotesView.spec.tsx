@@ -1,10 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ChatMessageRole, NotesAnswerStatus } from '../api/chat-api.types';
+import { ChatMessageRole, NotesAnswerStatus, NotesImportStatus } from '../api/chat-api.types';
 import type {
   ConsultNotesResponse,
   ConversationDetail,
+  ImportReference,
   MessageCitation,
 } from '../api/chat-api.types';
 import { AppRoutes } from '../App';
@@ -550,5 +551,142 @@ describe('NotesView (CHAT-12 / AUR-74)', () => {
     await waitFor(() => {
       expect(consultInput.value).toBe('');
     });
+  });
+});
+
+describe('NotesView — estado de importaciones (CHAT-14 / AUR-77)', () => {
+  it('recupera una importación en processing al recargar y tres actualizaciones seguidas mantienen una sola fila sin nuevos POST', async () => {
+    const processingImport: ImportReference = {
+      importId: '8a1c3f40-51a4-4f6a-8c3e-6b4e93db2001',
+      documentId: '550e8400-e29b-41d4-a716-446655440010',
+      documentName: 'apuntes-calculo-parcial.pdf',
+      operationId: 'op-syncnotes-processing-1',
+      statusUrl: '/api/v1/syncnotes/operations/op-syncnotes-processing-1',
+      materialId: null,
+      status: NotesImportStatus.PROCESSING,
+      errorCode: null,
+      errorMessage: null,
+      expiresAt: '2027-01-05T17:00:00.000Z',
+      createdAt: '2026-12-30T10:00:00.000Z',
+      updatedAt: '2026-12-30T10:01:00.000Z',
+    };
+    const api = createFakeChatApi({
+      initialConversations: [EXISTING_CONVERSATION],
+      initialImportsByConversation: { 'conv-1': [processingImport] },
+    });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderAtRoute(ROUTES.NOTES);
+    await screen.findByText('op-syncnotes-processing-1');
+    expect(screen.getByText(CONVERSATION_COPY.IMPORT_STATUS_PROCESSING)).toBeTruthy();
+
+    // Recargar la vista: recupera la misma operationId en "Procesando" sin volver a importar.
+    cleanup();
+    renderAtRoute(ROUTES.NOTES);
+
+    await screen.findByText('op-syncnotes-processing-1');
+    expect(screen.getByText(CONVERSATION_COPY.IMPORT_STATUS_PROCESSING)).toBeTruthy();
+    expect(api.createImportPostCount).toBe(0);
+    expect(api.refreshImportGetCount).toBe(0);
+
+    // Tres actualizaciones consecutivas de estado.
+    api.setNextImportRefreshOutcome({ status: NotesImportStatus.PROCESSING });
+    fireEvent.click(
+      screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }),
+    );
+    await waitFor(() => {
+      expect(api.refreshImportGetCount).toBe(1);
+      const btn = screen.getByRole('button', {
+        name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON,
+      }) as HTMLButtonElement;
+      expect(btn.disabled).toBe(false);
+    });
+
+    api.setNextImportRefreshOutcome({ status: NotesImportStatus.PROCESSING });
+    fireEvent.click(
+      screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }),
+    );
+    await waitFor(() => {
+      expect(api.refreshImportGetCount).toBe(2);
+      const btn = screen.getByRole('button', {
+        name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON,
+      }) as HTMLButtonElement;
+      expect(btn.disabled).toBe(false);
+    });
+
+    api.setNextImportRefreshOutcome({
+      status: NotesImportStatus.SUCCEEDED,
+      materialId: 'mat-syncnotes-final-processing',
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }),
+    );
+
+    const importList = screen.getByRole('list', { name: CONVERSATION_COPY.IMPORT_LIST_HEADING });
+    await within(importList).findByText(CONVERSATION_COPY.IMPORT_STATUS_SUCCEEDED);
+    expect(within(importList).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(importList).getByText('op-syncnotes-processing-1')).toBeTruthy();
+    expect(api.createImportPostCount).toBe(0);
+    expect(api.refreshImportGetCount).toBe(3);
+  });
+
+  it('muestra alerta con IMPORT_UNAVAILABLE cuando G1 está detenido conservando la fila, y al recuperarse quita la alerta y muestra Completada sin POST', async () => {
+    const processingImport: ImportReference = {
+      importId: '8a1c3f40-51a4-4f6a-8c3e-6b4e93db2002',
+      documentId: '550e8400-e29b-41d4-a716-446655440011',
+      documentName: 'apuntes-redes.pdf',
+      operationId: 'op-syncnotes-g1-down-1',
+      statusUrl: '/api/v1/syncnotes/operations/op-syncnotes-g1-down-1',
+      materialId: null,
+      status: NotesImportStatus.PROCESSING,
+      errorCode: null,
+      errorMessage: null,
+      expiresAt: '2027-01-05T17:00:00.000Z',
+      createdAt: '2026-12-30T11:00:00.000Z',
+      updatedAt: '2026-12-30T11:01:00.000Z',
+    };
+    const api = createFakeChatApi({
+      initialConversations: [EXISTING_CONVERSATION],
+      initialImportsByConversation: { 'conv-1': [processingImport] },
+    });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderAtRoute(ROUTES.NOTES);
+    await screen.findByText('op-syncnotes-g1-down-1');
+
+    // Grupo 1 detenido (503) al actualizar estado.
+    api.setNextImportRefreshFailure('g1-unavailable-503');
+    fireEvent.click(
+      screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }),
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(CONVERSATION_COPY.IMPORT_UNAVAILABLE);
+
+    const importList = screen.getByRole('list', { name: CONVERSATION_COPY.IMPORT_LIST_HEADING });
+    expect(within(importList).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(importList).getByText('op-syncnotes-g1-down-1')).toBeTruthy();
+    expect(within(importList).getByText(CONVERSATION_COPY.IMPORT_STATUS_PROCESSING)).toBeTruthy();
+    expect(api.createImportPostCount).toBe(0);
+
+    // Siguiente actualización correcta: quita la alerta y muestra "Completada" sin POST.
+    api.setNextImportRefreshOutcome({
+      status: NotesImportStatus.SUCCEEDED,
+      materialId: 'mat-syncnotes-recovered-1',
+    });
+    const refreshButton = (await screen.findByRole('button', {
+      name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON,
+    })) as HTMLButtonElement;
+    await waitFor(() => {
+      expect(refreshButton.disabled).toBe(false);
+    });
+    fireEvent.click(refreshButton);
+
+    await within(importList).findByText(CONVERSATION_COPY.IMPORT_STATUS_SUCCEEDED);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(within(importList).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(importList).getByText('mat-syncnotes-recovered-1')).toBeTruthy();
+    expect(api.createImportPostCount).toBe(0);
+    expect(api.refreshImportGetCount).toBe(2);
   });
 });

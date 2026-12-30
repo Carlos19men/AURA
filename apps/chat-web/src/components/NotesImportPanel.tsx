@@ -36,6 +36,61 @@ const STATUS_CLASS_BY_VALUE: Record<NotesImportStatus, string> = {
   [NotesImportStatus.FAILED]: 'import-status-failed',
 };
 
+const IMPORT_FAILURE_COPY_BY_CODE: Record<string, string> = {
+  PDF_CORRUPT: CONVERSATION_COPY.IMPORT_FAILURE_CORRUPTED,
+  XLSX_CORRUPT: CONVERSATION_COPY.IMPORT_FAILURE_CORRUPTED,
+  CORRUPTED_DOCUMENT: CONVERSATION_COPY.IMPORT_FAILURE_CORRUPTED,
+  PDF_ENCRYPTED: CONVERSATION_COPY.IMPORT_FAILURE_PROTECTED,
+  XLSX_ENCRYPTED: CONVERSATION_COPY.IMPORT_FAILURE_PROTECTED,
+  DOCUMENT_PROTECTED: CONVERSATION_COPY.IMPORT_FAILURE_PROTECTED,
+  PDF_OCR_REQUIRED: CONVERSATION_COPY.IMPORT_FAILURE_OCR_REQUIRED,
+  PDF_NO_TEXT_CONTENT: CONVERSATION_COPY.IMPORT_FAILURE_NO_CONTENT,
+  PDF_INSUFFICIENT_CONTENT: CONVERSATION_COPY.IMPORT_FAILURE_NO_CONTENT,
+  XLSX_NO_CONTENT: CONVERSATION_COPY.IMPORT_FAILURE_NO_CONTENT,
+  NORMALIZATION_INSUFFICIENT_CONTENT: CONVERSATION_COPY.IMPORT_FAILURE_NO_CONTENT,
+  NORMALIZATION_NO_BLOCKS: CONVERSATION_COPY.IMPORT_FAILURE_NO_CONTENT,
+  PDF_PAGE_LIMIT_EXCEEDED: CONVERSATION_COPY.IMPORT_FAILURE_LIMIT_EXCEEDED,
+  XLSX_SHEET_LIMIT_EXCEEDED: CONVERSATION_COPY.IMPORT_FAILURE_LIMIT_EXCEEDED,
+  XLSX_LEGACY_XLS_NOT_SUPPORTED: CONVERSATION_COPY.IMPORT_FAILURE_UNSUPPORTED_FORMAT,
+  LEGACY_XLS_NOT_SUPPORTED: CONVERSATION_COPY.IMPORT_FAILURE_UNSUPPORTED_FORMAT,
+  XLSX_MACROS_NOT_ALLOWED: CONVERSATION_COPY.IMPORT_FAILURE_UNSUPPORTED_FORMAT,
+  MACROS_NOT_ALLOWED: CONVERSATION_COPY.IMPORT_FAILURE_UNSUPPORTED_FORMAT,
+  NORMALIZATION_UNSUPPORTED_SOURCE: CONVERSATION_COPY.IMPORT_FAILURE_UNSUPPORTED_FORMAT,
+  PDF_DOCUMENT_UNAVAILABLE: CONVERSATION_COPY.IMPORT_FAILURE_DOCUMENT_UNAVAILABLE,
+  XLSX_DOCUMENT_UNAVAILABLE: CONVERSATION_COPY.IMPORT_FAILURE_DOCUMENT_UNAVAILABLE,
+  PROCESSING_DEADLINE_EXCEEDED: CONVERSATION_COPY.IMPORT_FAILURE_TIMEOUT,
+  IMPORT_INTERRUPTED_BY_RESTART: CONVERSATION_COPY.IMPORT_FAILURE_INTERRUPTED,
+  PDF_EXTRACTION_FAILED: CONVERSATION_COPY.IMPORT_FAILURE_GENERIC,
+  XLSX_EXTRACTION_FAILED: CONVERSATION_COPY.IMPORT_FAILURE_GENERIC,
+  NORMALIZATION_FAILED: CONVERSATION_COPY.IMPORT_FAILURE_GENERIC,
+  NORMALIZATION_SOURCE_FAILED: CONVERSATION_COPY.IMPORT_FAILURE_GENERIC,
+  IMPORT_PROCESSING_FAILED: CONVERSATION_COPY.IMPORT_FAILURE_GENERIC,
+};
+
+/**
+ * Returns a plain-Spanish explanation for a failed SyncNotes import, or `null` when
+ * the import is not in the failed state.
+ */
+export function getImportFailureReason(
+  item: Pick<ImportReference, 'status' | 'errorCode' | 'errorMessage'>,
+): string | null {
+  if (item.status !== NotesImportStatus.FAILED) {
+    return null;
+  }
+
+  const normalizedCode = item.errorCode?.trim();
+  if (normalizedCode && Object.hasOwn(IMPORT_FAILURE_COPY_BY_CODE, normalizedCode)) {
+    return IMPORT_FAILURE_COPY_BY_CODE[normalizedCode];
+  }
+
+  const fallbackMessage = item.errorMessage?.trim();
+  if (fallbackMessage) {
+    return fallbackMessage;
+  }
+
+  return CONVERSATION_COPY.IMPORT_FAILURE_GENERIC;
+}
+
 /** Props for {@link NotesImportPanel}. */
 export interface NotesImportPanelProps {
   documentId: string;
@@ -260,6 +315,7 @@ export function NotesImportPanel({
               const isRefreshDisabled = refreshingImportId !== null || isBlocked;
               const statusLabel = STATUS_LABEL_BY_VALUE[item.status] ?? item.status;
               const statusClassName = STATUS_CLASS_BY_VALUE[item.status] ?? '';
+              const failureReason = getImportFailureReason(item);
 
               return (
                 <li key={item.importId} className="import-item">
@@ -281,9 +337,9 @@ export function NotesImportPanel({
                     ) : null}
                   </dl>
 
-                  {item.status === NotesImportStatus.FAILED && item.errorMessage ? (
+                  {failureReason ? (
                     <p className="import-error-detail">
-                      {CONVERSATION_COPY.IMPORT_ERROR_DETAIL_LABEL}: {item.errorMessage}
+                      {CONVERSATION_COPY.IMPORT_ERROR_DETAIL_LABEL}: {failureReason}
                     </p>
                   ) : null}
 

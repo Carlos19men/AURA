@@ -100,3 +100,27 @@ Para ensayar manualmente la carga de archivos privados, incorporación de apunte
 Las plantillas de variables están en [.env.example](../.env.example), [apps/chat-api/.env.example](../apps/chat-api/.env.example) y [services/grupo1-api/.env.example](../services/grupo1-api/.env.example). Los archivos `.env` son locales y nunca deben versionarse. No uses datos reales de estudiantes en la base de desarrollo.
 
 La verificación con Google OAuth real requiere una cuenta UCAB y credenciales válidas. Los servicios de G2–G4 y las capacidades listadas en [Trabajo futuro](ESTADO_IMPLEMENTACION.md#trabajo-futuro) (Canvas, Google Calendar, PDF escaneados, audio, guías, Notion, Google Docs, compartir apuntes y eventos entre servicios) quedan fuera de este flujo local.
+
+## Archivos privados subidos
+
+- **Dónde se guardan**: con Docker Compose, en el volumen `chat-document-data`
+  montado en `/app/data/documents`; sin Docker, en `apps/chat-api/.data/documents`
+  por defecto (configurable con `CHAT_DOCUMENT_STORAGE_DIR`). Cada documento se
+  almacena como dos archivos (`<id>.pdf` o `<id>.xlsx`, y `<id>.meta.json`) y
+  PostgreSQL guarda solo sus metadatos. Git ignora `apps/chat-api/.data/`.
+- **Límite de tamaño**: `CHAT_MAX_DOCUMENT_BYTES` (`20971520` bytes = 20 MiB
+  por defecto). Un archivo del tamaño exacto del límite se acepta.
+- **Cuánto duran**: `CHAT_DOCUMENT_RETENTION_DAYS` (`30` días por defecto). La
+  fecha de vencimiento se fija al subir el archivo, por lo que cambiar la
+  variable no altera documentos ya subidos. Al vencer dejan de estar
+  disponibles (`404` en metadatos y `410` en contenido), pero **no hay borrado
+  automático**: los bytes permanecen en el volumen hasta que el dueño los
+  elimina.
+- **Cómo se eliminan**: `DELETE /documents/:documentId` con la sesión del dueño
+  responde `204` y borra el archivo, el `.meta.json` y la fila en PostgreSQL
+  (las lecturas posteriores devuelven `404`). Otra cuenta recibe `404` sin
+  alterar el documento.
+  - Advertencia: `docker compose --env-file .env -f infra/docker/compose.yaml down -v`
+    borra **todos** los volúmenes, incluidas las bases de datos.
+  - Advertencia: borrar un usuario directamente en la base de datos elimina la
+    fila del documento, pero no borra los bytes en disco.
