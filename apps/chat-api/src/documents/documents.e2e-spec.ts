@@ -245,6 +245,134 @@ describe('Private documents endpoints (e2e)', () => {
     expect(success.headers['x-aura-document-checksum']).toBe(upload.body.checksumSha256);
   });
 
+  it('should enforce strict purpose separation between schedule and study internal document reads', async () => {
+    const studyUpload = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .field('purpose', DocumentPurpose.STUDY)
+      .attach('file', VALID_PDF_BYTES, {
+        filename: 'apuntes-estudio.pdf',
+        contentType: AllowedDocumentMediaType.PDF,
+      })
+      .expect(HttpStatus.CREATED);
+    const scheduleUpload = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .field('purpose', DocumentPurpose.ACADEMIC_SCHEDULE_IMPORT)
+      .attach('file', VALID_PDF_BYTES, {
+        filename: 'horario-real.pdf',
+        contentType: AllowedDocumentMediaType.PDF,
+      })
+      .expect(HttpStatus.CREATED);
+
+    const studyId = studyUpload.body.documentId as string;
+    const scheduleId = scheduleUpload.body.documentId as string;
+    const signedStudyHeaders = (documentId: string, ownerId: string, time = String(Date.now())) => ({
+      'x-aura-document-owner': ownerId,
+      'x-aura-document-time': time,
+      'x-aura-document-signature': createHmac('sha256', INTERNAL_SECRET)
+        .update(`aura.internal-document-read.v1\n${documentId}\n${ownerId}\n${time}`)
+        .digest('hex'),
+    });
+    const signedScheduleHeaders = (
+      documentId: string,
+      ownerId: string,
+      time = String(Date.now()),
+    ) => ({
+      'x-aura-document-owner': ownerId,
+      'x-aura-document-time': time,
+      'x-aura-document-purpose': DocumentPurpose.ACADEMIC_SCHEDULE_IMPORT,
+      'x-aura-document-signature': createHmac('sha256', INTERNAL_SECRET)
+        .update(
+          `aura.internal-document-read.v1\n${documentId}\n${ownerId}\n${time}\n${DocumentPurpose.ACADEMIC_SCHEDULE_IMPORT}`,
+        )
+        .digest('hex'),
+    });
+
+    // Schedule descriptor and bytes succeed with signed academic_schedule_import purpose.
+    const scheduleDescriptor = await request(app.getHttpServer())
+      .get(`/internal/documents/${scheduleId}`)
+      .set(signedScheduleHeaders(scheduleId, OWNER_ID))
+      .expect(HttpStatus.OK);
+    expect(scheduleDescriptor.body).toEqual({
+      documentId: scheduleId,
+      fileName: 'horario-real.pdf',
+      mediaType: AllowedDocumentMediaType.PDF,
+      extension: AllowedDocumentExtension.PDF,
+      sizeBytes: VALID_PDF_BYTES.length,
+      checksumSha256: scheduleUpload.body.checksumSha256,
+      purpose: DocumentPurpose.ACADEMIC_SCHEDULE_IMPORT,
+      createdAt: scheduleUpload.body.createdAt,
+      expiresAt: scheduleUpload.body.expiresAt,
+    });
+    expect(JSON.stringify(scheduleDescriptor.body)).not.toContain('storageKey');
+    expect(scheduleDescriptor.headers['cache-control']).toBe('no-store');
+    expect(scheduleDescriptor.headers['x-content-type-options']).toBe('nosniff');
+    expect(scheduleDescriptor.headers['x-aura-document-purpose']).toBe(
+      DocumentPurpose.ACADEMIC_SCHEDULE_IMPORT,
+    );
+
+    const scheduleContent = await request(app.getHttpServer())
+      .get(`/internal/documents/${scheduleId}/content`)
+      .set(signedScheduleHeaders(scheduleId, OWNER_ID))
+      .expect(HttpStatus.OK);
+    expect(scheduleContent.body).toEqual(VALID_PDF_BYTES);
+    expect(scheduleContent.headers['x-aura-document-checksum']).toBe(
+      scheduleUpload.body.checksumSha256,
+    );
+    expect(scheduleContent.headers['x-aura-document-purpose']).toBe(
+      DocumentPurpose.ACADEMIC_SCHEDULE_IMPORT,
+    );
+
+    // SyncNotes (no purpose header) cannot read schedule documents (descriptor or content).
+    await request(app.getHttpServer())
+      .get(`/internal/documents/${scheduleId}`)
+      .set(signedStudyHeaders(scheduleId, OWNER_ID))
+      .expect(HttpStatus.FORBIDDEN);
+    await request(app.getHttpServer())
+      .get(`/internal/documents/${scheduleId}/content`)
+      .set(signedStudyHeaders(scheduleId, OWNER_ID))
+      .expect(HttpStatus.FORBIDDEN);
+
+    // SyncAcademia cannot read study documents (descriptor or content).
+    await request(app.getHttpServer())
+      .get(`/internal/documents/${studyId}`)
+      .set(signedScheduleHeaders(studyId, OWNER_ID))
+      .expect(HttpStatus.FORBIDDEN);
+    await request(app.getHttpServer())
+      .get(`/internal/documents/${studyId}/content`)
+      .set(signedScheduleHeaders(studyId, OWNER_ID))
+      .expect(HttpStatus.FORBIDDEN);
+
+    // Adding purpose header without re-signing fails with 401.
+    await request(app.getHttpServer())
+      .get(`/internal/documents/${scheduleId}/content`)
+      .set({
+        ...signedStudyHeaders(scheduleId, OWNER_ID),
+        'x-aura-document-purpose': DocumentPurpose.ACADEMIC_SCHEDULE_IMPORT,
+      })
+      .expect(HttpStatus.UNAUTHORIZED);
+
+    // Unsupported purpose header fails with 403.
+    await request(app.getHttpServer())
+      .get(`/internal/documents/${scheduleId}/content`)
+      .set({
+        ...signedScheduleHeaders(scheduleId, OWNER_ID),
+        'x-aura-document-purpose': DocumentPurpose.STUDY,
+      })
+      .expect(HttpStatus.FORBIDDEN);
+
+    // Foreign owner receives 404 on both descriptor and content.
+    await request(app.getHttpServer())
+      .get(`/internal/documents/${scheduleId}`)
+      .set(signedScheduleHeaders(scheduleId, OTHER_USER_ID))
+      .expect(HttpStatus.NOT_FOUND);
+    await request(app.getHttpServer())
+      .get(`/internal/documents/${scheduleId}/content`)
+      .set(signedScheduleHeaders(scheduleId, OTHER_USER_ID))
+      .expect(HttpStatus.NOT_FOUND);
+  });
+
   it('should reject unauthenticated requests to all document endpoints with 401', async () => {
     const uploadResponse = await request(app.getHttpServer())
       .post(DOCUMENTS_URL)

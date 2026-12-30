@@ -21,6 +21,7 @@ export interface ExecuteImportJobInput {
   correlationId: string;
   requestId: string;
   documentId: string | null;
+  ownerExternalId?: string | null;
   periodId: string | null;
   sourceVersion: number;
   metadata?: Record<string, unknown> | null;

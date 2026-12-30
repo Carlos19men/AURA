@@ -211,7 +211,11 @@ export class ImportOperationRunnerService
     );
 
     try {
-      await this.executeAndComplete(params, existingWarnings);
+      await this.executeAndComplete(
+        params,
+        existingWarnings,
+        existing?.ownerExternalId ?? null,
+      );
     } catch {
       await this.markFailedSafely(params, existingWarnings);
     }
@@ -232,6 +236,7 @@ export class ImportOperationRunnerService
   private async executeAndComplete(
     params: ScheduleAsyncImportParams,
     existingWarnings: string[],
+    persistedOwnerExternalId: string | null,
   ): Promise<void> {
     const result = await this.executor.execute({
       operationId: params.operationId,
@@ -239,6 +244,7 @@ export class ImportOperationRunnerService
       correlationId: params.correlationId,
       requestId: params.requestId,
       documentId: params.documentId,
+      ownerExternalId: params.ownerExternalId ?? persistedOwnerExternalId,
       periodId: params.periodId,
       sourceVersion: params.sourceVersion,
       metadata: params.metadata ?? null,
@@ -323,6 +329,7 @@ export class ImportOperationRunnerService
         metadataCorrelationId ?? sourceCorrelationId ?? `corr-${operation.id}`,
       requestId: operation.requestId ?? `recovery-${operation.id}`,
       documentId: operation.sourceDocumentId,
+      ownerExternalId: operation.ownerExternalId,
       periodId: operation.periodExternalId,
       sourceVersion,
       metadata: operation.metadata,
