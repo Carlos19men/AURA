@@ -8,6 +8,7 @@ export const G1OperationId = {
   SYNCACADEMIA_CONSULTAR_AGENDA: 'syncacademia_consultar_agenda',
   SYNCACADEMIA_CONSULTAR_EVALUACION: 'syncacademia_consultar_evaluacion',
   SYNCACADEMIA_CONSULTAR_RECURSOS: 'syncacademia_consultar_recursos',
+  SYNCACADEMIA_CONSULTAR_CATALOGO: 'syncacademia_consultar_catalogo',
   SYNCACADEMIA_MANTENER_REFERENCIA: 'syncacademia_mantener_referencia',
   SYNCACADEMIA_SINCRONIZAR_CANVAS: 'syncacademia_sincronizar_canvas',
 
@@ -220,6 +221,7 @@ export const SYNCACADEMIA_ACADEMIC_TIMEZONE = 'America/Caracas';
 /** Route and Swagger constants for the authenticated G1 SyncAcademia controller in chat-api. */
 export const G1_SYNCACADEMIA_ROUTE_PREFIX = 'g1/syncacademia';
 export const G1_SYNCACADEMIA_RESOURCES_ROUTE = 'resources';
+export const G1_SYNCACADEMIA_CATALOG_ROUTE = 'catalog';
 export const G1_SYNCACADEMIA_SWAGGER_TAG = 'G1 SyncAcademia';
 
 /** Allowed values for SyncNotes material import and query requests (aligned with grupo1-api). */

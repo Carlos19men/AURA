@@ -11,6 +11,8 @@ import {
 } from '../g1-catalog.constants.js';
 import type { G1OperationDefinition } from './g1-operation.types.js';
 import {
+  validateSyncacademiaCatalogInput,
+  validateSyncacademiaCatalogOutput,
   validateSyncacademiaImportScheduleInput,
   validateSyncacademiaImportScheduleOutput,
   validateSyncacademiaListResourcesInput,
@@ -194,6 +196,29 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
       validateInput: validateSyncacademiaListResourcesInput,
       validateOutput: validateSyncacademiaListResourcesOutput,
+    }),
+
+    [G1OperationId.SYNCACADEMIA_CONSULTAR_CATALOGO]: Object.freeze({
+      operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_CATALOGO,
+      service: DelegatedAudience.SYNCACADEMIA,
+      method: G1HttpMethod.GET,
+      contractPath: '/api/v1/syncacademia/catalogo',
+      realPath: '/api/v1/syncacademia/catalogo',
+      summary: 'List visible academic periods and caller subjects.',
+      category: G1OperationCategory.AGENT_TOOL,
+      agentExposed: true,
+      enabled: true,
+      implementationStatus: G1ImplementationStatus.IMPLEMENTED,
+      effect: G1OperationEffect.QUERY,
+      requiredScopes: [DelegatedScope.SYNCACADEMIA_READ],
+      allowedRoles: USER_AND_ADMIN_ROLES,
+      confirmationPolicy: G1ConfirmationPolicy.NOT_REQUIRED,
+      idempotencyPolicy: G1IdempotencyPolicy.NOT_APPLICABLE,
+      timeoutMs: 3_000,
+      expectedSuccessStatus: 200,
+      errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      validateInput: validateSyncacademiaCatalogInput,
+      validateOutput: validateSyncacademiaCatalogOutput,
     }),
 
     [G1OperationId.SYNCACADEMIA_MANTENER_REFERENCIA]: Object.freeze({
