@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { AvailabilityReader } from '../../src/boomerang/availability/reader.js';
 import { CALENDAR_CONNECTIONS, type LocalCalendarConnections } from '../../src/boomerang/calendar.js';
 import { RoundMatcher, type Proposal } from '../../src/boomerang/rounds/candidates.js';
 import { ManualRounds } from '../../src/boomerang/rounds/worker.js';
@@ -10,7 +11,7 @@ const url = process.env.G2_TEST_DATABASE_URL;
 if (!url || !new URL(url).pathname.endsWith('_test') || new URL(url).searchParams.get('schema') !== 'grupo2') {
   throw new Error('Use a disposable _test database with schema=grupo2');
 }
-const { app, send, confirm, close } = await startApp({ env: { GRUPO2_MODE: 'local', DATABASE_URL: url }, doubles: false, limited: false,
+const { app, clock, send, confirm, close } = await startApp({ env: { GRUPO2_MODE: 'local', DATABASE_URL: url }, doubles: false, limited: false,
   // Without a generator at startup the worker does not poll, so each test runs its own round.
   configure: builder => builder.overrideProvider(RoundMatcher).useValue(new RoundMatcher()) });
 const jobs: Jobs = app.get(Jobs);
@@ -196,6 +197,104 @@ it('BM-04 · applies the 500-person limit after filtering disconnected volunteer
   } finally {
     await jobs.transaction(db => db.$executeRaw`DELETE FROM grupo2.profiles WHERE starts_with(owner,${prefix})`);
   }
+});
+
+// The second availability read happens after selection and before publication.
+// Change one condition there, while keeping the original snapshot valid.
+async function expectLateConflict(
+  proposal: Proposal,
+  change: (venues: Awaited<ReturnType<AvailabilityReader['forRound']>>) => void | Promise<void>,
+  deadline?: Date,
+) {
+  const reader: AvailabilityReader = app.get(AvailabilityReader);
+  const read = reader.forRound.bind(reader);
+  let generated = false;
+  let changed = false;
+  matcher.generate = async () => {
+    generated = true;
+    return [proposal];
+  };
+  const spy = vi.spyOn(reader, 'forRound').mockImplementation(async (subject, range, reservations) => {
+    const venues = await read(subject, range, reservations);
+    if (generated && subject === owner(a) && !changed) {
+      await change(venues);
+      changed = true;
+    }
+    return venues;
+  });
+  try {
+    const accepted = await post();
+    expect(accepted.status).toBe(202);
+    const { operationId } = accepted.body.data as { operationId: string };
+    if (deadline) {
+      await jobs.transaction(db => db.$executeRaw`UPDATE grupo2.round_inputs SET response_deadline=${deadline}
+        WHERE job_id=${operationId}`);
+    }
+    const result = await operation(accepted);
+    expect(changed).toBe(true);
+    expect(result).toMatchObject({ status: 'failed', resultRefs: [], error: { code: 'STATE_CONFLICT' } });
+    const notices = await jobs.transaction(db => db.$queryRaw`SELECT event_id FROM grupo2.outbox
+      WHERE payload->>'correlationId'=${operationId}`);
+    expect(notices).toHaveLength(0);
+  } finally {
+    spy.mockRestore();
+    clock.now = NOW;
+  }
+}
+
+// Both sessions in cycle(171) are on the following Monday. An overlapping
+// booking must fail with spare quota, and a full week must fail without overlap.
+it.each([
+  { reason: 'a conflicting reservation', maximum: 2, offset: 171 },
+  { reason: 'the last weekly place being taken', maximum: 1, offset: 195 },
+])('BM-04 · rechecks $reason after selection', async ({ maximum, offset }) => {
+  const existing = await proposed();
+  const round = randomUUID();
+  const exchange = randomUUID();
+  const tutor = randomUUID();
+  const at = (hours: number) => new Date(+NOW + hours * hour);
+  try {
+    await jobs.transaction(db => db.$executeRaw`UPDATE grupo2.profiles SET max_exchanges_per_week=${maximum}::int
+      WHERE participant_id=${a}`);
+    await expectLateConflict(cycle(171), async () => {
+      await jobs.transaction(async db => {
+        await db.$executeRaw`INSERT INTO grupo2.rounds(id,state,version,scheduled_at,started_at,completed_at,
+          horizon_from,horizon_to,response_deadline)
+          VALUES(${round},'completed',1,${at(-24)},${at(-24)},${at(-24)},${at(-24)},${at(312)},${at(24)})`;
+        await db.$executeRaw`INSERT INTO grupo2.exchanges(id,round_id,kind,state,response_deadline,version,created,updated)
+          VALUES(${exchange},${round},'chain','scheduled',${at(24)},2,${at(-24)},${NOW})`;
+        await db.$executeRaw`INSERT INTO grupo2.exchange_members(exchange_id,participant_id,response)
+          VALUES(${exchange},${tutor},'accepted'),(${exchange},${a},'accepted')`;
+        await db.$executeRaw`INSERT INTO grupo2.sessions(id,exchange_id,teacher_id,learner_id,subject_id,topic_ids,
+          start_at,end_at,modality,state) VALUES(${randomUUID()},${exchange},${tutor},${a},${physics},ARRAY[]::text[],
+          ${at(offset)},${at(offset + 1)},'online','scheduled')`;
+      });
+    });
+  } finally {
+    await jobs.transaction(async db => {
+      await db.$executeRaw`DELETE FROM grupo2.rounds WHERE id=${round}`;
+      await db.$executeRaw`UPDATE grupo2.profiles SET max_exchanges_per_week=1 WHERE participant_id=${a}`;
+    });
+  }
+  expect(await proposed()).toEqual(existing);
+});
+
+it('BM-04 · rechecks the selected campus even when online hours remain available', async () => {
+  const existing = await proposed();
+  const proposal = cycle(171);
+  const campus = 'campus-example-01';
+  // Monday at 08:00 in Caracas fits both online and on campus. Close only the campus.
+  proposal.sessions[0] = { ...cycle(168).sessions[0]!, modality: 'in_person', campusId: campus };
+  await expectLateConflict(proposal, venues => { venues.set(campus, []); });
+  expect(await proposed()).toEqual(existing);
+});
+
+it('BM-04 · rejects publication exactly at the response deadline while the lease is valid', async () => {
+  const existing = await proposed();
+  // Shorten just the response window to cross it without expiring the 30-second job lease.
+  const deadline = new Date(+NOW + 1000);
+  await expectLateConflict(cycle(171), () => { clock.now = deadline; }, deadline);
+  expect(await proposed()).toEqual(existing);
 });
 
 it('BM-04 · rechecks eligibility before publishing any part of a cycle', async () => {

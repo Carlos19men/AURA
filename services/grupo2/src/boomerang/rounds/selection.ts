@@ -18,18 +18,101 @@ export interface Capacity {
   remaining: ReadonlyMap<string, number>; // Exchanges per week, after previous rounds.
 }
 
-export function fits(option: RoundOption, selected: RoundOption[], capacity: ReadonlyMap<string, Capacity>) {
+function hasQuota(option: RoundOption, selected: RoundOption[], capacity: ReadonlyMap<string, Capacity>) {
   if (selected.some(other => option.exchangeKey === other.exchangeKey)) return false;
   for (const member of option.members) {
-    const previous = selected.flatMap(o => o.members.filter(m => m.id === member.id));
     for (const week of member.weeks) {
       const left = capacity.get(member.id)?.remaining.get(week) ?? 0;
-      if (!Number.isInteger(left) || previous.filter(m => m.weeks.includes(week)).length >= left) return false;
+      if (!Number.isInteger(left) || left <= 0) return false;
+      let used = 0;
+      for (const prior of selected) {
+        if (prior.members.some(m => m.id === member.id && m.weeks.includes(week))) used++;
+        if (used >= left) return false;
+      }
     }
-    if (previous.some(m => m.slots.some(([a, b]) =>
-      member.slots.some(([start, end]) => a < end && start < b)))) return false;
   }
   return true;
+}
+
+function overlaps(option: RoundOption, selected: RoundOption[]) {
+  for (const member of option.members) {
+    for (const prior of selected) {
+      const other = prior.members.find(m => m.id === member.id);
+      if (other?.slots.some(([a, b]) => member.slots.some(([start, end]) => a < end && start < b))) return true;
+    }
+  }
+  return false;
+}
+
+export function fits(option: RoundOption, selected: RoundOption[], capacity: ReadonlyMap<string, Capacity>) {
+  return hasQuota(option, selected, capacity) && !overlaps(option, selected);
+}
+
+// Adjacent alternatives can only differ in timing. Keep distinct exchange
+// keys, scores, rosters and weekly charges in separate branches.
+function sameChoice(a: RoundOption, b: RoundOption) {
+  return a.exchangeKey === b.exchangeKey && a.quality === b.quality &&
+    a.members.length === b.members.length && a.members.every((member, i) => {
+      const other = b.members[i]!;
+      return member.id === other.id && member.weeks.length === other.weeks.length &&
+        member.weeks.every((week, j) => week === other.weeks[j]);
+    });
+}
+
+// Once everyone reachable has been matched, priority is also maximal. Bound
+// additional quality by taking at most one schedule per exchange and charging
+// at least two participant-week places for each additional exchange.
+function* canImproveQuality(
+  ordered: readonly RoundOption[], next: number, selected: RoundOption[],
+  capacity: ReadonlyMap<string, Capacity>, quality: number, best: number,
+) {
+  const scores = new Map<string, number>();
+  const places = new Map<string, Map<string, number>>();
+  let largest = 0;
+  let integral = Number.isSafeInteger(quality);
+  for (let i = next; i < ordered.length; i++) {
+    if (i > next && (i - next) % 256 === 0) yield;
+    const option = ordered[i]!;
+    // Ignore time conflicts here. An earlier choice could be rescheduled.
+    if (option.quality <= 0 || !hasQuota(option, selected, capacity)) continue;
+    scores.set(option.exchangeKey, Math.max(scores.get(option.exchangeKey) ?? 0, option.quality));
+    largest = Math.max(largest, option.quality);
+    integral = integral && Number.isSafeInteger(option.quality);
+    for (const { id, weeks } of option.members) {
+      let left = places.get(id);
+      if (!left) {
+        left = new Map();
+        places.set(id, left);
+      }
+      // Charging just the first week overestimates room for multi-week options.
+      const week = weeks[0]!;
+      if (!left.has(week)) left.set(week, capacity.get(id)!.remaining.get(week)!);
+    }
+  }
+  for (const option of selected) {
+    for (const { id, weeks } of option.members) {
+      const left = places.get(id);
+      if (!left) continue;
+      for (const week of new Set(weeks)) {
+        if (left.has(week)) left.set(week, left.get(week)! - 1);
+      }
+    }
+  }
+  let free = 0;
+  for (const weeks of places.values()) {
+    for (const count of weeks.values()) free += count;
+  }
+  const count = Math.min(scores.size, Math.floor(free / 2));
+  // Reordering fractional additions can round down. Repeating the largest
+  // score instead is a monotone upper bound in the selector's addition order.
+  const exact = integral && Math.abs(quality) + largest * count <= Number.MAX_SAFE_INTEGER;
+  const sorted = exact ? [...scores.values()].sort((a, b) => b - a) : null;
+  let upper = quality;
+  for (let i = 0; i < count; i++) {
+    upper += sorted?.[i] ?? largest;
+    if (upper > best) return true;
+  }
+  return upper > best;
 }
 
 // Synchronous reference for small fixtures only. Workers use planRoundForJob.
@@ -54,10 +137,8 @@ export function* searchRound<T extends RoundOption>(
   const deadline = now() + budgetMs;
   const ordered = [...options].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const remaining = Array.from({ length: ordered.length + 1 }, () => 0);
-  remaining[ordered.length] = 0;
-  for (let i = ordered.length - 1; i >= 0; i--) {
-    remaining[i] = remaining[i + 1]! + ordered[i]!.members.length;
-  }
+  const afterChoice = Array.from({ length: ordered.length }, (_, i) => i + 1);
+  const reachable = new Set<string>();
   for (const [i, option] of ordered.entries()) {
     if (i && i % 128 === 0) yield;
     const ids = new Set(option.members.map(m => m.id));
@@ -69,11 +150,20 @@ export function* searchRound<T extends RoundOption>(
       throw new Error('INVALID_ROUND_OPTION');
     }
   }
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    if (i && i % 256 === 0) yield;
+    for (const member of ordered[i]!.members) reachable.add(member.id);
+    remaining[i] = reachable.size;
+    const following = ordered[i + 1];
+    if (following && sameChoice(ordered[i]!, following)) afterChoice[i] = afterChoice[i + 1]!;
+  }
   let best = { selected: [] as T[], matchedParticipants: 0, prioritizedParticipants: 0, quality: 0 };
   const selected: T[] = [];
-  const resume: { next: number; matched: number }[] = [];
+  const resume: { next: number; retry: number; matched: number; quality: number }[] = [];
   let next = 0;
   let matched = 0;
+  let quality = 0;
+  let checkBound = false;
   let steps = 0;
   while (next < ordered.length || resume.length) {
     if (++steps % 128 === 0) yield;
@@ -81,22 +171,41 @@ export function* searchRound<T extends RoundOption>(
       if (!best.selected.length) throw new ProblemException('PROCESSING_DEADLINE_EXCEEDED');
       return { ...best, solution: 'feasible_time_limit' as const };
     }
-    // Even if all remaining participants were new, this branch cannot tie coverage.
-    // Explore ties because priority and quality may still improve.
-    if (next === ordered.length || matched + remaining[next]! < best.matchedParticipants) {
+    // Equal scores cannot replace the earlier lexicographic winner. Recompute
+    // only when entering a branch or returning to it, not for each failed fit.
+    if (next === ordered.length || matched + remaining[next]! < best.matchedParticipants ||
+        (checkBound && best.matchedParticipants === reachable.size &&
+          !(yield* canImproveQuality(ordered, next, selected, capacity, quality, best.quality)))) {
       if (!resume.length) break;
       selected.pop();
-      ({ next, matched } = resume.pop()!);
+      ({ next, matched, quality } = resume.pop()!);
+      checkBound = true;
       continue;
     }
-    const option = ordered[next++]!;
-    if (!fits(option, selected, capacity)) continue;
+    checkBound = false;
+    const end = afterChoice[next]!;
+    let index = next;
+    next = end;
+    if (!hasQuota(ordered[index]!, selected, capacity)) continue;
+    while (index < end && overlaps(ordered[index]!, selected)) {
+      index++;
+      if (index % 256 === 0) yield;
+    }
+    if (index === end) {
+      // A timing conflict blocked every alternative. Allow all ancestors to
+      // try their next schedule. Without a conflict, changing times cannot
+      // improve the score and would lose the ID tie-break.
+      for (const frame of resume) frame.next = frame.retry;
+      continue;
+    }
+    const option = ordered[index]!;
     selected.push(option);
-    resume.push({ next, matched });
+    resume.push({ next, retry: index + 1, matched, quality });
+    quality += option.quality;
+    checkBound = true;
     const people = new Set(selected.flatMap(o => o.members.map(m => m.id)));
     matched = people.size;
     const priority = [...people].filter(id => capacity.get(id)?.queuePriority).length;
-    const quality = selected.reduce((sum, o) => sum + o.quality, 0);
     if (people.size > best.matchedParticipants ||
         (people.size === best.matchedParticipants && (priority > best.prioritizedParticipants ||
           (priority === best.prioritizedParticipants && quality > best.quality)))) {
