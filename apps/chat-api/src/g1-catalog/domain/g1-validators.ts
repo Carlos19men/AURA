@@ -175,6 +175,47 @@ function requireNonEmptyString(
   }
 }
 
+function validateSyncnotesEnvelope(
+  payload: unknown,
+  validateData: (data: Record<string, unknown>, errors: string[]) => void,
+): G1ValidationResult<Record<string, unknown>> {
+  const root = requireObjectPayload(payload);
+  if (!root.ok) {
+    return root;
+  }
+  const errors: string[] = [];
+  const data = root.value.data;
+  const meta = root.value.meta;
+
+  if (!isPlainRecord(data)) {
+    errors.push('output.data must be an object.');
+  } else {
+    validateData(data, errors);
+  }
+
+  if (!isPlainRecord(meta)) {
+    errors.push('output.meta must be an object.');
+  } else {
+    requireNonEmptyString(meta, 'requestId', errors);
+    requireNonEmptyString(meta, 'generatedAt', errors);
+    if (
+      typeof meta.completeness !== 'string' ||
+      !(SYNCACADEMIA_ALLOWED_COMPLETENESS as readonly string[]).includes(meta.completeness)
+    ) {
+      errors.push(
+        `output.meta.completeness must be one of: ${SYNCACADEMIA_ALLOWED_COMPLETENESS.join(', ')}.`,
+      );
+    }
+    validateStringArray(meta.warnings, 'output.meta.warnings', errors);
+    validateStringArray(meta.missingFields, 'output.meta.missingFields', errors);
+  }
+
+  if (errors.length > 0) {
+    return { ok: false, errors };
+  }
+  return { ok: true, value: data as Record<string, unknown> };
+}
+
 /** Validates input for syncacademia_importar_horario (POST /api/v1/syncacademia/importaciones/horario). */
 export function validateSyncacademiaImportScheduleInput(
   input: G1OperationInput,
@@ -694,20 +735,16 @@ export function validateSyncnotesImportMaterialInput(
   };
 }
 
-/** Validates output for syncnotes_incorporar_material (202 Accepted). */
+/** Validates output for syncnotes_incorporar_material (202 Accepted envelope). */
 export function validateSyncnotesImportMaterialOutput(
   payload: unknown,
 ): G1ValidationResult<Record<string, unknown>> {
-  const root = requireObjectPayload(payload);
-  if (!root.ok) {
-    return root;
-  }
-  const errors: string[] = [];
-  requireNonEmptyString(root.value, 'operationId', errors);
-  requireNonEmptyString(root.value, 'status', errors);
-  requireNonEmptyString(root.value, 'statusUrl', errors);
-  requireNonEmptyString(root.value, 'materialId', errors);
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: root.value };
+  return validateSyncnotesEnvelope(payload, (data, errors) => {
+    requireNonEmptyString(data, 'operationId', errors);
+    requireNonEmptyString(data, 'status', errors);
+    requireNonEmptyString(data, 'statusUrl', errors);
+    requireNonEmptyString(data, 'materialId', errors);
+  });
 }
 
 /** Validates input for syncnotes_listar_materiales (GET /api/v1/syncnotes/materials). */
@@ -833,25 +870,21 @@ export function validateSyncnotesListMaterialsInput(
   return errors.length > 0 ? { ok: false, errors } : { ok: true, value: { pathParams: {}, query } };
 }
 
-/** Validates output for syncnotes_listar_materiales. */
+/** Validates output for syncnotes_listar_materiales ({ data, meta } envelope). */
 export function validateSyncnotesListMaterialsOutput(
   payload: unknown,
 ): G1ValidationResult<Record<string, unknown>> {
-  const root = requireObjectPayload(payload);
-  if (!root.ok) {
-    return root;
-  }
-  const errors: string[] = [];
-  if (!Array.isArray(root.value.items)) {
-    errors.push('output.items must be an array.');
-  }
-  if (typeof root.value.hasMore !== 'boolean') {
-    errors.push('output.hasMore must be a boolean.');
-  }
-  if (root.value.nextCursor !== null && typeof root.value.nextCursor !== 'string') {
-    errors.push('output.nextCursor must be a string or null.');
-  }
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: root.value };
+  return validateSyncnotesEnvelope(payload, (data, errors) => {
+    if (!Array.isArray(data.items)) {
+      errors.push('output.items must be an array.');
+    }
+    if (typeof data.hasMore !== 'boolean') {
+      errors.push('output.hasMore must be a boolean.');
+    }
+    if (data.nextCursor !== null && typeof data.nextCursor !== 'string') {
+      errors.push('output.nextCursor must be a string or null.');
+    }
+  });
 }
 
 /** Validates input for syncnotes_consultar_material (GET /api/v1/syncnotes/materials/:materialId). */
@@ -869,20 +902,16 @@ export function validateSyncnotesGetMaterialInput(
     : { ok: true, value: { pathParams: { materialId }, query: {} } };
 }
 
-/** Validates output for syncnotes_consultar_material. */
+/** Validates output for syncnotes_consultar_material ({ data, meta } envelope). */
 export function validateSyncnotesGetMaterialOutput(
   payload: unknown,
 ): G1ValidationResult<Record<string, unknown>> {
-  const root = requireObjectPayload(payload);
-  if (!root.ok) {
-    return root;
-  }
-  const errors: string[] = [];
-  requireNonEmptyString(root.value, 'materialId', errors);
-  requireNonEmptyString(root.value, 'subjectId', errors);
-  requireNonEmptyString(root.value, 'title', errors);
-  requireNonEmptyString(root.value, 'status', errors);
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: root.value };
+  return validateSyncnotesEnvelope(payload, (data, errors) => {
+    requireNonEmptyString(data, 'materialId', errors);
+    requireNonEmptyString(data, 'subjectId', errors);
+    requireNonEmptyString(data, 'title', errors);
+    requireNonEmptyString(data, 'status', errors);
+  });
 }
 
 /** Validates input for syncnotes_retirar_material (DELETE /api/v1/syncnotes/materials/:materialId). */
@@ -918,22 +947,18 @@ export function validateSyncnotesRetireMaterialInput(
     : { ok: true, value: { pathParams: { materialId }, query } };
 }
 
-/** Validates output for syncnotes_retirar_material. */
+/** Validates output for syncnotes_retirar_material ({ data, meta } envelope). */
 export function validateSyncnotesRetireMaterialOutput(
   payload: unknown,
 ): G1ValidationResult<Record<string, unknown>> {
-  const root = requireObjectPayload(payload);
-  if (!root.ok) {
-    return root;
-  }
-  const errors: string[] = [];
-  requireNonEmptyString(root.value, 'materialId', errors);
-  requireNonEmptyString(root.value, 'status', errors);
-  requireNonEmptyString(root.value, 'state', errors);
-  if (typeof root.value.version !== 'number') {
-    errors.push('output.version must be a number.');
-  }
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: root.value };
+  return validateSyncnotesEnvelope(payload, (data, errors) => {
+    requireNonEmptyString(data, 'materialId', errors);
+    requireNonEmptyString(data, 'status', errors);
+    requireNonEmptyString(data, 'state', errors);
+    if (typeof data.version !== 'number') {
+      errors.push('output.version must be a number.');
+    }
+  });
 }
 
 /** Validates input for syncnotes_consultar_apuntes (POST /api/v1/syncnotes/consultas). */
@@ -995,24 +1020,20 @@ export function validateSyncnotesConsultNotesInput(
   };
 }
 
-/** Validates output for syncnotes_consultar_apuntes. */
+/** Validates output for syncnotes_consultar_apuntes ({ data, meta } envelope). */
 export function validateSyncnotesConsultNotesOutput(
   payload: unknown,
 ): G1ValidationResult<Record<string, unknown>> {
-  const root = requireObjectPayload(payload);
-  if (!root.ok) {
-    return root;
-  }
-  const errors: string[] = [];
-  requireNonEmptyString(root.value, 'answerStatus', errors);
-  requireNonEmptyString(root.value, 'answer', errors);
-  if (!Array.isArray(root.value.citations)) {
-    errors.push('output.citations must be an array.');
-  }
-  if (!Array.isArray(root.value.limitations)) {
-    errors.push('output.limitations must be an array.');
-  }
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: root.value };
+  return validateSyncnotesEnvelope(payload, (data, errors) => {
+    requireNonEmptyString(data, 'answerStatus', errors);
+    requireNonEmptyString(data, 'answer', errors);
+    if (!Array.isArray(data.citations)) {
+      errors.push('output.citations must be an array.');
+    }
+    if (!Array.isArray(data.limitations)) {
+      errors.push('output.limitations must be an array.');
+    }
+  });
 }
 
 /** Validates input for syncnotes_consultar_operacion (GET /api/v1/syncnotes/operations/:operationId). */
@@ -1035,19 +1056,15 @@ export function validateSyncnotesGetOperationInput(
     : { ok: true, value: { pathParams: { operationId }, query: {} } };
 }
 
-/** Validates output for syncnotes_consultar_operacion. */
+/** Validates output for syncnotes_consultar_operacion ({ data, meta } envelope). */
 export function validateSyncnotesGetOperationOutput(
   payload: unknown,
 ): G1ValidationResult<Record<string, unknown>> {
-  const root = requireObjectPayload(payload);
-  if (!root.ok) {
-    return root;
-  }
-  const errors: string[] = [];
-  requireNonEmptyString(root.value, 'operationId', errors);
-  requireNonEmptyString(root.value, 'status', errors);
-  requireNonEmptyString(root.value, 'statusUrl', errors);
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: root.value };
+  return validateSyncnotesEnvelope(payload, (data, errors) => {
+    requireNonEmptyString(data, 'operationId', errors);
+    requireNonEmptyString(data, 'status', errors);
+    requireNonEmptyString(data, 'statusUrl', errors);
+  });
 }
 
 /** Validates input for syncnotes_consultar_contenido (GET /api/v1/syncnotes/materials/:materialId/content). */
@@ -1087,21 +1104,17 @@ export function validateSyncnotesGetMaterialContentInput(
     : { ok: true, value: { pathParams: { materialId }, query } };
 }
 
-/** Validates output for syncnotes_consultar_contenido. */
+/** Validates output for syncnotes_consultar_contenido ({ data, meta } envelope). */
 export function validateSyncnotesGetMaterialContentOutput(
   payload: unknown,
 ): G1ValidationResult<Record<string, unknown>> {
-  const root = requireObjectPayload(payload);
-  if (!root.ok) {
-    return root;
-  }
-  const errors: string[] = [];
-  requireNonEmptyString(root.value, 'materialId', errors);
-  if (!Array.isArray(root.value.blocks)) {
-    errors.push('output.blocks must be an array.');
-  }
-  if (typeof root.value.blockCount !== 'number') {
-    errors.push('output.blockCount must be a number.');
-  }
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: root.value };
+  return validateSyncnotesEnvelope(payload, (data, errors) => {
+    requireNonEmptyString(data, 'materialId', errors);
+    if (!Array.isArray(data.blocks)) {
+      errors.push('output.blocks must be an array.');
+    }
+    if (typeof data.blockCount !== 'number') {
+      errors.push('output.blockCount must be a number.');
+    }
+  });
 }
