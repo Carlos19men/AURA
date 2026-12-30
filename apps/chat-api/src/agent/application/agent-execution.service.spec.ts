@@ -698,4 +698,336 @@ describe('AgentExecutionService', () => {
     });
     expect(result.run.status).toBe(AgentRunStatus.SUCCEEDED);
   });
+
+  it('Criterio 4 (PDF): should persist only citations from the chosen PDF document with page locator when summarizing via syncnotes_consultar_material', async () => {
+    const userMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000020',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: 'Resume mis apuntes de cálculo del PDF',
+      sequence: 1,
+      createdAt: new Date('2026-12-30T04:00:00.000Z'),
+    };
+    const summaryText =
+      'Resumen de tus apuntes de cálculo (PDF): la derivada mide la razón de cambio instantánea y se calcula con reglas básicas.';
+    const assistantMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000021',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: summaryText,
+      sequence: 2,
+      answerStatus: NotesAnswerStatus.ANSWERED,
+      citations: [],
+      limitations: [],
+      createdAt: new Date('2026-12-30T04:00:01.000Z'),
+    };
+    generateResponseMock
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
+            arguments: { documentId: 'doc-pdf-calculo' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: summaryText,
+        model: 'gemini-3.5-flash-lite',
+      });
+    const resolveImportedDocument = vi.fn().mockImplementation(async (documentId?: string) => {
+      if (documentId === 'doc-pdf-calculo') {
+        return {
+          importId: 'import-pdf-1',
+          documentId: 'doc-pdf-calculo',
+          documentName: 'Juan_Perez_apuntes_calculo.pdf',
+          materialId: 'mat-pdf-calculo',
+          status: 'succeeded',
+        };
+      }
+      return {
+        importId: 'import-xlsx-1',
+        documentId: 'doc-xlsx-calculo',
+        documentName: 'Juan_Perez_apuntes_calculo.xlsx',
+        materialId: 'mat-xlsx-calculo',
+        status: 'succeeded',
+      };
+    });
+    g1ExecuteMock.mockResolvedValue({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_CONTENIDO,
+      service: DelegatedAudience.SYNCNOTES,
+      method: G1HttpMethod.GET,
+      resolvedPath: '/api/v1/syncnotes/materials/mat-pdf-calculo/content',
+      status: 200,
+      durationMs: 14,
+      data: {
+        materialId: 'mat-pdf-calculo',
+        title: 'Juan_Perez_apuntes_calculo.pdf',
+        subjectId: 'MAT-101',
+        periodId: '2026-1',
+        blockCount: 2,
+        blocks: [
+          {
+            blockId: 'pdf-block-2',
+            ordinal: 1,
+            text: 'Reglas básicas de derivación: potencia, producto y cociente.',
+            locator: 'página 2',
+            versionId: 'ver-pdf-1',
+            versionNumber: 1,
+          },
+          {
+            blockId: 'pdf-block-1',
+            ordinal: 0,
+            text: 'La derivada mide la razón de cambio instantánea de una función.',
+            locator: 'página 1',
+            versionId: 'ver-pdf-1',
+            versionNumber: 1,
+          },
+        ],
+      },
+    });
+    const persistAssistantMessage = vi.fn().mockResolvedValue(assistantMessage);
+
+    const result = await service.executeTurn({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      history: [userMessage],
+      importedDocuments: [
+        {
+          documentId: 'doc-xlsx-calculo',
+          documentName: 'Juan_Perez_apuntes_calculo.xlsx',
+          status: 'succeeded',
+        },
+        {
+          documentId: 'doc-pdf-calculo',
+          documentName: 'Juan_Perez_apuntes_calculo.pdf',
+          status: 'succeeded',
+        },
+      ],
+      resolveImportedDocument,
+      persistAssistantMessage,
+    });
+
+    expect(resolveImportedDocument).toHaveBeenCalledTimes(1);
+    expect(resolveImportedDocument).toHaveBeenCalledWith('doc-pdf-calculo');
+    expect(g1ExecuteMock).toHaveBeenCalledTimes(1);
+    expect(g1ExecuteMock).toHaveBeenCalledWith({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_CONTENIDO,
+      callerContext: G1CallerContext.PLATFORM_INTERNAL,
+      user: OWNER_USER,
+      input: { pathParams: { materialId: 'mat-pdf-calculo' } },
+    });
+    expect(recordToolCallMock).toHaveBeenCalledWith({
+      agentRunId: RUN_ID,
+      toolName: G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
+      documentId: 'doc-pdf-calculo',
+      materialId: 'mat-pdf-calculo',
+      resultStatus: AgentToolResultStatus.SUCCEEDED,
+      errorCode: null,
+      durationMs: expect.any(Number),
+    });
+    expect(persistAssistantMessage).toHaveBeenCalledWith(summaryText, {
+      answerStatus: NotesAnswerStatus.ANSWERED,
+      citations: [
+        expect.objectContaining({
+          materialId: 'mat-pdf-calculo',
+          documentId: 'doc-pdf-calculo',
+          blockId: 'pdf-block-1',
+          title: 'Juan_Perez_apuntes_calculo.pdf',
+          locator: 'página 1',
+          excerpt: 'La derivada mide la razón de cambio instantánea de una función.',
+        }),
+        expect.objectContaining({
+          materialId: 'mat-pdf-calculo',
+          documentId: 'doc-pdf-calculo',
+          blockId: 'pdf-block-2',
+          title: 'Juan_Perez_apuntes_calculo.pdf',
+          locator: 'página 2',
+          excerpt: 'Reglas básicas de derivación: potencia, producto y cociente.',
+        }),
+      ],
+      limitations: [],
+    });
+
+    const persistedMetadata = persistAssistantMessage.mock.calls[0]?.[1] as
+      | AssistantMessageMetadata
+      | undefined;
+    expect(persistedMetadata?.citations).toHaveLength(2);
+    expect(
+      persistedMetadata?.citations?.every(
+        (citation) =>
+          citation.documentId === 'doc-pdf-calculo' &&
+          citation.materialId === 'mat-pdf-calculo' &&
+          citation.title === 'Juan_Perez_apuntes_calculo.pdf',
+      ),
+    ).toBe(true);
+    expect(result.run.status).toBe(AgentRunStatus.SUCCEEDED);
+  });
+
+  it('Criterio 4 (Excel): should persist only citations from the chosen Excel document with sheet and cells locator when summarizing via syncnotes_consultar_material', async () => {
+    const userMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000030',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: 'Resume mis apuntes de cálculo del Excel',
+      sequence: 1,
+      createdAt: new Date('2026-12-30T04:05:00.000Z'),
+    };
+    const summaryText =
+      'Resumen de tus apuntes de cálculo (Excel): contiene tabla de derivadas elementales y ejercicios resueltos.';
+    const assistantMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000031',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: summaryText,
+      sequence: 2,
+      answerStatus: NotesAnswerStatus.ANSWERED,
+      citations: [],
+      limitations: [],
+      createdAt: new Date('2026-12-30T04:05:01.000Z'),
+    };
+    generateResponseMock
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
+            arguments: { documentId: 'doc-xlsx-calculo' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: summaryText,
+        model: 'gemini-3.5-flash-lite',
+      });
+    const resolveImportedDocument = vi.fn().mockImplementation(async (documentId?: string) => {
+      if (documentId === 'doc-xlsx-calculo') {
+        return {
+          importId: 'import-xlsx-1',
+          documentId: 'doc-xlsx-calculo',
+          documentName: 'Juan_Perez_apuntes_calculo.xlsx',
+          materialId: 'mat-xlsx-calculo',
+          status: 'succeeded',
+        };
+      }
+      return {
+        importId: 'import-pdf-1',
+        documentId: 'doc-pdf-calculo',
+        documentName: 'Juan_Perez_apuntes_calculo.pdf',
+        materialId: 'mat-pdf-calculo',
+        status: 'succeeded',
+      };
+    });
+    g1ExecuteMock.mockResolvedValue({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_CONTENIDO,
+      service: DelegatedAudience.SYNCNOTES,
+      method: G1HttpMethod.GET,
+      resolvedPath: '/api/v1/syncnotes/materials/mat-xlsx-calculo/content',
+      status: 200,
+      durationMs: 15,
+      data: {
+        materialId: 'mat-xlsx-calculo',
+        title: 'Juan_Perez_apuntes_calculo.xlsx',
+        subjectId: 'MAT-101',
+        periodId: '2026-1',
+        blockCount: 2,
+        blocks: [
+          {
+            blockId: 'xlsx-block-1',
+            ordinal: 0,
+            text: 'Tabla de derivadas elementales y fórmulas aplicadas.',
+            locator: 'hoja Derivadas, celdas A1:C6',
+            versionId: 'ver-xlsx-1',
+            versionNumber: 1,
+          },
+          {
+            blockId: 'xlsx-block-2',
+            ordinal: 1,
+            text: 'Ejercicios resueltos de regla de la cadena.',
+            sourceLocator: { locator: 'hoja Ejercicios, celdas A1:D8' },
+            versionId: 'ver-xlsx-1',
+            versionNumber: 1,
+          },
+        ],
+      },
+    });
+    const persistAssistantMessage = vi.fn().mockResolvedValue(assistantMessage);
+
+    const result = await service.executeTurn({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      history: [userMessage],
+      importedDocuments: [
+        {
+          documentId: 'doc-pdf-calculo',
+          documentName: 'Juan_Perez_apuntes_calculo.pdf',
+          status: 'succeeded',
+        },
+        {
+          documentId: 'doc-xlsx-calculo',
+          documentName: 'Juan_Perez_apuntes_calculo.xlsx',
+          status: 'succeeded',
+        },
+      ],
+      resolveImportedDocument,
+      persistAssistantMessage,
+    });
+
+    expect(resolveImportedDocument).toHaveBeenCalledTimes(1);
+    expect(resolveImportedDocument).toHaveBeenCalledWith('doc-xlsx-calculo');
+    expect(g1ExecuteMock).toHaveBeenCalledTimes(1);
+    expect(g1ExecuteMock).toHaveBeenCalledWith({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_CONTENIDO,
+      callerContext: G1CallerContext.PLATFORM_INTERNAL,
+      user: OWNER_USER,
+      input: { pathParams: { materialId: 'mat-xlsx-calculo' } },
+    });
+    expect(recordToolCallMock).toHaveBeenCalledWith({
+      agentRunId: RUN_ID,
+      toolName: G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
+      documentId: 'doc-xlsx-calculo',
+      materialId: 'mat-xlsx-calculo',
+      resultStatus: AgentToolResultStatus.SUCCEEDED,
+      errorCode: null,
+      durationMs: expect.any(Number),
+    });
+    expect(persistAssistantMessage).toHaveBeenCalledWith(summaryText, {
+      answerStatus: NotesAnswerStatus.ANSWERED,
+      citations: [
+        expect.objectContaining({
+          materialId: 'mat-xlsx-calculo',
+          documentId: 'doc-xlsx-calculo',
+          blockId: 'xlsx-block-1',
+          title: 'Juan_Perez_apuntes_calculo.xlsx',
+          locator: 'hoja Derivadas, celdas A1:C6',
+          excerpt: 'Tabla de derivadas elementales y fórmulas aplicadas.',
+        }),
+        expect.objectContaining({
+          materialId: 'mat-xlsx-calculo',
+          documentId: 'doc-xlsx-calculo',
+          blockId: 'xlsx-block-2',
+          title: 'Juan_Perez_apuntes_calculo.xlsx',
+          locator: 'hoja Ejercicios, celdas A1:D8',
+          excerpt: 'Ejercicios resueltos de regla de la cadena.',
+        }),
+      ],
+      limitations: [],
+    });
+
+    const persistedMetadata = persistAssistantMessage.mock.calls[0]?.[1] as
+      | AssistantMessageMetadata
+      | undefined;
+    expect(persistedMetadata?.citations).toHaveLength(2);
+    expect(
+      persistedMetadata?.citations?.every(
+        (citation) =>
+          citation.documentId === 'doc-xlsx-calculo' &&
+          citation.materialId === 'mat-xlsx-calculo' &&
+          citation.title === 'Juan_Perez_apuntes_calculo.xlsx',
+      ),
+    ).toBe(true);
+    expect(result.run.status).toBe(AgentRunStatus.SUCCEEDED);
+  });
 });

@@ -19,6 +19,7 @@ import {
 } from '../api/chat-api.types';
 import type {
   ConsultNotesInput,
+  ConsultNotesResponse,
   ConversationMessage,
   ConversationSummary,
   ImportReference,
@@ -182,6 +183,7 @@ export interface UseConversationResult {
   activeConversationId: string | null;
   isCreatingConversation: boolean;
   messages: ConversationMessage[];
+  lastConsultation: ConsultNotesResponse | null;
   imports: ImportReference[];
   sessionExpired: boolean;
   isSending: boolean;
@@ -246,6 +248,7 @@ export function useConversation(): UseConversationResult {
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [isCreatingConversation, setIsCreatingConversation] = useState(false);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
+  const [lastConsultation, setLastConsultation] = useState<ConsultNotesResponse | null>(null);
   const [imports, setImports] = useState<ImportReference[]>([]);
   const [sessionExpired, setSessionExpired] = useState(false);
   const [isSending, setIsSending] = useState(false);
@@ -347,6 +350,7 @@ export function useConversation(): UseConversationResult {
     refreshingImportIdRef.current = null;
     sessionExpiredRef.current = true;
     if (isMountedRef.current) {
+      setLastConsultation(null);
       setSessionExpired(true);
       setSendError(null);
       setConsultError(null);
@@ -400,6 +404,7 @@ export function useConversation(): UseConversationResult {
 
     const load = async (): Promise<void> => {
       setLoadStatus(LoadStatus.LOADING);
+      setLastConsultation(null);
       setSendError(null);
       setConsultError(null);
       setImportError(null);
@@ -470,6 +475,7 @@ export function useConversation(): UseConversationResult {
       conversationIdRef.current = conversationId;
       setActiveConversationId(conversationId);
       setLoadStatus(LoadStatus.LOADING);
+      setLastConsultation(null);
       setSendError(null);
       setConsultError(null);
       setImportError(null);
@@ -531,6 +537,7 @@ export function useConversation(): UseConversationResult {
       }
       conversationIdRef.current = created.id;
       setActiveConversationId(created.id);
+      setLastConsultation(null);
       syncSendingState();
       replaceMessages([]);
       replaceImports([]);
@@ -789,6 +796,7 @@ export function useConversation(): UseConversationResult {
       inFlightRef.current = true;
       setIsConsulting(true);
       setConsultError(null);
+      setLastConsultation(null);
 
       let conversationId = conversationIdRef.current;
 
@@ -814,6 +822,10 @@ export function useConversation(): UseConversationResult {
               response.assistantMessage,
             ]),
           );
+          setLastConsultation({
+            userMessage: response.userMessage,
+            assistantMessage: response.assistantMessage,
+          });
         }
         return true;
       } catch (error) {
@@ -992,6 +1004,7 @@ export function useConversation(): UseConversationResult {
     activeConversationId,
     isCreatingConversation,
     messages,
+    lastConsultation,
     imports,
     sessionExpired,
     isSending,
