@@ -28,9 +28,21 @@ export type PolicyValidationResult =
   | { valid: true }
   | { valid: false; detail: string };
 
+const CARACAS_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: ACADEMIC_TIMEZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
 /** Formats a Date instance to an ISO calendar date string (YYYY-MM-DD) in UTC. */
 export function toIsoDateString(date: Date): string {
   return date.toISOString().slice(0, 10);
+}
+
+/** Formats a Date instance to an ISO calendar date string (YYYY-MM-DD) in America/Caracas. */
+export function toCaracasIsoDateString(date: Date): string {
+  return CARACAS_DATE_FORMATTER.format(date);
 }
 
 /** Checks whether a string is a real YYYY-MM-DD calendar date. */
@@ -146,7 +158,10 @@ export function validateKnownExceptions(
   return { valid: true };
 }
 
-/** Returns true when a resource's `validUntil` date is strictly before the reference date. */
+/**
+ * Returns true when a resource's `validUntil` date is strictly before
+ * the reference calendar date in America/Caracas.
+ */
 export function isResourceExpired(
   validUntil: string | null,
   referenceDate: Date = new Date(),
@@ -155,7 +170,7 @@ export function isResourceExpired(
     return false;
   }
 
-  return validUntil < toIsoDateString(referenceDate);
+  return validUntil < toCaracasIsoDateString(referenceDate);
 }
 
 function canonicalizeValue(value: unknown): unknown {

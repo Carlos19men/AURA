@@ -6,6 +6,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../app.module.js';
+import { ResourceCatalogWarning } from '../syncacademia/resource-catalog.constants.js';
 import { PrismaService } from '../syncnotes/infrastructure/prisma.service.js';
 
 const PACKAGE_ROOT = resolve(import.meta.dirname, '../..');
@@ -75,7 +76,11 @@ describe('AUR-81 seed against real PostgreSQL', () => {
       .get(RESOURCES_PATH)
       .set('Authorization', 'Bearer local-readonly-001')
       .expect(200);
-    const items = (response.body as { data: { items: ResourceBody[] } }).data.items;
+    const body = response.body as {
+      data: { items: ResourceBody[] };
+      meta: { warnings: string[] };
+    };
+    const items = body.data.items;
 
     const currentKinds = items
       .filter(
@@ -90,6 +95,7 @@ describe('AUR-81 seed against real PostgreSQL', () => {
 
     const expired = items.find(({ resourceId }) => resourceId === EXPIRED_RESOURCE_ID);
     expect(expired?.source.validUntil).toBe('2025-12-31');
-    expect(expired?.weeklyWindows).toHaveLength(1);
+    expect(expired?.weeklyWindows).toEqual([]);
+    expect(body.meta.warnings).toContain(ResourceCatalogWarning.EXPIRED_RESOURCE);
   });
 });

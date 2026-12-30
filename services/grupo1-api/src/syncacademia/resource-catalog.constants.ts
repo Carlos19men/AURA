@@ -80,6 +80,8 @@ export const ResourceCatalogWarning = {
     'Confirmar presencialmente actividades extraordinarias.',
   EXPIRED_REFERENCE_REGISTERED:
     'La referencia registrada ya se encuentra vencida y no se recomendará como actual.',
+  EXPIRED_RESOURCE:
+    'EXPIRED_REFERENCE: La referencia del recurso está vencida y sus franjas no se muestran como disponibilidad actual.',
   LOCAL_CONFIRMATION_DOUBLE:
     'CONFIRMATION_DOUBLE_ACTIVE: X-Confirmation-Id verified through local double ' +
     '(local_double); platform confirmation service is not connected.',
