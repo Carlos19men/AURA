@@ -52,6 +52,7 @@ services:
         condition: service_healthy
     command: >-
       sh -c "npm run prisma:migrate:deploy --workspace grupo1-api
+      && npm run prisma:seed --workspace grupo1-api
       && npm run start:prod --workspace grupo1-api"
 
   chat-api:
