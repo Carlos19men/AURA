@@ -1,8 +1,14 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { ConversationSummary } from '../api/chat-api.types';
-import { SIDEBAR_COPY } from '../constants/copy';
+import type { ConversationSummary, SessionSummary } from '../api/chat-api.types';
+import { APP_COPY, SIDEBAR_COPY } from '../constants/copy';
 import { ChatSidebar } from './ChatSidebar';
+
+const TEST_SESSION: SessionSummary = {
+  userId: 'user-1',
+  email: 'maria.perez@est.ucab.edu.ve',
+  displayName: 'María Pérez',
+};
 
 const CONVERSATIONS: readonly ConversationSummary[] = [
   {
@@ -73,5 +79,78 @@ describe('ChatSidebar', () => {
 
     fireEvent.click(screen.getByRole('button', { name: new RegExp(SIDEBAR_COPY.NEW_CHAT_BUTTON) }));
     expect(onNewConversation).toHaveBeenCalledTimes(1);
+  });
+
+  it('should display the signed-in user details and call onLogout when clicked', () => {
+    const onLogout = vi.fn();
+
+    render(
+      <ChatSidebar
+        conversations={CONVERSATIONS}
+        activeConversationId="conv-1"
+        onSelectConversation={vi.fn()}
+        onNewConversation={vi.fn()}
+        session={TEST_SESSION}
+        onLogout={onLogout}
+      />,
+    );
+
+    const region = screen.getByRole('region', { name: APP_COPY.PROFILE_REGION_LABEL });
+    expect(region.textContent).toContain('María Pérez');
+    expect(region.textContent).toContain('maria.perez@est.ucab.edu.ve');
+    expect(region.textContent).toContain('MP');
+
+    fireEvent.click(screen.getByRole('button', { name: APP_COPY.LOGOUT_BUTTON }));
+    expect(onLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it('should disable the logout button while logging out', () => {
+    render(
+      <ChatSidebar
+        conversations={CONVERSATIONS}
+        activeConversationId="conv-1"
+        onSelectConversation={vi.fn()}
+        onNewConversation={vi.fn()}
+        session={TEST_SESSION}
+        isLoggingOut
+        onLogout={vi.fn()}
+      />,
+    );
+
+    const button = screen.getByRole('button', { name: APP_COPY.LOGOUT_BUSY });
+    expect(button.hasAttribute('disabled')).toBe(true);
+  });
+
+  it('should show an error alert when logout fails', () => {
+    render(
+      <ChatSidebar
+        conversations={CONVERSATIONS}
+        activeConversationId="conv-1"
+        onSelectConversation={vi.fn()}
+        onNewConversation={vi.fn()}
+        session={TEST_SESSION}
+        logoutError
+        onLogout={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('alert').textContent).toBe(APP_COPY.LOGOUT_ERROR);
+  });
+
+  it('should fall back to email prefix when displayName is null', () => {
+    render(
+      <ChatSidebar
+        conversations={CONVERSATIONS}
+        activeConversationId="conv-1"
+        onSelectConversation={vi.fn()}
+        onNewConversation={vi.fn()}
+        session={{ userId: 'user-2', email: 'estudiante@est.ucab.edu.ve', displayName: null }}
+        onLogout={vi.fn()}
+      />,
+    );
+
+    const region = screen.getByRole('region', { name: APP_COPY.PROFILE_REGION_LABEL });
+    expect(region.textContent).toContain('estudiante');
+    expect(region.textContent).toContain('estudiante@est.ucab.edu.ve');
   });
 });

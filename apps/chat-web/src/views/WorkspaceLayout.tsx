@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
+import { logout } from '../api/chat-api-client';
 import { DocumentPurpose, NOTES_IMPORT_PURPOSES } from '../api/chat-api.types';
 import type { NotesImportPurpose, StoredDocument } from '../api/chat-api.types';
 import { ChatSidebar } from '../components/ChatSidebar';
@@ -7,6 +8,7 @@ import { PageLayout } from '../components/PageLayout';
 import { ROUTES } from '../constants/routes';
 import { WorkspaceContext } from '../hooks/WorkspaceContext';
 import { LoadStatus, useConversation } from '../hooks/useConversation';
+import { useSession } from '../hooks/useSession';
 
 function isNotesImportPurpose(value: string): value is NotesImportPurpose {
   return (NOTES_IMPORT_PURPOSES as readonly string[]).includes(value);
@@ -23,6 +25,8 @@ export function WorkspaceLayout() {
   const [importPeriodId, setImportPeriodId] = useState('');
   const [importPurpose, setImportPurpose] = useState<NotesImportPurpose>(DocumentPurpose.STUDY);
   const [uploadSessionExpired, setUploadSessionExpired] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState(false);
 
   const conversation = useConversation();
   const {
@@ -63,6 +67,20 @@ export function WorkspaceLayout() {
   const effectiveSessionExpired = sessionExpired || uploadSessionExpired;
   const isReady = loadStatus === LoadStatus.READY && !effectiveSessionExpired;
   const isUploadBlocked = effectiveSessionExpired || needsReconciliation || isReconciling;
+  const session = useSession(isReady);
+
+  const handleLogout = async (): Promise<void> => {
+    setIsLoggingOut(true);
+    setLogoutError(false);
+    try {
+      await logout();
+      void navigate(ROUTES.ACCESS, { replace: true });
+    } catch {
+      setLogoutError(true);
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
 
   const handleSelectConversation = (id: string): void => {
     void selectConversation(id);
@@ -116,6 +134,12 @@ export function WorkspaceLayout() {
             onNewConversation={handleNewConversation}
             onNavigate={(route) => {
               void navigate(route);
+            }}
+            session={session}
+            isLoggingOut={isLoggingOut}
+            logoutError={logoutError}
+            onLogout={() => {
+              void handleLogout();
             }}
           />
           <div className="chat-workspace-main">

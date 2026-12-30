@@ -1,5 +1,5 @@
-import type { ConversationSummary } from '../api/chat-api.types';
-import { SIDEBAR_COPY } from '../constants/copy';
+import type { ConversationSummary, SessionSummary } from '../api/chat-api.types';
+import { APP_COPY, SIDEBAR_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
 
 /** Props for {@link ChatSidebar}. */
@@ -13,6 +13,27 @@ export interface ChatSidebarProps {
   onNavigate?: (route: string) => void;
   onAddNotes?: () => void;
   onNewMaterial?: () => void;
+  session?: SessionSummary | null;
+  isLoggingOut?: boolean;
+  logoutError?: boolean;
+  onLogout?: () => void;
+}
+
+function getAccountDisplayName(displayName: string | null, email: string): string {
+  const trimmed = displayName?.trim();
+  if (trimmed) {
+    return trimmed;
+  }
+  const emailPrefix = email.split('@')[0]?.trim();
+  return emailPrefix || APP_COPY.PROFILE_DEFAULT_NAME;
+}
+
+function getAccountInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
+  }
+  return name.slice(0, 2).toUpperCase() || 'UC';
 }
 
 function formatConversationMeta(isoDate: string): string {
@@ -59,7 +80,12 @@ export function ChatSidebar({
   onNavigate,
   onAddNotes,
   onNewMaterial,
+  session = null,
+  isLoggingOut = false,
+  logoutError = false,
+  onLogout,
 }: ChatSidebarProps) {
+  const accountName = session ? getAccountDisplayName(session.displayName, session.email) : null;
   const handleNotesClick = (): void => {
     if (onAddNotes) {
       onAddNotes();
@@ -188,6 +214,44 @@ export function ChatSidebar({
           )}
         </nav>
       </div>
+
+      {session && accountName ? (
+        <div
+          className="sidebar-account"
+          role="region"
+          aria-label={APP_COPY.PROFILE_REGION_LABEL}
+        >
+          <div className="sidebar-account-profile">
+            <span className="sidebar-account-avatar" aria-hidden="true">
+              {getAccountInitials(accountName)}
+            </span>
+            <div className="sidebar-account-info">
+              <span className="sidebar-account-name">{accountName}</span>
+              <span className="sidebar-account-email">{session.email}</span>
+            </div>
+          </div>
+          {onLogout ? (
+            <button
+              type="button"
+              className="sidebar-logout-button"
+              disabled={isLoggingOut}
+              onClick={onLogout}
+            >
+              <SidebarIcon>
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <path d="M16 17l5-5-5-5" />
+                <path d="M21 12H9" />
+              </SidebarIcon>
+              <span>{isLoggingOut ? APP_COPY.LOGOUT_BUSY : APP_COPY.LOGOUT_BUTTON}</span>
+            </button>
+          ) : null}
+          {logoutError ? (
+            <p className="sidebar-logout-error" role="alert">
+              {APP_COPY.LOGOUT_ERROR}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </aside>
   );
 }
