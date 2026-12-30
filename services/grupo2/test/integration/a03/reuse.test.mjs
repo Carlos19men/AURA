@@ -104,13 +104,39 @@ test('A-03 · revocation interrupts analysis even if the consumer keeps waiting'
   assert.equal(s.reads.length, 5);
 });
 
-test('A-03 · stop before the second page if the audit expired during the first', async () => {
-  const s = adapter(scenario());
-  s.audit.data.expiresAt = new Date(clock + 5000).toISOString();
-  s.platform.now = () => s.reads.length < 3 ? clock : clock + 5000;
-  assert.deepEqual(await s.run(), denied);
-  assert.equal(s.reads.length, 3);
-  assert.deepEqual(s.received, []);
+for (const deadline of ['consent', 'audit', 'operation']) {
+  test('A-03 · stop at ' + deadline + ' expiry during pagination, analysis or delivery', async () => {
+    for (const stage of ['page', 'analysis', 'delivery']) {
+      const s = adapter(scenario());
+      const expiry = clock + 5000;
+      if (deadline === 'consent') s.grant.expiresAt = expiry;
+      else (deadline === 'audit' ? s.audit : s.op).data.expiresAt = new Date(expiry).toISOString();
+      s.platform.now = () => {
+        const elapsed = stage === 'analysis' ? s.received.length > 0 : s.reads.length >= (stage === 'page' ? 3 : 6);
+        return elapsed ? expiry : clock;
+      };
+      assert.deepEqual(await s.run(), denied);
+      assert.equal(s.reads.length, { page: 3, analysis: 5, delivery: 6 }[stage]);
+      assert.equal(s.received.length, stage === 'page' ? 0 : 1);
+    }
+  });
+}
+
+test('A-03 · neither a replacement grant nor a longer grant extends an active review', async () => {
+  for (const change of [
+    s => { s.platform.grant = { ...s.grant, operationId: 'other' }; },
+    s => { s.grant.operationId = 'other'; },
+    s => { s.grant.expiresAt += 60_000; },
+  ]) {
+    const s = adapter(scenario());
+    let time = clock;
+    s.platform.now = () => time;
+    s.platform.analyze = () => {
+      change(s);
+      if (s.grant.expiresAt > clock + 60_000) time += 60_000;
+    };
+    assert.deepEqual(await s.run(), denied);
+  }
 });
 
 for (const source of sources) {
@@ -198,18 +224,16 @@ for (const source of sources) {
       }
     });
 
-    test('A-03 · day eight requires durable platform evidence and a live audit', async () => {
+    test('A-03 · day eight cannot use an expired operation even with a boolean attestation', async () => {
       const s = setup();
       const later = Date.parse(s.op.data.expiresAt) + 86_400_000;
       s.platform.now = () => later;
       s.grant.expiresAt = later + 60_000;
       assert.deepEqual(await s.run(), denied);
-      s.platform.hasVerifiedReceipt = binding => binding.operationId === s.op.data.operationId &&
-        binding.auditId === s.audit.data.auditId && binding.version === s.audit.data.version &&
-        binding.ownerId === s.request.ownerId && binding.draftId === s.request.draftId;
-      assert.equal((await s.run()).links.length, 1);
-      s.audit.data.expiresAt = new Date(later).toISOString();
+      s.platform.hasVerifiedReceipt = () => true;
       assert.deepEqual(await s.run(), denied);
+      assert.deepEqual(s.received, []);
+      assert.ok(s.reads.every(path => path.includes('/operaciones/')));
     });
   });
 }

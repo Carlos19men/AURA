@@ -63,7 +63,7 @@ try {
     expiresAt: Date.now() + 60_000, signal: consent.signal };
   const authorize = async (owner, draft, permission) => {
     assert.deepEqual([owner, draft, permission], [ownerId, draftId, scope]);
-    return { auditId, completed: true, version: grant.version, expiresAt: grant.expiresAt, signal: consent.signal };
+    return grant;
   };
   const platform = { grant, now: Date.now, get: async (path, init) => (await get(path, init)).json(), analyze() {} };
   const pages = [];

@@ -87,16 +87,21 @@ function project(entries, requested) {
 export async function simulateReuse({ ownerId, draftId, auditId, version, citations }, platform) {
   const { grant, get, analyze, now } = platform;
   const path = api + '/auditorias/' + encodeURIComponent(auditId);
-  let auditExpiry = Infinity;
+  const { operationId, signal: consent } = grant;
+  let expiresAt = grant.expiresAt;
   function permission() {
-    const remaining = Math.min(grant.expiresAt, auditExpiry) - now();
-    ensure(!grant.signal.aborted && remaining > 0 && Number.isFinite(remaining) && grant.scope === 'refcheck:read' &&
+    // A refreshed grant cannot extend a review already in flight.
+    expiresAt = Math.min(expiresAt, grant.expiresAt);
+    const remaining = expiresAt - now();
+    ensure(platform.grant === grant && grant.signal === consent && !consent.aborted &&
+      grant.operationId === operationId && typeof operationId === 'string' && operationId.trim() &&
+      remaining > 0 && Number.isFinite(remaining) && grant.scope === 'refcheck:read' &&
       grant.purpose === 'veritas' && grant.ownerId === ownerId && grant.draftId === draftId &&
       grant.auditId === auditId && grant.version === version);
     return remaining;
   }
   async function read(url, validate) {
-    const response = await interruptible(grant.signal, Math.min(permission(), 3000), signal => get(url, { signal }));
+    const response = await interruptible(consent, Math.min(permission(), 3000), signal => get(url, { signal }));
     permission();
     ensure(validate(response));
     const { completeness, missingFields } = response.meta;
@@ -106,9 +111,10 @@ export async function simulateReuse({ ownerId, draftId, auditId, version, citati
   }
   async function snapshot() {
     const audit = await read(path, header);
-    auditExpiry = Math.min(auditExpiry, Date.parse(audit.expiresAt));
+    expiresAt = Math.min(expiresAt, Date.parse(audit.expiresAt));
+    permission();
     ensure(audit.auditId === auditId && audit.ownerId === ownerId && audit.access === 'owner' &&
-      audit.version === version && Date.parse(audit.expiresAt) > now() && audit.summary.total <= 300);
+      audit.version === version && audit.summary.total <= 300);
     return audit.summary.total;
   }
 
@@ -117,16 +123,11 @@ export async function simulateReuse({ ownerId, draftId, auditId, version, citati
     ensure(citations.length <= 100);
     const requested = draftDois(citations);
     ensure(requested.size);
-    const { operationId } = grant;
-    // Only a trusted platform callback may attest completion beyond the job's lifetime.
-    const binding = { ownerId, draftId, operationId, auditId, version };
-    if (!platform.hasVerifiedReceipt || await interruptible(grant.signal, Math.min(permission(), 3000),
-      signal => platform.hasVerifiedReceipt(binding, { signal })) !== true) {
-      const op = await read(api + '/operaciones/' + encodeURIComponent(operationId), job);
-      ensure(op.operationId === operationId && op.kind === 'refcheck_iniciar_auditoria' &&
-        op.status === 'succeeded' && Date.parse(op.expiresAt) > now() &&
-        op.resultRefs.some(ref => ref.kind === 'audit' && ref.resourceId === auditId));
-    }
+    // The completed operation is the only agreed proof until AURA supplies a verifiable receipt.
+    const op = await read(api + '/operaciones/' + encodeURIComponent(operationId), job);
+    ensure(op.operationId === operationId && op.kind === 'refcheck_iniciar_auditoria' &&
+      op.status === 'succeeded' && op.resultRefs.some(ref => ref.kind === 'audit' && ref.resourceId === auditId));
+    expiresAt = Math.min(expiresAt, Date.parse(op.expiresAt));
 
     const total = await snapshot();
     const entries = [];
@@ -146,7 +147,7 @@ export async function simulateReuse({ ownerId, draftId, auditId, version, citati
     const links = project(entries, requested);
     ensure(links.length);
     const projection = { auditId, version, links };
-    await interruptible(grant.signal, permission(), signal => analyze(structuredClone(projection), { signal }));
+    await interruptible(consent, permission(), signal => analyze(structuredClone(projection), { signal }));
     ensure(await snapshot() === total);
     return projection;
   } catch {
