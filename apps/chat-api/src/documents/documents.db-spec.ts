@@ -163,6 +163,26 @@ describe.skipIf(!hasDatabaseUrl)('Private documents DB + filesystem persistence 
       expect(otherUserRead.status).toBe(HttpStatus.NOT_FOUND);
       expect(otherUserRead.body.code).toBe(DocumentErrorCode.DOCUMENT_NOT_FOUND);
 
+      const otherUserContent = await request(restartedInstance.getHttpServer())
+        .get(`${DOCUMENTS_URL}/${documentId}/content`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${otherSessionToken}`);
+      expect(otherUserContent.status).toBe(HttpStatus.NOT_FOUND);
+      expect(otherUserContent.body.code).toBe(DocumentErrorCode.DOCUMENT_NOT_FOUND);
+
+      const otherUserDelete = await request(restartedInstance.getHttpServer())
+        .delete(`${DOCUMENTS_URL}/${documentId}`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${otherSessionToken}`);
+      expect(otherUserDelete.status).toBe(HttpStatus.NOT_FOUND);
+      expect(otherUserDelete.body.code).toBe(DocumentErrorCode.DOCUMENT_NOT_FOUND);
+
+      const prisma = restartedInstance.get(PrismaService);
+      const rowAfterOtherDelete = await prisma.storedDocument.findUnique({
+        where: { id: documentId },
+      });
+      expect(rowAfterOtherDelete).not.toBeNull();
+      expect(existsSync(path.join(tempStorageDir, `${documentId}.pdf`))).toBe(true);
+      expect(existsSync(path.join(tempStorageDir, `${documentId}.meta.json`))).toBe(true);
+
       const deleted = await request(restartedInstance.getHttpServer())
         .delete(`${DOCUMENTS_URL}/${documentId}`)
         .set('Cookie', `${SESSION_COOKIE_NAME}=${ownerSessionToken}`);
@@ -171,7 +191,6 @@ describe.skipIf(!hasDatabaseUrl)('Private documents DB + filesystem persistence 
       expect(existsSync(path.join(tempStorageDir, `${documentId}.pdf`))).toBe(false);
       expect(existsSync(path.join(tempStorageDir, `${documentId}.meta.json`))).toBe(false);
 
-      const prisma = restartedInstance.get(PrismaService);
       const deletedRow = await prisma.storedDocument.findUnique({ where: { id: documentId } });
       expect(deletedRow).toBeNull();
 
@@ -179,6 +198,11 @@ describe.skipIf(!hasDatabaseUrl)('Private documents DB + filesystem persistence 
         .get(`${DOCUMENTS_URL}/${documentId}`)
         .set('Cookie', `${SESSION_COOKIE_NAME}=${ownerSessionToken}`);
       expect(afterDelete.status).toBe(HttpStatus.NOT_FOUND);
+
+      const afterDeleteContent = await request(restartedInstance.getHttpServer())
+        .get(`${DOCUMENTS_URL}/${documentId}/content`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${ownerSessionToken}`);
+      expect(afterDeleteContent.status).toBe(HttpStatus.NOT_FOUND);
     } finally {
       await restartedInstance.close();
     }
