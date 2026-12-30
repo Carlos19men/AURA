@@ -246,6 +246,15 @@ export const NOT_FOUND_COPY = {
 } as const;
 
 export const SIDEBAR_COPY = {
+  LOGO_ALT: 'UCAB Guayana',
+  MARK_LABEL: 'A',
+  LIST_HEADING: 'Chats',
+  SEARCH_LABEL: 'Buscar conversación',
+  SEARCH_PLACEHOLDER: 'Buscar conversación',
+  SEARCH_EMPTY: 'No se encontraron conversaciones.',
+  GROUP_TODAY: 'Hoy',
+  GROUP_THIS_WEEK: 'Esta semana',
+  GROUP_EARLIER: 'Antes',
   REGION_LABEL: 'Navegación y materiales del chat',
   OPEN_MENU_LABEL: 'Abrir menú de navegación',
   CLOSE_MENU_LABEL: 'Cerrar menú de navegación',

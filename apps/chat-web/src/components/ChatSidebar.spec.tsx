@@ -153,4 +153,55 @@ describe('ChatSidebar', () => {
     expect(region.textContent).toContain('estudiante');
     expect(region.textContent).toContain('estudiante@est.ucab.edu.ve');
   });
+
+  it('should filter conversations client-side by title and group by date', () => {
+    const now = Date.now();
+    const dayMs = 86_400_000;
+    const grouped: readonly ConversationSummary[] = [
+      {
+        id: 'c-1',
+        ownerId: 'user-1',
+        title: 'Horario de la biblioteca',
+        createdAt: new Date(now).toISOString(),
+        updatedAt: new Date(now).toISOString(),
+      },
+      {
+        id: 'c-2',
+        ownerId: 'user-1',
+        title: 'Resumen de Computación en la Nube',
+        createdAt: new Date(now - 2 * dayMs).toISOString(),
+        updatedAt: new Date(now - 2 * dayMs).toISOString(),
+      },
+      {
+        id: 'c-3',
+        ownerId: 'user-1',
+        title: 'Apuntes de Bases de Datos',
+        createdAt: new Date(now - 14 * dayMs).toISOString(),
+        updatedAt: new Date(now - 14 * dayMs).toISOString(),
+      },
+    ];
+
+    render(
+      <ChatSidebar
+        conversations={grouped}
+        activeConversationId="c-1"
+        onSelectConversation={vi.fn()}
+        onNewConversation={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(SIDEBAR_COPY.GROUP_TODAY)).toBeTruthy();
+    expect(screen.getByText(SIDEBAR_COPY.GROUP_THIS_WEEK)).toBeTruthy();
+    expect(screen.getByText(SIDEBAR_COPY.GROUP_EARLIER)).toBeTruthy();
+
+    const searchInput = screen.getByRole('searchbox', { name: SIDEBAR_COPY.SEARCH_LABEL });
+    fireEvent.change(searchInput, { target: { value: 'biblioteca' } });
+
+    expect(screen.getByRole('button', { name: 'Horario de la biblioteca' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Resumen de Computación en la Nube' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Apuntes de Bases de Datos' })).toBeNull();
+
+    fireEvent.change(searchInput, { target: { value: 'inexistente' } });
+    expect(screen.getByText(SIDEBAR_COPY.SEARCH_EMPTY)).toBeTruthy();
+  });
 });
