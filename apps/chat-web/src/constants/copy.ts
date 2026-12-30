@@ -239,11 +239,14 @@ export const SIDEBAR_COPY = {
   REGION_LABEL: 'Navegación y materiales del chat',
   ACTIONS_HEADING: 'Secciones y materiales',
   CHAT_BUTTON: 'Chat de asesoría',
+  NEW_CHAT_BUTTON: 'Nuevo chat',
   ADD_NOTES_BUTTON: 'Agregar apuntes',
   NEW_MATERIAL_BUTTON: 'Nuevo material',
   RESOURCES_BUTTON: 'Recursos',
   HISTORY_HEADING: 'Historial de chats',
   HISTORY_NAV_LABEL: 'Historial de conversaciones',
+  HISTORY_EMPTY: 'Aún no tienes conversaciones.',
+  UNTITLED_CONVERSATION: 'Nueva conversación',
 } as const;
 
 export const NOTES_PAGE_COPY = {
@@ -269,32 +272,3 @@ export const RESOURCES_PAGE_COPY = {
 export const CONVERSATION_HEADER_COPY = {
   SUBTITLE: 'Consulta y asesoría estudiantil · UCAB',
 } as const;
-
-export interface MockChatHistoryItem {
-  id: string;
-  title: string;
-  meta: string;
-}
-
-export const MOCK_CHAT_HISTORY: readonly MockChatHistoryItem[] = [
-  {
-    id: 'mock-current',
-    title: 'Sesión actual de asesoría',
-    meta: 'En curso · Hoy',
-  },
-  {
-    id: 'mock-schedule',
-    title: 'Revisión de horario 2026-1',
-    meta: 'SyncAcademia · Ayer',
-  },
-  {
-    id: 'mock-cloud',
-    title: 'Apuntes de Computación en la Nube',
-    meta: 'SyncNotes · Hace 3 días',
-  },
-  {
-    id: 'mock-labs',
-    title: 'Disponibilidad de laboratorios',
-    meta: 'Campus Montalbán · Hace 1 semana',
-  },
-] as const;

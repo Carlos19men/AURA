@@ -1,55 +1,77 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MOCK_CHAT_HISTORY, SIDEBAR_COPY } from '../constants/copy';
-import { ROUTES } from '../constants/routes';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { ConversationSummary } from '../api/chat-api.types';
+import { SIDEBAR_COPY } from '../constants/copy';
 import { ChatSidebar } from './ChatSidebar';
 
-afterEach(() => {
-  cleanup();
-});
+const CONVERSATIONS: readonly ConversationSummary[] = [
+  {
+    id: 'conv-1',
+    ownerId: 'user-1',
+    title: 'Duda de Cálculo I',
+    createdAt: '2026-12-28T10:00:00.000Z',
+    updatedAt: '2026-12-29T12:00:00.000Z',
+  },
+  {
+    id: 'conv-2',
+    ownerId: 'user-1',
+    title: null,
+    createdAt: '2026-12-27T10:00:00.000Z',
+    updatedAt: '2026-12-27T11:00:00.000Z',
+  },
+];
 
 describe('ChatSidebar', () => {
-  it('should render navigation actions above mocked chat history and trigger callbacks', () => {
-    const onSelectHistory = vi.fn();
-    const onNavigate = vi.fn();
-
+  it('should show empty history when the student has no conversations', () => {
     render(
       <ChatSidebar
-        activeRoute={ROUTES.CONVERSATION}
-        activeHistoryId={MOCK_CHAT_HISTORY[0].id}
-        onSelectHistory={onSelectHistory}
-        onNavigate={onNavigate}
+        conversations={[]}
+        activeConversationId={null}
+        onSelectConversation={vi.fn()}
+        onNewConversation={vi.fn()}
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /\+?\s*Agregar apuntes/i }));
-    expect(onNavigate).toHaveBeenCalledWith(ROUTES.NOTES);
-
-    fireEvent.click(screen.getByRole('button', { name: /\+?\s*Nuevo material/i }));
-    expect(onNavigate).toHaveBeenCalledWith(ROUTES.MATERIALS);
-
-    fireEvent.click(screen.getByRole('button', { name: SIDEBAR_COPY.RESOURCES_BUTTON }));
-    expect(onNavigate).toHaveBeenCalledWith(ROUTES.RESOURCES);
-
-    const historyNav = screen.getByRole('navigation', { name: SIDEBAR_COPY.HISTORY_NAV_LABEL });
-    expect(historyNav.textContent).toContain(MOCK_CHAT_HISTORY[0].title);
-    expect(historyNav.textContent).toContain(MOCK_CHAT_HISTORY[1].title);
-
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(MOCK_CHAT_HISTORY[1].title) }));
-    expect(onSelectHistory).toHaveBeenCalledWith(MOCK_CHAT_HISTORY[1].id);
+    expect(screen.getByText(SIDEBAR_COPY.HISTORY_EMPTY)).not.toBeNull();
   });
 
-  it('should mark the resources button as active when activeRoute is /resources', () => {
+  it('should render real conversations and call onSelectConversation when clicked', () => {
+    const onSelectConversation = vi.fn();
+
     render(
       <ChatSidebar
-        activeRoute={ROUTES.RESOURCES}
-        activeHistoryId={MOCK_CHAT_HISTORY[0].id}
-        onSelectHistory={vi.fn()}
-        onNavigate={vi.fn()}
+        conversations={CONVERSATIONS}
+        activeConversationId="conv-1"
+        onSelectConversation={onSelectConversation}
+        onNewConversation={vi.fn()}
       />,
     );
 
-    const resourcesButton = screen.getByRole('button', { name: SIDEBAR_COPY.RESOURCES_BUTTON });
-    expect(resourcesButton.getAttribute('aria-current')).toBe('page');
+    const firstButton = screen.getByRole('button', { name: /Duda de Cálculo I/i });
+    const untitledButton = screen.getByRole('button', {
+      name: new RegExp(SIDEBAR_COPY.UNTITLED_CONVERSATION, 'i'),
+    });
+
+    expect(firstButton.getAttribute('aria-pressed')).toBe('true');
+    expect(untitledButton.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(untitledButton);
+    expect(onSelectConversation).toHaveBeenCalledWith('conv-2');
+  });
+
+  it('should call onNewConversation when the new chat button is clicked', () => {
+    const onNewConversation = vi.fn();
+
+    render(
+      <ChatSidebar
+        conversations={CONVERSATIONS}
+        activeConversationId="conv-1"
+        onSelectConversation={vi.fn()}
+        onNewConversation={onNewConversation}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(SIDEBAR_COPY.NEW_CHAT_BUTTON) }));
+    expect(onNewConversation).toHaveBeenCalledTimes(1);
   });
 });

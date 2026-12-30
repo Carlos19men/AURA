@@ -20,6 +20,7 @@ import {
 import type {
   ConsultNotesInput,
   ConversationMessage,
+  ConversationSummary,
   ImportReference,
   NotesImportInput,
 } from '../api/chat-api.types';
@@ -177,6 +178,9 @@ function upsertImportReference(
 /** Public state and actions exposed by {@link useConversation}. */
 export interface UseConversationResult {
   loadStatus: LoadStatus;
+  conversations: ConversationSummary[];
+  activeConversationId: string | null;
+  isCreatingConversation: boolean;
   messages: ConversationMessage[];
   imports: ImportReference[];
   sessionExpired: boolean;
@@ -190,6 +194,8 @@ export interface UseConversationResult {
   consultError: string | null;
   importError: string | null;
   retryLoad: () => void;
+  selectConversation: (conversationId: string) => Promise<void>;
+  startNewConversation: () => Promise<void>;
   sendMessage: (content: string) => Promise<boolean>;
   consultNotes: (input: ConsultNotesInput) => Promise<boolean>;
   createImport: (input: NotesImportInput) => Promise<boolean>;
@@ -236,6 +242,9 @@ function isUnauthorizedError(error: unknown): boolean {
  */
 export function useConversation(): UseConversationResult {
   const [loadStatus, setLoadStatus] = useState<LoadStatus>(LoadStatus.LOADING);
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [isCreatingConversation, setIsCreatingConversation] = useState(false);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [imports, setImports] = useState<ImportReference[]>([]);
   const [sessionExpired, setSessionExpired] = useState(false);
@@ -294,6 +303,10 @@ export function useConversation(): UseConversationResult {
 
   const expireSession = useCallback((): void => {
     conversationIdRef.current = null;
+    if (isMountedRef.current) {
+      setActiveConversationId(null);
+      setConversations([]);
+    }
     replaceMessages([]);
     replaceImports([]);
     clearPendingReconciliation();
@@ -309,6 +322,42 @@ export function useConversation(): UseConversationResult {
     }
   }, [clearPendingReconciliation, replaceImports, replaceMessages]);
 
+  const loadConversationDetail = useCallback(
+    async (conversationId: string, isCurrent: () => boolean): Promise<void> => {
+      const detail = await getConversation(conversationId);
+      if (!isCurrent()) {
+        return;
+      }
+
+      conversationIdRef.current = detail.id;
+      setActiveConversationId(detail.id);
+      replaceMessages(detail.messages);
+      sessionExpiredRef.current = false;
+      setSessionExpired(false);
+
+      try {
+        const persistedImports = await listNotesImports(detail.id);
+        if (!isCurrent()) {
+          return;
+        }
+        replaceImports(persistedImports);
+      } catch (importListError) {
+        if (!isCurrent()) {
+          return;
+        }
+        if (isUnauthorizedError(importListError)) {
+          expireSession();
+          return;
+        }
+        replaceImports([]);
+        setImportError(CONVERSATION_COPY.IMPORT_LIST_ERROR);
+      }
+
+      setLoadStatus(LoadStatus.READY);
+    },
+    [expireSession, replaceImports, replaceMessages],
+  );
+
   useEffect(() => {
     let active = true;
 
@@ -320,13 +369,16 @@ export function useConversation(): UseConversationResult {
       clearPendingReconciliation();
 
       try {
-        const conversations = await listConversations();
+        const list = await listConversations();
         if (!active) {
           return;
         }
 
-        if (conversations.length === 0) {
+        setConversations(list);
+
+        if (list.length === 0) {
           conversationIdRef.current = null;
+          setActiveConversationId(null);
           replaceMessages([]);
           replaceImports([]);
           sessionExpiredRef.current = false;
@@ -335,35 +387,7 @@ export function useConversation(): UseConversationResult {
           return;
         }
 
-        const detail = await getConversation(conversations[0].id);
-        if (!active) {
-          return;
-        }
-
-        conversationIdRef.current = detail.id;
-        replaceMessages(detail.messages);
-        sessionExpiredRef.current = false;
-        setSessionExpired(false);
-
-        try {
-          const persistedImports = await listNotesImports(detail.id);
-          if (!active) {
-            return;
-          }
-          replaceImports(persistedImports);
-        } catch (importListError) {
-          if (!active) {
-            return;
-          }
-          if (isUnauthorizedError(importListError)) {
-            expireSession();
-            return;
-          }
-          replaceImports([]);
-          setImportError(CONVERSATION_COPY.IMPORT_LIST_ERROR);
-        }
-
-        setLoadStatus(LoadStatus.READY);
+        await loadConversationDetail(list[0].id, () => active);
       } catch (error) {
         if (!active) {
           return;
@@ -383,7 +407,83 @@ export function useConversation(): UseConversationResult {
     return () => {
       active = false;
     };
-  }, [clearPendingReconciliation, expireSession, reloadToken, replaceImports, replaceMessages]);
+  }, [clearPendingReconciliation, expireSession, loadConversationDetail, reloadToken, replaceImports, replaceMessages]);
+
+  const selectConversation = useCallback(
+    async (conversationId: string): Promise<void> => {
+      if (sessionExpiredRef.current || conversationIdRef.current === conversationId) {
+        return;
+      }
+
+      conversationIdRef.current = conversationId;
+      setActiveConversationId(conversationId);
+      setLoadStatus(LoadStatus.LOADING);
+      setSendError(null);
+      setConsultError(null);
+      setImportError(null);
+      clearPendingReconciliation();
+      replaceMessages([]);
+      replaceImports([]);
+
+      try {
+        await loadConversationDetail(
+          conversationId,
+          () => isMountedRef.current && conversationIdRef.current === conversationId,
+        );
+      } catch (error) {
+        if (!isMountedRef.current || conversationIdRef.current !== conversationId) {
+          return;
+        }
+        if (isUnauthorizedError(error)) {
+          expireSession();
+          return;
+        }
+        setLoadStatus(LoadStatus.ERROR);
+      }
+    },
+    [clearPendingReconciliation, expireSession, loadConversationDetail, replaceImports, replaceMessages],
+  );
+
+  const startNewConversation = useCallback(async (): Promise<void> => {
+    if (sessionExpiredRef.current || isCreatingConversation) {
+      return;
+    }
+
+    setIsCreatingConversation(true);
+    setSendError(null);
+    setConsultError(null);
+    setImportError(null);
+    clearPendingReconciliation();
+
+    try {
+      const created = await createConversation();
+      if (!isMountedRef.current) {
+        return;
+      }
+      conversationIdRef.current = created.id;
+      setActiveConversationId(created.id);
+      setConversations((previous) => [
+        created,
+        ...previous.filter((item) => item.id !== created.id),
+      ]);
+      replaceMessages([]);
+      replaceImports([]);
+      setLoadStatus(LoadStatus.READY);
+    } catch (error) {
+      if (!isMountedRef.current) {
+        return;
+      }
+      if (isUnauthorizedError(error)) {
+        expireSession();
+        return;
+      }
+      setLoadStatus(LoadStatus.ERROR);
+    } finally {
+      if (isMountedRef.current) {
+        setIsCreatingConversation(false);
+      }
+    }
+  }, [clearPendingReconciliation, expireSession, isCreatingConversation, replaceImports, replaceMessages]);
 
   const retryLoad = useCallback((): void => {
     if (inFlightRef.current) {
@@ -496,19 +596,29 @@ export function useConversation(): UseConversationResult {
           const created = await createConversation();
           conversationId = created.id;
           conversationIdRef.current = created.id;
+          if (isMountedRef.current) {
+            setActiveConversationId(created.id);
+            setConversations((previous) => [
+              created,
+              ...previous.filter((item) => item.id !== created.id),
+            ]);
+          }
         }
 
-        const response = await sendConversationMessage(conversationId, content);
+        const targetConversationId = conversationId;
+        const response = await sendConversationMessage(targetConversationId, content);
         if (!isMountedRef.current) {
           return true;
         }
 
-        replaceMessages(
-          appendUniqueMessages(messagesRef.current, [
-            response.userMessage,
-            response.assistantMessage,
-          ]),
-        );
+        if (conversationIdRef.current === targetConversationId) {
+          replaceMessages(
+            appendUniqueMessages(messagesRef.current, [
+              response.userMessage,
+              response.assistantMessage,
+            ]),
+          );
+        }
         return true;
       } catch (error) {
         if (!isMountedRef.current) {
@@ -756,6 +866,9 @@ export function useConversation(): UseConversationResult {
 
   return {
     loadStatus,
+    conversations,
+    activeConversationId,
+    isCreatingConversation,
     messages,
     imports,
     sessionExpired,
@@ -769,6 +882,8 @@ export function useConversation(): UseConversationResult {
     consultError,
     importError,
     retryLoad,
+    selectConversation,
+    startNewConversation,
     sendMessage,
     consultNotes,
     createImport,

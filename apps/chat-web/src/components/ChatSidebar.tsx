@@ -1,21 +1,39 @@
-import { MOCK_CHAT_HISTORY, SIDEBAR_COPY } from '../constants/copy';
+import type { ConversationSummary } from '../api/chat-api.types';
+import { SIDEBAR_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
 
 /** Props for {@link ChatSidebar}. */
 export interface ChatSidebarProps {
   activeRoute?: string;
-  activeHistoryId: string;
-  onSelectHistory: (id: string) => void;
+  conversations: readonly ConversationSummary[];
+  activeConversationId: string | null;
+  onSelectConversation: (id: string) => void;
+  onNewConversation: () => void;
+  isCreatingConversation?: boolean;
   onNavigate?: (route: string) => void;
   onAddNotes?: () => void;
   onNewMaterial?: () => void;
 }
 
-/** Left sidebar providing navigation to chat, notes, materials, and resources above mocked chat history. */
+function formatConversationMeta(isoDate: string): string {
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) {
+    return isoDate;
+  }
+  return parsed.toLocaleDateString('es-VE', {
+    day: '2-digit',
+    month: 'short',
+  });
+}
+
+/** Left sidebar providing navigation and the student's real conversation history. */
 export function ChatSidebar({
   activeRoute = ROUTES.CONVERSATION,
-  activeHistoryId,
-  onSelectHistory,
+  conversations,
+  activeConversationId,
+  onSelectConversation,
+  onNewConversation,
+  isCreatingConversation = false,
   onNavigate,
   onAddNotes,
   onNewMaterial,
@@ -40,6 +58,15 @@ export function ChatSidebar({
     <aside className="chat-sidebar" aria-label={SIDEBAR_COPY.REGION_LABEL}>
       <div className="sidebar-actions">
         <h2 className="sidebar-section-title">{SIDEBAR_COPY.ACTIONS_HEADING}</h2>
+        <button
+          type="button"
+          className="sidebar-action-button"
+          disabled={isCreatingConversation}
+          onClick={onNewConversation}
+        >
+          <span aria-hidden="true">+</span>
+          <span>{SIDEBAR_COPY.NEW_CHAT_BUTTON}</span>
+        </button>
         <button
           type="button"
           className={
@@ -95,25 +122,32 @@ export function ChatSidebar({
       <div>
         <h2 className="sidebar-section-title">{SIDEBAR_COPY.HISTORY_HEADING}</h2>
         <nav className="sidebar-history-nav" aria-label={SIDEBAR_COPY.HISTORY_NAV_LABEL}>
-          {MOCK_CHAT_HISTORY.map((item) => {
-            const isActive = item.id === activeHistoryId;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={
-                  isActive
-                    ? 'sidebar-history-item sidebar-history-item-active'
-                    : 'sidebar-history-item'
-                }
-                aria-pressed={isActive}
-                onClick={() => onSelectHistory(item.id)}
-              >
-                <span className="sidebar-history-title">{item.title}</span>
-                <span className="sidebar-history-meta">{item.meta}</span>
-              </button>
-            );
-          })}
+          {conversations.length === 0 ? (
+            <p className="sidebar-history-meta">{SIDEBAR_COPY.HISTORY_EMPTY}</p>
+          ) : (
+            conversations.map((item) => {
+              const isActive = item.id === activeConversationId;
+              const title = item.title?.trim() || SIDEBAR_COPY.UNTITLED_CONVERSATION;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={
+                    isActive
+                      ? 'sidebar-history-item sidebar-history-item-active'
+                      : 'sidebar-history-item'
+                  }
+                  aria-pressed={isActive}
+                  onClick={() => onSelectConversation(item.id)}
+                >
+                  <span className="sidebar-history-title">{title}</span>
+                  <span className="sidebar-history-meta">
+                    {formatConversationMeta(item.updatedAt)}
+                  </span>
+                </button>
+              );
+            })
+          )}
         </nav>
       </div>
     </aside>

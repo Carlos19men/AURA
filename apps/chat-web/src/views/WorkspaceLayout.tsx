@@ -4,7 +4,6 @@ import { DocumentPurpose, NOTES_IMPORT_PURPOSES } from '../api/chat-api.types';
 import type { NotesImportPurpose, StoredDocument } from '../api/chat-api.types';
 import { ChatSidebar } from '../components/ChatSidebar';
 import { PageLayout } from '../components/PageLayout';
-import { MOCK_CHAT_HISTORY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
 import { WorkspaceContext } from '../hooks/WorkspaceContext';
 import { LoadStatus, useConversation } from '../hooks/useConversation';
@@ -24,11 +23,20 @@ export function WorkspaceLayout() {
   const [importPeriodId, setImportPeriodId] = useState('');
   const [importPurpose, setImportPurpose] = useState<NotesImportPurpose>(DocumentPurpose.STUDY);
   const [uploadSessionExpired, setUploadSessionExpired] = useState(false);
-  const [activeHistoryId, setActiveHistoryId] = useState<string>(MOCK_CHAT_HISTORY[0].id);
 
   const conversation = useConversation();
-  const { loadStatus, sessionExpired, needsReconciliation, isReconciling, retryLoad } =
-    conversation;
+  const {
+    loadStatus,
+    conversations,
+    activeConversationId,
+    isCreatingConversation,
+    sessionExpired,
+    needsReconciliation,
+    isReconciling,
+    retryLoad,
+    selectConversation,
+    startNewConversation,
+  } = conversation;
 
   const handleSessionRevalidate = (): void => {
     setDraft('');
@@ -56,8 +64,16 @@ export function WorkspaceLayout() {
   const isReady = loadStatus === LoadStatus.READY && !effectiveSessionExpired;
   const isUploadBlocked = effectiveSessionExpired || needsReconciliation || isReconciling;
 
-  const handleSelectHistory = (id: string): void => {
-    setActiveHistoryId(id);
+  const handleSelectConversation = (id: string): void => {
+    void selectConversation(id);
+    if (location.pathname !== ROUTES.CONVERSATION) {
+      void navigate(ROUTES.CONVERSATION);
+    }
+  };
+
+  const handleNewConversation = (): void => {
+    setDraft('');
+    void startNewConversation();
     if (location.pathname !== ROUTES.CONVERSATION) {
       void navigate(ROUTES.CONVERSATION);
     }
@@ -93,8 +109,11 @@ export function WorkspaceLayout() {
         <div className="chat-shell">
           <ChatSidebar
             activeRoute={location.pathname}
-            activeHistoryId={activeHistoryId}
-            onSelectHistory={handleSelectHistory}
+            conversations={conversations}
+            activeConversationId={activeConversationId}
+            isCreatingConversation={isCreatingConversation}
+            onSelectConversation={handleSelectConversation}
+            onNewConversation={handleNewConversation}
             onNavigate={(route) => {
               void navigate(route);
             }}
