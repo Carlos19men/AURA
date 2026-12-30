@@ -49,10 +49,20 @@ export class AvailabilityReader {
     this.queries.set(subject, [...times, now]);
   }
 
-  async read(subject: string, { from, to }: Range) {
+  async read(subject: string, range: Range) {
+    return (await this.loadWindows(subject, range)).publicResult;
+  }
+
+  // Internal round reads must not consume the student's interactive quota.
+  // Preserve the opening hours of each venue, even when online hours cover them.
+  async forRound(subject: string, range: Range, reservations: readonly Interval[]) {
+    return (await this.loadWindows(subject, range, reservations)).venues;
+  }
+
+  private async loadWindows(subject: string, { from, to }: Range, reservations?: readonly Interval[]) {
     const now = this.ports.clock();
     const span = validateRange({ from, to }, now);
-    this.consume(subject, now.getTime());
+    if (!reservations) this.consume(subject, now.getTime());
     const controller = new AbortController();
     const { signal } = controller;
     const load = async () => {
@@ -71,15 +81,23 @@ export class AvailabilityReader {
       // Online hours must be explicitly configured too. [] means closed, absence means unknown.
       const hours = await this.ports.hours({ from, to }, signal);
       signal.throwIfAborted();
-      const schedules = modalities.includes('in_person') ? campusIds.map(id => hours.campuses.get(id)) : [];
-      if (modalities.includes('online')) schedules.push(hours.online);
-      const confirmed = schedules.map(items => {
+      const venues = new Map<string | null, Interval[]>();
+      const keys: (string | null)[] = modalities.includes('in_person') ? [...campusIds] : [];
+      if (modalities.includes('online')) keys.push(null);
+      const confirmed = keys.map(id => {
+        const items = id === null ? hours.online : hours.campuses.get(id);
         if (!items) throw new ProblemException('DEPENDENCY_UNAVAILABLE');
         return items;
       });
       const reading = await this.ports.freeBusy(subject, { from, to }, signal);
       signal.throwIfAborted();
-      return calculateAvailability(span, sessionMinutes, confirmed, reading);
+      if (reservations) {
+        const combined = { ...reading, busy: [...reading.busy, ...reservations] };
+        for (const [i, id] of keys.entries()) {
+          venues.set(id, calculateAvailability(span, sessionMinutes, [confirmed[i]!], combined).windows);
+        }
+      }
+      return { venues, publicResult: calculateAvailability(span, sessionMinutes, confirmed, reading) };
     };
 
     let timer: ReturnType<typeof setTimeout> | undefined;
