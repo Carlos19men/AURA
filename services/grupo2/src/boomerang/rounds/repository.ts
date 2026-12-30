@@ -5,6 +5,7 @@ import { ProblemException } from '../../shared/problem.js';
 import type { AcademicCatalog } from '../academic-catalog.js';
 import { type Profile, type Proposal, type Span, weekOf } from './candidates.js';
 import type { Capacity, RoundOption } from './selection.js';
+import { isWeekly, weeklyTime } from './weekly.js';
 
 const day = 86_400_000;
 export const marginMs = 2 * 3600_000;
@@ -98,14 +99,16 @@ export function freeOfBookings(option: RoundOption, busy: Map<string, Span[]>) {
 
 export async function persist(db: Sql, input: Input, started: Date, now: Date, owners: Map<string,string>,
   selected: (RoundOption & Proposal)[], stats: { eligibleParticipants: number; matchedParticipants: number;
-    skippedCalendarUnavailable: number; solution: string }) {
-  const round = randomUUID();
+    skippedCalendarUnavailable: number; solution: string }, schedule: number | null = null) {
+  const weekly = isWeekly(input.job_id);
+  const round = weekly ? input.job_id : randomUUID();
+  const scheduledAt = weeklyTime(input.job_id, schedule) ?? input.requested_at;
   const totals = { ...stats, proposedExchanges: selected.length,
     cyclesOfTwo: selected.filter(x => x.kind === 'cycle' && x.members.length === 2).length,
     cyclesOfThree: selected.filter(x => x.kind === 'cycle' && x.members.length === 3).length,
     chains: selected.filter(x => x.kind === 'chain').length };
   await db.$executeRaw`INSERT INTO grupo2.rounds(id,state,version,scheduled_at,started_at,completed_at,
-    horizon_from,horizon_to,response_deadline,stats) VALUES(${round},'completed',1,${input.requested_at},${started},${now},
+    horizon_from,horizon_to,response_deadline,stats) VALUES(${round},'completed',${weekly ? 2 : 1},${scheduledAt},${started},${now},
     ${input.requested_at},${input.horizon_to},${input.response_deadline},${JSON.stringify(totals)}::jsonb)`;
   for (const proposal of selected) {
     const id = randomUUID();
