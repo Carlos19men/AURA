@@ -1,0 +1,78 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { ChatMessageRole } from '../api/chat-api.types';
+import type { ConversationMessage } from '../api/chat-api.types';
+import { MessageList } from './MessageList';
+
+const TIMESTAMP = '2026-12-30T00:00:00.000Z';
+const SAFE_URL = 'https://example.com/docs';
+
+function buildMessage(overrides: Partial<ConversationMessage>): ConversationMessage {
+  return {
+    id: 'msg-1',
+    conversationId: 'conv-1',
+    role: ChatMessageRole.ASSISTANT,
+    content: '',
+    sequence: 1,
+    createdAt: TIMESTAMP,
+    ...overrides,
+  };
+}
+
+describe('MessageList', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('renders assistant Markdown safely without raw HTML and with safe external links', () => {
+    const messages: ConversationMessage[] = [
+      buildMessage({
+        id: 'msg-assistant',
+        role: ChatMessageRole.ASSISTANT,
+        content: [
+          'Hola **estudiante**',
+          '',
+          '- Punto uno',
+          '- Punto dos',
+          '',
+          `Visita [la guía](${SAFE_URL})`,
+          '',
+          '<script>alert("xss")</script>',
+          '<img src="x" alt="unsafe" />',
+        ].join('\n'),
+      }),
+    ];
+
+    const { container } = render(<MessageList messages={messages} />);
+
+    expect(screen.getByText('estudiante').tagName).toBe('STRONG');
+    expect(screen.getByText('Punto uno').tagName).toBe('LI');
+    expect(screen.getByText('Punto dos').tagName).toBe('LI');
+
+    const link = screen.getByRole('link', { name: 'la guía' });
+    expect(link.getAttribute('href')).toBe(SAFE_URL);
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+
+    expect(container.querySelector('script')).toBeNull();
+    expect(container.querySelector('img')).toBeNull();
+  });
+
+  it('keeps user messages as plain text with line-break preservation class', () => {
+    const userText = 'Primera línea\nSegunda línea\n**no es negrita**';
+    const messages: ConversationMessage[] = [
+      buildMessage({
+        id: 'msg-user',
+        role: ChatMessageRole.USER,
+        content: userText,
+      }),
+    ];
+
+    const { container } = render(<MessageList messages={messages} />);
+    const contentElement = container.querySelector('.message-content-user');
+
+    expect(contentElement).not.toBeNull();
+    expect(contentElement?.textContent).toBe(userText);
+    expect(container.querySelector('strong')).toBeNull();
+  });
+});

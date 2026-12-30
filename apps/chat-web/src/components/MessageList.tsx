@@ -1,6 +1,7 @@
 import { ChatMessageRole, NotesAnswerStatus } from '../api/chat-api.types';
 import type { ConversationMessage, MessageCitation } from '../api/chat-api.types';
 import { CONVERSATION_COPY } from '../constants/copy';
+import { MessageMarkdown } from './MessageMarkdown';
 
 const MESSAGE_ITEM_CLASS: Record<ChatMessageRole, string> = {
   [ChatMessageRole.USER]: 'message-item message-item-user',
@@ -47,7 +48,7 @@ export interface MessageListProps {
   messages: ConversationMessage[];
 }
 
-/** Renders persisted conversation messages styled by role, including citations and limitations safely as plain text. */
+/** Renders persisted conversation messages styled by role, with safe Markdown for assistant responses. */
 export function MessageList({ messages }: MessageListProps) {
   if (messages.length === 0) {
     return <p className="helper-text">{CONVERSATION_COPY.EMPTY}</p>;
@@ -81,7 +82,13 @@ export function MessageList({ messages }: MessageListProps) {
               ) : null}
             </div>
 
-            <p className="message-content">{message.content}</p>
+            {message.role === ChatMessageRole.USER ? (
+              <p className="message-content message-content-user">{message.content}</p>
+            ) : (
+              <div className="message-content message-markdown">
+                <MessageMarkdown content={message.content} />
+              </div>
+            )}
 
             {citations.length > 0 ? (
               <section
