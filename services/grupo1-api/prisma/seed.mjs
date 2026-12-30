@@ -2,6 +2,15 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
+const TEST_PERIOD_START = new Date('2026-01-12T00:00:00.000Z');
+const TEST_PERIOD_END = new Date('2027-06-30T23:59:59.000Z');
+const RENEWED_VALID_FROM = new Date('2026-01-01T00:00:00.000Z');
+const RENEWED_VALID_UNTIL = new Date('2027-12-31T23:59:59.000Z');
+const EXPIRED_VALID_FROM = new Date('2025-01-01T00:00:00.000Z');
+const EXPIRED_VALID_UNTIL = new Date('2025-12-31T23:59:59.000Z');
+const EXPIRED_RESOURCE_ID = '00000000-0000-4000-8000-000000000112';
+const EXPIRED_AVAILABILITY_ID = '00000000-0000-4000-8000-000000000113';
+
 const owner = await prisma.owner.upsert({
   where: { externalId: 'fixture-owner-001' },
   update: {},
@@ -64,15 +73,15 @@ const academicPeriod = await prisma.academicPeriod.upsert({
   where: { externalId: 'period-2026-1' },
   update: {
     name: '2026-1',
-    startsAt: new Date('2026-01-12T00:00:00.000Z'),
-    endsAt: new Date('2026-07-31T23:59:59.000Z'),
+    startsAt: TEST_PERIOD_START,
+    endsAt: TEST_PERIOD_END,
     status: 'ACTIVE',
   },
   create: {
     externalId: 'period-2026-1',
     name: '2026-1',
-    startsAt: new Date('2026-01-12T00:00:00.000Z'),
-    endsAt: new Date('2026-07-31T23:59:59.000Z'),
+    startsAt: TEST_PERIOD_START,
+    endsAt: TEST_PERIOD_END,
     status: 'ACTIVE',
   },
 });
@@ -179,8 +188,8 @@ const resource = await prisma.institutionalResource.upsert({
     validationScope: 'project_review',
     reviewedAt: new Date('2026-01-10T14:00:00.000Z'),
     reviewedBy: 'equipo-aura',
-    validFrom: new Date('2026-01-01T00:00:00.000Z'),
-    validUntil: new Date('2026-12-31T00:00:00.000Z'),
+    validFrom: RENEWED_VALID_FROM,
+    validUntil: RENEWED_VALID_UNTIL,
     status: 'REQUIRES_CONFIRMATION',
   },
   create: {
@@ -203,8 +212,8 @@ const resource = await prisma.institutionalResource.upsert({
     validationScope: 'project_review',
     reviewedAt: new Date('2026-01-10T14:00:00.000Z'),
     reviewedBy: 'equipo-aura',
-    validFrom: new Date('2026-01-01T00:00:00.000Z'),
-    validUntil: new Date('2026-12-31T00:00:00.000Z'),
+    validFrom: RENEWED_VALID_FROM,
+    validUntil: RENEWED_VALID_UNTIL,
     status: 'REQUIRES_CONFIRMATION',
   },
 });
@@ -257,8 +266,8 @@ const labResource = await prisma.institutionalResource.upsert({
     validationScope: 'project_review',
     reviewedAt: new Date('2026-01-10T14:00:00.000Z'),
     reviewedBy: 'equipo-aura',
-    validFrom: new Date('2026-01-01T00:00:00.000Z'),
-    validUntil: new Date('2026-12-31T00:00:00.000Z'),
+    validFrom: RENEWED_VALID_FROM,
+    validUntil: RENEWED_VALID_UNTIL,
     status: 'ACTIVE',
   },
   create: {
@@ -280,8 +289,8 @@ const labResource = await prisma.institutionalResource.upsert({
     validationScope: 'project_review',
     reviewedAt: new Date('2026-01-10T14:00:00.000Z'),
     reviewedBy: 'equipo-aura',
-    validFrom: new Date('2026-01-01T00:00:00.000Z'),
-    validUntil: new Date('2026-12-31T00:00:00.000Z'),
+    validFrom: RENEWED_VALID_FROM,
+    validUntil: RENEWED_VALID_UNTIL,
     status: 'ACTIVE',
   },
 });
@@ -334,8 +343,8 @@ const studyRoomResource = await prisma.institutionalResource.upsert({
     validationScope: 'project_review',
     reviewedAt: new Date('2026-01-10T14:00:00.000Z'),
     reviewedBy: 'equipo-aura',
-    validFrom: new Date('2026-01-01T00:00:00.000Z'),
-    validUntil: new Date('2026-12-31T00:00:00.000Z'),
+    validFrom: RENEWED_VALID_FROM,
+    validUntil: RENEWED_VALID_UNTIL,
     status: 'ACTIVE',
   },
   create: {
@@ -357,8 +366,8 @@ const studyRoomResource = await prisma.institutionalResource.upsert({
     validationScope: 'project_review',
     reviewedAt: new Date('2026-01-10T14:00:00.000Z'),
     reviewedBy: 'equipo-aura',
-    validFrom: new Date('2026-01-01T00:00:00.000Z'),
-    validUntil: new Date('2026-12-31T00:00:00.000Z'),
+    validFrom: RENEWED_VALID_FROM,
+    validUntil: RENEWED_VALID_UNTIL,
     status: 'ACTIVE',
   },
 });
@@ -386,6 +395,82 @@ await prisma.resourceAvailability.upsert({
     timeZone: 'America/Caracas',
     validFrom: new Date('2026-01-01T00:00:00.000Z'),
     extraordinaryWarning: false,
+    status: 'ACTIVE',
+    sourceId: manualSource.id,
+  },
+});
+
+// Expired by validity dates, not by status: INACTIVE rows are hidden from the resources
+// endpoint, so SA-14 could not verify its expiration warning against them.
+const expiredResource = await prisma.institutionalResource.upsert({
+  where: { id: EXPIRED_RESOURCE_ID },
+  update: {
+    resourceType: 'STUDY_ROOM',
+    name: 'Sala de Estudio Histórica (Vencida)',
+    campus: 'Guayana',
+    location: 'Módulo C, Nivel 1',
+    capacity: 6,
+    capabilities: ['wifi'],
+    conditions: ['Recurso vencido conservado para pruebas de vigencia.'],
+    knownExceptions: [],
+    requiresOnSiteConfirmation: true,
+    version: 1,
+    sourceId: manualSource.id,
+    sourceTitle: 'Guía referencial de servicios de biblioteca (fixture)',
+    validationScope: 'project_review',
+    reviewedAt: new Date('2025-01-10T14:00:00.000Z'),
+    reviewedBy: 'equipo-aura',
+    validFrom: EXPIRED_VALID_FROM,
+    validUntil: EXPIRED_VALID_UNTIL,
+    status: 'REQUIRES_CONFIRMATION',
+  },
+  create: {
+    id: EXPIRED_RESOURCE_ID,
+    resourceType: 'STUDY_ROOM',
+    name: 'Sala de Estudio Histórica (Vencida)',
+    campus: 'Guayana',
+    location: 'Módulo C, Nivel 1',
+    capacity: 6,
+    capabilities: ['wifi'],
+    conditions: ['Recurso vencido conservado para pruebas de vigencia.'],
+    knownExceptions: [],
+    requiresOnSiteConfirmation: true,
+    version: 1,
+    sourceId: manualSource.id,
+    sourceTitle: 'Guía referencial de servicios de biblioteca (fixture)',
+    validationScope: 'project_review',
+    reviewedAt: new Date('2025-01-10T14:00:00.000Z'),
+    reviewedBy: 'equipo-aura',
+    validFrom: EXPIRED_VALID_FROM,
+    validUntil: EXPIRED_VALID_UNTIL,
+    status: 'REQUIRES_CONFIRMATION',
+  },
+});
+
+await prisma.resourceAvailability.upsert({
+  where: { id: EXPIRED_AVAILABILITY_ID },
+  update: {
+    resourceId: expiredResource.id,
+    dayOfWeek: 4,
+    opensAt: new Date('1970-01-01T08:00:00.000Z'),
+    closesAt: new Date('1970-01-01T12:00:00.000Z'),
+    timeZone: 'America/Caracas',
+    validFrom: EXPIRED_VALID_FROM,
+    validUntil: EXPIRED_VALID_UNTIL,
+    extraordinaryWarning: true,
+    status: 'ACTIVE',
+    sourceId: manualSource.id,
+  },
+  create: {
+    id: EXPIRED_AVAILABILITY_ID,
+    resourceId: expiredResource.id,
+    dayOfWeek: 4,
+    opensAt: new Date('1970-01-01T08:00:00.000Z'),
+    closesAt: new Date('1970-01-01T12:00:00.000Z'),
+    timeZone: 'America/Caracas',
+    validFrom: EXPIRED_VALID_FROM,
+    validUntil: EXPIRED_VALID_UNTIL,
+    extraordinaryWarning: true,
     status: 'ACTIVE',
     sourceId: manualSource.id,
   },

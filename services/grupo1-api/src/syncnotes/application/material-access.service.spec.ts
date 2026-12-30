@@ -884,8 +884,8 @@ describe('MaterialAccessService unit tests (SN-10)', () => {
       const response = await request(app.getHttpServer())
         .get(`/api/v1/syncnotes/operations/${operation.id}`)
         .expect(200);
-      expect(response.body.operationId).toBe(operation.id);
-      expect(response.body.status).toBe('succeeded');
+      expect(response.body.data.operationId).toBe(operation.id);
+      expect(response.body.data.status).toBe('succeeded');
 
       // When the injected boundary resolves no actor, access is denied (401)
       resolveActor.mockResolvedValueOnce(null);
@@ -971,8 +971,8 @@ databaseSuite('SyncNotes MaterialAccessService PostgreSQL integration (SN-10)', 
           })
           .expect(202);
 
-        const materialId: string = importAccepted.body.materialId;
-        const operationId: string = importAccepted.body.operationId;
+        const materialId: string = importAccepted.body.data.materialId;
+        const operationId: string = importAccepted.body.data.operationId;
         createdMaterialIds.push(materialId);
 
         await worker.waitForOperation(operationId);
@@ -1060,8 +1060,8 @@ databaseSuite('SyncNotes MaterialAccessService PostgreSQL integration (SN-10)', 
           .set('x-owner-id', owner.id)
           .expect(200)
           .expect((res) => {
-            expect(res.body.status).toBe('succeeded');
-            expect(res.body.materialId).toBe(materialId);
+            expect(res.body.data.status).toBe('succeeded');
+            expect(res.body.data.materialId).toBe(materialId);
           });
 
         // 3. Unauthenticated & client-scope-only requests are rejected (401)
@@ -1178,7 +1178,7 @@ databaseSuite('SyncNotes MaterialAccessService PostgreSQL integration (SN-10)', 
           .set('x-owner-id', viewer.externalId)
           .expect(200)
           .expect((res) => {
-            expect(res.body.operationId).toBe(operationId);
+            expect(res.body.data.operationId).toBe(operationId);
           });
 
         const viewerVisibleAfter = await prisma.studyMaterial.findMany({

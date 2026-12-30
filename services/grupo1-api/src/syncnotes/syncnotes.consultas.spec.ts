@@ -575,10 +575,10 @@ describe('SyncNotes POST /api/v1/syncnotes/consultas (SN-13)', () => {
         })
         .expect(200);
 
-      expect(ownerRes.body.answerStatus).toBe('answered');
-      expect(ownerRes.body.limitations).toEqual([]);
-      expect(ownerRes.body.citations).toHaveLength(1);
-      expect(ownerRes.body.citations[0]).toMatchObject({
+      expect(ownerRes.body.data.answerStatus).toBe('answered');
+      expect(ownerRes.body.data.limitations).toEqual([]);
+      expect(ownerRes.body.data.citations).toHaveLength(1);
+      expect(ownerRes.body.data.citations[0]).toMatchObject({
         materialId: matA.id,
         fragmentId: blockA.id,
         blockId: blockA.id,
@@ -606,7 +606,7 @@ describe('SyncNotes POST /api/v1/syncnotes/consultas (SN-13)', () => {
           subjectId: 'subject-calculo-1',
         })
         .expect(200);
-      expect(repeatRes.body).toEqual(ownerRes.body);
+      expect(repeatRes.body.data).toEqual(ownerRes.body.data);
 
       // 2. Explicit VIEWER can consult matA and citation attributes ownerA (not viewerB)
       const viewerRes = await request(app.getHttpServer())
@@ -617,9 +617,9 @@ describe('SyncNotes POST /api/v1/syncnotes/consultas (SN-13)', () => {
         })
         .expect(200);
 
-      expect(viewerRes.body.answerStatus).toBe('answered');
-      expect(viewerRes.body.citations[0]?.ownerId).toBe(ownerA.id);
-      expect(viewerRes.body.citations[0]?.authorId).toBe(ownerA.externalId);
+      expect(viewerRes.body.data.answerStatus).toBe('answered');
+      expect(viewerRes.body.data.citations[0]?.ownerId).toBe(ownerA.id);
+      expect(viewerRes.body.data.citations[0]?.authorId).toBe(ownerA.externalId);
 
       // 3. Unauthorized material: viewerB and intruderC NEVER receive fragments from privateSecretMat
       for (const actorId of [viewerB.id, intruderC.id]) {
@@ -632,10 +632,10 @@ describe('SyncNotes POST /api/v1/syncnotes/consultas (SN-13)', () => {
           })
           .expect(200);
 
-        expect(deniedTopic.body.answerStatus).toBe('insufficient_evidence');
-        expect(deniedTopic.body.citations).toEqual([]);
-        expect(deniedTopic.body.limitations.length).toBeGreaterThanOrEqual(1);
-        expect(deniedTopic.body.answer).not.toContain('Diffie-Hellman');
+        expect(deniedTopic.body.data.answerStatus).toBe('insufficient_evidence');
+        expect(deniedTopic.body.data.citations).toEqual([]);
+        expect(deniedTopic.body.data.limitations.length).toBeGreaterThanOrEqual(1);
+        expect(deniedTopic.body.data.answer).not.toContain('Diffie-Hellman');
       }
 
       // Explicit unauthorized materialId is rejected with 403
@@ -657,8 +657,8 @@ describe('SyncNotes POST /api/v1/syncnotes/consultas (SN-13)', () => {
         .set('x-owner-id', ownerA.id)
         .send({ question: '¿Qué satisface un espacio topológico compacto?' })
         .expect(200);
-      expect(revokedQuery.body.answerStatus).toBe('insufficient_evidence');
-      expect(revokedQuery.body.citations).toEqual([]);
+      expect(revokedQuery.body.data.answerStatus).toBe('insufficient_evidence');
+      expect(revokedQuery.body.data.citations).toEqual([]);
 
       await request(app.getHttpServer())
         .post('/api/v1/syncnotes/consultas')
@@ -715,7 +715,7 @@ describe('SyncNotes POST /api/v1/syncnotes/consultas (SN-13)', () => {
         .send({ question: 'x' })
         .expect(200)
         .expect((res) => {
-          expect(res.body.answerStatus).toBe('insufficient_evidence');
+          expect(res.body.data.answerStatus).toBe('insufficient_evidence');
         });
 
       const exact2000 = `teorema fundamental ${'z'.repeat(MAX_CONSULTATION_QUESTION_LENGTH - 20)}`;
@@ -790,10 +790,10 @@ describe('SyncNotes POST /api/v1/syncnotes/consultas (SN-13)', () => {
         .send({ question: '¿Qué calcula el algoritmo de Dijkstra?' })
         .expect(200);
 
-      expect(res.body.answerStatus).toBe('answered');
-      expect(res.body.citations).toHaveLength(1);
-      expect(res.body.citations[0]?.ownerExternalId).toBe('resolved-student-01');
-      expect(res.body.citations[0]?.locator).toBe('page:2#block:1');
+      expect(res.body.data.answerStatus).toBe('answered');
+      expect(res.body.data.citations).toHaveLength(1);
+      expect(res.body.data.citations[0]?.ownerExternalId).toBe('resolved-student-01');
+      expect(res.body.data.citations[0]?.locator).toBe('page:2#block:1');
     } finally {
       await app.close();
     }
@@ -939,9 +939,9 @@ describe('SyncNotes POST /api/v1/syncnotes/consultas insufficient evidence, part
           subjectId: 'subject-clean',
         })
         .expect(200);
-      expect(completeRes.body.answerStatus).toBe('answered');
-      expect(completeRes.body.citations).toHaveLength(1);
-      expect(completeRes.body.limitations).toEqual([]);
+      expect(completeRes.body.data.answerStatus).toBe('answered');
+      expect(completeRes.body.data.citations).toHaveLength(1);
+      expect(completeRes.body.data.limitations).toEqual([]);
 
       // 2. Unsupported question -> HTTP 200 insufficient_evidence, empty citations, explicit limitations, no fabrication
       const noSupportRes = await request(app.getHttpServer())
@@ -952,12 +952,12 @@ describe('SyncNotes POST /api/v1/syncnotes/consultas insufficient evidence, part
           subjectId: 'subject-clean',
         })
         .expect(200);
-      expect(noSupportRes.body.answerStatus).toBe('insufficient_evidence');
-      expect(noSupportRes.body.citations).toEqual([]);
-      expect(noSupportRes.body.limitations.length).toBeGreaterThanOrEqual(2);
-      expect(noSupportRes.body.answer).not.toContain('mitocondrial');
+      expect(noSupportRes.body.data.answerStatus).toBe('insufficient_evidence');
+      expect(noSupportRes.body.data.citations).toEqual([]);
+      expect(noSupportRes.body.data.limitations.length).toBeGreaterThanOrEqual(2);
+      expect(noSupportRes.body.data.answer).not.toContain('mitocondrial');
       expect(
-        noSupportRes.body.limitations.some(
+        noSupportRes.body.data.limitations.some(
           (item: string) =>
             item.includes('replicacion') && item.includes('mitocondrial'),
         ),
@@ -972,19 +972,19 @@ describe('SyncNotes POST /api/v1/syncnotes/consultas insufficient evidence, part
           subjectId: 'subject-mixed',
         })
         .expect(200);
-      expect(partialSourceRes.body.answerStatus).toBe('answered');
-      expect(partialSourceRes.body.citations).toHaveLength(1);
-      expect(partialSourceRes.body.citations[0]?.blockId).toBe(readyBlock.id);
-      expect(partialSourceRes.body.limitations.length).toBeGreaterThanOrEqual(
+      expect(partialSourceRes.body.data.answerStatus).toBe('answered');
+      expect(partialSourceRes.body.data.citations).toHaveLength(1);
+      expect(partialSourceRes.body.data.citations[0]?.blockId).toBe(readyBlock.id);
+      expect(partialSourceRes.body.data.limitations.length).toBeGreaterThanOrEqual(
         1,
       );
-      expect(partialSourceRes.body.limitations[0]).toContain(
+      expect(partialSourceRes.body.data.limitations[0]).toContain(
         'Cobertura parcial',
       );
-      expect(partialSourceRes.body.limitations[0]).toContain(
+      expect(partialSourceRes.body.data.limitations[0]).toContain(
         'Anexo Corrupto de Cálculo',
       );
-      expect(partialSourceRes.body.limitations[0]).toContain(
+      expect(partialSourceRes.body.data.limitations[0]).toContain(
         'Guía En Procesamiento',
       );
 
@@ -997,9 +997,9 @@ describe('SyncNotes POST /api/v1/syncnotes/consultas insufficient evidence, part
           subjectId: 'subject-mixed',
         })
         .expect(200);
-      expect(viewerPartialIsolation.body.answerStatus).toBe('answered');
-      expect(viewerPartialIsolation.body.citations).toHaveLength(1);
-      expect(viewerPartialIsolation.body.limitations).toEqual([]);
+      expect(viewerPartialIsolation.body.data.answerStatus).toBe('answered');
+      expect(viewerPartialIsolation.body.data.citations).toHaveLength(1);
+      expect(viewerPartialIsolation.body.data.limitations).toEqual([]);
 
       // 4. Partial coverage (mixed availability + unsupported question) -> HTTP 200 insufficient_evidence, empty citations, both limitations
       const mixedNoSupportRes = await request(app.getHttpServer())
@@ -1010,15 +1010,15 @@ describe('SyncNotes POST /api/v1/syncnotes/consultas insufficient evidence, part
           subjectId: 'subject-mixed',
         })
         .expect(200);
-      expect(mixedNoSupportRes.body.answerStatus).toBe('insufficient_evidence');
-      expect(mixedNoSupportRes.body.citations).toEqual([]);
+      expect(mixedNoSupportRes.body.data.answerStatus).toBe('insufficient_evidence');
+      expect(mixedNoSupportRes.body.data.citations).toEqual([]);
       expect(
-        mixedNoSupportRes.body.limitations.some((item: string) =>
+        mixedNoSupportRes.body.data.limitations.some((item: string) =>
           item.includes('Anexo Corrupto de Cálculo'),
         ),
       ).toBe(true);
       expect(
-        mixedNoSupportRes.body.limitations.some((item: string) =>
+        mixedNoSupportRes.body.data.limitations.some((item: string) =>
           item.includes('krebs'),
         ),
       ).toBe(true);
@@ -1033,15 +1033,15 @@ describe('SyncNotes POST /api/v1/syncnotes/consultas insufficient evidence, part
           subjectId: 'subject-clean',
         })
         .expect(200);
-      expect(partialQuestionRes.body.answerStatus).toBe('answered');
-      expect(partialQuestionRes.body.citations).toHaveLength(1);
-      expect(partialQuestionRes.body.answer).not.toContain('BGP');
-      expect(partialQuestionRes.body.limitations).toHaveLength(1);
-      expect(partialQuestionRes.body.limitations[0]).toContain(
+      expect(partialQuestionRes.body.data.answerStatus).toBe('answered');
+      expect(partialQuestionRes.body.data.citations).toHaveLength(1);
+      expect(partialQuestionRes.body.data.answer).not.toContain('BGP');
+      expect(partialQuestionRes.body.data.limitations).toHaveLength(1);
+      expect(partialQuestionRes.body.data.limitations[0]).toContain(
         'Cobertura parcial',
       );
-      expect(partialQuestionRes.body.limitations[0]).toContain('enrutamiento');
-      expect(partialQuestionRes.body.limitations[0]).toContain('bgp');
+      expect(partialQuestionRes.body.data.limitations[0]).toContain('enrutamiento');
+      expect(partialQuestionRes.body.data.limitations[0]).toContain('bgp');
 
       // 6. Unavailable source: all authorized sources in scope unavailable -> HTTP 503 SOURCE_UNAVAILABLE
       await request(app.getHttpServer())
@@ -1484,10 +1484,10 @@ databaseSuite(
             })
             .expect(200);
 
-          expect(pdfRes.body.answerStatus).toBe('answered');
-          expect(pdfRes.body.limitations).toEqual([]);
-          expect(pdfRes.body.citations).toHaveLength(1);
-          const pdfCitation = pdfRes.body.citations[0];
+          expect(pdfRes.body.data.answerStatus).toBe('answered');
+          expect(pdfRes.body.data.limitations).toEqual([]);
+          expect(pdfRes.body.data.citations).toHaveLength(1);
+          const pdfCitation = pdfRes.body.data.citations[0];
           expect(pdfCitation).toMatchObject({
             materialId: pdfMaterial.id,
             fragmentId: pdfV2Block0.id,
@@ -1507,17 +1507,17 @@ databaseSuite(
             contentUrl: `/api/v1/syncnotes/materials/${pdfMaterial.id}/content?versionNumber=2`,
           });
           expect(pdfCitation.sourceLocator).toEqual(pdfHeadingLocator);
-          expect(pdfRes.body.answer).toContain('operaciones inversas');
-          expect(pdfRes.body.answer).not.toContain('Borrador antiguo');
+          expect(pdfRes.body.data.answer).toContain('operaciones inversas');
+          expect(pdfRes.body.data.answer).not.toContain('Borrador antiguo');
 
           // B. Citation traceability: follow the protected content link via HTTP GET
           const tracedContent = await request(app.getHttpServer())
             .get(pdfCitation.url)
             .set('x-owner-id', ownerA.externalId)
             .expect(200);
-          expect(tracedContent.body.version.versionId).toBe(pdfV2.id);
-          expect(tracedContent.body.version.versionNumber).toBe(2);
-          const tracedBlock = tracedContent.body.blocks.find(
+          expect(tracedContent.body.data.version.versionId).toBe(pdfV2.id);
+          expect(tracedContent.body.data.version.versionNumber).toBe(2);
+          const tracedBlock = tracedContent.body.data.blocks.find(
             (b: { blockId: string }) => b.blockId === pdfCitation.blockId,
           );
           expect(tracedBlock).toBeDefined();
@@ -1550,8 +1550,8 @@ databaseSuite(
               subjectId: calcSubject,
             })
             .expect(200);
-          expect(codeRes.body.answerStatus).toBe('answered');
-          expect(codeRes.body.citations[0]).toMatchObject({
+          expect(codeRes.body.data.answerStatus).toBe('answered');
+          expect(codeRes.body.data.citations[0]).toMatchObject({
             materialId: pdfMaterial.id,
             fragmentId: pdfV2Block1.id,
             blockId: pdfV2Block1.id,
@@ -1572,8 +1572,8 @@ databaseSuite(
               subjectId: privateSubject,
             })
             .expect(200);
-          expect(xlsxRes.body.answerStatus).toBe('answered');
-          expect(xlsxRes.body.citations[0]).toMatchObject({
+          expect(xlsxRes.body.data.answerStatus).toBe('answered');
+          expect(xlsxRes.body.data.citations[0]).toMatchObject({
             materialId: xlsxMaterial.id,
             fragmentId: xlsxBlock0.id,
             blockId: xlsxBlock0.id,
@@ -1587,7 +1587,7 @@ databaseSuite(
             locator: 'sheet:Evaluaciones!A3:D3',
             url: `/api/v1/syncnotes/materials/${xlsxMaterial.id}/content?versionNumber=1`,
           });
-          expect(xlsxRes.body.citations[0].sourceLocator).toEqual(xlsxLocator);
+          expect(xlsxRes.body.data.citations[0].sourceLocator).toEqual(xlsxLocator);
 
           // D. No evidence: unrelated question returns 200 insufficient_evidence with empty citations
           const noEvidenceRes = await request(app.getHttpServer())
@@ -1598,9 +1598,9 @@ databaseSuite(
               subjectId: calcSubject,
             })
             .expect(200);
-          expect(noEvidenceRes.body.answerStatus).toBe('insufficient_evidence');
-          expect(noEvidenceRes.body.citations).toEqual([]);
-          expect(noEvidenceRes.body.limitations.length).toBeGreaterThanOrEqual(
+          expect(noEvidenceRes.body.data.answerStatus).toBe('insufficient_evidence');
+          expect(noEvidenceRes.body.data.citations).toEqual([]);
+          expect(noEvidenceRes.body.data.limitations.length).toBeGreaterThanOrEqual(
             1,
           );
 
@@ -1614,9 +1614,9 @@ databaseSuite(
                 question: '¿Qué fórmula =SUM(B3:C3) está en Evaluaciones?',
               })
               .expect(200);
-            expect(unauthXlsx.body.answerStatus).toBe('insufficient_evidence');
-            expect(unauthXlsx.body.citations).toEqual([]);
-            expect(unauthXlsx.body.answer).not.toContain('SUM(B3:C3)');
+            expect(unauthXlsx.body.data.answerStatus).toBe('insufficient_evidence');
+            expect(unauthXlsx.body.data.citations).toEqual([]);
+            expect(unauthXlsx.body.data.answer).not.toContain('SUM(B3:C3)');
           }
 
           // IntruderC cannot consult pdfMaterial either (neither broadly nor via materialId)
@@ -1628,8 +1628,8 @@ databaseSuite(
               subjectId: calcSubject,
             })
             .expect(200);
-          expect(intruderCalc.body.answerStatus).toBe('insufficient_evidence');
-          expect(intruderCalc.body.citations).toEqual([]);
+          expect(intruderCalc.body.data.answerStatus).toBe('insufficient_evidence');
+          expect(intruderCalc.body.data.citations).toEqual([]);
 
           await request(app.getHttpServer())
             .post('/api/v1/syncnotes/consultas')
@@ -1651,8 +1651,8 @@ databaseSuite(
               question: '¿Qué combina la superposición cuántica de Hilbert?',
             })
             .expect(200);
-          expect(archivedRes.body.answerStatus).toBe('insufficient_evidence');
-          expect(archivedRes.body.citations).toEqual([]);
+          expect(archivedRes.body.data.answerStatus).toBe('insufficient_evidence');
+          expect(archivedRes.body.data.citations).toEqual([]);
 
           const revokedRes = await request(app.getHttpServer())
             .post('/api/v1/syncnotes/consultas')
@@ -1661,8 +1661,8 @@ databaseSuite(
               question: '¿Qué representa la entalpía molar?',
             })
             .expect(200);
-          expect(revokedRes.body.answerStatus).toBe('insufficient_evidence');
-          expect(revokedRes.body.citations).toEqual([]);
+          expect(revokedRes.body.data.answerStatus).toBe('insufficient_evidence');
+          expect(revokedRes.body.data.citations).toEqual([]);
 
           // Live revocation immediately stops consultations from citing the revoked material
           await prisma.studyMaterial.update({
@@ -1679,8 +1679,8 @@ databaseSuite(
                 subjectId: calcSubject,
               })
               .expect(200);
-            expect(afterRevoke.body.answerStatus).toBe('insufficient_evidence');
-            expect(afterRevoke.body.citations).toEqual([]);
+            expect(afterRevoke.body.data.answerStatus).toBe('insufficient_evidence');
+            expect(afterRevoke.body.data.citations).toEqual([]);
           }
 
           // G. Question length boundaries and empty input validation
@@ -1971,9 +1971,9 @@ databaseSuite(
               subjectId: cleanSubject,
             })
             .expect(200);
-          expect(completeRes.body.answerStatus).toBe('answered');
-          expect(completeRes.body.citations).toHaveLength(1);
-          expect(completeRes.body.limitations).toEqual([]);
+          expect(completeRes.body.data.answerStatus).toBe('answered');
+          expect(completeRes.body.data.citations).toHaveLength(1);
+          expect(completeRes.body.data.limitations).toEqual([]);
 
           // B. No support -> HTTP 200 insufficient_evidence, empty citations, explicit missing-info limitations
           const noSupportRes = await request(app.getHttpServer())
@@ -1984,12 +1984,12 @@ databaseSuite(
               subjectId: cleanSubject,
             })
             .expect(200);
-          expect(noSupportRes.body.answerStatus).toBe('insufficient_evidence');
-          expect(noSupportRes.body.citations).toEqual([]);
-          expect(noSupportRes.body.limitations.length).toBeGreaterThanOrEqual(2);
-          expect(noSupportRes.body.answer).not.toContain('fotosíntesis');
+          expect(noSupportRes.body.data.answerStatus).toBe('insufficient_evidence');
+          expect(noSupportRes.body.data.citations).toEqual([]);
+          expect(noSupportRes.body.data.limitations.length).toBeGreaterThanOrEqual(2);
+          expect(noSupportRes.body.data.answer).not.toContain('fotosíntesis');
           expect(
-            noSupportRes.body.limitations.some(
+            noSupportRes.body.data.limitations.some(
               (item: string) =>
                 item.includes('fotosintesis') && item.includes('oxigenica'),
             ),
@@ -2004,27 +2004,27 @@ databaseSuite(
               subjectId: mixedSubject,
             })
             .expect(200);
-          expect(partialMixedRes.body.answerStatus).toBe('answered');
-          expect(partialMixedRes.body.citations).toHaveLength(1);
-          expect(partialMixedRes.body.citations[0]?.blockId).toBe(
+          expect(partialMixedRes.body.data.answerStatus).toBe('answered');
+          expect(partialMixedRes.body.data.citations).toHaveLength(1);
+          expect(partialMixedRes.body.data.citations[0]?.blockId).toBe(
             readyBlock.id,
           );
-          expect(partialMixedRes.body.limitations.length).toBeGreaterThanOrEqual(
+          expect(partialMixedRes.body.data.limitations.length).toBeGreaterThanOrEqual(
             1,
           );
-          expect(partialMixedRes.body.limitations[0]).toContain(
+          expect(partialMixedRes.body.data.limitations[0]).toContain(
             'Cobertura parcial',
           );
-          expect(partialMixedRes.body.limitations[0]).toContain(
+          expect(partialMixedRes.body.data.limitations[0]).toContain(
             'Laboratorio Fallido de Sistemas',
           );
-          expect(partialMixedRes.body.limitations[0]).toContain(
+          expect(partialMixedRes.body.data.limitations[0]).toContain(
             'Resumen En Cola de Sistemas',
           );
 
           // Trace citation link back to protected content endpoint
           await request(app.getHttpServer())
-            .get(partialMixedRes.body.citations[0].url)
+            .get(partialMixedRes.body.data.citations[0].url)
             .set('x-owner-id', ownerA.id)
             .expect(200);
 
@@ -2037,9 +2037,9 @@ databaseSuite(
               subjectId: mixedSubject,
             })
             .expect(200);
-          expect(viewerMixedRes.body.answerStatus).toBe('answered');
-          expect(viewerMixedRes.body.citations).toHaveLength(1);
-          expect(viewerMixedRes.body.limitations).toEqual([]);
+          expect(viewerMixedRes.body.data.answerStatus).toBe('answered');
+          expect(viewerMixedRes.body.data.citations).toHaveLength(1);
+          expect(viewerMixedRes.body.data.limitations).toEqual([]);
 
           // D. Partial coverage (multi-part question on clean READY material)
           const partialMultiRes = await request(app.getHttpServer())
@@ -2051,15 +2051,15 @@ databaseSuite(
               subjectId: cleanSubject,
             })
             .expect(200);
-          expect(partialMultiRes.body.answerStatus).toBe('answered');
-          expect(partialMultiRes.body.citations).toHaveLength(1);
-          expect(partialMultiRes.body.answer).not.toContain('estocástico');
-          expect(partialMultiRes.body.limitations).toHaveLength(1);
-          expect(partialMultiRes.body.limitations[0]).toContain(
+          expect(partialMultiRes.body.data.answerStatus).toBe('answered');
+          expect(partialMultiRes.body.data.citations).toHaveLength(1);
+          expect(partialMultiRes.body.data.answer).not.toContain('estocástico');
+          expect(partialMultiRes.body.data.limitations).toHaveLength(1);
+          expect(partialMultiRes.body.data.limitations[0]).toContain(
             'Cobertura parcial',
           );
-          expect(partialMultiRes.body.limitations[0]).toContain('gradiente');
-          expect(partialMultiRes.body.limitations[0]).toContain('estocastico');
+          expect(partialMultiRes.body.data.limitations[0]).toContain('gradiente');
+          expect(partialMultiRes.body.data.limitations[0]).toContain('estocastico');
 
           // E. Unavailable sources -> HTTP 503 SOURCE_UNAVAILABLE (not 200 answered / not complete)
           await request(app.getHttpServer())

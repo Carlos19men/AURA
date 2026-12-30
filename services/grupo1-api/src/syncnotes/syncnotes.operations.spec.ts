@@ -312,58 +312,58 @@ describe('SyncNotes async import HTTP workflow (SN-06)', () => {
         .send(makeImportPayload(owner.id))
         .expect(202);
 
-      expect(accepted.body).toMatchObject({
+      expect(accepted.body.data).toMatchObject({
         status: 'queued',
-        statusUrl: `/api/v1/syncnotes/operations/${accepted.body.operationId}`,
+        statusUrl: `/api/v1/syncnotes/operations/${accepted.body.data.operationId}`,
       });
-      expect(accepted.body.operationId).toEqual(expect.any(String));
-      expect(accepted.body.materialId).toEqual(expect.any(String));
-      expect(accepted.body.expiresAt).toEqual(expect.any(String));
+      expect(accepted.body.data.operationId).toEqual(expect.any(String));
+      expect(accepted.body.data.materialId).toEqual(expect.any(String));
+      expect(accepted.body.data.expiresAt).toEqual(expect.any(String));
 
       // Wait until the worker enters PROCESSING outside the HTTP request
       await started.promise;
 
       const processingResponse = await request(app.getHttpServer())
-        .get(accepted.body.statusUrl)
+        .get(accepted.body.data.statusUrl)
         .set('x-owner-id', owner.id)
         .expect(200);
 
-      expect(processingResponse.body).toMatchObject({
-        operationId: accepted.body.operationId,
+      expect(processingResponse.body.data).toMatchObject({
+        operationId: accepted.body.data.operationId,
         status: 'processing',
-        statusUrl: accepted.body.statusUrl,
-        materialId: accepted.body.materialId,
+        statusUrl: accepted.body.data.statusUrl,
+        materialId: accepted.body.data.materialId,
         completedAt: null,
         resultRefs: [],
         error: null,
       });
-      expect(processingResponse.body.startedAt).toEqual(expect.any(String));
-      expect(processingResponse.body.expiresAt).toBe(accepted.body.expiresAt);
+      expect(processingResponse.body.data.startedAt).toEqual(expect.any(String));
+      expect(processingResponse.body.data.expiresAt).toBe(accepted.body.data.expiresAt);
 
       release.resolve();
-      await worker.waitForOperation(accepted.body.operationId);
+      await worker.waitForOperation(accepted.body.data.operationId);
 
       const succeededResponse = await request(app.getHttpServer())
-        .get(accepted.body.statusUrl)
+        .get(accepted.body.data.statusUrl)
         .set('x-owner-id', owner.id)
         .expect(200);
 
-      expect(succeededResponse.body).toMatchObject({
-        operationId: accepted.body.operationId,
+      expect(succeededResponse.body.data).toMatchObject({
+        operationId: accepted.body.data.operationId,
         status: 'succeeded',
-        statusUrl: accepted.body.statusUrl,
-        materialId: accepted.body.materialId,
-        expiresAt: accepted.body.expiresAt,
+        statusUrl: accepted.body.data.statusUrl,
+        materialId: accepted.body.data.materialId,
+        expiresAt: accepted.body.data.expiresAt,
         resultRefs: [
           {
             kind: 'material',
-            resourceId: accepted.body.materialId,
-            url: `/api/v1/syncnotes/materials/${accepted.body.materialId}`,
+            resourceId: accepted.body.data.materialId,
+            url: `/api/v1/syncnotes/materials/${accepted.body.data.materialId}`,
           },
         ],
         error: null,
       });
-      expect(succeededResponse.body.completedAt).toEqual(expect.any(String));
+      expect(succeededResponse.body.data.completedAt).toEqual(expect.any(String));
     } finally {
       release.resolve();
       await app.close();
@@ -422,7 +422,7 @@ describe('SyncNotes async import HTTP workflow (SN-06)', () => {
         .query({ ownerId: owner.externalId })
         .expect(200);
 
-      expect(queuedResponse.body).toMatchObject({
+      expect(queuedResponse.body.data).toMatchObject({
         operationId,
         status: 'queued',
         startedAt: null,
@@ -524,15 +524,15 @@ describe('SyncNotes async import HTTP workflow (SN-06)', () => {
         .send(makeImportPayload(owner.id))
         .expect(202);
 
-      await worker.waitForOperation(accepted.body.operationId);
+      await worker.waitForOperation(accepted.body.data.operationId);
 
       const failedResponse = await request(app.getHttpServer())
-        .get(accepted.body.statusUrl)
+        .get(accepted.body.data.statusUrl)
         .set('x-owner-id', owner.id)
         .expect(200);
 
-      expect(failedResponse.body).toMatchObject({
-        operationId: accepted.body.operationId,
+      expect(failedResponse.body.data).toMatchObject({
+        operationId: accepted.body.data.operationId,
         status: 'failed',
         resultRefs: [],
         error: {
@@ -540,8 +540,8 @@ describe('SyncNotes async import HTTP workflow (SN-06)', () => {
           message: 'Simulated async import error',
         },
       });
-      expect(failedResponse.body.status).not.toBe('succeeded');
-      expect(failedResponse.body.completedAt).toEqual(expect.any(String));
+      expect(failedResponse.body.data.status).not.toBe('succeeded');
+      expect(failedResponse.body.data.completedAt).toEqual(expect.any(String));
     } finally {
       await app.close();
     }
@@ -624,7 +624,7 @@ describe('SyncNotes async import HTTP workflow (SN-06)', () => {
       });
 
       expect(accepted.statusCode).toBe(202);
-      expect(accepted.body.status).toBe('queued');
+      expect(accepted.body.data.status).toBe('queued');
 
       // Disconnect the original client while background work is still running
       await started.promise;
@@ -632,22 +632,22 @@ describe('SyncNotes async import HTTP workflow (SN-06)', () => {
 
       // Background worker completes independently of the disconnected request
       release.resolve();
-      await worker.waitForOperation(accepted.body.operationId);
+      await worker.waitForOperation(accepted.body.data.operationId);
 
       // Reconnect with a completely new HTTP request and recover final state
       const recovered = await request(app.getHttpServer())
-        .get(accepted.body.statusUrl)
+        .get(accepted.body.data.statusUrl)
         .set('x-owner-id', owner.id)
         .expect(200);
 
-      expect(recovered.body).toMatchObject({
-        operationId: accepted.body.operationId,
+      expect(recovered.body.data).toMatchObject({
+        operationId: accepted.body.data.operationId,
         status: 'succeeded',
         resultRefs: [
           {
             kind: 'material',
-            resourceId: accepted.body.materialId,
-            url: `/api/v1/syncnotes/materials/${accepted.body.materialId}`,
+            resourceId: accepted.body.data.materialId,
+            url: `/api/v1/syncnotes/materials/${accepted.body.data.materialId}`,
           },
         ],
         error: null,
@@ -692,10 +692,10 @@ databaseSuite('SyncNotes async operations PostgreSQL integration (SN-06)', () =>
         .send(makeImportPayload(owner.id))
         .expect(202);
 
-      operationId = accepted.body.operationId;
-      statusUrl = accepted.body.statusUrl;
-      materialId = accepted.body.materialId;
-      expiresAt = accepted.body.expiresAt;
+      operationId = accepted.body.data.operationId;
+      statusUrl = accepted.body.data.statusUrl;
+      materialId = accepted.body.data.materialId;
+      expiresAt = accepted.body.data.expiresAt;
 
       await workerA.waitForOperation(operationId);
     } finally {
@@ -715,7 +715,7 @@ databaseSuite('SyncNotes async operations PostgreSQL integration (SN-06)', () =>
         .query({ ownerId })
         .expect(200);
 
-      expect(recovered.body).toMatchObject({
+      expect(recovered.body.data).toMatchObject({
         operationId,
         status: 'succeeded',
         statusUrl,
@@ -730,8 +730,8 @@ databaseSuite('SyncNotes async operations PostgreSQL integration (SN-06)', () =>
         ],
         error: null,
       });
-      expect(recovered.body.startedAt).toEqual(expect.any(String));
-      expect(recovered.body.completedAt).toEqual(expect.any(String));
+      expect(recovered.body.data.startedAt).toEqual(expect.any(String));
+      expect(recovered.body.data.completedAt).toEqual(expect.any(String));
     } finally {
       await appB.close();
     }
@@ -771,15 +771,15 @@ databaseSuite('SyncNotes async operations PostgreSQL integration (SN-06)', () =>
         .send(makeImportPayload(owner.id))
         .expect(202);
 
-      await worker.waitForOperation(accepted.body.operationId);
+      await worker.waitForOperation(accepted.body.data.operationId);
 
       const statusResponse = await request(app.getHttpServer())
-        .get(accepted.body.statusUrl)
+        .get(accepted.body.data.statusUrl)
         .set('x-owner-id', owner.id)
         .expect(200);
 
-      expect(statusResponse.body).toMatchObject({
-        operationId: accepted.body.operationId,
+      expect(statusResponse.body.data).toMatchObject({
+        operationId: accepted.body.data.operationId,
         status: 'failed',
         resultRefs: [],
         error: {
@@ -789,7 +789,7 @@ databaseSuite('SyncNotes async operations PostgreSQL integration (SN-06)', () =>
       });
 
       const persisted = await prisma.processingOperation.findUnique({
-        where: { id: accepted.body.operationId },
+        where: { id: accepted.body.data.operationId },
       });
       expect(persisted?.status).toBe('FAILED');
       expect(persisted?.errorCode).toBe('PERSISTED_FAILURE');

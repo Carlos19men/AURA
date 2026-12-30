@@ -622,24 +622,24 @@ describe('SyncNotes GET /api/v1/syncnotes/materials HTTP & unit tests (SN-11)', 
         .set('x-owner-id', owner.id)
         .expect(200);
 
-      expect(page1Default.body.items).toHaveLength(20);
-      expect(page1Default.body.hasMore).toBe(true);
-      expect(typeof page1Default.body.nextCursor).toBe('string');
+      expect(page1Default.body.data.items).toHaveLength(20);
+      expect(page1Default.body.data.hasMore).toBe(true);
+      expect(typeof page1Default.body.data.nextCursor).toBe('string');
 
       const page2Default = await request(app.getHttpServer())
         .get('/api/v1/syncnotes/materials')
         .set('x-owner-id', owner.id)
-        .query({ cursor: page1Default.body.nextCursor })
+        .query({ cursor: page1Default.body.data.nextCursor })
         .expect(200);
 
-      expect(page2Default.body.items).toHaveLength(5);
-      expect(page2Default.body.hasMore).toBe(false);
-      expect(page2Default.body.nextCursor).toBeNull();
+      expect(page2Default.body.data.items).toHaveLength(5);
+      expect(page2Default.body.data.hasMore).toBe(false);
+      expect(page2Default.body.data.nextCursor).toBeNull();
 
       // Verify zero duplicates and full coverage across both pages (including all 5 tied-timestamp items)
       const combinedIds = [
-        ...page1Default.body.items.map((item: { materialId: string }) => item.materialId),
-        ...page2Default.body.items.map((item: { materialId: string }) => item.materialId),
+        ...page1Default.body.data.items.map((item: { materialId: string }) => item.materialId),
+        ...page2Default.body.data.items.map((item: { materialId: string }) => item.materialId),
       ];
       expect(new Set(combinedIds).size).toBe(25);
       expect(combinedIds).toHaveLength(25);
@@ -650,16 +650,16 @@ describe('SyncNotes GET /api/v1/syncnotes/materials HTTP & unit tests (SN-11)', 
         .set('x-owner-id', owner.externalId)
         .query({ limit: 1 })
         .expect(200);
-      expect(limitOne.body.items).toHaveLength(1);
-      expect(limitOne.body.hasMore).toBe(true);
+      expect(limitOne.body.data.items).toHaveLength(1);
+      expect(limitOne.body.data.hasMore).toBe(true);
 
       const limitMax = await request(app.getHttpServer())
         .get('/api/v1/syncnotes/materials')
         .query({ ownerId: owner.id, limit: 100 })
         .expect(200);
-      expect(limitMax.body.items).toHaveLength(25);
-      expect(limitMax.body.hasMore).toBe(false);
-      expect(limitMax.body.nextCursor).toBeNull();
+      expect(limitMax.body.data.items).toHaveLength(25);
+      expect(limitMax.body.data.hasMore).toBe(false);
+      expect(limitMax.body.data.nextCursor).toBeNull();
 
       // Invalid limits rejected with 422
       for (const badLimit of ['0', '-2', '101', '1.5', 'invalid']) {
@@ -781,10 +781,10 @@ describe('SyncNotes GET /api/v1/syncnotes/materials HTTP & unit tests (SN-11)', 
         .expect(200);
 
       expect(
-        ownerAll.body.items.map((item: { materialId: string }) => item.materialId),
+        ownerAll.body.data.items.map((item: { materialId: string }) => item.materialId),
       ).toEqual([m4.id, m3.id, m2.id, m1.id]);
       expect(
-        ownerAll.body.items.every(
+        ownerAll.body.data.items.every(
           (item: { accessRole: string; status: string }) =>
             item.accessRole === 'OWNER' && item.status === 'ACTIVE',
         ),
@@ -803,10 +803,10 @@ describe('SyncNotes GET /api/v1/syncnotes/materials HTTP & unit tests (SN-11)', 
         })
         .expect(200);
 
-      expect(filteredPage1.body.items).toHaveLength(1);
-      expect(filteredPage1.body.items[0].materialId).toBe(m2.id);
-      expect(filteredPage1.body.hasMore).toBe(true);
-      const cursorForOwnerA = filteredPage1.body.nextCursor as string;
+      expect(filteredPage1.body.data.items).toHaveLength(1);
+      expect(filteredPage1.body.data.items[0].materialId).toBe(m2.id);
+      expect(filteredPage1.body.data.hasMore).toBe(true);
+      const cursorForOwnerA = filteredPage1.body.data.nextCursor as string;
 
       // Page 2 with same filters returns m1 and no duplicates
       const filteredPage2 = await request(app.getHttpServer())
@@ -822,10 +822,10 @@ describe('SyncNotes GET /api/v1/syncnotes/materials HTTP & unit tests (SN-11)', 
         })
         .expect(200);
 
-      expect(filteredPage2.body.items).toHaveLength(1);
-      expect(filteredPage2.body.items[0].materialId).toBe(m1.id);
-      expect(filteredPage2.body.hasMore).toBe(false);
-      expect(filteredPage2.body.nextCursor).toBeNull();
+      expect(filteredPage2.body.data.items).toHaveLength(1);
+      expect(filteredPage2.body.data.items[0].materialId).toBe(m1.id);
+      expect(filteredPage2.body.data.hasMore).toBe(false);
+      expect(filteredPage2.body.data.nextCursor).toBeNull();
 
       // 3. Cursor tampering -> 422 INVALID_CURSOR
       const tamperedCursor =
@@ -902,7 +902,7 @@ describe('SyncNotes GET /api/v1/syncnotes/materials HTTP & unit tests (SN-11)', 
         .expect(200);
 
       expect(
-        viewerAll.body.items.map(
+        viewerAll.body.data.items.map(
           (item: { materialId: string; accessRole: string }) => ({
             materialId: item.materialId,
             accessRole: item.accessRole,
@@ -920,7 +920,7 @@ describe('SyncNotes GET /api/v1/syncnotes/materials HTTP & unit tests (SN-11)', 
         .query({ accessRole: 'viewer' })
         .expect(200);
       expect(
-        viewerSharedOnly.body.items.map((i: { materialId: string }) => i.materialId),
+        viewerSharedOnly.body.data.items.map((i: { materialId: string }) => i.materialId),
       ).toEqual([m1.id]);
 
       // 8. Intruder C sees ZERO materials (even when filtering by ownerA's documentId or subjectId of SHARED material)
@@ -931,7 +931,7 @@ describe('SyncNotes GET /api/v1/syncnotes/materials HTTP & unit tests (SN-11)', 
         .query({ subjectId: 'subject-fisica-1' })
         .expect(200);
 
-      expect(intruderFiltered.body).toEqual({
+      expect(intruderFiltered.body.data).toEqual({
         items: [],
         nextCursor: null,
         hasMore: false,
@@ -994,8 +994,8 @@ describe('SyncNotes GET /api/v1/syncnotes/materials HTTP & unit tests (SN-11)', 
         .get('/api/v1/syncnotes/materials')
         .expect(200);
 
-      expect(response.body.items).toHaveLength(1);
-      expect(response.body.items[0].materialId).toBe(material.id);
+      expect(response.body.data.items).toHaveLength(1);
+      expect(response.body.data.items[0].materialId).toBe(material.id);
     } finally {
       await app.close();
     }
@@ -1204,34 +1204,34 @@ databaseSuite(
             .query({ limit: 2 })
             .expect(200);
 
-          expect(page1.body.items).toHaveLength(2);
-          expect(page1.body.hasMore).toBe(true);
-          expect(typeof page1.body.nextCursor).toBe('string');
+          expect(page1.body.data.items).toHaveLength(2);
+          expect(page1.body.data.hasMore).toBe(true);
+          expect(typeof page1.body.data.nextCursor).toBe('string');
 
           const page2 = await request(app.getHttpServer())
             .get('/api/v1/syncnotes/materials')
             .set('x-owner-id', ownerA.id)
-            .query({ limit: 2, cursor: page1.body.nextCursor })
+            .query({ limit: 2, cursor: page1.body.data.nextCursor })
             .expect(200);
 
-          expect(page2.body.items).toHaveLength(2);
-          expect(page2.body.hasMore).toBe(true);
-          expect(typeof page2.body.nextCursor).toBe('string');
+          expect(page2.body.data.items).toHaveLength(2);
+          expect(page2.body.data.hasMore).toBe(true);
+          expect(typeof page2.body.data.nextCursor).toBe('string');
 
           const page3 = await request(app.getHttpServer())
             .get('/api/v1/syncnotes/materials')
             .set('x-owner-id', ownerA.id)
-            .query({ limit: 2, cursor: page2.body.nextCursor })
+            .query({ limit: 2, cursor: page2.body.data.nextCursor })
             .expect(200);
 
-          expect(page3.body.items).toHaveLength(1);
-          expect(page3.body.hasMore).toBe(false);
-          expect(page3.body.nextCursor).toBeNull();
+          expect(page3.body.data.items).toHaveLength(1);
+          expect(page3.body.data.hasMore).toBe(false);
+          expect(page3.body.data.nextCursor).toBeNull();
 
           const seenIds = [
-            ...page1.body.items,
-            ...page2.body.items,
-            ...page3.body.items,
+            ...page1.body.data.items,
+            ...page2.body.data.items,
+            ...page3.body.data.items,
           ].map((item: { materialId: string }) => item.materialId);
 
           // Exact 5 ACTIVE materials, zero duplicates, no ARCHIVED or REVOKED
@@ -1259,10 +1259,10 @@ databaseSuite(
             .expect(200);
 
           expect(
-            andFiltered.body.items.map((i: { title: string }) => i.title),
+            andFiltered.body.data.items.map((i: { title: string }) => i.title),
           ).toEqual(['Alpha Cálculo Guía 1', 'Beta Cálculo Guía 2']);
-          expect(andFiltered.body.hasMore).toBe(false);
-          expect(andFiltered.body.nextCursor).toBeNull();
+          expect(andFiltered.body.data.hasMore).toBe(false);
+          expect(andFiltered.body.data.nextCursor).toBeNull();
 
           // Filter by xlsx + UPLOAD
           const xlsxFiltered = await request(app.getHttpServer())
@@ -1275,8 +1275,8 @@ databaseSuite(
             })
             .expect(200);
 
-          expect(xlsxFiltered.body.items).toHaveLength(1);
-          expect(xlsxFiltered.body.items[0]).toMatchObject({
+          expect(xlsxFiltered.body.data.items).toHaveLength(1);
+          expect(xlsxFiltered.body.data.items[0]).toMatchObject({
             title: 'Gamma Cálculo Tabla Excel',
             accessRole: 'OWNER',
             version: 1,
@@ -1308,7 +1308,7 @@ databaseSuite(
             });
 
           // 4. Cursor tampering, filter change, sort change, and cross-actor replay
-          const pgCursor = page1.body.nextCursor as string;
+          const pgCursor = page1.body.data.nextCursor as string;
           const tamperedPgCursor =
             pgCursor.slice(0, 10) +
             (pgCursor[10] === 'X' ? 'Y' : 'X') +
@@ -1356,8 +1356,8 @@ databaseSuite(
             .set('x-owner-id', viewerB.id)
             .expect(200);
 
-          expect(viewerList.body.items).toHaveLength(1);
-          expect(viewerList.body.items[0]).toMatchObject({
+          expect(viewerList.body.data.items).toHaveLength(1);
+          expect(viewerList.body.data.items[0]).toMatchObject({
             materialId: sharedActiveId,
             accessRole: 'VIEWER',
             status: 'ACTIVE',
@@ -1371,7 +1371,7 @@ databaseSuite(
             .query({ subjectId: subjPhys })
             .expect(200);
 
-          expect(intruderList.body).toEqual({
+          expect(intruderList.body.data).toEqual({
             items: [],
             nextCursor: null,
             hasMore: false,
@@ -1402,17 +1402,17 @@ databaseSuite(
             })
             .expect(202);
 
-          createdMaterialIds.push(imported.body.materialId);
-          await worker.waitForOperation(imported.body.operationId);
+          createdMaterialIds.push(imported.body.data.materialId);
+          await worker.waitForOperation(imported.body.data.operationId);
 
           const afterImportOwner = await request(app.getHttpServer())
             .get('/api/v1/syncnotes/materials')
             .set('x-owner-id', ownerA.id)
             .query({ documentId: `${runTag}-imported-doc` })
             .expect(200);
-          expect(afterImportOwner.body.items).toHaveLength(1);
-          expect(afterImportOwner.body.items[0].materialId).toBe(
-            imported.body.materialId,
+          expect(afterImportOwner.body.data.items).toHaveLength(1);
+          expect(afterImportOwner.body.data.items[0].materialId).toBe(
+            imported.body.data.materialId,
           );
 
           const afterImportIntruder = await request(app.getHttpServer())
@@ -1420,7 +1420,7 @@ databaseSuite(
             .set('x-owner-id', intruderC.id)
             .query({ documentId: `${runTag}-imported-doc` })
             .expect(200);
-          expect(afterImportIntruder.body.items).toHaveLength(0);
+          expect(afterImportIntruder.body.data.items).toHaveLength(0);
         } finally {
           await worker.waitForIdle();
           for (const id of createdMaterialIds) {

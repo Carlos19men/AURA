@@ -39,6 +39,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function unwrapSyncnotesEnvelope(body: unknown): unknown {
+  if (
+    isRecord(body) &&
+    'data' in body &&
+    'meta' in body &&
+    isRecord(body.meta)
+  ) {
+    return body.data;
+  }
+  return body;
+}
+
 function buildQueryString(params: Record<string, unknown>): string {
   const searchParams = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -143,8 +155,9 @@ function toHttpError(
 }
 
 function validateConsultationResultContract(
-  body: unknown,
+  rawBody: unknown,
 ): ConsultationResponseDto {
+  const body = unwrapSyncnotesEnvelope(rawBody);
   if (!isRecord(body)) {
     throw new SyncnotesChatContractError(
       'INVALID_CONTRACT_RESPONSE',
@@ -191,8 +204,9 @@ function validateConsultationResultContract(
 }
 
 function validatePaginatedMaterialsResultContract(
-  body: unknown,
+  rawBody: unknown,
 ): ListMaterialsResponseDto {
+  const body = unwrapSyncnotesEnvelope(rawBody);
   if (
     !isRecord(body) ||
     !Array.isArray(body.items) ||
@@ -209,8 +223,9 @@ function validatePaginatedMaterialsResultContract(
 }
 
 function validateAcceptedImportContract(
-  body: unknown,
+  rawBody: unknown,
 ): ImportMaterialAcceptedDto {
+  const body = unwrapSyncnotesEnvelope(rawBody);
   if (
     !isRecord(body) ||
     typeof body.operationId !== 'string' ||
@@ -227,7 +242,8 @@ function validateAcceptedImportContract(
   return body as unknown as ImportMaterialAcceptedDto;
 }
 
-function validateOperationStatusContract(body: unknown): OperationStatusDto {
+function validateOperationStatusContract(rawBody: unknown): OperationStatusDto {
+  const body = unwrapSyncnotesEnvelope(rawBody);
   if (
     !isRecord(body) ||
     typeof body.operationId !== 'string' ||
@@ -586,14 +602,16 @@ export class SyncnotesChatClient {
       case 'syncnotes_consultar_apuntes':
         return validateConsultationResultContract(body);
       case 'syncnotes_consultar_material':
-      case 'syncnotes_retirar_material':
-        if (!isRecord(body)) {
+      case 'syncnotes_retirar_material': {
+        const unwrapped = unwrapSyncnotesEnvelope(body);
+        if (!isRecord(unwrapped)) {
           throw new SyncnotesChatContractError(
             'INVALID_CONTRACT_RESPONSE',
             `Response for "${operationId}" must be a JSON object`,
           );
         }
-        return body;
+        return unwrapped;
+      }
     }
   }
 }

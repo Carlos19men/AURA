@@ -53,6 +53,19 @@ function decodeJwtPayload(authHeader: string | undefined): Record<string, unknow
   >;
 }
 
+function wrapSyncnotesEnvelope<T>(data: T) {
+  return {
+    data,
+    meta: {
+      requestId: 'req-test',
+      generatedAt: '2026-12-30T00:00:00.000Z',
+      completeness: 'complete',
+      warnings: [],
+      missingFields: [],
+    },
+  };
+}
+
 function createExecutor(overrides: Record<string, unknown>): G1CatalogExecutorService {
   const configMap: Record<string, unknown> = {
     [EnvKey.AURA_DELEGATED_TOKEN_SECRET]: SHARED_SECRET,
@@ -442,11 +455,13 @@ describe('G1CatalogExecutorService', () => {
     nextHandler = (_req, _body, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
-        JSON.stringify({
-          operationId: 'op-123',
-          status: 'succeeded',
-          statusUrl: '/api/v1/syncnotes/operations/op-123',
-        }),
+        JSON.stringify(
+          wrapSyncnotesEnvelope({
+            operationId: 'op-123',
+            status: 'succeeded',
+            statusUrl: '/api/v1/syncnotes/operations/op-123',
+          }),
+        ),
       );
     };
 
@@ -512,7 +527,7 @@ describe('G1CatalogExecutorService', () => {
   it('should honor service-specific base URL overrides and reject misconfigured destinations', async () => {
     nextHandler = (_req, _body, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ items: [], nextCursor: null, hasMore: false }));
+      res.end(JSON.stringify(wrapSyncnotesEnvelope({ items: [], nextCursor: null, hasMore: false })));
     };
 
     const overrideExecutor = createExecutor({
@@ -613,13 +628,15 @@ describe('G1CatalogExecutorService', () => {
       expect(parsed.ownerId).toBe(STUDENT_USER.userId);
       res.writeHead(202, { 'Content-Type': 'application/json' });
       res.end(
-        JSON.stringify({
-          operationId: '66666666-6666-4666-8666-666666666661',
-          status: 'queued',
-          statusUrl: '/api/v1/syncnotes/operations/66666666-6666-4666-8666-666666666661',
-          materialId,
-          expiresAt: '2027-01-03T18:00:00.000Z',
-        }),
+        JSON.stringify(
+          wrapSyncnotesEnvelope({
+            operationId: '66666666-6666-4666-8666-666666666661',
+            status: 'queued',
+            statusUrl: '/api/v1/syncnotes/operations/66666666-6666-4666-8666-666666666661',
+            materialId,
+            expiresAt: '2027-01-03T18:00:00.000Z',
+          }),
+        ),
       );
     };
     const importRes = await executor.execute({
@@ -645,7 +662,7 @@ describe('G1CatalogExecutorService', () => {
     // 2. syncnotes_listar_materiales (200)
     nextHandler = (_req, _body, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ items: [], nextCursor: null, hasMore: false }));
+      res.end(JSON.stringify(wrapSyncnotesEnvelope({ items: [], nextCursor: null, hasMore: false })));
     };
     const listRes = await executor.execute({
       operationId: G1OperationId.SYNCNOTES_LISTAR_MATERIALES,
@@ -660,12 +677,14 @@ describe('G1CatalogExecutorService', () => {
     nextHandler = (_req, _body, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
-        JSON.stringify({
-          materialId,
-          subjectId: 'INF-101',
-          title: 'Apuntes Nube',
-          status: 'ACTIVE',
-        }),
+        JSON.stringify(
+          wrapSyncnotesEnvelope({
+            materialId,
+            subjectId: 'INF-101',
+            title: 'Apuntes Nube',
+            status: 'ACTIVE',
+          }),
+        ),
       );
     };
     const detailRes = await executor.execute({
@@ -693,12 +712,14 @@ describe('G1CatalogExecutorService', () => {
     nextHandler = (_req, _body, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
-        JSON.stringify({
-          materialId,
-          status: 'REVOKED',
-          state: 'revoked',
-          version: 1,
-        }),
+        JSON.stringify(
+          wrapSyncnotesEnvelope({
+            materialId,
+            status: 'REVOKED',
+            state: 'revoked',
+            version: 1,
+          }),
+        ),
       );
     };
     const retireRes = await executor.execute({
@@ -730,12 +751,14 @@ describe('G1CatalogExecutorService', () => {
     nextHandler = (_req, _body, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
-        JSON.stringify({
-          answerStatus: 'answered',
-          answer: 'Segun tus apuntes...',
-          citations: [],
-          limitations: [],
-        }),
+        JSON.stringify(
+          wrapSyncnotesEnvelope({
+            answerStatus: 'answered',
+            answer: 'Segun tus apuntes...',
+            citations: [],
+            limitations: [],
+          }),
+        ),
       );
     };
     const consultRes = await executor.execute({
@@ -749,7 +772,7 @@ describe('G1CatalogExecutorService', () => {
     // 6. syncnotes_consultar_contenido (200 with PLATFORM_INTERNAL)
     nextHandler = (_req, _body, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ materialId, blockCount: 0, blocks: [] }));
+      res.end(JSON.stringify(wrapSyncnotesEnvelope({ materialId, blockCount: 0, blocks: [] })));
     };
     const contentRes = await executor.execute({
       operationId: G1OperationId.SYNCNOTES_CONSULTAR_CONTENIDO,

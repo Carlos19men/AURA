@@ -3,6 +3,9 @@ import type { HttpStatus } from '@nestjs/common';
 /** Route prefix for private document storage endpoints. */
 export const DOCUMENTS_ROUTE_PREFIX = 'documents';
 
+/** Route prefix for internal service-to-service document transfer endpoints. */
+export const INTERNAL_DOCUMENTS_ROUTE_PREFIX = 'internal/documents';
+
 /** Relative route segment for reading or deleting a stored document by UUID. */
 export const DOCUMENT_DETAIL_ROUTE = ':documentId';
 
@@ -14,6 +17,29 @@ export const DOCUMENT_ID_PARAM = 'documentId';
 
 /** Swagger tag grouping private document endpoints. */
 export const DOCUMENTS_SWAGGER_TAG = 'Documents';
+
+/** Request header names used for signed internal document transfers. */
+export const InternalDocumentHeader = {
+  OWNER: 'x-aura-document-owner',
+  TIME: 'x-aura-document-time',
+  SIGNATURE: 'x-aura-document-signature',
+} as const;
+
+/** Response header names emitted by internal document transfers. */
+export const DocumentResponseHeader = {
+  CONTENT_TYPE: 'Content-Type',
+  CONTENT_LENGTH: 'Content-Length',
+  CHECKSUM: 'X-Aura-Document-Checksum',
+  PURPOSE: 'X-Aura-Document-Purpose',
+  CACHE_CONTROL: 'Cache-Control',
+  CONTENT_TYPE_OPTIONS: 'X-Content-Type-Options',
+} as const;
+
+/** Cache-Control header value preventing storage of private document responses. */
+export const DOCUMENT_CACHE_CONTROL_NO_STORE = 'no-store';
+
+/** X-Content-Type-Options header value disabling MIME sniffing. */
+export const DOCUMENT_CONTENT_TYPE_OPTIONS_NOSNIFF = 'nosniff';
 
 /** Multipart form field name expected for uploaded files. */
 export const DOCUMENT_UPLOAD_FIELD_NAME = 'file';
@@ -99,6 +125,10 @@ export const DocumentErrorCode = {
   DOCUMENT_NOT_FOUND: 'DOCUMENT_NOT_FOUND',
   DOCUMENT_EXPIRED: 'DOCUMENT_EXPIRED',
   DOCUMENT_STORAGE_ERROR: 'DOCUMENT_STORAGE_ERROR',
+  DOCUMENT_SERVICE_UNAVAILABLE: 'DOCUMENT_SERVICE_UNAVAILABLE',
+  DOCUMENT_INVALID_SERVICE_CREDENTIAL: 'DOCUMENT_INVALID_SERVICE_CREDENTIAL',
+  DOCUMENT_NOT_AVAILABLE_FOR_STUDY: 'DOCUMENT_NOT_AVAILABLE_FOR_STUDY',
+  DOCUMENT_CONTENT_UNAVAILABLE: 'DOCUMENT_CONTENT_UNAVAILABLE',
 } as const;
 
 export type DocumentErrorCode = (typeof DocumentErrorCode)[keyof typeof DocumentErrorCode];
@@ -122,6 +152,10 @@ export const DOCUMENT_ERROR_MESSAGES: Record<DocumentErrorCode, string> = {
   [DocumentErrorCode.DOCUMENT_EXPIRED]: 'Document has expired and its content is no longer available.',
   [DocumentErrorCode.DOCUMENT_STORAGE_ERROR]:
     'Failed to store or retrieve the private document securely.',
+  [DocumentErrorCode.DOCUMENT_SERVICE_UNAVAILABLE]: 'Document service is not configured.',
+  [DocumentErrorCode.DOCUMENT_INVALID_SERVICE_CREDENTIAL]: 'Invalid document service credential.',
+  [DocumentErrorCode.DOCUMENT_NOT_AVAILABLE_FOR_STUDY]: 'Document is not available for study.',
+  [DocumentErrorCode.DOCUMENT_CONTENT_UNAVAILABLE]: 'Document content is unavailable.',
 };
 
 /** Standardized error payload emitted by document endpoints. */

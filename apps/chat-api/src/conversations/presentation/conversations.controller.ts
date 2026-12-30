@@ -8,6 +8,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  UseGuards,
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
@@ -61,6 +62,7 @@ import {
   SendMessageDto,
   SendMessageResponseDto,
 } from './dto/conversations.dto.js';
+import { UserMessageThrottlerGuard } from './user-message-throttler.guard.js';
 
 function flattenValidationErrors(errors: ValidationError[]): string[] {
   const messages: string[] = [];
@@ -262,6 +264,7 @@ export class ConversationsController {
 
   /** Persists a new user message, executes the configured LLM adapter, and persists the assistant reply and run state. */
   @Post(CONVERSATION_MESSAGES_ROUTE)
+  @UseGuards(UserMessageThrottlerGuard)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Send a message to a private conversation and receive an assistant reply',
@@ -292,7 +295,8 @@ export class ConversationsController {
     type: ApiErrorResponseDto,
   })
   @ApiTooManyRequestsResponse({
-    description: 'LLM provider quota exhausted (LLM_QUOTA_EXCEEDED). AgentRun is persisted as FAILED.',
+    description:
+      'Message rate limit exceeded (MESSAGE_RATE_LIMIT_EXCEEDED: 20/min per user) or LLM provider quota exhausted (LLM_QUOTA_EXCEEDED).',
     type: ApiErrorResponseDto,
   })
   @ApiBadGatewayResponse({

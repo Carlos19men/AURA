@@ -1,9 +1,10 @@
 import { createContext, useContext } from 'react';
-import type { NotesImportPurpose, StoredDocument } from '../api/chat-api.types';
+import type { NotesImportPurpose, SessionSummary, StoredDocument } from '../api/chat-api.types';
 import type { LoadStatus, useConversation } from '../hooks/useConversation';
 
 export interface WorkspaceContextValue {
   conversation: ReturnType<typeof useConversation>;
+  session: SessionSummary | null;
   draft: string;
   setDraft: (next: string) => void;
   consultDraft: string;

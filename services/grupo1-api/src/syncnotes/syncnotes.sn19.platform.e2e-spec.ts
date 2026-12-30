@@ -228,7 +228,7 @@ platformSuite(
         .send(dto)
         .expect(202);
 
-      const accepted = res.body as {
+      const accepted = res.body.data as {
         operationId: string;
         materialId: string;
         status: string;
@@ -296,7 +296,7 @@ platformSuite(
         .set('x-owner-id', ownerA.externalId)
         .expect(200);
 
-      const blocks = contentRes.body.blocks as Array<{
+      const blocks = contentRes.body.data.blocks as Array<{
         text: string;
         sourceLocator: Record<string, unknown>;
       }>;
@@ -394,8 +394,8 @@ platformSuite(
         .send(fixtures.pdf.dto)
         .expect(202);
 
-      expect(replay.body.operationId).toBe(first.operationId);
-      expect(replay.body.materialId).toBe(first.materialId);
+      expect(replay.body.data.operationId).toBe(first.operationId);
+      expect(replay.body.data.materialId).toBe(first.materialId);
 
       const materialCount = await prisma.studyMaterial.count({
         where: { ownerId: ownerA.id },

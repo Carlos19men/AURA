@@ -16,10 +16,19 @@ import type { Response } from 'express';
 import { Public } from '../../auth/presentation/public.decorator.js';
 import { EnvKey } from '../../common/constants/app.constants.js';
 import { DocumentsUseCase } from '../application/documents.use-case.js';
-import { DocumentPurpose } from '../documents.constants.js';
+import {
+  DOCUMENT_CACHE_CONTROL_NO_STORE,
+  DOCUMENT_CONTENT_ROUTE,
+  DOCUMENT_CONTENT_TYPE_OPTIONS_NOSNIFF,
+  DOCUMENT_ERROR_MESSAGES,
+  DOCUMENT_ID_PARAM,
+  DocumentErrorCode,
+  DocumentPurpose,
+  DocumentResponseHeader,
+  INTERNAL_DOCUMENTS_ROUTE_PREFIX,
+  InternalDocumentHeader,
+} from '../documents.constants.js';
 
-const INTERNAL_DOCUMENT_ROUTE = 'internal/documents';
-const CONTENT_ROUTE = ':documentId/content';
 const SIGNING_CONTEXT = 'aura.internal-document-read.v1';
 const MAX_CLOCK_SKEW_MS = 30_000;
 const ALLOWED_PURPOSES = new Set<string>([
@@ -32,7 +41,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 /** Service-only document transfer; never accepts a browser session as authorization. */
 @ApiExcludeController()
-@Controller(INTERNAL_DOCUMENT_ROUTE)
+@Controller(INTERNAL_DOCUMENTS_ROUTE_PREFIX)
 export class InternalDocumentController {
   constructor(
     private readonly documents: DocumentsUseCase,
@@ -40,17 +49,20 @@ export class InternalDocumentController {
   ) {}
 
   @Public()
-  @Get(CONTENT_ROUTE)
+  @Get(DOCUMENT_CONTENT_ROUTE)
   async read(
-    @Param('documentId', ParseUUIDPipe) documentId: string,
-    @Headers('x-aura-document-owner') ownerId: string | undefined,
-    @Headers('x-aura-document-time') timestamp: string | undefined,
-    @Headers('x-aura-document-signature') signature: string | undefined,
+    @Param(DOCUMENT_ID_PARAM, ParseUUIDPipe) documentId: string,
+    @Headers(InternalDocumentHeader.OWNER) ownerId: string | undefined,
+    @Headers(InternalDocumentHeader.TIME) timestamp: string | undefined,
+    @Headers(InternalDocumentHeader.SIGNATURE) signature: string | undefined,
     @Res({ passthrough: true }) response: Response,
   ): Promise<StreamableFile> {
     const secret = this.config.get<string>(EnvKey.AURA_DELEGATED_TOKEN_SECRET);
     if (!secret || secret.length < 32) {
-      throw new HttpException('Document service is not configured.', HttpStatus.SERVICE_UNAVAILABLE);
+      throw new HttpException(
+        DOCUMENT_ERROR_MESSAGES[DocumentErrorCode.DOCUMENT_SERVICE_UNAVAILABLE],
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
     }
     const time = Number(timestamp);
     const signed = `${SIGNING_CONTEXT}\n${documentId}\n${ownerId}\n${timestamp}`;
@@ -64,25 +76,37 @@ export class InternalDocumentController {
       !Number.isSafeInteger(time) || Math.abs(Date.now() - time) > MAX_CLOCK_SKEW_MS ||
       provided.length !== expected.length || !timingSafeEqual(provided, expected)
     ) {
-      throw new HttpException('Invalid document service credential.', HttpStatus.UNAUTHORIZED);
+      throw new HttpException(
+        DOCUMENT_ERROR_MESSAGES[DocumentErrorCode.DOCUMENT_INVALID_SERVICE_CREDENTIAL],
+        HttpStatus.UNAUTHORIZED,
+      );
     }
 
     const metadata = await this.documents.getDocumentMetadata(documentId, ownerId);
     if (!ALLOWED_PURPOSES.has(metadata.purpose)) {
-      throw new HttpException('Document is not available for study.', HttpStatus.FORBIDDEN);
+      throw new HttpException(
+        DOCUMENT_ERROR_MESSAGES[DocumentErrorCode.DOCUMENT_NOT_AVAILABLE_FOR_STUDY],
+        HttpStatus.FORBIDDEN,
+      );
     }
     const content = await this.documents.getDocumentContent(documentId, ownerId);
     const checksum = createHash('sha256').update(content.buffer).digest('hex');
     if (checksum !== metadata.checksumSha256 || content.buffer.length !== metadata.sizeBytes) {
-      throw new HttpException('Document content is unavailable.', HttpStatus.SERVICE_UNAVAILABLE);
+      throw new HttpException(
+        DOCUMENT_ERROR_MESSAGES[DocumentErrorCode.DOCUMENT_CONTENT_UNAVAILABLE],
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
     }
 
-    response.setHeader('Content-Type', metadata.mediaType);
-    response.setHeader('Content-Length', String(metadata.sizeBytes));
-    response.setHeader('X-Aura-Document-Checksum', metadata.checksumSha256);
-    response.setHeader('X-Aura-Document-Purpose', metadata.purpose);
-    response.setHeader('Cache-Control', 'no-store');
-    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader(DocumentResponseHeader.CONTENT_TYPE, metadata.mediaType);
+    response.setHeader(DocumentResponseHeader.CONTENT_LENGTH, String(metadata.sizeBytes));
+    response.setHeader(DocumentResponseHeader.CHECKSUM, metadata.checksumSha256);
+    response.setHeader(DocumentResponseHeader.PURPOSE, metadata.purpose);
+    response.setHeader(DocumentResponseHeader.CACHE_CONTROL, DOCUMENT_CACHE_CONTROL_NO_STORE);
+    response.setHeader(
+      DocumentResponseHeader.CONTENT_TYPE_OPTIONS,
+      DOCUMENT_CONTENT_TYPE_OPTIONS_NOSNIFF,
+    );
     return new StreamableFile(content.buffer);
   }
 }
