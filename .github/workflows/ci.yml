@@ -27,9 +27,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check:workspace
-      - run: npx prisma migrate deploy && npx prisma db seed && npm run build && npm run lint && npm test && npm run test:e2e
+      - run: npx prisma generate && npx prisma migrate deploy && npx prisma db seed && npm run build && npm run lint && npm test && npm run test:e2e
         working-directory: services/grupo1-api
-      - run: npx prisma migrate deploy && npm run build && npm run lint && npm test && npm run test:e2e && npm run test:db
+      - run: npx prisma generate && npx prisma migrate deploy && npm run build && npm run lint && npm test && npm run test:e2e && npm run test:db
         working-directory: apps/chat-api
       - run: npm run build && npm run lint && npm test
         working-directory: apps/chat-web

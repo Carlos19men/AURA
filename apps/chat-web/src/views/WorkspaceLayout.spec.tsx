@@ -1,11 +1,42 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONVERSATION_COPY, SIDEBAR_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
 import { createFakeChatApi } from '../test-utils/fake-chat-api';
 import { ConversationView } from './ConversationView';
+import { NotesView } from './NotesView';
 import { WorkspaceLayout } from './WorkspaceLayout';
+
+const OWNER_ID = '00000000-0000-4000-8000-000000000001';
+
+function buildConversation(id: string, title: string, updatedAt: string) {
+  return { id, ownerId: OWNER_ID, title, createdAt: updatedAt, updatedAt, messages: [] };
+}
+
+const CONVERSATION_A = buildConversation('conv-a', 'Conversación A', '2026-12-30T02:00:00.000Z');
+const CONVERSATION_B = buildConversation('conv-b', 'Conversación B', '2026-12-30T01:00:00.000Z');
+
+function submitImportForm() {
+  const documentInput = screen.getByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
+  fireEvent.change(documentInput, { target: { value: '550e8400-e29b-41d4-a716-446655440001' } });
+  fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL), {
+    target: { value: 'subject-calculo-1' },
+  });
+  fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.IMPORT_PERIOD_ID_LABEL), {
+    target: { value: 'period-2026-1' },
+  });
+  fireEvent.click(
+    within(documentInput.closest('form')!).getByRole('button', {
+      name: CONVERSATION_COPY.IMPORT_BUTTON,
+    }),
+  );
+}
+
+function openNotes() {
+  // The rail and the sidebar both offer this shortcut.
+  fireEvent.click(screen.getAllByRole('button', { name: SIDEBAR_COPY.ADD_NOTES_BUTTON })[0]);
+}
 
 function renderWorkspace() {
   return render(
@@ -13,6 +44,7 @@ function renderWorkspace() {
       <Routes>
         <Route element={<WorkspaceLayout />}>
           <Route path={ROUTES.CONVERSATION} element={<ConversationView />} />
+          <Route path={ROUTES.NOTES} element={<NotesView />} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -157,9 +189,9 @@ describe('WorkspaceLayout conversation isolation and persistence', () => {
       expect(screen.getByRole('heading', { name: 'Conversación A' })).toBeTruthy();
     });
 
-    // Defer the send in conversation A and fail it after switching to B
+    // Defer the send in A; the server stores it but the reply is lost after switching to B
     const deferred = fakeApi.deferNextSend();
-    fakeApi.setNextSendFailure('server-500');
+    fakeApi.setNextSendFailure('network-after-persist');
 
     const inputA = screen.getByPlaceholderText(
       CONVERSATION_COPY.INPUT_PLACEHOLDER,
@@ -208,5 +240,107 @@ describe('WorkspaceLayout conversation isolation and persistence', () => {
       expect(screen.getByText('Pregunta pendiente en A')).toBeTruthy();
     });
     expect(screen.queryByText('Respuesta de AURA: Mensaje en B')).toBeNull();
+  });
+
+  it('should clear the sent draft when the reply arrives after switching conversations', async () => {
+    const fakeApi = createFakeChatApi({ initialConversations: [CONVERSATION_A, CONVERSATION_B] });
+    vi.stubGlobal('fetch', fakeApi.fetch);
+    renderWorkspace();
+    await screen.findByRole('heading', { name: 'Conversación A' });
+
+    const deferred = fakeApi.deferNextSend();
+    fireEvent.change(screen.getByPlaceholderText(CONVERSATION_COPY.INPUT_PLACEHOLDER), {
+      target: { value: 'Mensaje lento' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.SEND_BUTTON }));
+    await deferred.started;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Conversación B' }));
+    await screen.findByRole('heading', { name: 'Conversación B' });
+    await act(async () => {
+      deferred.resolve();
+    });
+    expect(screen.queryByText('Mensaje lento')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Conversación A' }));
+    await screen.findByText('Respuesta de AURA: Mensaje lento');
+    const input = screen.getByPlaceholderText(
+      CONVERSATION_COPY.INPUT_PLACEHOLDER,
+    ) as HTMLInputElement;
+    expect(input.value).toBe('');
+  });
+
+  it('should keep an import in its own conversation when switching while it is created', async () => {
+    const fakeApi = createFakeChatApi({ initialConversations: [CONVERSATION_A, CONVERSATION_B] });
+    vi.stubGlobal('fetch', fakeApi.fetch);
+    renderWorkspace();
+    await screen.findByRole('heading', { name: 'Conversación A' });
+
+    openNotes();
+    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
+    const deferred = fakeApi.deferNextCreateImport();
+    submitImportForm();
+    await deferred.started;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Conversación B' }));
+    await screen.findByRole('heading', { name: 'Conversación B' });
+    await act(async () => {
+      deferred.resolve();
+    });
+    await waitFor(() => {
+      expect(fakeApi.importsByConversation.get('conv-a')).toHaveLength(1);
+    });
+
+    openNotes();
+    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
+    expect(screen.queryByText('op-syncnotes-1')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Conversación A' }));
+    await screen.findByRole('heading', { name: 'Conversación A' });
+    openNotes();
+    expect(await screen.findByText('op-syncnotes-1')).toBeTruthy();
+  });
+
+  it('should list the conversation created by the first import of a new account', async () => {
+    const fakeApi = createFakeChatApi({ initialConversations: [] });
+    vi.stubGlobal('fetch', fakeApi.fetch);
+    renderWorkspace();
+    await screen.findByText(SIDEBAR_COPY.HISTORY_EMPTY);
+
+    openNotes();
+    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
+    submitImportForm();
+
+    await screen.findByText('op-syncnotes-1');
+    expect(fakeApi.createConversationPostCount).toBe(1);
+    expect(
+      screen.getAllByRole('button', { name: SIDEBAR_COPY.UNTITLED_CONVERSATION }),
+    ).toHaveLength(1);
+  });
+
+  it('should keep the conversation chosen while the first one is still loading', async () => {
+    const fakeApi = createFakeChatApi({ initialConversations: [CONVERSATION_A, CONVERSATION_B] });
+    let releaseFirstLoad = (): void => undefined;
+    const firstLoadGate = new Promise<void>((resolve) => {
+      releaseFirstLoad = resolve;
+    });
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input === '/api/conversations/conv-a') {
+        await firstLoadGate;
+      }
+      return fakeApi.fetch(input, init);
+    });
+    renderWorkspace();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Conversación B' }));
+    await screen.findByRole('heading', { name: 'Conversación B' });
+    await act(async () => {
+      releaseFirstLoad();
+      await firstLoadGate;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByRole('heading', { name: 'Conversación B' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Conversación A' })).toBeNull();
   });
 });
