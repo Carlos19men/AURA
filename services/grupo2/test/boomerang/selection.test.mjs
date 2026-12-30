@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { selectRound } from '../../dist/boomerang/rounds/selection.js';
+import { planRound, planRoundForJob } from '../../dist/boomerang/rounds/plan.js';
 
 const capacity = (ids, n = 1, priority = '') => new Map([...ids].map(id => [id, {
   queuePriority: priority.includes(id), remaining: new Map([['a', n], ['b', 1]]),
@@ -10,6 +11,158 @@ const option = (id, ids, start, quality = 1, exchangeKey = id, week = 'a') => ({
   members: [...ids].map(id => ({ id, slots: [[start, start + 60]], weeks: [week] })),
 });
 const ids = result => result.selected.map(o => o.id);
+
+test('BM-04 · use the latest windows and leave time to confirm every session in a proposal', () => {
+  const roster = capacity('ABCDE', 2);
+  const windows = new Map([...roster.keys()].map(id => [id, [[0, 500]]]));
+  windows.set('C', [[300, 500]]);
+  windows.set('D', []);
+  windows.set('E', null);
+  const input = { roster, windows, horizon: [0, 450], responseDeadline: 100, marginMs: 20, now: 10 };
+  const options = [
+    option('early', 'AB', 119), option('ok', 'AB', 120), option('outside', 'AB', 391),
+    option('busy', 'AC', 120), option('closed', 'BD', 250), option('failed', 'AE', 260),
+    option('paused', 'AF', 270), option('last', 'BC', 390),
+  ];
+  const result = planRound(options, input);
+  assert.deepEqual(ids(planRound([option('outside', 'AB', 391)], input)), []);
+  assert.deepEqual(ids(planRound([option('edge', 'AB', 390)], input)), ['edge']);
+  assert.deepEqual(ids(result), ['last', 'ok']);
+  assert.equal(result.matchedParticipants, 3);
+  assert.equal(result.skippedCalendarUnavailable, 1);
+  assert.equal(result.eligibleParticipants, 5);
+  assert.throws(() => planRound(options, { ...input, now: 100 }), /STATE_CONFLICT/);
+  assert.throws(() => planRound(options, { ...input, marginMs: -1 }), /INVALID_OR_INSUFFICIENT_INPUT/);
+  assert.throws(() => planRound(options, { ...input, windows: null }), /DEPENDENCY_UNAVAILABLE/);
+  assert.throws(() => planRound([], { ...input, windows: new Map() }), /DEPENDENCY_UNAVAILABLE/);
+  assert.deepEqual(ids(planRound([], { ...input, roster: new Map(), windows: new Map() })), []);
+  assert.deepEqual(ids(planRound(options, { ...input, windows: new Map([['A', []]]) })), []);
+});
+
+test('BM-04 · prune independent choices without losing coverage or reporting a timeout', () => {
+  const members = Array.from({ length: 48 }, (_, i) => 'user-' + i);
+  const options = Array.from({ length: 24 }, (_, i) => option('pair-' + i, members.slice(i * 2, i * 2 + 2), 120));
+  let ticks = 0;
+  const result = selectRound(options, capacity(members), { now: () => ticks++, budgetMs: 200 });
+  assert.equal(result.matchedParticipants, 48);
+  assert.equal(result.solution, 'optimal');
+});
+
+test('BM-04 · prove the optimum for 120 schedules of eight people within a fixed search budget', () => {
+  // Four exchanges, each with 30 equivalent schedules. A time budget measured
+  // in clock reads makes this a deterministic regression test on slow machines.
+  const options = ['AB', 'CD', 'EF', 'GH'].flatMap((pair, i) =>
+    Array.from({ length: 30 }, (_, n) => option(pair + '-' + String(n).padStart(2, '0'), pair, n * 60, i + 1, pair)));
+  let ticks = 0;
+  const result = selectRound(options.toReversed(), capacity('ABCDEFGH', 2, 'ACE'), {
+    now: () => ticks++, budgetMs: 1500,
+  });
+  assert.equal(result.solution, 'optimal');
+  assert.equal(result.matchedParticipants, 8);
+  assert.equal(result.prioritizedParticipants, 3);
+  assert.equal(result.quality, 10);
+  assert.deepEqual(ids(result), ['AB-00', 'CD-00', 'EF-00', 'GH-00']);
+});
+
+test('BM-04 · certify 120 interleaved schedules with three places per person and week', () => {
+  // BM-03 order, reduced to one overlapping slot per day. People 0 and 1
+  // each appear in eight exchanges but can use only three days plus two.
+  const groups = [
+    ['14', '35', '26', '07'], ['04', '16', '37', '25'], ['014', '27', '36'],
+    ['016', '34'], ['17', '06', '24'], ['05'], ['017'], ['15'], ['015'],
+  ];
+  const people = capacity('01234567', 3);
+  for (const person of people.values()) person.remaining.set('b', 3);
+  const options = [];
+  for (const group of groups) {
+    for (let day = 0; day < 6; day++) {
+      for (const key of group) {
+        options.push(option(String(options.length).padStart(3, '0'), key, day * 60, 375, key, day < 4 ? 'a' : 'b'));
+      }
+    }
+  }
+  let ticks = 0;
+  const result = selectRound(options, people, { now: () => ticks++, budgetMs: 5000 });
+  assert.equal(options.length, 120);
+  assert.equal(result.solution, 'optimal');
+  assert.equal(result.matchedParticipants, 8);
+  assert.equal(result.selected.length, 17);
+  assert.equal(result.quality, 6375);
+});
+
+test('BM-04 · an exchange can avoid a full participant through another schedule', () => {
+  const people = capacity('ABCD', 2);
+  people.get('A').remaining.set('a', 1);
+  const choices = [
+    option('1', 'AB', 0), option('2', 'CD', 0),
+    option('3', 'AC', 60, 1, 'shared'), option('4', 'BD', 60, 1, 'shared'),
+  ];
+  assert.deepEqual(ids(selectRound(choices, people)), ['1', '2', '4']);
+});
+
+test('BM-04 · a complete matching can still improve on quality or add another week', () => {
+  const people = capacity('ABCD', 1, 'AD');
+  const choices = [
+    option('a', 'AB', 0, 1, 'pair'), option('b', 'CD', 0, 2), option('c', 'BC', 60, -1),
+    option('d', 'AB', 60, 2.5, 'pair'), option('e', 'AD', 120, 0.75, 'extra', 'b'),
+    option('f', 'AD', 180, 0.75, 'extra', 'b'),
+  ];
+  const result = selectRound(choices, people);
+  assert.deepEqual(ids(result), ['b', 'd', 'e']);
+  assert.equal(result.quality, 5.25);
+});
+
+test('BM-04 · revisit earlier schedules when the only slot for a later exchange is blocked', () => {
+  const choices = [
+    option('a1', 'AB', 0, 1, 'AB'), option('a2', 'AB', 60, 1, 'AB'),
+    option('b1', 'CD', 0, 1, 'CD'), option('b2', 'CD', 60, 1, 'CD'),
+    option('c', 'AE', 0, 1), option('d', 'CF', 0, 1),
+  ];
+  assert.deepEqual(ids(selectRound(choices, capacity('ABCDEF', 2))), ['a2', 'b2', 'c', 'd']);
+});
+
+test('BM-04 · cap quality by the available places even for distinct exchanges', () => {
+  const pairs = ['AB', 'CD', 'EF', 'GH', 'AC', 'BD', 'EG', 'FH'];
+  const options = Array.from({ length: 120 }, (_, i) =>
+    option(String(i).padStart(3, '0'), pairs[i % pairs.length], 60 * i, 0.5));
+  let ticks = 0;
+  const result = selectRound(options, capacity('ABCDEFGH'), { now: () => ticks++, budgetMs: 200 });
+  assert.equal(result.solution, 'optimal');
+  assert.deepEqual(ids(result), ['000', '001', '002', '003']);
+});
+
+test('BM-04 · do not merge schedules that charge different weeks or cover different people', () => {
+  const choices = [
+    option('a', 'AB', 0, 2, 'pair'), option('b', 'AB', 60, 2, 'pair', 'b'),
+    option('c', 'AC', 120, 2, 'chain'), option('d', 'ACD', 180, 2, 'chain'),
+  ];
+  assert.deepEqual(ids(selectRound(choices, capacity('ABCD'))), ['b', 'd']);
+});
+
+test('BM-04 · a long search yields, renews the lease, and stops when the reservation is lost', async () => {
+  const roster = capacity('AB');
+  const windows = new Map([...roster.keys()].map(id => [id, [[0, 50000]]]));
+  const input = { roster, windows, horizon: [0, 50000], responseDeadline: 20000, marginMs: 20, now: 0 };
+  const options = Array.from({ length: 300 }, (_, i) => option(String(i), 'AB', 20100, i));
+  let time = 0;
+  let renewals = 0;
+  const lease = { now: () => time, renew: async () => { renewals++; return true; } };
+  setImmediate(() => { time = 10000; });
+  const result = await planRoundForJob(options, input, lease);
+  assert.deepEqual(ids(result), ['299']);
+  assert.ok(renewals >= 2);
+  await assert.rejects(planRoundForJob(options, input, { ...lease, renew: async () => false }), /STATE_CONFLICT/);
+  setImmediate(() => { time = input.responseDeadline; });
+  await assert.rejects(planRoundForJob(options, input, lease), /STATE_CONFLICT/);
+});
+
+test('BM-04 · a proposal with overlapping slots for one member is invalid even when considered alone', () => {
+  const bad = option('bad', 'ABC', 0);
+  bad.members[0].slots.push([45, 105]);
+  assert.throws(() => selectRound([bad], capacity('ABC')), /INVALID_ROUND_OPTION/);
+  bad.members[0].slots[1] = [60, 120];
+  assert.deepEqual(ids(selectRound([bad], capacity('ABC'))), ['bad']);
+});
 
 test('BM-04 · coverage beats priority, priority beats quality, stable ID breaks ties', () => {
   const people = capacity('ABCDEF', 1, 'D');
@@ -62,12 +215,15 @@ test('BM-06 · compare the small selector with independent subset enumeration', 
   const options = [
     option('a', 'AB', 0, 11), option('b', 'CD', 0, 1), option('c', 'ABC', 60, 5),
     option('d', 'AE', 60, 7), option('e', 'CE', 0, 3), option('f', 'DE', 60, 9),
+    option('g1', 'BC', 0, 2.5, 'BC'), option('g2', 'BC', 60, 2.5, 'BC'),
+    option('h1', 'DE', 0, -1, 'DE'), option('h2', 'DE', 120, -1, 'DE'),
   ];
   for (const limit of [1, 2]) {
     const people = capacity('ABCDE', limit, 'AC');
     const feasible = [];
     for (let mask = 0; mask < 2 ** options.length; mask++) {
       const picked = options.filter((_, i) => mask & (1 << i));
+      if (new Set(picked.map(o => o.exchangeKey)).size !== picked.length) continue;
       const members = picked.flatMap(o => o.members);
       if (new Set(members.map(m => m.id + m.slots[0][0])).size !== members.length) continue;
       const names = [...new Set(members.map(m => m.id))];

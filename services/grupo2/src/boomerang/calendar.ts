@@ -9,6 +9,8 @@ export interface CalendarConnection {
 /** Reports the last known state of the Google authorization. It never reads events. */
 export interface CalendarConnections {
   of(owner: string): Promise<CalendarConnection>;
+  // Local authorization snapshot only. A round never calls Google inside admission.
+  roundSubjects?(): string[];
 }
 
 export const CALENDAR_CONNECTIONS = Symbol('CALENDAR_CONNECTIONS');
@@ -26,6 +28,10 @@ export class LocalCalendarConnections implements CalendarConnections {
 
   set(owner: string, state: CalendarConnection['state']) {
     this.states.set(owner, state);
+  }
+
+  roundSubjects() {
+    return [...this.states].filter(([, state]) => state === 'connected' || state === 'error').map(([owner]) => owner);
   }
 
   of(owner: string): Promise<CalendarConnection> {

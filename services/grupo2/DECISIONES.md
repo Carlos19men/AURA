@@ -39,9 +39,9 @@ RefCheck comprueba existencia, metadatos, correspondencia entre citas y referenc
 
 | Decisión técnica pendiente | Propuesta que se prueba con dobles | Si falla |
 | --- | --- | --- |
-| A-03 · Finalidad y vigencia | Autorizar por titular, auditoría, versión y borrador. Probar evidencia de finalización tras vencer el trabajo a los 7 días. Revalidar permiso y versión al terminar. | Descartar el vínculo y ofrecer revisión independiente con consentimiento. |
+| A-03 · Finalidad y vigencia | En el ensayo se aplica [la propuesta de G3](https://github.com/Carlos19men/AURA/pull/36#issuecomment-8190270300). Para el mismo titular, borrador, auditoría y versión rige el primer vencimiento del permiso, la operación completada (7 días) o la auditoría (90 días). Revalidar al entregar. | Si falta la prueba o vence durante la lectura o el análisis, descartar el vínculo y ofrecer una revisión independiente con nueva confirmación. |
 | A-03 · Evidencia | Solo DOI único verificado con procedencia mínima. Probar año discrepante incluso con probabilidad 0,97. | Excluir duplicados, discrepancias y casos dudosos. |
-| A-03 · Edición y omisiones | Contrastar APA 7 alfabética, IEEE en orden de aparición y as_written. Acordar aviso por entrada omitida y caso Díaz/Pérez. | Mantener formateador independiente. |
+| A-03 · Edición y omisiones | Propuesta pendiente de acuerdo con G3. Cada servicio exporta su propio resultado. APA 7 por autor, año y título, IEEE por orden de aparición. | RefCheck identifica las no resueltas como `as_written` y enumera los duplicados omitidos. VeritasAcademia omite las no resueltas con advertencia y cantidad. G3 todavía usa el orden de origen para APA. |
 | A-04 · Intervalos | Usar intervalos semiabiertos y zona de sede. Una propuesta sin aceptar no ocupa. Una sesión de intercambio confirmado sí ocupa. | Ausencia de ventana no implica ocupación. |
 | A-04 · Cancelación y refresco | Releer al recalcular y antes de confirmar. Deduplicar por sesión y comprobar versiones. Cancelar libera solo la tutoría. | Ante cambio, permiso revocado o más de 5 s, conservar plan anterior y ofrecer carga manual. |
 

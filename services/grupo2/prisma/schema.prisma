@@ -75,6 +75,7 @@ model ProfileNeed {
 }
 
 model Job {
+  roundInput RoundInput?
   id        String   @id
   service   String
   owner     String
@@ -213,5 +214,94 @@ model Outbox {
   @@index([deliveredAt, nextAt])
   @@index([occurredAt])
   @@map("outbox")
+  @@schema("grupo2")
+}
+
+model RoundInput {
+  jobId String @id @map("job_id")
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  note String?
+  roster Json @db.JsonB
+  requestedAt DateTime @map("requested_at") @db.Timestamptz(3)
+  horizonTo DateTime @map("horizon_to") @db.Timestamptz(3)
+  responseDeadline DateTime @map("response_deadline") @db.Timestamptz(3)
+
+  @@map("round_inputs")
+  @@schema("grupo2")
+}
+
+model Round {
+  id String @id
+  state String
+  version Int
+  scheduledAt DateTime @map("scheduled_at") @db.Timestamptz(3)
+  startedAt DateTime? @map("started_at") @db.Timestamptz(3)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+  horizonFrom DateTime @map("horizon_from") @db.Timestamptz(3)
+  horizonTo DateTime @map("horizon_to") @db.Timestamptz(3)
+  responseDeadline DateTime? @map("response_deadline") @db.Timestamptz(3)
+  stats Json? @db.JsonB
+  exchanges Exchange[]
+
+  @@index([scheduledAt, id])
+  @@map("rounds")
+  @@schema("grupo2")
+}
+
+model Exchange {
+  id String @id
+  roundId String @map("round_id")
+  round Round @relation(fields: [roundId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  kind String
+  state String
+  cancelReason String? @map("cancel_reason")
+  responseDeadline DateTime @map("response_deadline") @db.Timestamptz(3)
+  version Int
+  created DateTime @db.Timestamptz(3)
+  updated DateTime @db.Timestamptz(3)
+  members ExchangeMember[]
+
+  @@index([roundId])
+  @@index([updated, id])
+  @@map("exchanges")
+  @@schema("grupo2")
+}
+
+model ExchangeMember {
+  exchangeId String @map("exchange_id")
+  participantId String @map("participant_id")
+  exchange Exchange @relation(fields: [exchangeId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  response String @default("pending")
+  requeued Boolean @default(false)
+  teaching TutoringSession[] @relation("teacher")
+  learning TutoringSession[] @relation("learner")
+
+  @@id([exchangeId, participantId])
+  @@index([participantId, exchangeId])
+  @@map("exchange_members")
+  @@schema("grupo2")
+}
+
+model TutoringSession {
+  id String @id
+  exchangeId String @map("exchange_id")
+  teacherId String @map("teacher_id")
+  learnerId String @map("learner_id")
+  teacher ExchangeMember @relation("teacher", fields: [exchangeId, teacherId], references: [exchangeId, participantId], onDelete: Cascade, onUpdate: NoAction)
+  learner ExchangeMember @relation("learner", fields: [exchangeId, learnerId], references: [exchangeId, participantId], onDelete: Cascade, onUpdate: NoAction)
+  subjectId String @map("subject_id")
+  topicIds String[] @map("topic_ids")
+  startAt DateTime @map("start_at") @db.Timestamptz(3)
+  endAt DateTime @map("end_at") @db.Timestamptz(3)
+  modality String
+  campusId String? @map("campus_id")
+  roomText String? @map("room_text")
+  meetingUrl String? @map("meeting_url")
+  state String
+
+  @@unique([exchangeId, teacherId])
+  @@unique([exchangeId, learnerId])
+  @@index([startAt])
+  @@map("sessions")
   @@schema("grupo2")
 }

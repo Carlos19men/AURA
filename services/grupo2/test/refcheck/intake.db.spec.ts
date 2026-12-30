@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DOCUMENT_READER, type LocalDocuments } from '../../src/refcheck/documents/reader.js';
+import { GoogleDocuments } from '../../src/refcheck/documents/google.js';
+import { DOCUMENT_READER, type DocumentReader, type LocalDocuments } from '../../src/refcheck/documents/reader.js';
 import { CONFIRMATIONS, type LocalConfirmations } from '../../src/shared/confirmations.js';
 import { fingerprint } from '../../src/shared/fingerprint.js';
 import { ProblemException } from '../../src/shared/problem.js';
@@ -21,7 +22,7 @@ const url = process.env.G2_TEST_DATABASE_URL;
 if (!url || !new URL(url).pathname.endsWith('_test')) throw new Error('G2_TEST_DATABASE_URL must name a disposable database ending in _test');
 
 const { app, clock, send, close } = await startApp({ env: { GRUPO2_MODE: 'local', DATABASE_URL: url }, doubles: false, limited: false });
-const jobs = app.get(Jobs);
+const jobs: Jobs = app.get(Jobs);
 const worker = app.get(IntakeWorker);
 const analyzer = app.get<ReferenceAnalyzer>(REFERENCE_ANALYZER);
 
@@ -164,6 +165,48 @@ describe('analysis and citation check', () => {
     expect(result.body.data).toMatchObject({ applicable: true, uncitedReferences: [], truncated: false });
     expect(result.body.meta?.completeness).toBe('partial');
     expect(JSON.stringify(result.body)).not.toContain('PRIVADO');
+  });
+
+  it.each([
+    ['success', null], ['missing_section', 'REFERENCES_SECTION_NOT_FOUND'], ['invalid_refs', 'NO_PARSEABLE_REFERENCES'],
+    ['revoked', 'EXTERNAL_AUTHORIZATION_REQUIRED'], ['outage', 'DEPENDENCY_UNAVAILABLE'],
+  ])('keeps the Google manuscript out of storage and logs on %s', async (mode, code) => {
+    const sentinel = `private-${randomUUID()}`;
+    const revoke = new AbortController();
+    const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const injected = app.get<DocumentReader>(DOCUMENT_READER);
+    const google = new GoogleDocuments(async () => ({
+      ...selection, owner: student, signal: revoke.signal, expiresAt: Date.now() + 60_000,
+      async get() {
+        if (mode === 'outage') throw new Error(sentinel);
+        const lines = [sentinel + ' [1] [3] [3].\n'];
+        if (mode !== 'missing_section') lines.push('Referencias\n', mode === 'invalid_refs' ? 'Sin evidencia.\n' : '[1] A. Vega, “Redes del Orinoco”, 2022.\n');
+        const content = lines.map(text => ({ paragraph: { elements: [{ textRun: { content: text } }] } }));
+        if (mode === 'revoked') revoke.abort(new Error(sentinel));
+        return Response.json({ documentId: selection.externalDocumentId, tabs: [{ documentTab: { body: { content } } }] });
+      },
+    }));
+    vi.spyOn(injected, 'authorize').mockImplementation(google.authorize.bind(google));
+    vi.spyOn(injected, 'read').mockImplementation(google.read.bind(google));
+    const reply = await submitDocument();
+    expect(reply.status).toBe(202);
+    const input = await jobs.transaction(db => db.$queryRaw<unknown[]>`SELECT i.text, i.selection
+      FROM grupo2.audit_inputs i WHERE job_id=${jobOf(reply).operationId}`);
+    expect(input).toEqual([{ text: null, selection }]);
+    await worker.tick();
+    const { data } = await poll(jobOf(reply).statusUrl);
+    if (code) expect(data).toMatchObject({ status: 'failed', resultRefs: [], error: { code } });
+    else expect(data.status).toBe('succeeded');
+    expect(await count('audit_inputs')).toBe(0);
+    expect(await count('audits')).toBe(mode === 'success' ? 1 : 0);
+    const saved = await jobs.transaction(db => db.$queryRaw<unknown[]>`
+      SELECT row_to_json(j)::text FROM grupo2.jobs j WHERE owner=${student}
+      UNION ALL SELECT row_to_json(o)::text FROM grupo2.outbox o WHERE recipient=${student}
+      UNION ALL SELECT row_to_json(t)::text FROM grupo2.receipts t WHERE subject=${student}
+      UNION ALL SELECT row_to_json(a)::text FROM grupo2.audits a WHERE owner=${student}
+      UNION ALL SELECT row_to_json(r)::text FROM grupo2.audit_references r JOIN grupo2.audits a ON r.audit_id=a.id WHERE a.owner=${student}`);
+    expect(JSON.stringify([saved, data, log.mock.calls, warn.mock.calls]).includes(sentinel)).toBe(false);
   });
 
   it('does not publish when consent is revoked after admission', async () => {

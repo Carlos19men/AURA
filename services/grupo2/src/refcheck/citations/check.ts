@@ -47,7 +47,7 @@ export function inspectCitations(body: string | null, style: string, refs: Refer
   if (body !== null && style !== 'apa') {
     const positions = new Map(refs.map(r => [r.position, r.referenceId]));
     // Count expanded positions against the same budget. Keep the written bracket once per occurrence.
-    for (const [marker] of body.matchAll(/\[\s*\d[^\[\]]*\](?:\s*[-–—]\s*\[\d{1,5}\])?/g)) {
+    for (const [marker] of body.matchAll(/\[\s*\d[^[\]]*\](?:\s*[-–—]\s*\[\d{1,5}\])?/g)) {
       if (count >= LIMIT) break;
       const items = marker.slice(1, -1).replace(/\]\s*[-–—]\s*\[/, '-').replace(locator, '').split(/[,;]/);
       let unmatched = false;

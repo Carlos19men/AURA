@@ -8,12 +8,17 @@ import { AvailabilityReader } from './availability/reader.js';
 import { CALENDAR_CONNECTIONS, LocalCalendarConnections, noCalendarConnections } from './calendar.js';
 import { Profiles } from './profiles/profiles.js';
 import { ProfilesController } from './profiles/profiles.controller.js';
+import { RoundMatcher } from './rounds/candidates.js';
+import { RoundQueries } from './rounds/queries.js';
+import { RoundsController } from './rounds/rounds.controller.js';
+import { ManualRounds } from './rounds/worker.js';
 import { Topics } from './topics/topics.js';
 import { TopicsController } from './topics/topics.controller.js';
 
 @Module({
-  controllers: [ProfilesController, TopicsController, AvailabilityController],
+  controllers: [ProfilesController, TopicsController, AvailabilityController, RoundsController],
   providers: [
+    RoundQueries, RoundMatcher, ManualRounds,
     { provide: ACADEMIC_CATALOG, inject: [APP_CONFIG], useFactory: (config: AppConfig) => (config.mode === 'local' ? new LocalAcademicCatalog() : null) },
     {
       provide: CALENDAR_CONNECTIONS,

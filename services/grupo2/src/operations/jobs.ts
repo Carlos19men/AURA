@@ -126,6 +126,9 @@ export class Jobs {
       }
       if (error instanceof JobFailure) return this.finish(job,null,error.code);
       const code = error instanceof ProblemException ? error.code : 'INTERNAL_ERROR';
+      if (kind === 'boomerang_iniciar_ronda' && (code === 'STATE_CONFLICT' || code === 'PROCESSING_DEADLINE_EXCEEDED')) {
+        return this.finish(job, null, code);
+      }
       // The message can carry user data.
       if (code === 'INTERNAL_ERROR') this.logger.error(`job=${job.id} type=${error instanceof Error ? error.name : typeof error}`);
       return this.finish(job,null,code === 'DEPENDENCY_UNAVAILABLE' || code === 'INVALID_OR_INSUFFICIENT_INPUT' ? code : 'INTERNAL_ERROR');

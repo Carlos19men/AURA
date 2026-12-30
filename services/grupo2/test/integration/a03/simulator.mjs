@@ -20,7 +20,47 @@ function ensure(condition) {
 
 function doi(value) {
   const id = value?.trim().toLowerCase().replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)/, '');
-  return id && /^10\.\d{4,9}\/[^\s"<>]+$/.test(id) ? id : null;
+  return id && id.length <= 255 && /^10\.\d{4,9}\/[-._;()/:a-z0-9]+$/.test(id) &&
+    !id.split('/').some(part => part === '.' || part === '..') ? id : null;
+}
+
+// Count every mention, including a second appearance inside a multi-work citation.
+// Only an unambiguous line with a DOI unique in the entire draft can request a link.
+function draftDois(citations) {
+  const counts = new Map();
+  const candidates = new Set();
+  for (const citation of citations) {
+    const mentions = citation.match(/\b10\.\d{4,9}\/[-._;()/:a-z0-9]+/gi) ?? [];
+    for (const raw of mentions) {
+      const id = doi(raw.replace(/[.,;]+$/, ''));
+      if (!id) continue;
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+      if (mentions.length === 1 && citation.match(/\b10\.\d{4,9}\//g)?.length === 1) candidates.add(id);
+    }
+  }
+  return new Set([...candidates].filter(id => counts.get(id) === 1));
+}
+
+async function interruptible(consent, timeout, work) {
+  const deadline = new AbortController();
+  const signal = AbortSignal.any([consent, deadline.signal]);
+  signal.throwIfAborted();
+  const timer = setTimeout(() => deadline.abort(), Math.min(timeout, 2_147_483_647));
+  let cancel;
+  const stopped = new Promise((_, reject) => {
+    cancel = () => reject(signal.reason);
+    signal.addEventListener('abort', cancel, { once: true });
+  });
+  try {
+    // A transport may ignore its signal. Stop waiting even while decoding the body.
+    return await Promise.race([stopped, Promise.resolve().then(() => {
+      signal.throwIfAborted();
+      return work(signal);
+    })]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', cancel);
+  }
 }
 
 function project(entries, requested) {
@@ -47,16 +87,21 @@ function project(entries, requested) {
 export async function simulateReuse({ ownerId, draftId, auditId, version, citations }, platform) {
   const { grant, get, analyze, now } = platform;
   const path = api + '/auditorias/' + encodeURIComponent(auditId);
+  const { operationId, signal: consent } = grant;
+  let expiresAt = grant.expiresAt;
   function permission() {
-    ensure(!grant.signal.aborted && grant.expiresAt > now() && grant.scope === 'refcheck:read' &&
+    // A refreshed grant cannot extend a review already in flight.
+    expiresAt = Math.min(expiresAt, grant.expiresAt);
+    const remaining = expiresAt - now();
+    ensure(platform.grant === grant && grant.signal === consent && !consent.aborted &&
+      grant.operationId === operationId && typeof operationId === 'string' && operationId.trim() &&
+      remaining > 0 && Number.isFinite(remaining) && grant.scope === 'refcheck:read' &&
       grant.purpose === 'veritas' && grant.ownerId === ownerId && grant.draftId === draftId &&
       grant.auditId === auditId && grant.version === version);
+    return remaining;
   }
   async function read(url, validate) {
-    permission();
-    const signal = AbortSignal.any([grant.signal, AbortSignal.timeout(3000)]);
-    const response = await get(url, { signal });
-    signal.throwIfAborted();
+    const response = await interruptible(consent, Math.min(permission(), 3000), signal => get(url, { signal }));
     permission();
     ensure(validate(response));
     const { completeness, missingFields } = response.meta;
@@ -66,24 +111,23 @@ export async function simulateReuse({ ownerId, draftId, auditId, version, citati
   }
   async function snapshot() {
     const audit = await read(path, header);
+    expiresAt = Math.min(expiresAt, Date.parse(audit.expiresAt));
+    permission();
     ensure(audit.auditId === auditId && audit.ownerId === ownerId && audit.access === 'owner' &&
-      audit.version === version && Date.parse(audit.expiresAt) > now() && audit.summary.total <= 300);
+      audit.version === version && audit.summary.total <= 300);
     return audit.summary.total;
   }
 
   try {
     permission();
     ensure(citations.length <= 100);
-    const requested = new Set(citations.map(doi).filter(Boolean));
+    const requested = draftDois(citations);
     ensure(requested.size);
-    const { operationId } = grant;
-    // Only a trusted platform callback may attest completion beyond the job's lifetime.
-    if (await platform.hasVerifiedReceipt?.({ ownerId, draftId, operationId, auditId, version }) !== true) {
-      const op = await read(api + '/operaciones/' + encodeURIComponent(operationId), job);
-      ensure(op.operationId === operationId && op.kind === 'refcheck_iniciar_auditoria' &&
-        op.status === 'succeeded' && Date.parse(op.expiresAt) > now() &&
-        op.resultRefs.some(ref => ref.kind === 'audit' && ref.resourceId === auditId));
-    }
+    // The completed operation is the only agreed proof until AURA supplies a verifiable receipt.
+    const op = await read(api + '/operaciones/' + encodeURIComponent(operationId), job);
+    ensure(op.operationId === operationId && op.kind === 'refcheck_iniciar_auditoria' &&
+      op.status === 'succeeded' && op.resultRefs.some(ref => ref.kind === 'audit' && ref.resourceId === auditId));
+    expiresAt = Math.min(expiresAt, Date.parse(op.expiresAt));
 
     const total = await snapshot();
     const entries = [];
@@ -103,7 +147,7 @@ export async function simulateReuse({ ownerId, draftId, auditId, version, citati
     const links = project(entries, requested);
     ensure(links.length);
     const projection = { auditId, version, links };
-    await analyze(structuredClone(projection), { signal: grant.signal });
+    await interruptible(consent, permission(), signal => analyze(structuredClone(projection), { signal }));
     ensure(await snapshot() === total);
     return projection;
   } catch {

@@ -71,6 +71,74 @@ function adapter({ audit, pages }) {
 const shared = new URL('../../contracts/fixtures.mjs', import.meta.url);
 const sources = [scenario];
 if (existsSync(shared)) sources.push((await import(shared.href)).a03);
+
+test('A-03 · limit the whole read even if the transport ignores cancellation', { timeout: 6000 }, async () => {
+  const s = adapter(scenario());
+  let signal;
+  s.platform.get = (_, init) => {
+    signal = init.signal;
+    return new Promise(() => {});
+  };
+  assert.deepEqual(await s.run(), denied);
+  assert.ok(signal.aborted);
+  assert.deepEqual(s.received, []);
+});
+
+test('A-03 · revocation interrupts an unresponsive read', { timeout: 1500 }, async () => {
+  const s = adapter(scenario());
+  s.platform.get = () => {
+    s.consent.abort();
+    return new Promise(() => {});
+  };
+  assert.deepEqual(await s.run(), denied);
+  assert.deepEqual(s.received, []);
+});
+
+test('A-03 · revocation interrupts analysis even if the consumer keeps waiting', { timeout: 1500 }, async () => {
+  const s = adapter(scenario());
+  s.platform.analyze = () => {
+    s.consent.abort();
+    return new Promise(() => {});
+  };
+  assert.deepEqual(await s.run(), denied);
+  assert.equal(s.reads.length, 5);
+});
+
+for (const deadline of ['consent', 'audit', 'operation']) {
+  test('A-03 · stop at ' + deadline + ' expiry during pagination, analysis or delivery', async () => {
+    for (const stage of ['page', 'analysis', 'delivery']) {
+      const s = adapter(scenario());
+      const expiry = clock + 5000;
+      if (deadline === 'consent') s.grant.expiresAt = expiry;
+      else (deadline === 'audit' ? s.audit : s.op).data.expiresAt = new Date(expiry).toISOString();
+      s.platform.now = () => {
+        const elapsed = stage === 'analysis' ? s.received.length > 0 : s.reads.length >= (stage === 'page' ? 3 : 6);
+        return elapsed ? expiry : clock;
+      };
+      assert.deepEqual(await s.run(), denied);
+      assert.equal(s.reads.length, { page: 3, analysis: 5, delivery: 6 }[stage]);
+      assert.equal(s.received.length, stage === 'page' ? 0 : 1);
+    }
+  });
+}
+
+test('A-03 · neither a replacement grant nor a longer grant extends an active review', async () => {
+  for (const change of [
+    s => { s.platform.grant = { ...s.grant, operationId: 'other' }; },
+    s => { s.grant.operationId = 'other'; },
+    s => { s.grant.expiresAt += 60_000; },
+  ]) {
+    const s = adapter(scenario());
+    let time = clock;
+    s.platform.now = () => time;
+    s.platform.analyze = () => {
+      change(s);
+      if (s.grant.expiresAt > clock + 60_000) time += 60_000;
+    };
+    assert.deepEqual(await s.run(), denied);
+  }
+});
+
 for (const source of sources) {
   describe('A-03 · ' + source.name, () => {
     const setup = () => adapter(source());
@@ -99,6 +167,24 @@ for (const source of sources) {
         change(s);
         assert.deepEqual(await s.run(), denied);
         assert.equal(s.reads.length, 0);
+      }
+    });
+
+    test('A-03 · accept a DOI in a full citation, reject ambiguous and repeated draft identifiers', async () => {
+      const s = setup();
+      s.request.citations = ['Vega (2020). Redes. https://doi.org/10.0000/UNIQUE.', 'Texto sin DOI'];
+      const result = await s.run();
+      assert.deepEqual(result.links.map(l => l.doi), ['10.0000/unique']);
+      for (const citations of [
+        ['10.0000/unique', 'doi:10.0000/UNIQUE'],
+        ['10.0000/unique', 'Vega 10.0000/unique y 10.0000/other'],
+        ['Vega 10.0000/unique y 10.0000/other'],
+        ['10.0000/unique', '10.0000/unique.'],
+      ]) {
+        const blocked = setup();
+        blocked.request.citations = citations;
+        assert.deepEqual(await blocked.run(), denied);
+        assert.deepEqual(blocked.received, []);
       }
     });
 
@@ -138,18 +224,16 @@ for (const source of sources) {
       }
     });
 
-    test('A-03 · day eight requires durable platform evidence and a live audit', async () => {
+    test('A-03 · day eight cannot use an expired operation even with a boolean attestation', async () => {
       const s = setup();
       const later = Date.parse(s.op.data.expiresAt) + 86_400_000;
       s.platform.now = () => later;
       s.grant.expiresAt = later + 60_000;
       assert.deepEqual(await s.run(), denied);
-      s.platform.hasVerifiedReceipt = binding => binding.operationId === s.op.data.operationId &&
-        binding.auditId === s.audit.data.auditId && binding.version === s.audit.data.version &&
-        binding.ownerId === s.request.ownerId && binding.draftId === s.request.draftId;
-      assert.equal((await s.run()).links.length, 1);
-      s.audit.data.expiresAt = new Date(later).toISOString();
+      s.platform.hasVerifiedReceipt = () => true;
       assert.deepEqual(await s.run(), denied);
+      assert.deepEqual(s.received, []);
+      assert.ok(s.reads.every(path => path.includes('/operaciones/')));
     });
   });
 }
