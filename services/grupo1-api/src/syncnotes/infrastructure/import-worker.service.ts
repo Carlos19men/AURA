@@ -6,7 +6,13 @@ import {
   OnModuleDestroy,
   Optional,
 } from '@nestjs/common';
-import { MaterialStatus, Prisma } from '@prisma/client';
+import {
+  MaterialStatus,
+  MaterialVersionStatus,
+  OperationStatus,
+  OperationType,
+  Prisma,
+} from '@prisma/client';
 import { PrismaService } from './prisma.service.js';
 import {
   SyncnotesErrorCode,
@@ -185,8 +191,9 @@ export class SyncnotesImportWorker
 
   /**
    * Recovers operations left in QUEUED or PROCESSING across a restart.
-   * Orphan EXTRACT/NORMALIZE operations are marked FAILED with a retryable code,
-   * while INGEST operations are reset (if needed) and re-enqueued.
+   * Orphan EXTRACT/NORMALIZE operations are settled first, so a resumed INGEST
+   * never deduplicates against an interrupted attempt. INGEST operations are then
+   * reset (if needed) and re-enqueued.
    */
   async recoverInterruptedOperations(): Promise<number> {
     if (
@@ -208,28 +215,26 @@ export class SyncnotesImportWorker
           versionId: true,
           operationType: true,
           status: true,
+          version: { select: { status: true } },
         },
       });
 
-      for (const op of pending) {
-        if (op.operationType !== 'INGEST') {
-          await this.markFailed(
-            op.id,
-            SyncnotesErrorCode.IMPORT_INTERRUPTED_BY_RESTART,
-            SyncnotesErrorMessage.IMPORT_INTERRUPTED_BY_RESTART,
-          );
-          if (
-            op.versionId !== null &&
-            typeof this.prisma.materialVersion?.updateMany === 'function'
-          ) {
-            await this.prisma.materialVersion.updateMany({
-              where: { id: op.versionId, status: 'PROCESSING' },
-              data: { status: 'FAILED' },
-            });
-          }
-          continue;
-        }
+      const ingestOperations = pending.filter(
+        (op) => op.operationType === OperationType.INGEST,
+      );
+      const orphanOperations = pending.filter(
+        (op) => op.operationType !== OperationType.INGEST,
+      );
 
+      for (const op of orphanOperations) {
+        await this.settleOrphanOperation({
+          operationId: op.id,
+          versionId: op.versionId,
+          versionStatus: op.version?.status ?? null,
+        });
+      }
+
+      for (const op of ingestOperations) {
         if (op.status === 'PROCESSING') {
           if (typeof this.prisma.materialVersion?.updateMany === 'function') {
             await this.prisma.materialVersion.updateMany({
@@ -265,6 +270,50 @@ export class SyncnotesImportWorker
         }`,
       );
       return 0;
+    }
+  }
+
+  /**
+   * Settles an EXTRACT/NORMALIZE operation whose process died. Blocks and the READY
+   * status are written atomically, so a READY version means the work was completed.
+   */
+  private async settleOrphanOperation(params: {
+    operationId: string;
+    versionId: string | null;
+    versionStatus: MaterialVersionStatus | null;
+  }): Promise<void> {
+    const { operationId, versionId, versionStatus } = params;
+
+    if (versionStatus === MaterialVersionStatus.READY) {
+      await this.prisma.processingOperation.updateMany({
+        where: {
+          id: operationId,
+          status: { in: [OperationStatus.QUEUED, OperationStatus.PROCESSING] },
+        },
+        data: {
+          status: OperationStatus.SUCCEEDED,
+          completedAt: this.clock.now(),
+          errorCode: null,
+          errorMessage: null,
+        },
+      });
+      return;
+    }
+
+    await this.markFailed(
+      operationId,
+      SyncnotesErrorCode.IMPORT_INTERRUPTED_BY_RESTART,
+      SyncnotesErrorMessage.IMPORT_INTERRUPTED_BY_RESTART,
+      { clearIdempotencyKey: true },
+    );
+    if (
+      versionId !== null &&
+      typeof this.prisma.materialVersion?.updateMany === 'function'
+    ) {
+      await this.prisma.materialVersion.updateMany({
+        where: { id: versionId, status: MaterialVersionStatus.PROCESSING },
+        data: { status: MaterialVersionStatus.FAILED },
+      });
     }
   }
 
@@ -550,6 +599,7 @@ export class SyncnotesImportWorker
     operationId: string,
     errorCode: string,
     errorMessage: string,
+    options?: { clearIdempotencyKey?: boolean },
   ): Promise<void> {
     try {
       const now = this.clock.now();
@@ -564,6 +614,7 @@ export class SyncnotesImportWorker
           retentionUntil: calculateFailedOperationRetentionUntil(now),
           errorCode,
           errorMessage,
+          ...(options?.clearIdempotencyKey ? { idempotencyKey: null } : {}),
         },
       });
     } catch (persistError) {
