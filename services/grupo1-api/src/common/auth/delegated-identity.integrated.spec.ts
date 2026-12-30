@@ -426,7 +426,7 @@ describe('CHAT-09 — Delegated Identity Integrated Mode (SyncAcademia + SyncNot
         .set(HttpHeader.AUTHORIZATION, `Bearer ${token}`)
         .expect(200)
         .expect((response) => {
-          expect(response.body.items).toHaveLength(0);
+          expect(response.body.data.items).toHaveLength(0);
         });
       await request(app.getHttpServer())
         .get(`/api/v1/syncnotes/materials/${MATERIAL_A_ID}`)
@@ -447,15 +447,15 @@ describe('CHAT-09 — Delegated Identity Integrated Mode (SyncAcademia + SyncNot
         .set(HttpHeader.AUTHORIZATION, `Bearer ${tokenA}`)
         .expect(200);
 
-      expect(listRes.body.items).toHaveLength(1);
-      expect(listRes.body.items[0].materialId).toBe(MATERIAL_A_ID);
+      expect(listRes.body.data.items).toHaveLength(1);
+      expect(listRes.body.data.items[0].materialId).toBe(MATERIAL_A_ID);
 
       const detailRes = await request(app.getHttpServer())
         .get(`/api/v1/syncnotes/materials/${MATERIAL_A_ID}`)
         .set(HttpHeader.AUTHORIZATION, `Bearer ${tokenA}`)
         .expect(200);
 
-      expect(detailRes.body.materialId).toBe(MATERIAL_A_ID);
+      expect(detailRes.body.data.materialId).toBe(MATERIAL_A_ID);
     });
 
     it('should reject x-owner-id alone with 401 when running in integrated mode', async () => {

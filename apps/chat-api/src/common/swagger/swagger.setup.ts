@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { DocumentBuilder, type OpenAPIObject, SwaggerModule } from '@nestjs/swagger';
 import { SESSION_COOKIE_NAME } from '../../auth/auth.constants.js';
+import { NODE_ENV_PRODUCTION } from '../constants/app.constants.js';
 
 /** Route path where Swagger UI is mounted. */
 export const SWAGGER_DOCS_ROUTE = 'docs';
@@ -29,6 +30,11 @@ export function createSwaggerDocument(app: INestApplication): OpenAPIObject {
     .build();
 
   return SwaggerModule.createDocument(app, swaggerConfig);
+}
+
+/** Returns whether Swagger UI should be registered for the given NODE_ENV value. */
+export function shouldEnableSwagger(nodeEnv?: string): boolean {
+  return nodeEnv !== NODE_ENV_PRODUCTION;
 }
 
 /** Registers Swagger UI at /docs on the provided NestJS application instance. */

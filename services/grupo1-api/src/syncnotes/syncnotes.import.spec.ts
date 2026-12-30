@@ -62,18 +62,18 @@ databaseSuite('SyncNotes document reference import', () => {
       .send(payload)
       .expect(202);
 
-    expect(response.body).toMatchObject({ status: 'queued' });
-    expect(response.body.operationId).toEqual(expect.any(String));
-    expect(response.body.statusUrl).toBe(
-      `/api/v1/syncnotes/operations/${response.body.operationId}`,
+    expect(response.body.data).toMatchObject({ status: 'queued' });
+    expect(response.body.data.operationId).toEqual(expect.any(String));
+    expect(response.body.data.statusUrl).toBe(
+      `/api/v1/syncnotes/operations/${response.body.data.operationId}`,
     );
-    expect(response.body.materialId).toEqual(expect.any(String));
-    expect(response.body.expiresAt).toEqual(expect.any(String));
+    expect(response.body.data.materialId).toEqual(expect.any(String));
+    expect(response.body.data.expiresAt).toEqual(expect.any(String));
 
-    await worker.waitForOperation(response.body.operationId);
+    await worker.waitForOperation(response.body.data.operationId);
 
     const material = await prisma.studyMaterial.findUnique({
-      where: { id: response.body.materialId },
+      where: { id: response.body.data.materialId },
       include: { sources: true, operations: true, versions: true },
     });
     expect(material?.ownerId).toBe(owner.id);
@@ -112,12 +112,12 @@ databaseSuite('SyncNotes document reference import', () => {
       })
       .expect(202);
 
-    expect(response.body.status).toBe('queued');
-    expect(response.body.statusUrl).toBe(
-      `/api/v1/syncnotes/operations/${response.body.operationId}`,
+    expect(response.body.data.status).toBe('queued');
+    expect(response.body.data.statusUrl).toBe(
+      `/api/v1/syncnotes/operations/${response.body.data.operationId}`,
     );
-    expect(response.body.expiresAt).toEqual(expect.any(String));
-    await worker.waitForOperation(response.body.operationId);
+    expect(response.body.data.expiresAt).toEqual(expect.any(String));
+    await worker.waitForOperation(response.body.data.operationId);
   });
 
   it.each([

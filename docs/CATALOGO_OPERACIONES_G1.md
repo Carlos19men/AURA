@@ -40,7 +40,7 @@ Al contrastar `contracts/grupo1/syncnotes.openapi.json` con `services/grupo1-api
 
 ### Otras divergencias detectadas entre OpenAPI y G1 real (resueltas en adaptador)
 
-- **Envoltorio de respuesta:** SyncAcademia devuelve `{ data, meta }` (alineado con OpenAPI), mientras que los endpoints actuales de SyncNotes devuelven DTOs planos (`{ items, nextCursor, hasMore }`, `{ operationId, status, ... }`, etc.). Los validadores de salida del catálogo validan la forma real de cada controlador.
+- **Envoltorio de respuesta:** SyncAcademia y las rutas implementadas de SyncNotes devuelven `{ data, meta }` alineado con OpenAPI (`contracts/grupo1/syncnotes.openapi.json`). Los validadores de salida de `chat-api` exigen esa forma y rechazan respuestas inválidas con `502 G1_INVALID_OUTPUT`.
 - **Campo `ownerId` en `syncnotes_incorporar_material`:** El DTO de G1 exige `ownerId` en el body y lo contrasta contra `claims.sub` en modo integrado. El validador de `chat-api` **prohíbe** que el modelo envíe `ownerId` e inyecta automáticamente `ownerId: user.userId` desde la sesión verificada.
 - **Filtro `subjectId` en `syncnotes_listar_materiales`:** OpenAPI lo declara requerido; el controlador G1 lo acepta como opcional junto con filtros adicionales (`periodId`, `format`, `sourceType`, `documentId`, `search`, `accessRole`, `versionStatus`, `sortBy`, `sortOrder`, `limit`, `cursor`).
 

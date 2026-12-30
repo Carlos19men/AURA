@@ -15,6 +15,7 @@ export const APP_COPY = {
 } as const;
 
 export const ACCESS_COPY = {
+  WORDMARK: 'AURA',
   TITLE: 'Bienvenido a AURA Chat',
   DESCRIPTION:
     'Inicia sesión con tu cuenta institucional UCAB para acceder a tus conversaciones privadas con AURA.',
@@ -27,6 +28,15 @@ export const CONVERSATION_COPY = {
   TITLE: 'Tu conversación con AURA',
   LOAD_ERROR: 'No se pudo cargar tu conversación. Verifica tu conexión e intenta de nuevo.',
   EMPTY: 'Aún no hay mensajes. Escribe tu primera consulta.',
+  EMPTY_GREETING: 'Hola',
+  EMPTY_SUBTITLE: '¿En qué te puedo ayudar hoy con tus estudios en la UCAB?',
+  SUGGESTIONS_LABEL: 'Sugerencias para empezar',
+  SUGGESTION_RESOURCES: 'Recursos del campus',
+  SUGGESTION_RESOURCES_PROMPT: '¿Qué recursos del campus están disponibles?',
+  SUGGESTION_NOTES: 'Mis apuntes',
+  SUGGESTION_NOTES_PROMPT: 'Ayúdame a consultar mis apuntes',
+  SUGGESTION_LIBRARY: 'Horarios de biblioteca',
+  SUGGESTION_LIBRARY_PROMPT: '¿Cuáles son los horarios de biblioteca?',
   MESSAGE_LIST_LABEL: 'Mensajes de la conversación',
   FORM_LABEL: 'Escribe un mensaje',
   INPUT_PLACEHOLDER: 'Escribe tu consulta aquí…',
@@ -34,6 +44,10 @@ export const CONVERSATION_COPY = {
   RECONCILING: 'Comprobando historial en el servidor…',
   SEND_BUTTON: 'Enviar',
   SEND_BUTTON_BUSY: 'Enviando…',
+  COMPOSER_CHIPS_LABEL: 'Accesos rápidos',
+  COMPOSER_CHIP_ATTACH: 'Adjuntar',
+  COMPOSER_CHIP_RESOURCES: 'Recursos',
+  COMPOSER_CHIP_NOTES: 'Mis apuntes',
   CHECK_HISTORY_BUTTON: 'Comprobar historial',
   SEND_ERROR: 'No se pudo enviar el mensaje. Tu texto se conservó; intenta de nuevo.',
   SEND_RECONCILIATION_UNCERTAIN:
@@ -101,7 +115,7 @@ export const CONVERSATION_COPY = {
   CITATION_DOCUMENT_LABEL: 'Documento',
   UPLOAD_SECTION_TITLE: 'Subir archivo privado',
   UPLOAD_SECTION_DESCRIPTION:
-    'Guarda un archivo privado en PDF o Excel (.xlsx) para referenciarlo con su identificador opaco. No se generan enlaces públicos.',
+    'Guarda un archivo privado en PDF o Excel (.xlsx) para usarlo en tus consultas. No se generan enlaces públicos.',
   UPLOAD_FILE_LABEL: 'Archivo privado (PDF o XLSX)',
   UPLOAD_PURPOSE_LABEL: 'Finalidad del archivo (opcional)',
   UPLOAD_PURPOSE_STUDY: 'Estudio general',
@@ -135,10 +149,10 @@ export const CONVERSATION_COPY = {
   IMPORT_SECTION_DESCRIPTION:
     'Registra tu documento privado en SyncNotes y consulta el estado de la operación asíncrona sin volver a importarlo.',
   IMPORT_DOCUMENT_ID_LABEL: 'ID de documento privado',
-  IMPORT_DOCUMENT_ID_PLACEHOLDER: 'UUID del documento subido',
-  IMPORT_SUBJECT_ID_LABEL: 'Materia (subjectId)',
+  IMPORT_DOCUMENT_ID_PLACEHOLDER: 'Código del documento subido',
+  IMPORT_SUBJECT_ID_LABEL: 'Materia',
   IMPORT_SUBJECT_ID_PLACEHOLDER: 'Ej. INF-101',
-  IMPORT_PERIOD_ID_LABEL: 'Período (periodId)',
+  IMPORT_PERIOD_ID_LABEL: 'Período',
   IMPORT_PERIOD_ID_PLACEHOLDER: 'Ej. 2026-1',
   IMPORT_PURPOSE_LABEL: 'Finalidad de importación (opcional)',
   IMPORT_BUTTON: 'Importar apuntes',
@@ -166,7 +180,7 @@ export const CONVERSATION_COPY = {
     'El documento privado no existe, pertenece a otra sesión o ya venció. Sube un archivo válido e intenta de nuevo.',
   IMPORT_NOT_FOUND: 'No se encontró la importación solicitada en esta conversación.',
   IMPORT_VALIDATION_ERROR:
-    'Los datos de importación no son válidos (verifica el UUID del documento, materia y período). Tus datos se conservaron.',
+    'Los datos de importación no son válidos (verifica el código del documento, la materia y el período). Tus datos se conservaron.',
   IMPORT_FORBIDDEN:
     'No tienes permiso para realizar esta operación en SyncNotes. Tus datos se conservaron.',
   IMPORT_UNAVAILABLE: 'El servicio SyncNotes no está disponible temporalmente. Intenta más tarde.',
@@ -216,7 +230,7 @@ export const CONVERSATION_COPY = {
   RESOURCES_COVERAGE_PARTIAL: 'Parcial',
   RESOURCES_MISSING_FIELDS_LABEL: 'Datos faltantes',
   RESOURCES_WARNING_UNVERIFIED_SOURCE:
-    'Fuente no verificada institucionalmente (UNVERIFIED_SOURCE): trata esta ficha solo como referencia preliminar.',
+    'Fuente no verificada institucionalmente: trata esta ficha solo como referencia preliminar.',
   RESOURCES_ERROR_FORBIDDEN:
     'No tienes permiso para consultar los recursos institucionales en SyncAcademia.',
   RESOURCES_ERROR_UNAVAILABLE:
@@ -236,25 +250,39 @@ export const NOT_FOUND_COPY = {
 } as const;
 
 export const SIDEBAR_COPY = {
+  LOGO_ALT: 'UCAB Guayana',
+  MARK_LABEL: 'A',
+  LIST_HEADING: 'Chats',
+  SEARCH_LABEL: 'Buscar conversación',
+  SEARCH_PLACEHOLDER: 'Buscar conversación',
+  SEARCH_EMPTY: 'No se encontraron conversaciones.',
+  GROUP_TODAY: 'Hoy',
+  GROUP_THIS_WEEK: 'Esta semana',
+  GROUP_EARLIER: 'Antes',
   REGION_LABEL: 'Navegación y materiales del chat',
+  OPEN_MENU_LABEL: 'Abrir menú de navegación',
+  CLOSE_MENU_LABEL: 'Cerrar menú de navegación',
   ACTIONS_HEADING: 'Secciones y materiales',
   CHAT_BUTTON: 'Chat de asesoría',
-  ADD_NOTES_BUTTON: 'Agregar apuntes',
-  NEW_MATERIAL_BUTTON: 'Nuevo material',
+  NEW_CHAT_BUTTON: 'Nuevo chat',
+  ADD_NOTES_BUTTON: 'Mis apuntes',
+  NEW_MATERIAL_BUTTON: 'Subir archivo',
   RESOURCES_BUTTON: 'Recursos',
   HISTORY_HEADING: 'Historial de chats',
   HISTORY_NAV_LABEL: 'Historial de conversaciones',
+  HISTORY_EMPTY: 'Aún no tienes conversaciones.',
+  UNTITLED_CONVERSATION: 'Nueva conversación',
 } as const;
 
 export const NOTES_PAGE_COPY = {
-  TITLE: 'Agregar apuntes',
-  SUBTITLE: 'Sube tu PDF o XLSX y luego incorpóralo a SyncNotes. El identificador se completa automáticamente.',
+  TITLE: 'Mis apuntes',
+  SUBTITLE: 'Sube tu PDF o XLSX y luego incorpóralo a SyncNotes. El código se completa automáticamente.',
   BACK_TO_CHAT: 'Volver al chat',
 } as const;
 
 export const MATERIALS_PAGE_COPY = {
   TITLE: 'Subir archivo privado',
-  SUBTITLE: 'Guarda un PDF o XLSX. Para consultarlo como apunte, continúa en Agregar apuntes.',
+  SUBTITLE: 'Guarda un PDF o XLSX. Para consultarlo como apunte, continúa en Mis apuntes.',
   CONTINUE_TO_NOTES: 'Incorporar como apunte',
   BACK_TO_CHAT: 'Volver al chat',
 } as const;
@@ -270,31 +298,13 @@ export const CONVERSATION_HEADER_COPY = {
   SUBTITLE: 'Consulta y asesoría estudiantil · UCAB',
 } as const;
 
-export interface MockChatHistoryItem {
-  id: string;
-  title: string;
-  meta: string;
-}
-
-export const MOCK_CHAT_HISTORY: readonly MockChatHistoryItem[] = [
-  {
-    id: 'mock-current',
-    title: 'Sesión actual de asesoría',
-    meta: 'En curso · Hoy',
-  },
-  {
-    id: 'mock-schedule',
-    title: 'Revisión de horario 2026-1',
-    meta: 'SyncAcademia · Ayer',
-  },
-  {
-    id: 'mock-cloud',
-    title: 'Apuntes de Computación en la Nube',
-    meta: 'SyncNotes · Hace 3 días',
-  },
-  {
-    id: 'mock-labs',
-    title: 'Disponibilidad de laboratorios',
-    meta: 'Campus Montalbán · Hace 1 semana',
-  },
-] as const;
+export const CAMPUS_PANEL_COPY = {
+  TITLE: 'En el campus',
+  LOADING: 'Cargando recursos del campus…',
+  EMPTY: 'No hay recursos registrados por ahora.',
+  ERROR: 'No se pudieron cargar los recursos del campus.',
+  KIND_LABORATORY: 'Laboratorio',
+  KIND_LIBRARY: 'Biblioteca',
+  KIND_STUDY_ROOM: 'Sala de estudio',
+  VIEW_ALL_LINK: 'Ver todos los recursos',
+} as const;

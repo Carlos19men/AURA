@@ -20,6 +20,7 @@ import {
 import type {
   ConsultNotesInput,
   ConversationMessage,
+  ConversationSummary,
   ImportReference,
   NotesImportInput,
 } from '../api/chat-api.types';
@@ -177,6 +178,9 @@ function upsertImportReference(
 /** Public state and actions exposed by {@link useConversation}. */
 export interface UseConversationResult {
   loadStatus: LoadStatus;
+  conversations: ConversationSummary[];
+  activeConversationId: string | null;
+  isCreatingConversation: boolean;
   messages: ConversationMessage[];
   imports: ImportReference[];
   sessionExpired: boolean;
@@ -190,6 +194,8 @@ export interface UseConversationResult {
   consultError: string | null;
   importError: string | null;
   retryLoad: () => void;
+  selectConversation: (conversationId: string) => Promise<void>;
+  startNewConversation: () => Promise<void>;
   sendMessage: (content: string) => Promise<boolean>;
   consultNotes: (input: ConsultNotesInput) => Promise<boolean>;
   createImport: (input: NotesImportInput) => Promise<boolean>;
@@ -236,6 +242,9 @@ function isUnauthorizedError(error: unknown): boolean {
  */
 export function useConversation(): UseConversationResult {
   const [loadStatus, setLoadStatus] = useState<LoadStatus>(LoadStatus.LOADING);
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [isCreatingConversation, setIsCreatingConversation] = useState(false);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [imports, setImports] = useState<ImportReference[]>([]);
   const [sessionExpired, setSessionExpired] = useState(false);
@@ -254,11 +263,14 @@ export function useConversation(): UseConversationResult {
   const messagesRef = useRef<ConversationMessage[]>([]);
   const importsRef = useRef<ImportReference[]>([]);
   const inFlightRef = useRef(false);
+  const sendingIdsRef = useRef<Set<string>>(new Set());
   const creatingImportRef = useRef(false);
   const refreshingImportIdRef = useRef<string | null>(null);
   const sessionExpiredRef = useRef(false);
   const needsReconciliationRef = useRef(false);
   const pendingReconcileRef = useRef<PendingReconciliation | null>(null);
+  // Bumped on every explicit navigation so slower, older loads cannot take over the screen.
+  const navigationTokenRef = useRef(0);
   const isMountedRef = useRef(true);
 
   useEffect(() => {
@@ -292,8 +304,43 @@ export function useConversation(): UseConversationResult {
     }
   }, []);
 
+  /**
+   * Lists a conversation created implicitly by an action and shows it, unless the
+   * student already moved to another conversation while it was being created.
+   */
+  const registerImplicitConversation = useCallback((created: ConversationSummary): void => {
+    const shouldActivate = conversationIdRef.current === null;
+    if (shouldActivate) {
+      conversationIdRef.current = created.id;
+    }
+    if (!isMountedRef.current) {
+      return;
+    }
+    if (shouldActivate) {
+      setActiveConversationId(created.id);
+    }
+    setConversations((previous) => [
+      created,
+      ...previous.filter((item) => item.id !== created.id),
+    ]);
+  }, []);
+
+  const syncSendingState = useCallback((): void => {
+    const activeId = conversationIdRef.current;
+    const isActiveSending = activeId !== null ? sendingIdsRef.current.has(activeId) : inFlightRef.current;
+    if (isMountedRef.current) {
+      setIsSending(isActiveSending);
+    }
+  }, []);
+
   const expireSession = useCallback((): void => {
     conversationIdRef.current = null;
+    sendingIdsRef.current.clear();
+    if (isMountedRef.current) {
+      setActiveConversationId(null);
+      setConversations([]);
+      setIsSending(false);
+    }
     replaceMessages([]);
     replaceImports([]);
     clearPendingReconciliation();
@@ -309,8 +356,47 @@ export function useConversation(): UseConversationResult {
     }
   }, [clearPendingReconciliation, replaceImports, replaceMessages]);
 
+  const loadConversationDetail = useCallback(
+    async (conversationId: string, isCurrent: () => boolean): Promise<void> => {
+      const detail = await getConversation(conversationId);
+      if (!isCurrent()) {
+        return;
+      }
+
+      conversationIdRef.current = detail.id;
+      setActiveConversationId(detail.id);
+      replaceMessages(detail.messages);
+      sessionExpiredRef.current = false;
+      setSessionExpired(false);
+
+      try {
+        const persistedImports = await listNotesImports(detail.id);
+        if (!isCurrent()) {
+          return;
+        }
+        replaceImports(persistedImports);
+      } catch (importListError) {
+        if (!isCurrent()) {
+          return;
+        }
+        if (isUnauthorizedError(importListError)) {
+          expireSession();
+          return;
+        }
+        replaceImports([]);
+        setImportError(CONVERSATION_COPY.IMPORT_LIST_ERROR);
+      }
+
+      setLoadStatus(LoadStatus.READY);
+    },
+    [expireSession, replaceImports, replaceMessages],
+  );
+
   useEffect(() => {
     let active = true;
+    const navigationToken = navigationTokenRef.current;
+    const isCurrent = (): boolean =>
+      active && navigationTokenRef.current === navigationToken;
 
     const load = async (): Promise<void> => {
       setLoadStatus(LoadStatus.LOADING);
@@ -320,13 +406,26 @@ export function useConversation(): UseConversationResult {
       clearPendingReconciliation();
 
       try {
-        const conversations = await listConversations();
+        const list = await listConversations();
         if (!active) {
           return;
         }
 
-        if (conversations.length === 0) {
+        if (!isCurrent()) {
+          // The student navigated first: refresh the list but keep their conversation open.
+          const listedIds = new Set(list.map((item) => item.id));
+          setConversations((previous) => [
+            ...previous.filter((item) => !listedIds.has(item.id)),
+            ...list,
+          ]);
+          return;
+        }
+
+        setConversations(list);
+
+        if (list.length === 0) {
           conversationIdRef.current = null;
+          setActiveConversationId(null);
           replaceMessages([]);
           replaceImports([]);
           sessionExpiredRef.current = false;
@@ -335,35 +434,7 @@ export function useConversation(): UseConversationResult {
           return;
         }
 
-        const detail = await getConversation(conversations[0].id);
-        if (!active) {
-          return;
-        }
-
-        conversationIdRef.current = detail.id;
-        replaceMessages(detail.messages);
-        sessionExpiredRef.current = false;
-        setSessionExpired(false);
-
-        try {
-          const persistedImports = await listNotesImports(detail.id);
-          if (!active) {
-            return;
-          }
-          replaceImports(persistedImports);
-        } catch (importListError) {
-          if (!active) {
-            return;
-          }
-          if (isUnauthorizedError(importListError)) {
-            expireSession();
-            return;
-          }
-          replaceImports([]);
-          setImportError(CONVERSATION_COPY.IMPORT_LIST_ERROR);
-        }
-
-        setLoadStatus(LoadStatus.READY);
+        await loadConversationDetail(list[0].id, isCurrent);
       } catch (error) {
         if (!active) {
           return;
@@ -371,6 +442,10 @@ export function useConversation(): UseConversationResult {
 
         if (isUnauthorizedError(error)) {
           expireSession();
+          return;
+        }
+
+        if (!isCurrent()) {
           return;
         }
 
@@ -383,7 +458,108 @@ export function useConversation(): UseConversationResult {
     return () => {
       active = false;
     };
-  }, [clearPendingReconciliation, expireSession, reloadToken, replaceImports, replaceMessages]);
+  }, [clearPendingReconciliation, expireSession, loadConversationDetail, reloadToken, replaceImports, replaceMessages]);
+
+  const selectConversation = useCallback(
+    async (conversationId: string): Promise<void> => {
+      if (sessionExpiredRef.current || conversationIdRef.current === conversationId) {
+        return;
+      }
+
+      navigationTokenRef.current += 1;
+      conversationIdRef.current = conversationId;
+      setActiveConversationId(conversationId);
+      setLoadStatus(LoadStatus.LOADING);
+      setSendError(null);
+      setConsultError(null);
+      setImportError(null);
+      clearPendingReconciliation();
+      replaceMessages([]);
+      replaceImports([]);
+      syncSendingState();
+
+      try {
+        await loadConversationDetail(
+          conversationId,
+          () => isMountedRef.current && conversationIdRef.current === conversationId,
+        );
+      } catch (error) {
+        if (!isMountedRef.current || conversationIdRef.current !== conversationId) {
+          return;
+        }
+        if (isUnauthorizedError(error)) {
+          expireSession();
+          return;
+        }
+        setLoadStatus(LoadStatus.ERROR);
+      }
+    },
+    [
+      clearPendingReconciliation,
+      expireSession,
+      loadConversationDetail,
+      replaceImports,
+      replaceMessages,
+      syncSendingState,
+    ],
+  );
+
+  const startNewConversation = useCallback(async (): Promise<void> => {
+    if (sessionExpiredRef.current || isCreatingConversation) {
+      return;
+    }
+
+    navigationTokenRef.current += 1;
+    const navigationToken = navigationTokenRef.current;
+    setIsCreatingConversation(true);
+    setSendError(null);
+    setConsultError(null);
+    setImportError(null);
+    clearPendingReconciliation();
+
+    try {
+      const created = await createConversation();
+      if (!isMountedRef.current) {
+        return;
+      }
+      setConversations((previous) => [
+        created,
+        ...previous.filter((item) => item.id !== created.id),
+      ]);
+      if (navigationTokenRef.current !== navigationToken) {
+        return;
+      }
+      conversationIdRef.current = created.id;
+      setActiveConversationId(created.id);
+      syncSendingState();
+      replaceMessages([]);
+      replaceImports([]);
+      setLoadStatus(LoadStatus.READY);
+    } catch (error) {
+      if (!isMountedRef.current) {
+        return;
+      }
+      if (isUnauthorizedError(error)) {
+        expireSession();
+        return;
+      }
+      if (navigationTokenRef.current !== navigationToken) {
+        return;
+      }
+      setLoadStatus(LoadStatus.ERROR);
+    } finally {
+      if (isMountedRef.current) {
+        setIsCreatingConversation(false);
+      }
+    }
+  }, [
+    clearPendingReconciliation,
+    expireSession,
+    isCreatingConversation,
+    replaceImports,
+    replaceMessages,
+    syncSendingState,
+  ]);
 
   const retryLoad = useCallback((): void => {
     if (inFlightRef.current) {
@@ -396,7 +572,7 @@ export function useConversation(): UseConversationResult {
     async (pending: PendingReconciliation, isManualRetry: boolean): Promise<boolean> => {
       try {
         const detail = await getConversation(pending.conversationId);
-        if (!isMountedRef.current) {
+        if (!isMountedRef.current || conversationIdRef.current !== pending.conversationId) {
           return false;
         }
 
@@ -425,7 +601,7 @@ export function useConversation(): UseConversationResult {
         );
         return false;
       } catch (reconcileError) {
-        if (!isMountedRef.current) {
+        if (!isMountedRef.current || conversationIdRef.current !== pending.conversationId) {
           return false;
         }
 
@@ -480,35 +656,57 @@ export function useConversation(): UseConversationResult {
 
   const sendMessage = useCallback(
     async (content: string): Promise<boolean> => {
-      if (inFlightRef.current || sessionExpiredRef.current || needsReconciliationRef.current) {
+      const initialConversationId = conversationIdRef.current;
+      if (
+        (initialConversationId !== null && sendingIdsRef.current.has(initialConversationId)) ||
+        sessionExpiredRef.current ||
+        needsReconciliationRef.current
+      ) {
         return false;
       }
 
-      inFlightRef.current = true;
-      setIsSending(true);
-      setSendError(null);
+      if (initialConversationId === null && inFlightRef.current) {
+        return false;
+      }
 
+      setSendError(null);
       const lastSequence = getMaxSequence(messagesRef.current);
-      let conversationId = conversationIdRef.current;
+      let conversationId = initialConversationId;
+      let targetConversationId: string | null = initialConversationId;
+
+      if (initialConversationId !== null) {
+        sendingIdsRef.current.add(initialConversationId);
+        syncSendingState();
+      } else {
+        inFlightRef.current = true;
+        setIsSending(true);
+      }
 
       try {
         if (!conversationId) {
           const created = await createConversation();
           conversationId = created.id;
-          conversationIdRef.current = created.id;
+          targetConversationId = created.id;
+          sendingIdsRef.current.add(created.id);
+          inFlightRef.current = false;
+          registerImplicitConversation(created);
+          syncSendingState();
         }
 
-        const response = await sendConversationMessage(conversationId, content);
+        const resolvedTargetId = conversationId;
+        const response = await sendConversationMessage(resolvedTargetId, content);
         if (!isMountedRef.current) {
           return true;
         }
 
-        replaceMessages(
-          appendUniqueMessages(messagesRef.current, [
-            response.userMessage,
-            response.assistantMessage,
-          ]),
-        );
+        if (conversationIdRef.current === resolvedTargetId) {
+          replaceMessages(
+            appendUniqueMessages(messagesRef.current, [
+              response.userMessage,
+              response.assistantMessage,
+            ]),
+          );
+        }
         return true;
       } catch (error) {
         if (!isMountedRef.current) {
@@ -517,6 +715,11 @@ export function useConversation(): UseConversationResult {
 
         if (isUnauthorizedError(error)) {
           expireSession();
+          return false;
+        }
+
+        // Ignore stale errors from a conversation the user already navigated away from.
+        if (targetConversationId !== null && conversationIdRef.current !== targetConversationId) {
           return false;
         }
 
@@ -554,13 +757,21 @@ export function useConversation(): UseConversationResult {
         setSendError(CONVERSATION_COPY.SEND_ERROR);
         return false;
       } finally {
-        inFlightRef.current = false;
-        if (isMountedRef.current) {
-          setIsSending(false);
+        if (targetConversationId !== null) {
+          sendingIdsRef.current.delete(targetConversationId);
+        } else {
+          inFlightRef.current = false;
         }
+        syncSendingState();
       }
     },
-    [expireSession, reconcileWithServer, replaceMessages],
+    [
+      expireSession,
+      reconcileWithServer,
+      registerImplicitConversation,
+      replaceMessages,
+      syncSendingState,
+    ],
   );
 
   const consultNotes = useCallback(
@@ -585,7 +796,7 @@ export function useConversation(): UseConversationResult {
         if (!conversationId) {
           const created = await createConversation();
           conversationId = created.id;
-          conversationIdRef.current = created.id;
+          registerImplicitConversation(created);
         }
 
         const response = await consultNotesApi(conversationId, {
@@ -596,12 +807,14 @@ export function useConversation(): UseConversationResult {
           return true;
         }
 
-        replaceMessages(
-          appendUniqueMessages(messagesRef.current, [
-            response.userMessage,
-            response.assistantMessage,
-          ]),
-        );
+        if (conversationIdRef.current === conversationId) {
+          replaceMessages(
+            appendUniqueMessages(messagesRef.current, [
+              response.userMessage,
+              response.assistantMessage,
+            ]),
+          );
+        }
         return true;
       } catch (error) {
         if (!isMountedRef.current) {
@@ -610,6 +823,11 @@ export function useConversation(): UseConversationResult {
 
         if (isUnauthorizedError(error)) {
           expireSession();
+          return false;
+        }
+
+        // Ignore stale errors from a conversation the user already navigated away from.
+        if (conversationIdRef.current !== conversationId) {
           return false;
         }
 
@@ -632,7 +850,7 @@ export function useConversation(): UseConversationResult {
         }
       }
     },
-    [expireSession, replaceMessages],
+    [expireSession, registerImplicitConversation, replaceMessages],
   );
 
   const createImport = useCallback(
@@ -661,7 +879,7 @@ export function useConversation(): UseConversationResult {
         if (!conversationId) {
           const created = await createConversation();
           conversationId = created.id;
-          conversationIdRef.current = created.id;
+          registerImplicitConversation(created);
         }
 
         const createdImport = await createNotesImport(conversationId, {
@@ -674,7 +892,9 @@ export function useConversation(): UseConversationResult {
           return true;
         }
 
-        replaceImports(upsertImportReference(importsRef.current, createdImport));
+        if (conversationIdRef.current === conversationId) {
+          replaceImports(upsertImportReference(importsRef.current, createdImport));
+        }
         return true;
       } catch (error) {
         if (!isMountedRef.current) {
@@ -683,6 +903,11 @@ export function useConversation(): UseConversationResult {
 
         if (isUnauthorizedError(error)) {
           expireSession();
+          return false;
+        }
+
+        // Ignore stale errors from a conversation the user already navigated away from.
+        if (conversationIdRef.current !== conversationId) {
           return false;
         }
 
@@ -705,7 +930,7 @@ export function useConversation(): UseConversationResult {
         }
       }
     },
-    [expireSession, replaceImports],
+    [expireSession, registerImplicitConversation, replaceImports],
   );
 
   const refreshImport = useCallback(
@@ -730,7 +955,9 @@ export function useConversation(): UseConversationResult {
           return true;
         }
 
-        replaceImports(upsertImportReference(importsRef.current, refreshed));
+        if (conversationIdRef.current === conversationId) {
+          replaceImports(upsertImportReference(importsRef.current, refreshed));
+        }
         return true;
       } catch (error) {
         if (!isMountedRef.current) {
@@ -739,6 +966,11 @@ export function useConversation(): UseConversationResult {
 
         if (isUnauthorizedError(error)) {
           expireSession();
+          return false;
+        }
+
+        // Ignore stale errors from a conversation the user already navigated away from.
+        if (conversationIdRef.current !== conversationId) {
           return false;
         }
 
@@ -756,6 +988,9 @@ export function useConversation(): UseConversationResult {
 
   return {
     loadStatus,
+    conversations,
+    activeConversationId,
+    isCreatingConversation,
     messages,
     imports,
     sessionExpired,
@@ -769,6 +1004,8 @@ export function useConversation(): UseConversationResult {
     consultError,
     importError,
     retryLoad,
+    selectConversation,
+    startNewConversation,
     sendMessage,
     consultNotes,
     createImport,

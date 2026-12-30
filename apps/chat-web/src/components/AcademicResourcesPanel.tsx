@@ -287,7 +287,7 @@ export function AcademicResourcesPanel({
         </div>
 
         <div>
-          <button type="submit" className="button button-secondary" disabled={isDisabled}>
+          <button type="submit" className="button button-primary" disabled={isDisabled}>
             {isLoading
               ? CONVERSATION_COPY.RESOURCES_BUTTON_BUSY
               : CONVERSATION_COPY.RESOURCES_BUTTON}

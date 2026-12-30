@@ -1,11 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatMessageRole, NotesImportStatus } from '../api/chat-api.types';
 import type { ConversationDetail } from '../api/chat-api.types';
 import { AppRoutes } from '../App';
 import { AcademicResourcesPanel } from '../components/AcademicResourcesPanel';
-import { APP_COPY, CONVERSATION_COPY } from '../constants/copy';
+import { APP_COPY, CONVERSATION_COPY, SIDEBAR_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
 import { createFakeChatApi } from '../test-utils/fake-chat-api';
 
@@ -62,11 +62,11 @@ function renderConversation(initialEntry: string = ROUTES.CONVERSATION) {
 }
 
 function goToMaterialsSection() {
-  fireEvent.click(screen.getByRole('button', { name: /\+?\s*Nuevo material/i }));
+  fireEvent.click(screen.getByRole('button', { name: SIDEBAR_COPY.NEW_MATERIAL_BUTTON }));
 }
 
 function goToNotesSection() {
-  fireEvent.click(screen.getByRole('button', { name: /\+?\s*Agregar apuntes/i }));
+  fireEvent.click(screen.getByRole('button', { name: SIDEBAR_COPY.ADD_NOTES_BUTTON }));
 }
 
 function goToChatSection() {
@@ -918,10 +918,10 @@ describe('ConversationView', () => {
     const periodInput = screen.getByLabelText(
       CONVERSATION_COPY.IMPORT_PERIOD_ID_LABEL,
     ) as HTMLInputElement;
-    const importButton = screen.getByRole('button', {
+    const form = docIdInput.closest('form')!;
+    const importButton = within(form).getByRole('button', {
       name: CONVERSATION_COPY.IMPORT_BUTTON,
     }) as HTMLButtonElement;
-    const form = docIdInput.closest('form')!;
 
     fireEvent.change(docIdInput, {
       target: { value: '550e8400-e29b-41d4-a716-446655440099' },
@@ -1031,7 +1031,8 @@ describe('ConversationView', () => {
     renderConversation(ROUTES.NOTES);
     await screen.findByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
 
-    fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL), {
+    const docIdInput = screen.getByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
+    fireEvent.change(docIdInput, {
       target: { value: '550e8400-e29b-41d4-a716-446655440001' },
     });
     fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL), {
@@ -1040,7 +1041,11 @@ describe('ConversationView', () => {
     fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.IMPORT_PERIOD_ID_LABEL), {
       target: { value: '2026-1' },
     });
-    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_BUTTON }));
+    fireEvent.click(
+      within(docIdInput.closest('form')!).getByRole('button', {
+        name: CONVERSATION_COPY.IMPORT_BUTTON,
+      }),
+    );
 
     await screen.findByText('op-syncnotes-1');
     expect(api.createConversationPostCount).toBe(1);

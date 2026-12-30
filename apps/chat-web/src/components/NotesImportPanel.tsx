@@ -238,7 +238,7 @@ export function NotesImportPanel({
         </div>
 
         <div>
-          <button type="submit" className="button button-secondary" disabled={isSubmitDisabled}>
+          <button type="submit" className="button button-primary" disabled={isSubmitDisabled}>
             {isCreatingImport
               ? CONVERSATION_COPY.IMPORT_BUTTON_BUSY
               : CONVERSATION_COPY.IMPORT_BUTTON}

@@ -502,7 +502,7 @@ describe('SyncNotes GET /materials/:materialId and /content HTTP & unit tests (S
         .set('x-owner-id', ownerA.id)
         .expect(200);
 
-      expect(ownerDetail.body).toMatchObject({
+      expect(ownerDetail.body.data).toMatchObject({
         materialId: activeMaterial.id,
         ownerId: ownerA.id,
         ownerExternalId: ownerA.externalId,
@@ -523,21 +523,21 @@ describe('SyncNotes GET /materials/:materialId and /content HTTP & unit tests (S
           fileName: 'unidad-1.pdf',
         },
       });
-      expect(ownerDetail.body.currentVersion).toMatchObject({
+      expect(ownerDetail.body.data.currentVersion).toMatchObject({
         versionId: activeV1.id,
         materialId: activeMaterial.id,
         versionNumber: 1,
         status: 'ready',
         blockCount: 1,
       });
-      expect(ownerDetail.body.availableVersions).toHaveLength(1);
+      expect(ownerDetail.body.data.availableVersions).toHaveLength(1);
 
       const ownerContent = await request(app.getHttpServer())
         .get(contentPath)
         .query({ ownerId: ownerA.externalId })
         .expect(200);
 
-      expect(ownerContent.body).toMatchObject({
+      expect(ownerContent.body.data).toMatchObject({
         materialId: activeMaterial.id,
         accessRole: 'OWNER',
         blockCount: 1,
@@ -553,8 +553,8 @@ describe('SyncNotes GET /materials/:materialId and /content HTTP & unit tests (S
           documentId: 'doc-sn12-active',
         },
       });
-      expect(ownerContent.body.blocks).toHaveLength(1);
-      expect(ownerContent.body.blocks[0]).toMatchObject({
+      expect(ownerContent.body.data.blocks).toHaveLength(1);
+      expect(ownerContent.body.data.blocks[0]).toMatchObject({
         blockId: activeBlock.id,
         materialId: activeMaterial.id,
         versionId: activeV1.id,
@@ -568,21 +568,21 @@ describe('SyncNotes GET /materials/:materialId and /content HTTP & unit tests (S
         sourceId: source.id,
         documentId: 'doc-sn12-active',
       });
-      expect(ownerContent.body.blocks[0].sourceLocator).toEqual(pdfLocator);
+      expect(ownerContent.body.data.blocks[0].sourceLocator).toEqual(pdfLocator);
 
       // 2. Explicit VIEWER reads detail and content with accessRole='VIEWER'
       const viewerDetail = await request(app.getHttpServer())
         .get(detailPath)
         .set('x-owner-id', viewerB.externalId)
         .expect(200);
-      expect(viewerDetail.body.accessRole).toBe('VIEWER');
+      expect(viewerDetail.body.data.accessRole).toBe('VIEWER');
 
       const viewerContent = await request(app.getHttpServer())
         .get(contentPath)
         .set('x-owner-id', viewerB.id)
         .expect(200);
-      expect(viewerContent.body.accessRole).toBe('VIEWER');
-      expect(viewerContent.body.blocks[0].blockId).toBe(activeBlock.id);
+      expect(viewerContent.body.data.accessRole).toBe('VIEWER');
+      expect(viewerContent.body.data.blocks[0].blockId).toBe(activeBlock.id);
 
       // 3. Missing identity or client-scope-only -> 401 AUTHENTICATION_REQUIRED on BOTH routes
       for (const path of [detailPath, contentPath]) {
@@ -853,14 +853,14 @@ describe('SyncNotes GET /materials/:materialId and /content HTTP & unit tests (S
         .get(`/api/v1/syncnotes/materials/${material.id}`)
         .expect(200);
 
-      expect(detail.body.currentVersion).toMatchObject({
+      expect(detail.body.data.currentVersion).toMatchObject({
         versionId: v2.id,
         versionNumber: 2,
         status: 'ready',
         blockCount: 2,
       });
       expect(
-        detail.body.availableVersions.map(
+        detail.body.data.availableVersions.map(
           (v: { versionNumber: number; status: string; blockCount: number }) => ({
             versionNumber: v.versionNumber,
             status: v.status,
@@ -878,14 +878,14 @@ describe('SyncNotes GET /materials/:materialId and /content HTTP & unit tests (S
         .get(`/api/v1/syncnotes/materials/${material.id}/content`)
         .expect(200);
 
-      expect(defaultContent.body.version.versionId).toBe(v2.id);
-      expect(defaultContent.body.currentVersion.versionId).toBe(v2.id);
-      expect(defaultContent.body.availableVersions).toHaveLength(3);
-      expect(defaultContent.body.blockCount).toBe(2);
+      expect(defaultContent.body.data.version.versionId).toBe(v2.id);
+      expect(defaultContent.body.data.currentVersion.versionId).toBe(v2.id);
+      expect(defaultContent.body.data.availableVersions).toHaveLength(3);
+      expect(defaultContent.body.data.blockCount).toBe(2);
       expect(
-        defaultContent.body.blocks.map((b: { ordinal: number }) => b.ordinal),
+        defaultContent.body.data.blocks.map((b: { ordinal: number }) => b.ordinal),
       ).toEqual([1, 2]);
-      expect(defaultContent.body.blocks[0]).toMatchObject({
+      expect(defaultContent.body.data.blocks[0]).toMatchObject({
         blockType: 'CODE',
         kind: 'code',
         language: 'typescript',
@@ -894,37 +894,37 @@ describe('SyncNotes GET /materials/:materialId and /content HTTP & unit tests (S
         sourceId: source.id,
         documentId: 'doc-multi-v',
       });
-      expect(defaultContent.body.blocks[0].sourceLocator).toEqual(codeLocator);
-      expect(defaultContent.body.blocks[1]).toMatchObject({
+      expect(defaultContent.body.data.blocks[0].sourceLocator).toEqual(codeLocator);
+      expect(defaultContent.body.data.blocks[1]).toMatchObject({
         blockType: 'FORMULA',
         kind: 'math',
         text: '=SUM(C1:C3) [cached=42]',
         locator: 'sheet:Resumen!C4',
       });
-      expect(defaultContent.body.blocks[1].sourceLocator).toEqual(formulaLocator);
+      expect(defaultContent.body.data.blocks[1].sourceLocator).toEqual(formulaLocator);
 
       // Querying historical v1 by versionNumber and versionId
       const v1ByNumber = await request(app.getHttpServer())
         .get(`/api/v1/syncnotes/materials/${material.id}/content`)
         .query({ versionNumber: 1 })
         .expect(200);
-      expect(v1ByNumber.body.version.versionId).toBe(v1.id);
-      expect(v1ByNumber.body.currentVersion.versionId).toBe(v2.id);
-      expect(v1ByNumber.body.blocks[0].sourceLocator).toEqual(v1Locator);
+      expect(v1ByNumber.body.data.version.versionId).toBe(v1.id);
+      expect(v1ByNumber.body.data.currentVersion.versionId).toBe(v2.id);
+      expect(v1ByNumber.body.data.blocks[0].sourceLocator).toEqual(v1Locator);
 
       const v1ById = await request(app.getHttpServer())
         .get(`/api/v1/syncnotes/materials/${material.id}/content`)
         .query({ versionId: v1.id })
         .expect(200);
-      expect(v1ById.body.version.versionNumber).toBe(1);
+      expect(v1ById.body.data.version.versionNumber).toBe(1);
 
       // Querying explicit failed version v3 returns version metadata with 0 blocks
       const v3Content = await request(app.getHttpServer())
         .get(`/api/v1/syncnotes/materials/${material.id}/content`)
         .query({ versionId: v3Failed.id })
         .expect(200);
-      expect(v3Content.body.version.status).toBe('failed');
-      expect(v3Content.body.blocks).toEqual([]);
+      expect(v3Content.body.data.version.status).toBe('failed');
+      expect(v3Content.body.data.blocks).toEqual([]);
 
       // Cross-material versionId is rejected with 404 MATERIAL_VERSION_NOT_FOUND
       await request(app.getHttpServer())
@@ -956,7 +956,7 @@ describe('SyncNotes GET /materials/:materialId and /content HTTP & unit tests (S
       const processingDetail = await request(app.getHttpServer())
         .get(`/api/v1/syncnotes/materials/${otherMaterial.id}`)
         .expect(200);
-      expect(processingDetail.body.currentVersion).toMatchObject({
+      expect(processingDetail.body.data.currentVersion).toMatchObject({
         versionId: otherVersion.id,
         status: 'processing',
       });
@@ -1313,7 +1313,7 @@ databaseSuite(
             .set('x-owner-id', ownerA.id)
             .expect(200);
 
-          expect(ownerDetail.body).toMatchObject({
+          expect(ownerDetail.body.data).toMatchObject({
             materialId: pdfMaterial.id,
             ownerId: ownerA.id,
             ownerExternalId: ownerA.externalId,
@@ -1338,7 +1338,7 @@ databaseSuite(
             },
           });
           expect(
-            ownerDetail.body.availableVersions.map(
+            ownerDetail.body.data.availableVersions.map(
               (v: { versionId: string; versionNumber: number; status: string }) => ({
                 versionId: v.versionId,
                 versionNumber: v.versionNumber,
@@ -1356,11 +1356,11 @@ databaseSuite(
             .set('x-owner-id', ownerA.externalId)
             .expect(200);
 
-          expect(ownerContent.body.version.versionId).toBe(v2.id);
-          expect(ownerContent.body.currentVersion.versionId).toBe(v2.id);
-          expect(ownerContent.body.availableVersions).toHaveLength(3);
-          expect(ownerContent.body.blockCount).toBe(2);
-          expect(ownerContent.body.blocks[0]).toMatchObject({
+          expect(ownerContent.body.data.version.versionId).toBe(v2.id);
+          expect(ownerContent.body.data.currentVersion.versionId).toBe(v2.id);
+          expect(ownerContent.body.data.availableVersions).toHaveLength(3);
+          expect(ownerContent.body.data.blockCount).toBe(2);
+          expect(ownerContent.body.data.blocks[0]).toMatchObject({
             materialId: pdfMaterial.id,
             versionId: v2.id,
             versionNumber: 2,
@@ -1372,10 +1372,10 @@ databaseSuite(
             sourceId: pdfSource.id,
             documentId: `${runTag}-doc-pdf`,
           });
-          expect(ownerContent.body.blocks[0].sourceLocator).toEqual(
+          expect(ownerContent.body.data.blocks[0].sourceLocator).toEqual(
             v2HeadingLocator,
           );
-          expect(ownerContent.body.blocks[1]).toMatchObject({
+          expect(ownerContent.body.data.blocks[1]).toMatchObject({
             materialId: pdfMaterial.id,
             versionId: v2.id,
             versionNumber: 2,
@@ -1386,7 +1386,7 @@ databaseSuite(
             text: codeText,
             locator: 'page:2#block:3#frag:1/1',
           });
-          expect(ownerContent.body.blocks[1].sourceLocator).toEqual(
+          expect(ownerContent.body.data.blocks[1].sourceLocator).toEqual(
             v2CodeLocator,
           );
 
@@ -1396,9 +1396,9 @@ databaseSuite(
             .set('x-owner-id', ownerA.id)
             .query({ versionNumber: 1 })
             .expect(200);
-          expect(v1ByNumber.body.version.versionId).toBe(v1.id);
-          expect(v1ByNumber.body.blocks).toHaveLength(1);
-          expect(v1ByNumber.body.blocks[0].sourceLocator).toEqual(v1PdfLocator);
+          expect(v1ByNumber.body.data.version.versionId).toBe(v1.id);
+          expect(v1ByNumber.body.data.blocks).toHaveLength(1);
+          expect(v1ByNumber.body.data.blocks[0].sourceLocator).toEqual(v1PdfLocator);
 
           // Cross-material versionId is denied with 404
           await request(app.getHttpServer())
@@ -1415,8 +1415,8 @@ databaseSuite(
             .get(`/api/v1/syncnotes/materials/${xlsxMaterial.id}/content`)
             .set('x-owner-id', ownerA.id)
             .expect(200);
-          expect(xlsxContent.body.blocks).toHaveLength(1);
-          expect(xlsxContent.body.blocks[0]).toMatchObject({
+          expect(xlsxContent.body.data.blocks).toHaveLength(1);
+          expect(xlsxContent.body.data.blocks[0]).toMatchObject({
             materialId: xlsxMaterial.id,
             versionId: xlsxV1.id,
             versionNumber: 1,
@@ -1426,21 +1426,21 @@ databaseSuite(
             locator: 'sheet:Evaluaciones!A3:D3',
             documentId: `${runTag}-doc-xlsx`,
           });
-          expect(xlsxContent.body.blocks[0].sourceLocator).toEqual(xlsxLocator);
+          expect(xlsxContent.body.data.blocks[0].sourceLocator).toEqual(xlsxLocator);
 
           // D. Explicit VIEWER reads PDF detail & content, but is denied on non-shared XLSX
           const viewerDetail = await request(app.getHttpServer())
             .get(`/api/v1/syncnotes/materials/${pdfMaterial.id}`)
             .set('x-owner-id', viewerB.id)
             .expect(200);
-          expect(viewerDetail.body.accessRole).toBe('VIEWER');
+          expect(viewerDetail.body.data.accessRole).toBe('VIEWER');
 
           const viewerContent = await request(app.getHttpServer())
             .get(`/api/v1/syncnotes/materials/${pdfMaterial.id}/content`)
             .set('x-owner-id', viewerB.externalId)
             .expect(200);
-          expect(viewerContent.body.accessRole).toBe('VIEWER');
-          expect(viewerContent.body.blocks).toHaveLength(2);
+          expect(viewerContent.body.data.accessRole).toBe('VIEWER');
+          expect(viewerContent.body.data.blocks).toHaveLength(2);
 
           for (const suffix of ['', '/content']) {
             await request(app.getHttpServer())
@@ -1533,7 +1533,7 @@ databaseSuite(
             .query({ subjectId: `${runTag}-subject-calc` })
             .expect(200);
           expect(
-            listRes.body.items.map((item: { materialId: string }) => item.materialId),
+            listRes.body.data.items.map((item: { materialId: string }) => item.materialId),
           ).toEqual([xlsxMaterial.id]);
 
           const importRes = await request(app.getHttpServer())
@@ -1550,15 +1550,15 @@ databaseSuite(
               extension: '.pdf',
             })
             .expect(202);
-          createdMaterialIds.push(importRes.body.materialId);
-          await worker.waitForOperation(importRes.body.operationId);
+          createdMaterialIds.push(importRes.body.data.materialId);
+          await worker.waitForOperation(importRes.body.data.operationId);
 
           const importedDetail = await request(app.getHttpServer())
-            .get(`/api/v1/syncnotes/materials/${importRes.body.materialId}`)
+            .get(`/api/v1/syncnotes/materials/${importRes.body.data.materialId}`)
             .set('x-owner-id', ownerA.id)
             .expect(200);
-          expect(importedDetail.body.materialId).toBe(
-            importRes.body.materialId,
+          expect(importedDetail.body.data.materialId).toBe(
+            importRes.body.data.materialId,
           );
         } finally {
           await worker.waitForIdle();

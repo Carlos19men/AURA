@@ -265,8 +265,8 @@ describe('CHAT-10 — SyncNotes Spanish contract routes vs English controller ro
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
-    expect(spanishRes.body).toEqual(englishRes.body);
-    expect(spanishRes.body.items).toHaveLength(1);
+    expect(spanishRes.body.data).toEqual(englishRes.body.data);
+    expect(spanishRes.body.data.items).toHaveLength(1);
 
     await request(app.getHttpServer())
       .get('/api/v1/syncnotes/materiales')
@@ -286,8 +286,8 @@ describe('CHAT-10 — SyncNotes Spanish contract routes vs English controller ro
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
-    expect(spanishRes.body).toEqual(englishRes.body);
-    expect(spanishRes.body.materialId).toBe(MATERIAL_ID);
+    expect(spanishRes.body.data).toEqual(englishRes.body.data);
+    expect(spanishRes.body.data.materialId).toBe(MATERIAL_ID);
 
     await request(app.getHttpServer())
       .get(`/api/v1/syncnotes/materiales/${MATERIAL_ID}`)
@@ -321,9 +321,9 @@ describe('CHAT-10 — SyncNotes Spanish contract routes vs English controller ro
       .send(payload)
       .expect(202);
 
-    expect(spanishRes.body.operationId).toBe(englishRes.body.operationId);
-    expect(spanishRes.body.materialId).toBe(englishRes.body.materialId);
-    expect(spanishRes.body.status).toBe('queued');
+    expect(spanishRes.body.data.operationId).toBe(englishRes.body.data.operationId);
+    expect(spanishRes.body.data.materialId).toBe(englishRes.body.data.materialId);
+    expect(spanishRes.body.data.status).toBe('queued');
 
     await request(app.getHttpServer())
       .post('/api/v1/syncnotes/materiales')
@@ -351,10 +351,10 @@ describe('CHAT-10 — SyncNotes Spanish contract routes vs English controller ro
       .set('Idempotency-Key', 'idem-retire-es-01')
       .expect(200);
 
-    expect(englishRes.body.status).toBe('REVOKED');
-    expect(spanishRes.body.status).toBe('REVOKED');
-    expect(spanishRes.body.state).toBe(englishRes.body.state);
-    expect(spanishRes.body.version).toBe(englishRes.body.version);
+    expect(englishRes.body.data.status).toBe('REVOKED');
+    expect(spanishRes.body.data.status).toBe('REVOKED');
+    expect(spanishRes.body.data.state).toBe(englishRes.body.data.state);
+    expect(spanishRes.body.data.version).toBe(englishRes.body.data.version);
 
     await request(app.getHttpServer())
       .delete(`/api/v1/syncnotes/materiales/${MATERIAL_ID}`)
@@ -376,8 +376,8 @@ describe('CHAT-10 — SyncNotes Spanish contract routes vs English controller ro
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
-    expect(spanishRes.body).toEqual(englishRes.body);
-    expect(spanishRes.body.operationId).toBe(OPERATION_ID);
+    expect(spanishRes.body.data).toEqual(englishRes.body.data);
+    expect(spanishRes.body.data.operationId).toBe(OPERATION_ID);
 
     await request(app.getHttpServer())
       .get(`/api/v1/syncnotes/operaciones/${OPERATION_ID}`)
@@ -397,7 +397,7 @@ describe('CHAT-10 — SyncNotes Spanish contract routes vs English controller ro
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
-    expect(spanishRes.body).toEqual(englishRes.body);
+    expect(spanishRes.body.data).toEqual(englishRes.body.data);
 
     await request(app.getHttpServer())
       .get(`/api/v1/syncnotes/materiales/${MATERIAL_ID}/contenido`)
