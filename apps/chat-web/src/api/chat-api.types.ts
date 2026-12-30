@@ -231,6 +231,23 @@ export interface NotesImportInput {
   purpose?: NotesImportPurpose;
 }
 
+/** Option item used to populate subject and period dropdowns without manual ID entry. */
+export interface AcademicOptionItem {
+  id: string;
+  label: string;
+}
+
+/** Subject option, which only exists inside one academic period. */
+export interface SubjectOptionItem extends AcademicOptionItem {
+  periodId: string;
+}
+
+/** Available subjects and periods for registering a SyncNotes import. */
+export interface NotesImportOptionsResponse {
+  subjects: SubjectOptionItem[];
+  periods: AcademicOptionItem[];
+}
+
 /** Public import reference returned by SyncNotes import and status endpoints. */
 export interface ImportReference {
   importId: string;

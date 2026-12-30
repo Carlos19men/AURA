@@ -1,7 +1,12 @@
 import { useId, useRef } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { DocumentPurpose, NotesImportStatus } from '../api/chat-api.types';
-import type { ImportReference, NotesImportInput, NotesImportPurpose } from '../api/chat-api.types';
+import type {
+  AcademicOptionItem, SubjectOptionItem,
+  ImportReference,
+  NotesImportInput,
+  NotesImportPurpose,
+} from '../api/chat-api.types';
 import { CONVERSATION_COPY } from '../constants/copy';
 import { ErrorState } from './ErrorState';
 import { LoadingState } from './LoadingState';
@@ -94,11 +99,18 @@ export function getImportFailureReason(
 /** Props for {@link NotesImportPanel}. */
 export interface NotesImportPanelProps {
   documentId: string;
+  documentName?: string;
   onDocumentIdChange: (nextDocumentId: string) => void;
+  onDocumentNameChange?: (nextDocumentName: string) => void;
   subjectId: string;
   onSubjectIdChange: (nextSubjectId: string) => void;
   periodId: string;
   onPeriodIdChange: (nextPeriodId: string) => void;
+  subjects: SubjectOptionItem[];
+  periods: AcademicOptionItem[];
+  isLoadingOptions?: boolean;
+  optionsError?: string | null;
+  onRetryOptions?: () => void;
   purpose: NotesImportPurpose;
   onPurposeChange: (nextPurpose: NotesImportPurpose) => void;
   imports: ImportReference[];
@@ -116,11 +128,18 @@ export interface NotesImportPanelProps {
  */
 export function NotesImportPanel({
   documentId,
+  documentName = '',
   onDocumentIdChange,
+  onDocumentNameChange,
   subjectId,
   onSubjectIdChange,
   periodId,
   onPeriodIdChange,
+  subjects,
+  periods,
+  isLoadingOptions = false,
+  optionsError = null,
+  onRetryOptions,
   purpose,
   onPurposeChange,
   imports,
@@ -132,32 +151,34 @@ export function NotesImportPanel({
   onRefreshImport,
 }: NotesImportPanelProps) {
   const headingId = useId();
-  const documentIdInputId = useId();
-  const subjectIdInputId = useId();
-  const periodIdInputId = useId();
+  const subjectSelectId = useId();
+  const periodSelectId = useId();
   const purposeSelectId = useId();
   const listHeadingId = useId();
   const submittingRef = useRef(false);
 
-  const handleDocumentIdChange = (event: ChangeEvent<HTMLInputElement>): void => {
-    if (isCreatingImport || isBlocked) {
-      return;
-    }
-    onDocumentIdChange(event.target.value);
-  };
-
-  const handleSubjectIdChange = (event: ChangeEvent<HTMLInputElement>): void => {
+  const handleSubjectChange = (event: ChangeEvent<HTMLSelectElement>): void => {
     if (isCreatingImport || isBlocked) {
       return;
     }
     onSubjectIdChange(event.target.value);
+    const chosen = subjects.find((subject) => subject.id === event.target.value);
+    if (chosen) {
+      onPeriodIdChange(chosen.periodId);
+    }
   };
 
-  const handlePeriodIdChange = (event: ChangeEvent<HTMLInputElement>): void => {
+  const handlePeriodChange = (event: ChangeEvent<HTMLSelectElement>): void => {
     if (isCreatingImport || isBlocked) {
       return;
     }
     onPeriodIdChange(event.target.value);
+    const isStillOffered = subjects.some(
+      (subject) => subject.id === subjectId && subject.periodId === event.target.value,
+    );
+    if (!isStillOffered) {
+      onSubjectIdChange('');
+    }
   };
 
   const handlePurposeChange = (event: ChangeEvent<HTMLSelectElement>): void => {
@@ -192,6 +213,7 @@ export function NotesImportPanel({
       });
       if (succeeded) {
         onDocumentIdChange('');
+        onDocumentNameChange?.('');
       }
     } finally {
       submittingRef.current = false;
@@ -203,9 +225,18 @@ export function NotesImportPanel({
     void submitImport();
   };
 
+  const visibleSubjects = periodId
+    ? subjects.filter((subject) => subject.periodId === periodId)
+    : subjects;
+  const hasOptions = subjects.length > 0 && periods.length > 0;
+  const isOptionsEmpty = !isLoadingOptions && !optionsError && !hasOptions;
   const isFormDisabled = isCreatingImport || isBlocked;
+  const isSelectDisabled = isFormDisabled || isLoadingOptions || Boolean(optionsError) || !hasOptions;
   const isSubmitDisabled =
     isFormDisabled ||
+    isLoadingOptions ||
+    Boolean(optionsError) ||
+    !hasOptions ||
     documentId.trim().length === 0 ||
     subjectId.trim().length === 0 ||
     periodId.trim().length === 0;
@@ -220,6 +251,11 @@ export function NotesImportPanel({
       </p>
 
       {importError ? <ErrorState message={importError} /> : null}
+      {isLoadingOptions ? <LoadingState message={CONVERSATION_COPY.IMPORT_OPTIONS_LOADING} /> : null}
+      {optionsError ? (
+        <ErrorState message={optionsError} onRetry={onRetryOptions} />
+      ) : null}
+      {isOptionsEmpty ? <p className="helper-text">{CONVERSATION_COPY.IMPORT_OPTIONS_EMPTY}</p> : null}
       {isCreatingImport ? <LoadingState message={CONVERSATION_COPY.IMPORT_CREATING} /> : null}
       {refreshingImportId !== null ? (
         <LoadingState message={CONVERSATION_COPY.IMPORT_REFRESHING} />
@@ -227,49 +263,55 @@ export function NotesImportPanel({
 
       <form className="notes-import-form" onSubmit={handleSubmit} aria-busy={isCreatingImport}>
         <div className="document-upload-field">
-          <label className="message-form-label" htmlFor={documentIdInputId}>
-            {CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL}
-          </label>
-          <input
-            id={documentIdInputId}
-            className="message-input"
-            type="text"
-            value={documentId}
-            onChange={handleDocumentIdChange}
-            placeholder={CONVERSATION_COPY.IMPORT_DOCUMENT_ID_PLACEHOLDER}
-            readOnly={isFormDisabled}
-          />
+          <span className="message-form-label">
+            {CONVERSATION_COPY.IMPORT_SELECTED_DOCUMENT_LABEL}
+          </span>
+          <p className="helper-text">
+            {documentId.trim().length > 0
+              ? documentName.trim() || CONVERSATION_COPY.IMPORT_SELECTED_DOCUMENT_LABEL
+              : CONVERSATION_COPY.IMPORT_NO_DOCUMENT_SELECTED}
+          </p>
         </div>
 
         <div className="notes-import-grid">
           <div className="document-upload-field">
-            <label className="message-form-label" htmlFor={subjectIdInputId}>
+            <label className="message-form-label" htmlFor={subjectSelectId}>
               {CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL}
             </label>
-            <input
-              id={subjectIdInputId}
-              className="message-input"
-              type="text"
+            <select
+              id={subjectSelectId}
+              className="document-upload-select"
               value={subjectId}
-              onChange={handleSubjectIdChange}
-              placeholder={CONVERSATION_COPY.IMPORT_SUBJECT_ID_PLACEHOLDER}
-              readOnly={isFormDisabled}
-            />
+              onChange={handleSubjectChange}
+              disabled={isSelectDisabled}
+            >
+              <option value="">{CONVERSATION_COPY.IMPORT_SUBJECT_PLACEHOLDER}</option>
+              {visibleSubjects.map((subject) => (
+                <option key={subject.id} value={subject.id}>
+                  {subject.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="document-upload-field">
-            <label className="message-form-label" htmlFor={periodIdInputId}>
+            <label className="message-form-label" htmlFor={periodSelectId}>
               {CONVERSATION_COPY.IMPORT_PERIOD_ID_LABEL}
             </label>
-            <input
-              id={periodIdInputId}
-              className="message-input"
-              type="text"
+            <select
+              id={periodSelectId}
+              className="document-upload-select"
               value={periodId}
-              onChange={handlePeriodIdChange}
-              placeholder={CONVERSATION_COPY.IMPORT_PERIOD_ID_PLACEHOLDER}
-              readOnly={isFormDisabled}
-            />
+              onChange={handlePeriodChange}
+              disabled={isSelectDisabled}
+            >
+              <option value="">{CONVERSATION_COPY.IMPORT_PERIOD_PLACEHOLDER}</option>
+              {periods.map((period) => (
+                <option key={period.id} value={period.id}>
+                  {period.label}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 

@@ -50,6 +50,7 @@ function formatDocumentStatus(status: DocumentStatus): string {
 export interface PrivateDocumentsListProps {
   onSessionExpired: () => void;
   latestUploaded?: StoredDocument | null;
+  onImport?: (document: DocumentListItem) => void;
 }
 
 /**
@@ -59,6 +60,7 @@ export interface PrivateDocumentsListProps {
 export function PrivateDocumentsList({
   onSessionExpired,
   latestUploaded = null,
+  onImport,
 }: PrivateDocumentsListProps) {
   const headingId = useId();
   const [items, setItems] = useState<DocumentListItem[]>([]);
@@ -233,6 +235,17 @@ export function PrivateDocumentsList({
                   <td>{formatDocumentDate(item.createdAt)}</td>
                   <td>{formatDocumentStatus(item.status)}</td>
                   <td>
+                    {onImport ? (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => {
+                          onImport(item);
+                        }}
+                      >
+                        {MATERIALS_LIST_COPY.IMPORT_BUTTON}
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="button button-secondary"

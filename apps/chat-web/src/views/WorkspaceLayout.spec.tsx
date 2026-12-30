@@ -17,17 +17,27 @@ function buildConversation(id: string, title: string, updatedAt: string) {
 const CONVERSATION_A = buildConversation('conv-a', 'Conversación A', '2026-12-30T02:00:00.000Z');
 const CONVERSATION_B = buildConversation('conv-b', 'Conversación B', '2026-12-30T01:00:00.000Z');
 
-function submitImportForm() {
-  const documentInput = screen.getByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
-  fireEvent.change(documentInput, { target: { value: '550e8400-e29b-41d4-a716-446655440001' } });
-  fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL), {
-    target: { value: 'subject-calculo-1' },
+async function submitImportForm() {
+  const fileInput = screen.getByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL);
+  const pdfFile = new File(['%PDF-1.7\napuntes'], 'apuntes-workspace.pdf', {
+    type: 'application/pdf',
   });
+  fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+  fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.UPLOAD_BUTTON }));
+  await screen.findByText('550e8400-e29b-41d4-a716-446655440001');
+
+  const subjectSelect = screen.getByLabelText(
+    CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL,
+  ) as HTMLSelectElement;
+  await waitFor(() => {
+    expect(subjectSelect.disabled).toBe(false);
+  });
+  fireEvent.change(subjectSelect, { target: { value: 'subject-calculo-1' } });
   fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.IMPORT_PERIOD_ID_LABEL), {
     target: { value: 'period-2026-1' },
   });
   fireEvent.click(
-    within(documentInput.closest('form')!).getByRole('button', {
+    within(subjectSelect.closest('form')!).getByRole('button', {
       name: CONVERSATION_COPY.IMPORT_BUTTON,
     }),
   );
@@ -277,9 +287,9 @@ describe('WorkspaceLayout conversation isolation and persistence', () => {
     await screen.findByRole('heading', { name: 'Conversación A' });
 
     openNotes();
-    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
+    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL);
     const deferred = fakeApi.deferNextCreateImport();
-    submitImportForm();
+    await submitImportForm();
     await deferred.started;
 
     fireEvent.click(screen.getByRole('button', { name: 'Conversación B' }));
@@ -292,7 +302,7 @@ describe('WorkspaceLayout conversation isolation and persistence', () => {
     });
 
     openNotes();
-    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
+    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL);
     expect(screen.queryByText('op-syncnotes-1')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Conversación A' }));
@@ -308,8 +318,8 @@ describe('WorkspaceLayout conversation isolation and persistence', () => {
     await screen.findByText(SIDEBAR_COPY.HISTORY_EMPTY);
 
     openNotes();
-    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
-    submitImportForm();
+    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL);
+    await submitImportForm();
 
     await screen.findByText('op-syncnotes-1');
     expect(fakeApi.createConversationPostCount).toBe(1);

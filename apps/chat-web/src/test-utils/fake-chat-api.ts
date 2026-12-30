@@ -1447,6 +1447,32 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
         return jsonResponse(payload, 200);
       }
 
+      if (method === 'GET' && url === '/api/g1/syncacademia/catalog') {
+        const subject = (subjectId: string, name: string, periodId: string) => ({
+          subjectId,
+          name,
+          periodId,
+        });
+        const period = (periodId: string, name: string) => ({ periodId, name, status: 'ACTIVE' });
+        return jsonResponse(
+          {
+            data: {
+              subjects: [
+                subject('INF-101', 'Algoritmos y Programación', '2026-1'),
+                subject('INF-202', 'Computación en la Nube', '2026-2'),
+                subject('subject-calculo-1', 'Cálculo I', 'period-2026-1'),
+              ],
+              periods: [
+                period('2026-1', 'Semestre 2026-1'),
+                period('2026-2', 'Semestre 2026-2'),
+                period('period-2026-1', 'Período 2026-1'),
+              ],
+            },
+          },
+          200,
+        );
+      }
+
       return jsonResponse({ code: 'NOT_FOUND', message: `Unhandled route: ${method} ${url}` }, 404);
     },
   };

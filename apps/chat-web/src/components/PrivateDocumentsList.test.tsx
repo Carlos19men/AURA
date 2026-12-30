@@ -144,4 +144,22 @@ describe('PrivateDocumentsList', () => {
       expect(screen.queryByText('apuntes-nube.pdf')).toBeNull();
     });
   });
+
+  it('should call onImport with the row document when import button is clicked', async () => {
+    const doc = createDocumentItem({ documentId: 'doc-import', fileName: 'guia.pdf' });
+    const onImport = vi.fn();
+    mockedListDocuments.mockResolvedValueOnce({
+      items: [doc],
+      nextCursor: null,
+    });
+
+    render(<PrivateDocumentsList onSessionExpired={vi.fn()} onImport={onImport} />);
+
+    const importButton = await screen.findByRole('button', {
+      name: MATERIALS_LIST_COPY.IMPORT_BUTTON,
+    });
+    fireEvent.click(importButton);
+
+    expect(onImport).toHaveBeenCalledWith(doc);
+  });
 });

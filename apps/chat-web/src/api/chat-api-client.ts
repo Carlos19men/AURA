@@ -8,6 +8,7 @@ import {
   ResourceValidationScope,
 } from './chat-api.types';
 import type {
+  AcademicOptionItem,
   ApiErrorPayload,
   ConsultNotesInput,
   ConsultNotesResponse,
@@ -19,6 +20,7 @@ import type {
   ImportReference,
   ListDocumentsInput,
   NotesImportInput,
+  NotesImportOptionsResponse,
   ResourceItem,
   ResourceQueryInput,
   ResourceQueryResponse,
@@ -26,6 +28,9 @@ import type {
   SessionSummary,
   StoredDocument,
 } from './chat-api.types';
+
+/** Endpoint returning selectable subjects and periods for SyncNotes imports. */
+const NOTES_IMPORT_OPTIONS_PATH = '/g1/syncacademia/catalog';
 
 /** Extended timeout for message sends to allow backend Gemini execution (default 20s) to settle. */
 const SEND_MESSAGE_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 30_000);
@@ -313,6 +318,41 @@ export async function createNotesImport(
   }
 
   return result;
+}
+
+function toOption(id: unknown, label: unknown): AcademicOptionItem {
+  if (typeof id !== 'string' || !id.trim() || typeof label !== 'string' || !label.trim()) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: G1ErrorCode.G1_INVALID_OUTPUT,
+      message: 'Received an invalid academic catalog from chat-api.',
+    });
+  }
+  return { id, label };
+}
+
+/** Fetches selectable subject and period options for SyncNotes imports. */
+export async function getNotesImportOptions(): Promise<NotesImportOptionsResponse> {
+  const result = await request<{ data?: { periods?: unknown; subjects?: unknown } }>(
+    NOTES_IMPORT_OPTIONS_PATH,
+    { method: 'GET' },
+  );
+  const { periods, subjects } = result?.data ?? {};
+  if (!Array.isArray(periods) || !Array.isArray(subjects)) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: G1ErrorCode.G1_INVALID_OUTPUT,
+      message: 'Received an incomplete academic catalog from chat-api.',
+    });
+  }
+
+  return {
+    periods: periods.map((period) => toOption(period?.periodId, period?.name)),
+    subjects: subjects.map((subject) => ({
+      ...toOption(subject?.subjectId, subject?.name),
+      periodId: toOption(subject?.periodId, subject?.name).id,
+    })),
+  };
 }
 
 /** Lists persisted SyncNotes import references for a conversation without invoking Grupo 1. */

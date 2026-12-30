@@ -395,7 +395,7 @@ describe('NotesView (CHAT-12 / AUR-74)', () => {
     expect(screen.queryByText('Juan_Perez_apuntes_calculo.pdf')).toBeNull();
     expect(screen.queryByText('Extracto confidencial de cuenta A.')).toBeNull();
     expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
-    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL)).toBeNull();
 
     // La pregunta redactada se conserva en solo lectura y los reenvíos quedan bloqueados.
     const readonlyInput = screen.getByLabelText(
@@ -535,7 +535,11 @@ describe('NotesView (CHAT-12 / AUR-74)', () => {
     }) as HTMLButtonElement;
     expect(busyButton.disabled).toBe(true);
     expect(consultInput.readOnly).toBe(true);
-    expect(screen.getByRole('status').textContent).toBe(CONVERSATION_COPY.CONSULTING);
+    expect(
+      screen
+        .getAllByRole('status')
+        .some((status) => status.textContent === CONVERSATION_COPY.CONSULTING),
+    ).toBe(true);
 
     fireEvent.click(busyButton);
     fireEvent.submit(consultInput.closest('form')!);

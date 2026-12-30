@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
-import type { StoredDocument } from '../api/chat-api.types';
+import { Link, useNavigate } from 'react-router';
+import type { DocumentListItem, StoredDocument } from '../api/chat-api.types';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/LoadingState';
 import { PrivateDocumentsList } from '../components/PrivateDocumentsList';
@@ -13,6 +13,7 @@ import { useWorkspace } from '../hooks/WorkspaceContext';
 
 /** Dedicated view for uploading and managing private PDF or Excel materials. */
 export function MaterialsView() {
+  const navigate = useNavigate();
   const {
     conversation,
     effectiveSessionExpired,
@@ -28,6 +29,11 @@ export function MaterialsView() {
   const onUploaded = (storedDocument: StoredDocument): void => {
     setLatestUploaded(storedDocument);
     handleDocumentUploaded(storedDocument);
+  };
+
+  const handleImportFromRow = (document: DocumentListItem): void => {
+    handleDocumentUploaded(document);
+    void navigate(ROUTES.NOTES);
   };
 
   return (
@@ -62,6 +68,7 @@ export function MaterialsView() {
           <PrivateDocumentsList
             onSessionExpired={handleUploadSessionExpired}
             latestUploaded={latestUploaded}
+            onImport={handleImportFromRow}
           />
         </>
       ) : null}
