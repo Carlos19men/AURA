@@ -1475,6 +1475,15 @@ databaseSuite(
         prisma,
         importWorker,
         new MaterialAccessService(new MaterialAccessRepository(prisma)),
+        undefined,
+        undefined,
+        undefined,
+        {
+          verifyConfirmation: vi.fn(async () => ({
+            verified: true,
+            mode: 'platform_auth' as const,
+          })),
+        },
       );
       const afterRestartRetry = await freshService.retireMaterial(
         material.id,

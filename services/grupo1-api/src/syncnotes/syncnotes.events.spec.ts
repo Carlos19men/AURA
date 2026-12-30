@@ -54,6 +54,7 @@ import {
   SYNCNOTES_CLOCK,
   type SyncnotesClock,
 } from './infrastructure/syncnotes.config.js';
+import { ChatApiConfirmationVerifierAdapter } from '../common/confirmation/chat-api-confirmation-verifier.adapter.js';
 import { SyncnotesModule } from './syncnotes.module.js';
 import { SyncnotesService } from './application/syncnotes.service.js';
 
@@ -1373,6 +1374,13 @@ databaseSuite(
         .useValue({ execute: defaultExecuteImportJob })
         .overrideProvider(SYNCNOTES_DOMAIN_EVENT_TRANSPORT)
         .useValue(transport)
+        .overrideProvider(ChatApiConfirmationVerifierAdapter)
+        .useValue({
+          verifyConfirmation: vi.fn(async () => ({
+            verified: true,
+            mode: 'platform_auth' as const,
+          })),
+        })
         .compile();
 
       const prisma = moduleFixture.get(PrismaService);
@@ -1577,6 +1585,13 @@ databaseSuite(
       })
         .overrideProvider(SYNCNOTES_IMPORT_JOB_EXECUTOR)
         .useValue({ execute: defaultExecuteImportJob })
+        .overrideProvider(ChatApiConfirmationVerifierAdapter)
+        .useValue({
+          verifyConfirmation: vi.fn(async () => ({
+            verified: true,
+            mode: 'platform_auth' as const,
+          })),
+        })
         .compile();
 
       const prismaA = defaultModule.get(PrismaService);
@@ -1647,6 +1662,13 @@ databaseSuite(
         .useValue({ execute: defaultExecuteImportJob })
         .overrideProvider(SYNCNOTES_DOMAIN_EVENT_TRANSPORT)
         .useValue(failingTransport)
+        .overrideProvider(ChatApiConfirmationVerifierAdapter)
+        .useValue({
+          verifyConfirmation: vi.fn(async () => ({
+            verified: true,
+            mode: 'platform_auth' as const,
+          })),
+        })
         .compile();
 
       const prismaB = failingModule.get(PrismaService);
