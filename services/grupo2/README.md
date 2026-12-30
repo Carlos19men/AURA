@@ -128,7 +128,7 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 | Componente probado | Qué debe integrarse después |
 | --- | --- |
 | BM-02 calcula disponibilidad desde horarios y ocupaciones, con límite local de diez consultas por minuto | Conectado al perfil de BM-01. Faltan Calendar, horarios acordados y cuota compartida entre procesos |
-| BM-04 admite rondas manuales, guarda propuestas y permite consultar rondas e intercambios propios | Ricardo conecta el generador de BM-03. Quedan el disparo semanal y las mediciones a escala |
+| BM-03 genera parejas, tríos y cadenas con horarios. BM-04 admite rondas manuales, guarda propuestas y permite consultar rondas e intercambios propios | Quedan el disparo semanal, la reputación de BM-08 y un selector que termine antes en rondas medianas |
 | BM-08 calcula minutos, saldo y reputación con reglas de simulación explícitas | Faltan las transiciones de sesión, el cierre, la persistencia de saldos, las rutas y la aprobación de D08 |
 | INT-01 contrasta el simulador con el lector de VeritasAcademia por HTTP local | Rige el primer vencimiento entre permiso, operación terminada y auditoría. Para ampliar la vigencia haría falta un comprobante verificable acordado con AURA |
 | A-04 comprueba ambas consultas de intercambios por HTTP con el lector y la vista previa de ChronoStudy | Falta repetir con cancelación por API y disponibilidad completa de Calendar |
@@ -141,18 +141,26 @@ Las rutas están bajo `/api/v1/boomerang`. Aplicar primero la [octava migración
 
 - `GET /rondas` y `GET /rondas/{roundId}` requieren lectura. Se muestra primero la próxima ronda programada. Para ver estadísticas, además de lectura, se necesita rol administrativo y permiso de administración o coordinación.
 - `GET /intercambios` y `GET /intercambios/{exchangeId}` muestran solo las sesiones del solicitante. El listado admite `state`, `limit` y `cursor`. El cursor queda vinculado al titular y al filtro. Las consultas de un intercambio ajeno y uno inexistente devuelven 404. Los nombres son alias provisionales.
-- `POST /rondas` exige administración, confirmación, clave de idempotencia y un cuerpo como `{"note":null}`. Mientras falten el generador o los adaptadores de admisión, devuelve `409 STATE_CONFLICT` sin crear un trabajo. Con ellos, devuelve 202 y una URL de seguimiento. Una clave repetida recupera la operación. Otra ronda activa impide un segundo inicio.
+- `POST /rondas` exige administración, confirmación, clave de idempotencia y un cuerpo como `{"note":null}`. Mientras falten los adaptadores de admisión, devuelve `409 STATE_CONFLICT` sin crear un trabajo. Con ellos, devuelve 202 y una URL de seguimiento. Una clave repetida recupera la operación. Otra ronda activa impide un segundo inicio.
 
 El modo local usa calendario y catálogo simulados. La admisión conserva hasta 500 identificadores opacos y sus versiones. Se usan 14 días de horizonte y, provisionalmente, 48 horas de respuesta y dos horas adicionales de margen. El ejecutor comprueba disponibilidad por sede, descuenta reservas y vuelve a validar cambios de perfil, cupos, temas y cruces al publicar. Una caída individual cuenta en `skippedCalendarUnavailable`. Si fallan todas las lecturas, falla el trabajo. Una búsqueda válida sin coincidencias crea una ronda completada con cero propuestas.
 
 El [ejecutor](src/boomerang/rounds/worker.ts) renueva su reserva durante la selección. Al agotar el tiempo, el selector distingue solución factible de ausencia de solución conocida. Guarda la ronda, cada intercambio completo con sus sesiones y respuestas pendientes, los avisos por destinatario y el resultado del trabajo en la misma transacción. Los avisos esperan el transporte de INT-03. Tras reconectar, la interfaz debe volver a consultar el listado desde la primera página y releer el detalle antes de responder.
 
-**Conexión de BM-03 para Ricardo**
+### Ciclos y cadenas · BM-03
 
-1. Implementar [`RoundMatcher.generate(input)`](src/boomerang/rounds/candidates.ts) o registrar su implementación en `BoomerangModule` antes del arranque. Usar `profiles[].id` como identificador de participante. Los tiempos están en milisegundos Unix. El algoritmo recibe ventanas, cupos por semana de Caracas y prioridad. No recibe propietarios ni eventos privados.
-2. Para cada sesión cruzar las ventanas de ambos participantes en `venues.get(id).get(campusId)`. La clave `null` representa la modalidad en línea. Una lectura nula indica un fallo y una lista vacía indica falta de tiempo libre. En cálculos prolongados, ceder el control y llamar a `await input.renew()` cada diez segundos. Detenerse si devuelve falso.
-3. Devolver propuestas completas con `id` único, `exchangeKey` común a los horarios alternativos, `quality`, `kind` y `sessions`. El generador no escribe en la base. BM-04 deriva los participantes, horarios y semanas a partir de las sesiones.
-4. En [publication.db.spec.ts](test/boomerang/publication.db.spec.ts) se inyectan opciones de prueba tras arrancar la aplicación y se ejecuta el trabajo a mano. Al conectar el generador real, mantener estos casos con el proveedor sustituido en pruebas y añadir una ronda completa con el algoritmo real. [rounds.db.spec.ts](test/boomerang/rounds.db.spec.ts) cubre el trío, permisos, cursores y cambios de estado.
+[`CycleMatcher`](src/boomerang/matching/matcher.ts) implementa `RoundMatcher.generate`. Recibe perfiles, ventanas por sede y cupos, y devuelve opciones completas. No escribe en la base.
+
+1. **Aristas.** A puede enseñar a B si ofrece una asignatura que B necesita, con temas en común, la misma duración y una modalidad compartida. En presencial se exige una sede común. Una lista de temas vacía equivale a toda la asignatura. Entre dos personas se usa la asignatura con mejor puntuación.
+2. **Intercambios.** Parejas, tríos y cadenas de dos o tres personas que comienzan en un tutor voluntario. Las rotaciones de un ciclo son el mismo intercambio. Las dos orientaciones de un trío son intercambios distintos.
+3. **Horarios.** Hasta seis alternativas por intercambio, repartidas primero entre días distintos, en múltiplos de 15 minutos. Dos sesiones del mismo intercambio nunca se solapan. Cada sesión respeta el margen tras el plazo de respuesta, el horizonte y el cupo de la semana de Caracas en la que empieza. No se calcula el traslado entre sedes.
+4. **Orden.** El `id` lleva la posición. Primero van intercambios que no comparten personas, para que una búsqueda interrumpida cubra a más participantes.
+
+**Puntuación provisional (D08).** De 0 a 1000, promedio de las sesiones. Urgencia 50 %, afinidad 30 % y reputación 20 %. La urgencia crece al acercarse `neededBy` y vale cero si la sesión termina después de ese día. Una sesión posterior a la fecha sigue siendo posible. Mientras BM-08 no entregue la reputación, se trata como dato ausente y su peso se reparte entre los otros dos. `components` conserva el desglose en memoria para depurar. No se guarda ni se muestra a otros participantes.
+
+**Rondas grandes.** Para buscar tríos y cadenas de tres se usan las 24 mejores aristas de cada persona al enseñar y al aprender. Cada participante conserva hasta 12 intercambios, y más solo si alguien quedaría sin opciones. Al recortar se registra una advertencia. En ese caso `optimal` significa óptimo entre las opciones recibidas por el selector.
+
+[matching.spec.ts](test/boomerang/matching.spec.ts) compara el resultado con una búsqueda independiente en 200 grupos pequeños. [matching.db.spec.ts](test/boomerang/matching.db.spec.ts) ejecuta una ronda completa con el algoritmo real. [publication.db.spec.ts](test/boomerang/publication.db.spec.ts) sustituye el generador.
 
 ### Eventos recuperables · INT-03
 

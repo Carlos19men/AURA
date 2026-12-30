@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { Controller, Delete, Get, HttpCode, Inject, Post, Put, type Type } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { Test } from '@nestjs/testing';
+import { Test, type TestingModuleBuilder } from '@nestjs/testing';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { Jobs } from '../../src/operations/jobs.js';
@@ -156,7 +156,7 @@ export interface Reply {
   body: { data?: unknown; meta?: Record<string, unknown>; code?: string; errors?: { path: string }[]; requestId?: string };
 }
 
-export async function startApp({ env = { GRUPO2_MODE: 'local' } as NodeJS.ProcessEnv, doubles = true, limited = true } = {}) {
+export async function startApp({ env = { GRUPO2_MODE: 'local' } as NodeJS.ProcessEnv, doubles = true, limited = true, configure = (_builder: TestingModuleBuilder) => {} } = {}) {
   const world = new World();
   const clock = { now: NOW };
   const builder = Test.createTestingModule({
@@ -166,6 +166,7 @@ export async function startApp({ env = { GRUPO2_MODE: 'local' } as NodeJS.Proces
   })
     .overrideProvider(CLOCK)
     .useValue(() => clock.now);
+  configure(builder);
   if (!limited) builder.overrideProvider(RateLimiter).useValue({ consume: () => undefined });
   // Keep grants scoped to this test app. Other suites and concurrent callers own their own rows.
   const digests = new Set<string>();

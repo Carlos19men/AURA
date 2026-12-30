@@ -1,0 +1,101 @@
+import { type MatchingInput, type Span, weekOf } from '../rounds/candidates.js';
+import type { Edge } from './edges.js';
+
+const day = 86_400_000;
+const step = 15 * 60_000;
+const caracas = 4 * 3600_000;
+
+/** First and last possible start of a session in one venue. */
+interface Starts {
+  first: number;
+  last: number;
+  campusId: string | null;
+}
+export interface Slot {
+  start: number;
+  end: number;
+  campusId: string | null;
+}
+
+const ceil = (time: number) => Math.ceil(time / step) * step;
+// Monday 00:00 in Caracas. The epoch was a Thursday.
+const nextWeek = (time: number) => Math.floor((time - caracas + 3 * day) / (7 * day) + 1) * 7 * day - 3 * day + caracas;
+
+/** Every start that suits both people, leaves time to answer and has a place left in that week. */
+export function startsFor(edge: Edge, minutes: number, input: MatchingInput): Starts[] {
+  const { venues, roster, horizon, responseDeadline, marginMs } = input;
+  const length = minutes * 60_000;
+  const people = [edge.teacherId, edge.learnerId];
+  const [mine, theirs] = people.map(id => venues.get(id));
+  if (!mine || !theirs) return [];
+  const free = (week: string) => people.every(id => (roster.get(id)?.remaining.get(week) ?? 0) > 0);
+  const starts: Starts[] = [];
+  for (const campusId of edge.venues) {
+    const others: readonly Span[] = theirs.get(campusId) ?? [];
+    for (const [a, b] of mine.get(campusId) ?? []) {
+      for (const [c, d] of others) {
+        const last = Math.min(b, d, horizon[1]) - length;
+        let first = ceil(Math.max(a, c, horizon[0], responseDeadline + marginMs));
+        while (first <= last) {
+          const monday = nextWeek(first);
+          if (free(weekOf(first))) starts.push({ first, last: Math.min(last, monday - step), campusId });
+          first = monday;
+        }
+      }
+    }
+  }
+  return starts;
+}
+
+function earliest(starts: Starts[], from: number, length: number): Slot | null {
+  let best: Slot | null = null;
+  for (const { first, last, campusId } of starts) {
+    const start = Math.max(first, ceil(from));
+    if (start <= last && (!best || start < best.start)) best = { start, end: start + length, campusId };
+  }
+  return best;
+}
+
+function* orders(count: number, used: number[] = []): Generator<number[]> {
+  if (used.length === count) yield used;
+  for (let i = 0; i < count; i++) if (!used.includes(i)) yield* orders(count, [...used, i]);
+}
+
+/**
+ * Up to `limit` schedules, one slot per leg in the same order.
+ * In a pair, a trio or a chain of three, any two legs share a person. No two legs can overlap,
+ * so placing each one as early as possible, in every order, finds a schedule whenever one exists.
+ */
+export function schedulesFor(legs: Starts[][], minutes: number, limit: number): Slot[][] {
+  const length = minutes * 60_000;
+  const found: { slots: Slot[]; day: number; turn: number }[] = [];
+  const turns = new Map<number, number>();
+  let from = 0;
+  while (legs.every(starts => starts.length)) {
+    let best: Slot[] | null = null;
+    let finish = Infinity;
+    for (const order of orders(legs.length)) {
+      const slots: Slot[] = [];
+      let after = from;
+      for (const leg of order) {
+        const slot = earliest(legs[leg]!, after, length);
+        if (!slot) break;
+        slots[leg] = slot;
+        after = slot.end;
+      }
+      if (slots.filter(Boolean).length === legs.length && after < finish) {
+        best = slots;
+        finish = after;
+      }
+    }
+    if (!best) break;
+    const start = Math.min(...best.map(slot => slot.start));
+    const date = Math.floor((start - caracas) / day);
+    const turn = turns.get(date) ?? 0;
+    turns.set(date, turn + 1);
+    found.push({ slots: best, day: date, turn });
+    from = start + length;
+  }
+  // Spread the alternatives over different days before offering a second one on the same day.
+  return found.sort((a, b) => a.turn - b.turn || a.day - b.day).slice(0, limit).map(({ slots }) => slots);
+}
