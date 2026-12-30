@@ -3,7 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ProblemException } from '../../shared/problem.js';
 import { type MatchingInput, type Profile, type Proposal, RoundMatcher } from '../rounds/candidates.js';
 import { bestSubject, type Components, type Edge, edgeBetween } from './edges.js';
-import { schedulesFor, type Slot, startsFor } from './schedule.js';
+import { optionsFor, type Run, runsOf, type Slot, startsFor, trim } from './schedule.js';
 
 /** `components` explains each session, in the same order. It is for debugging and never leaves the service. */
 export interface Candidate extends Proposal {
@@ -44,11 +44,14 @@ export class CycleMatcher extends RoundMatcher {
     const count = (id: string) => accepted.get(id) ?? 0;
     const layers: Set<string>[] = [];
     const candidates: { exchange: Exchange; layer: number; turn: number; candidate: Omit<Candidate, 'id'> }[] = [];
-    const accept = (exchange: Exchange) => {
+    const chosen: { exchange: Exchange; layer: number; runs: Run[] }[] = [];
+    const options = (exchange: Exchange) => {
       const { minutes } = byId.get(exchange.members[0]!)!;
-      const schedules = schedulesFor(exchange.edges.map(edge => startsFor(edge, minutes, input)), minutes, limits.schedules,
-        slots => qualityOf(exchange, slots));
-      if (!schedules.length) return;
+      return optionsFor(exchange.edges.map(edge => startsFor(edge, minutes, input)), minutes, slots => qualityOf(exchange, slots));
+    };
+    const accept = (exchange: Exchange) => {
+      const runs = runsOf(options(exchange));
+      if (!runs.length) return;
       // Exchanges in one layer share nobody. A search that runs out of time has then covered more people.
       let layer = layers.findIndex(used => !exchange.members.some(id => used.has(id)));
       if (layer < 0) layer = layers.push(new Set()) - 1;
@@ -56,7 +59,7 @@ export class CycleMatcher extends RoundMatcher {
         accepted.set(id, count(id) + 1);
         layers[layer]!.add(id);
       }
-      for (const [turn, slots] of schedules.entries()) candidates.push({ exchange, layer, turn, candidate: candidateOf(exchange, slots) });
+      chosen.push({ exchange, layer, runs });
     };
     const left: Exchange[] = [];
     for (const exchange of exchanges) {
@@ -68,6 +71,18 @@ export class CycleMatcher extends RoundMatcher {
     for (const exchange of left) {
       await pause();
       if (exchange.members.some(id => !count(id))) accept(exchange);
+    }
+    // Which hours are worth keeping depends on the other exchanges of the same people, so choose them at the end.
+    // The options are calculated again because keeping all of them for a large round takes too much memory.
+    const byPerson = new Map(people.map(p => [p.id, new Set<(typeof chosen)[number]>()]));
+    for (const item of chosen) for (const id of item.exchange.members) byPerson.get(id)!.add(item);
+    for (const item of chosen) {
+      await pause();
+      const { exchange, layer } = item;
+      const others = new Set(exchange.members.flatMap(id => [...byPerson.get(id)!]));
+      others.delete(item);
+      const schedules = trim(options(exchange), limits.schedules, [...others].flatMap(other => other.runs));
+      for (const [turn, slots] of schedules.entries()) candidates.push({ exchange, layer, turn, candidate: candidateOf(exchange, slots) });
     }
     if (graph.cut || left.length) Logger.warn(`Round of ${people.length} people: weaker exchanges were left out`, CycleMatcher.name);
     // The selector breaks ties and starts its search in ID order, so the ID carries the rank.

@@ -295,6 +295,30 @@ describe('BM-03 · review of PR 46', () => {
     expect(taught).toEqual(starts.map(hours => at(3, hours)));
   });
 
+  it.each([
+    [60, 6.5, [3.25, 4.25], [5.25, 6.25], [3.25, 4.25, 5.25]],
+    [45, 6, [3.25, 4], [4.75, 5.5], [3.25, 4, 4.75]],
+  ])('keeps the only start of %i minutes that fits between two learners with less time', async (minutes, end, b, c, starts) => {
+    const hours = ([from, to]: number[]): Span[] => [[at(3, from!), at(3, to!)]];
+    const learner = (free: Span[]) => ({ needs: [topic('math')], minutes, places: 3, free });
+    const input = round({
+      V: { ...tutor('math'), minutes, places: 3, free: hours([3, end]) }, A: learner(hours([3, end])), B: learner(hours(b)), C: learner(hours(c)),
+    });
+    const byId = new Map(input.profiles.map(p => [p.id, p]));
+    const { selected } = selectRound((await generate(input)).map(x => optionFor(x, byId)), input.roster);
+    const taught = selected.map(o => o.members.find(m => m.id === 'V')!.slots[0]![0]).sort((x, y) => x - y);
+    expect(taught).toEqual(starts.map(hour => at(3, hour)));
+  });
+
+  it('continues without gaps after the learner with the least time', async () => {
+    const wide: Span[] = [[at(3, 3), at(3, 7.25)]];
+    const learner = { needs: [topic('math')], places: 4, free: wide };
+    // Only 11:15, 12:15, 13:15 and 14:15 fit everybody.
+    expect(await matched(round({
+      V: { ...tutor('math'), places: 4, free: wide }, A: learner, B: learner, C: learner, D: { ...learner, free: [[at(3, 3.25), at(3, 4.25)]] },
+    }))).toBe(5);
+  });
+
   it('offers consecutive pairs too, so that one person fits four exchanges of two sessions', async () => {
     const common = { free: [[at(3, 3), at(3, 11)]] as Span[], places: 4 };
     const input = round({
