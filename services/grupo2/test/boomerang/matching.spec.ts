@@ -271,6 +271,50 @@ describe('BM-03 · review of PR 46', () => {
       expect(first!.quality).toBe(found[0]![0]!.quality);
     }
   });
+
+  // Everyone shares one window. Each session needs its own hour of the tutor.
+  const shared = (minutes: number, free: Span[], learners: number) => {
+    const common = { minutes, free, places: learners };
+    return round({
+      V: { ...tutor('math'), ...common },
+      ...Object.fromEntries(Array.from({ length: learners }, (_, i) => ['L' + i, { needs: [topic('math')], ...common }])),
+    });
+  };
+
+  it.each([
+    [60, 7, [3, 4, 5, 6]],
+    [45, 6, [3, 3.75, 4.5, 5.25]],
+  ])('offers consecutive sessions of %i minutes, so that four learners fit with one tutor', async (minutes, end, starts) => {
+    const input = shared(minutes, [[at(3, 3), at(3, end)]], 4);
+    const byId = new Map(input.profiles.map(p => [p.id, p]));
+    const round4 = selectRound((await generate(input)).map(c => optionFor(c, byId)), input.roster);
+    expect(round4).toMatchObject({ solution: 'optimal', matchedParticipants: 5 });
+    expect(round4.selected).toHaveLength(4);
+    // One slot of the tutor per learner, and none of them overlap.
+    const taught = round4.selected.map(o => o.members.find(m => m.id === 'V')!.slots[0]![0]).sort((a, b) => a - b);
+    expect(taught).toEqual(starts.map(hours => at(3, hours)));
+  });
+
+  it('offers consecutive pairs too, so that one person fits four exchanges of two sessions', async () => {
+    const common = { free: [[at(3, 3), at(3, 11)]] as Span[], places: 4 };
+    const input = round({
+      H: { ...teach('math', 'art'), ...common },
+      ...Object.fromEntries(['A', 'B', 'C', 'D'].map(id => [id, { ...teach('art', 'math'), ...common }])),
+    });
+    expect(await matched(input)).toBe(5);
+  });
+
+  it('keeps both ends of a window that is not a whole number of sessions, and fills up to the limit', async () => {
+    const found = await generate(shared(60, [[at(3, 3), at(3, 7.5)]], 1));
+    const starts = found.map(c => c.sessions[0]!.start).sort((a, b) => a - b);
+    expect(starts).toHaveLength(limits.schedules);
+    for (const hours of [3, 4, 5, 6, 6.5]) expect(starts).toContain(at(3, hours));
+  });
+
+  it('keeps the last start when more sessions fit than the limit allows', async () => {
+    const found = await generate(shared(60, [[at(3, 3), at(3, 11)]], 1));
+    expect(found.map(c => c.sessions[0]!.start).sort((a, b) => a - b)).toEqual([3, 4, 5, 6, 7, 10].map(hours => at(3, hours)));
+  });
 });
 
 describe('BM-03 · against an independent search', () => {

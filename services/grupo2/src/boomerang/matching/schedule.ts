@@ -71,11 +71,24 @@ function* orders(count: number, used: number[] = []): Generator<number[]> {
   for (let i = 0; i < count; i++) if (!used.includes(i)) yield* orders(count, [...used, i]);
 }
 
-/** The first start, the last one, and then whichever is farthest from those already taken. */
-function spread<T extends { start: number }>(options: T[], limit: number): T[] {
-  const taken = options.slice(0, 1);
+interface Option {
+  slots: Slot[];
+  start: number;
+  finish: number;
+}
+
+/**
+ * The first start, the last one, and those that follow each other without wasting time, so that one person
+ * can fit as many exchanges as possible. Any place left goes to whichever start is farthest from those taken.
+ */
+function spread(options: Option[], limit: number): Option[] {
+  const chain: Option[] = [];
+  for (const option of options) {
+    if (!chain.length || option.start >= chain.at(-1)!.finish) chain.push(option);
+  }
+  const taken = [...new Set([chain[0]!, options.at(-1)!, ...chain])].slice(0, limit);
   while (taken.length < Math.min(limit, options.length)) {
-    const gap = (option: T) => Math.min(...taken.map(other => Math.abs(other.start - option.start)));
+    const gap = (option: Option) => Math.min(...taken.map(other => Math.abs(other.start - option.start)));
     taken.push(options.reduce((best, option) => (gap(option) > gap(best) ? option : best)));
   }
   return taken;
@@ -88,7 +101,7 @@ function spread<T extends { start: number }>(options: T[], limit: number): T[] {
  */
 export function schedulesFor(legs: Starts[][], minutes: number, limit: number, quality: (slots: Slot[]) => number): Slot[][] {
   const length = minutes * 60_000;
-  const days = new Map<number, { slots: Slot[]; start: number }[]>();
+  const days = new Map<number, Option[]>();
   let from = 0;
   while (legs.every(starts => starts.length)) {
     let best: Slot[] | null = null;
@@ -113,7 +126,7 @@ export function schedulesFor(legs: Starts[][], minutes: number, limit: number, q
     const start = Math.min(...best.map(slot => slot.start));
     const date = Math.floor((start - caracas) / day);
     const sameDay = days.get(date) ?? [];
-    sameDay.push({ slots: best, start });
+    sameDay.push({ slots: best, start, finish });
     days.set(date, sameDay);
     from = start + step;
   }
