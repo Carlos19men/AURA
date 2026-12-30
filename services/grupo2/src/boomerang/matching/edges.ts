@@ -1,4 +1,5 @@
 import type { Leg, MatchingInput, Profile } from '../rounds/candidates.js';
+import { startsFor } from './schedule.js';
 
 const day = 86_400_000;
 const caracas = 4 * 3600_000;
@@ -11,7 +12,7 @@ export interface Components {
   reputation: number | null;
 }
 
-/** Teacher can help learner with this subject. Schedules are resolved later. */
+/** Teacher can help learner with this subject at some common hour. Schedules are resolved later. */
 export interface Edge extends Pick<Leg, 'teacherId' | 'learnerId' | 'subjectId' | 'topicIds'> {
   /** Shared places, online (null) first. */
   venues: (string | null)[];
@@ -67,8 +68,11 @@ export function edgeBetween(teacher: Profile, learner: Profile, input: MatchingI
       if (offer.subjectId !== need.subjectId) continue;
       const topics = sharedTopics(offer.topicIds, need.topicIds);
       if (!topics) continue;
-      venues ??= sharedVenues(teacher, learner);
-      if (!venues.length) return null;
+      if (!venues) {
+        venues = sharedVenues(teacher, learner);
+        // A couple without a common hour must not take the place of one that has it.
+        if (!startsFor({ teacherId: teacher.id, learnerId: learner.id, venues }, teacher.minutes, input).length) return null;
+      }
       const neededBy = need.neededBy ?? null;
       const components = {
         affinity: topics.affinity,

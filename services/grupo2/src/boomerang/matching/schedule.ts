@@ -22,7 +22,7 @@ const ceil = (time: number) => Math.ceil(time / step) * step;
 const nextWeek = (time: number) => Math.floor((time - caracas + 3 * day) / (7 * day) + 1) * 7 * day - 3 * day + caracas;
 
 /** Every start that suits both people, leaves time to answer and has a place left in that week. */
-export function startsFor(edge: Edge, minutes: number, input: MatchingInput): Starts[] {
+export function startsFor(edge: Pick<Edge, 'teacherId' | 'learnerId' | 'venues'>, minutes: number, input: MatchingInput): Starts[] {
   const { venues, roster, horizon, responseDeadline, marginMs } = input;
   const length = minutes * 60_000;
   const people = [edge.teacherId, edge.learnerId];

@@ -211,6 +211,21 @@ describe('BM-03 · review of PR 46', () => {
     });
     expect(await matched(input)).toBe(3);
   });
+
+  it('does not spend the limit of edges on couples without a common hour', async () => {
+    const [thursday, friday, saturday] = [3, 4, 5].map(days => [[at(days, 3), at(days, 6)]] as Span[]);
+    for (const size of [23, 24, 40]) {
+      const crowd = Array.from({ length: size }, (_, i) => [
+        ['L' + i, { needs: [topic('math', [], '2027-01-01')], free: friday }],
+        ['T' + i, { ...tutor('math'), free: saturday }],
+      ] as const).flat();
+      const input = round({
+        A: { offers: [topic('math', ['t1'])], needs: [topic('law')], free: thursday },
+        B: { ...teach('art', 'math'), free: thursday }, C: { ...teach('law', 'art'), free: thursday }, ...Object.fromEntries(crowd),
+      });
+      expect(edges(await generate(input))).toEqual(['cycle A>B:math B>C:art C>A:law']);
+    }
+  });
 });
 
 describe('BM-03 · against an independent search', () => {
