@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CycleMatcher, limits } from '../../src/boomerang/matching/matcher.js';
 import { type MatchingInput, optionFor, type Profile, type Span, venueFits, weekOf } from '../../src/boomerang/rounds/candidates.js';
+import { selectRound } from '../../src/boomerang/rounds/selection.js';
 
 const hour = 3600_000;
 const day = 24 * hour;
@@ -127,9 +128,13 @@ describe('BM-03 · schedules', () => {
     const free: Span[] = [[at(6, 15), at(6, 18)]];
     const starts = async (places: Record<string, number>) =>
       (await generate(round({ V: { ...tutor('math'), free }, A: { needs: [topic('math')], free, places } }))).map(c => c.sessions[0]!.start).sort((a, b) => a - b);
-    expect(await starts({ [first]: 1, [second]: 1 })).toEqual([at(6, 15), at(6, 16), at(6, 17)]);
-    expect(await starts({ [first]: 1 })).toEqual([at(6, 15)]);
-    expect(await starts({ [second]: 1 })).toEqual([at(6, 16), at(6, 17)]);
+    const midnight = at(6, 16);
+    const both = await starts({ [first]: 1, [second]: 1 });
+    expect([both[0], both.at(-1)]).toEqual([at(6, 15), at(6, 17)]);
+    const sunday = await starts({ [first]: 1 });
+    expect([sunday[0], sunday.at(-1)]).toEqual([at(6, 15), midnight - hour / 4]);
+    const monday = await starts({ [second]: 1 });
+    expect([monday[0], monday.at(-1)]).toEqual([midnight, at(6, 17)]);
     expect(await starts({})).toEqual([]);
   });
 
@@ -146,7 +151,7 @@ describe('BM-03 · schedules', () => {
     const free = [3, 4, 5].map(days => [at(days, 0), at(days, 3)] as const);
     const found = await generate(round({ V: { ...tutor('math'), free }, A: { needs: [topic('math')], free } }));
     expect(new Set(found.map(c => c.exchangeKey)).size).toBe(1);
-    expect(found.map(c => c.sessions[0]!.start)).toEqual([at(3, 0), at(4, 0), at(5, 0), at(3, 1), at(4, 1), at(5, 1)]);
+    expect(found.map(c => c.sessions[0]!.start)).toEqual([at(3, 0), at(4, 0), at(5, 0), at(3, 2), at(4, 2), at(5, 2)]);
   });
 });
 
@@ -189,6 +194,22 @@ describe('BM-03 · order', () => {
     expect(new Set(found.map(c => c.id)).size).toBe(found.length);
     expect(found[0]!.sessions.some(s => s.learnerId === 'B')).toBe(true);
     expect(await generate({ ...input, profiles: input.profiles.toReversed() })).toEqual(found);
+  });
+});
+
+describe('BM-03 · review of PR 46', () => {
+  const matched = async (input: MatchingInput) => {
+    const byId = new Map(input.profiles.map(p => [p.id, p]));
+    return selectRound((await generate(input)).map(c => optionFor(c, byId)), input.roster).matchedParticipants;
+  };
+
+  it('offers the last start of a window, so that two learners fit with one tutor', async () => {
+    const math = { needs: [topic('math')], places: 2 };
+    const input = round({
+      V: { ...tutor('math'), free: [[at(3, 3), at(3, 5)]], places: 2 },
+      A: { ...math, free: [[at(3, 3.5), at(3, 5)]] }, B: { ...math, free: [[at(3, 3), at(3, 4)]] },
+    });
+    expect(await matched(input)).toBe(3);
   });
 });
 

@@ -61,6 +61,16 @@ function* orders(count: number, used: number[] = []): Generator<number[]> {
   for (let i = 0; i < count; i++) if (!used.includes(i)) yield* orders(count, [...used, i]);
 }
 
+/** The first start, the last one, and then whichever is farthest from those already taken. */
+function spread<T extends { start: number }>(options: T[], limit: number): T[] {
+  const taken = options.slice(0, 1);
+  while (taken.length < Math.min(limit, options.length)) {
+    const gap = (option: T) => Math.min(...taken.map(other => Math.abs(other.start - option.start)));
+    taken.push(options.reduce((best, option) => (gap(option) > gap(best) ? option : best)));
+  }
+  return taken;
+}
+
 /**
  * Up to `limit` schedules, one slot per leg in the same order.
  * In a pair, a trio or a chain of three, any two legs share a person. No two legs can overlap,
@@ -68,8 +78,7 @@ function* orders(count: number, used: number[] = []): Generator<number[]> {
  */
 export function schedulesFor(legs: Starts[][], minutes: number, limit: number): Slot[][] {
   const length = minutes * 60_000;
-  const found: { slots: Slot[]; day: number; turn: number }[] = [];
-  const turns = new Map<number, number>();
+  const days = new Map<number, { slots: Slot[]; start: number }[]>();
   let from = 0;
   while (legs.every(starts => starts.length)) {
     let best: Slot[] | null = null;
@@ -91,11 +100,13 @@ export function schedulesFor(legs: Starts[][], minutes: number, limit: number): 
     if (!best) break;
     const start = Math.min(...best.map(slot => slot.start));
     const date = Math.floor((start - caracas) / day);
-    const turn = turns.get(date) ?? 0;
-    turns.set(date, turn + 1);
-    found.push({ slots: best, day: date, turn });
-    from = start + length;
+    const sameDay = days.get(date) ?? [];
+    sameDay.push({ slots: best, start });
+    days.set(date, sameDay);
+    from = start + step;
   }
   // Spread the alternatives over different days before offering a second one on the same day.
-  return found.sort((a, b) => a.turn - b.turn || a.day - b.day).slice(0, limit).map(({ slots }) => slots);
+  return [...days].sort(([a], [b]) => a - b)
+    .flatMap(([, options]) => spread(options, limit).map(({ slots }, turn) => ({ slots, turn })))
+    .sort((a, b) => a.turn - b.turn).slice(0, limit).map(({ slots }) => slots);
 }
