@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
+import type { Sql } from '../../operations/database.js';
 import { Jobs } from '../../operations/jobs.js';
 import { APP_CONFIG, type AppConfig } from '../../shared/config.js';
 import type { Call } from '../../shared/http.js';
@@ -124,6 +125,41 @@ function exchange(row: ExchangeRow) {
   };
 }
 
+type Filter = { exchangeId: string | null; state: unknown; at: Date | null; id: string | null; limit: number };
+
+// One statement gives the list, counts and own sessions the same snapshot, even during a cancellation.
+function ownRows(db: Sql, owner: string, { exchangeId, state, at, id, limit }: Filter) {
+  return db.$queryRaw<ExchangeRow[]>`
+    WITH mine AS (
+      SELECT e.id, e.round_id, e.kind, e.state, e.cancel_reason, e.response_deadline, e.version,
+             e.created, e.updated, m.participant_id, m.response, m.requeued
+      FROM grupo2.profiles p
+      JOIN grupo2.exchange_members m ON m.participant_id = p.participant_id
+      JOIN grupo2.exchanges e ON e.id = m.exchange_id
+      WHERE p.owner = ${owner} AND (${exchangeId}::text IS NULL OR e.id = ${exchangeId})
+        AND (${state}::text IS NULL OR e.state = ${state})
+        AND (${id}::text IS NULL OR (e.updated, e.id) < (${at}::timestamptz, ${id}::text))
+      ORDER BY e.updated DESC, e.id DESC LIMIT ${limit}
+    )
+    SELECT mine.*, members.participants, members.pending,
+      (SELECT jsonb_agg(to_jsonb(s) ORDER BY s.start_at, s.id)
+       FROM grupo2.sessions s WHERE s.exchange_id = mine.id
+         AND mine.participant_id IN (s.teacher_id, s.learner_id)) AS sessions
+    FROM mine
+    CROSS JOIN LATERAL (
+      SELECT count(*)::int AS participants, (count(*) FILTER (WHERE response = 'pending'))::int AS pending
+      FROM grupo2.exchange_members WHERE exchange_id = mine.id
+    ) members
+    ORDER BY mine.updated DESC, mine.id DESC`;
+}
+
+/** What one member sees of an exchange, read inside the caller's transaction. */
+export async function ownExchange(db: Sql, owner: string, exchangeId: string) {
+  const [row] = await ownRows(db, owner, { exchangeId, state: null, at: null, id: null, limit: 1 });
+  if (!row) throw missing();
+  return exchange(row);
+}
+
 @Injectable()
 export class RoundQueries {
   constructor(
@@ -170,29 +206,7 @@ export class RoundQueries {
   private async exchanges(call: Call, exchangeId: string | null) {
     const { at, id, limit, encode } = paging(call, this.config.token.secret, 20);
     const state = call.input.query.state ?? null;
-    // One statement gives the list, counts and own sessions the same snapshot, even during a cancellation.
-    const rows = await this.jobs.transaction(db => db.$queryRaw<ExchangeRow[]>`
-      WITH mine AS (
-        SELECT e.id, e.round_id, e.kind, e.state, e.cancel_reason, e.response_deadline, e.version,
-               e.created, e.updated, m.participant_id, m.response, m.requeued
-        FROM grupo2.profiles p
-        JOIN grupo2.exchange_members m ON m.participant_id = p.participant_id
-        JOIN grupo2.exchanges e ON e.id = m.exchange_id
-        WHERE p.owner = ${call.actor.subject} AND (${exchangeId}::text IS NULL OR e.id = ${exchangeId})
-          AND (${state}::text IS NULL OR e.state = ${state})
-          AND (${id}::text IS NULL OR (e.updated, e.id) < (${at}::timestamptz, ${id}::text))
-        ORDER BY e.updated DESC, e.id DESC LIMIT ${limit + 1}
-      )
-      SELECT mine.*, members.participants, members.pending,
-        (SELECT jsonb_agg(to_jsonb(s) ORDER BY s.start_at, s.id)
-         FROM grupo2.sessions s WHERE s.exchange_id = mine.id
-           AND mine.participant_id IN (s.teacher_id, s.learner_id)) AS sessions
-      FROM mine
-      CROSS JOIN LATERAL (
-        SELECT count(*)::int AS participants, (count(*) FILTER (WHERE response = 'pending'))::int AS pending
-        FROM grupo2.exchange_members WHERE exchange_id = mine.id
-      ) members
-      ORDER BY mine.updated DESC, mine.id DESC`);
+    const rows = await this.jobs.transaction(db => ownRows(db, call.actor.subject, { exchangeId, state, at, id, limit: limit + 1 }));
     const last = rows[limit - 1];
     const nextCursor = rows.length > limit && last ? encode(last.updated, last.id) : null;
     return { items: rows.slice(0, limit).map(exchange), page: { nextCursor } };
