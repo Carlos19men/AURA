@@ -1,14 +1,19 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { logout } from '../api/chat-api-client';
 import { DocumentPurpose, NOTES_IMPORT_PURPOSES } from '../api/chat-api.types';
 import type { NotesImportPurpose, StoredDocument } from '../api/chat-api.types';
 import { ChatSidebar } from '../components/ChatSidebar';
 import { PageLayout } from '../components/PageLayout';
+import { SIDEBAR_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
 import { WorkspaceContext } from '../hooks/WorkspaceContext';
 import { LoadStatus, useConversation } from '../hooks/useConversation';
 import { useSession } from '../hooks/useSession';
+
+const SIDEBAR_ID = 'workspace-sidebar';
+const MENU_ICON_SIZE = 20;
+const MENU_ICON_STROKE_WIDTH = 1.75;
 
 function isNotesImportPurpose(value: string): value is NotesImportPurpose {
   return (NOTES_IMPORT_PURPOSES as readonly string[]).includes(value);
@@ -27,6 +32,34 @@ export function WorkspaceLayout() {
   const [uploadSessionExpired, setUploadSessionExpired] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState(false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const wasSidebarOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (isSidebarOpen) {
+      wasSidebarOpenRef.current = true;
+      closeButtonRef.current?.focus();
+
+      const handleKeyDown = (event: KeyboardEvent): void => {
+        if (event.key === 'Escape') {
+          setIsSidebarOpen(false);
+        }
+      };
+
+      window.addEventListener('keydown', handleKeyDown);
+      return () => {
+        window.removeEventListener('keydown', handleKeyDown);
+      };
+    }
+
+    if (wasSidebarOpenRef.current) {
+      wasSidebarOpenRef.current = false;
+      menuButtonRef.current?.focus();
+    }
+    return undefined;
+  }, [isSidebarOpen]);
 
   const conversation = useConversation();
   const {
@@ -83,6 +116,7 @@ export function WorkspaceLayout() {
   };
 
   const handleSelectConversation = (id: string): void => {
+    setIsSidebarOpen(false);
     void selectConversation(id);
     if (location.pathname !== ROUTES.CONVERSATION) {
       void navigate(ROUTES.CONVERSATION);
@@ -90,12 +124,44 @@ export function WorkspaceLayout() {
   };
 
   const handleNewConversation = (): void => {
+    setIsSidebarOpen(false);
     setDraft('');
     void startNewConversation();
     if (location.pathname !== ROUTES.CONVERSATION) {
       void navigate(ROUTES.CONVERSATION);
     }
   };
+
+  const handleNavigate = (route: string): void => {
+    setIsSidebarOpen(false);
+    void navigate(route);
+  };
+
+  const menuButton = (
+    <button
+      ref={menuButtonRef}
+      type="button"
+      className="header-menu-button"
+      aria-label={SIDEBAR_COPY.OPEN_MENU_LABEL}
+      aria-expanded={isSidebarOpen}
+      aria-controls={SIDEBAR_ID}
+      onClick={() => setIsSidebarOpen((open) => !open)}
+    >
+      <svg
+        width={MENU_ICON_SIZE}
+        height={MENU_ICON_SIZE}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={MENU_ICON_STROKE_WIDTH}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M3 6h18M3 12h18M3 18h18" />
+      </svg>
+    </button>
+  );
 
   return (
     <WorkspaceContext.Provider
@@ -124,18 +190,25 @@ export function WorkspaceLayout() {
         handleDocumentUploaded,
       }}
     >
-      <PageLayout workspace loadSession={isReady}>
+      <PageLayout workspace loadSession={isReady} headerAction={menuButton}>
         <div className="chat-shell">
+          <div
+            className={isSidebarOpen ? 'sidebar-overlay sidebar-overlay-visible' : 'sidebar-overlay'}
+            aria-hidden="true"
+            onClick={() => setIsSidebarOpen(false)}
+          />
           <ChatSidebar
+            id={SIDEBAR_ID}
+            isOpen={isSidebarOpen}
+            onClose={() => setIsSidebarOpen(false)}
+            closeButtonRef={closeButtonRef}
             activeRoute={location.pathname}
             conversations={conversations}
             activeConversationId={activeConversationId}
             isCreatingConversation={isCreatingConversation}
             onSelectConversation={handleSelectConversation}
             onNewConversation={handleNewConversation}
-            onNavigate={(route) => {
-              void navigate(route);
-            }}
+            onNavigate={handleNavigate}
             session={session}
             isLoggingOut={isLoggingOut}
             logoutError={logoutError}

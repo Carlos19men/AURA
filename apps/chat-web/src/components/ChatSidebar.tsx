@@ -1,9 +1,14 @@
+import type { RefObject } from 'react';
 import type { ConversationSummary, SessionSummary } from '../api/chat-api.types';
 import { APP_COPY, SIDEBAR_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
 
 /** Props for {@link ChatSidebar}. */
 export interface ChatSidebarProps {
+  id?: string;
+  isOpen?: boolean;
+  onClose?: () => void;
+  closeButtonRef?: RefObject<HTMLButtonElement | null>;
   activeRoute?: string;
   conversations: readonly ConversationSummary[];
   activeConversationId: string | null;
@@ -71,6 +76,10 @@ function SidebarIcon({ children }: { children: React.ReactNode }) {
 
 /** Left sidebar providing navigation and the student's real conversation history. */
 export function ChatSidebar({
+  id,
+  isOpen = false,
+  onClose,
+  closeButtonRef,
   activeRoute = ROUTES.CONVERSATION,
   conversations,
   activeConversationId,
@@ -103,7 +112,27 @@ export function ChatSidebar({
   };
 
   return (
-    <aside className="chat-sidebar" aria-label={SIDEBAR_COPY.REGION_LABEL}>
+    <aside
+      id={id}
+      className={isOpen ? 'chat-sidebar chat-sidebar-open' : 'chat-sidebar'}
+      aria-label={SIDEBAR_COPY.REGION_LABEL}
+    >
+      {onClose ? (
+        <div className="sidebar-drawer-header">
+          <span className="sidebar-drawer-title">{APP_COPY.BRAND_NAME}</span>
+          <button
+            ref={closeButtonRef}
+            type="button"
+            className="sidebar-close-button"
+            aria-label={SIDEBAR_COPY.CLOSE_MENU_LABEL}
+            onClick={onClose}
+          >
+            <SidebarIcon>
+              <path d="M18 6L6 18M6 6l12 12" />
+            </SidebarIcon>
+          </button>
+        </div>
+      ) : null}
       <button
         type="button"
         className="sidebar-new-chat-button"

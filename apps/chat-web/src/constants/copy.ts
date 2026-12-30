@@ -246,6 +246,8 @@ export const NOT_FOUND_COPY = {
 
 export const SIDEBAR_COPY = {
   REGION_LABEL: 'Navegación y materiales del chat',
+  OPEN_MENU_LABEL: 'Abrir menú de navegación',
+  CLOSE_MENU_LABEL: 'Cerrar menú de navegación',
   ACTIONS_HEADING: 'Secciones y materiales',
   CHAT_BUTTON: 'Chat de asesoría',
   NEW_CHAT_BUTTON: 'Nuevo chat',

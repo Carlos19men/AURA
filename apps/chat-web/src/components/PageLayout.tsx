@@ -10,6 +10,7 @@ export interface PageLayoutProps {
   children: ReactNode;
   workspace?: boolean;
   loadSession?: boolean;
+  headerAction?: ReactNode;
 }
 
 const MAIN_CONTENT_ID = 'main-content';
@@ -32,7 +33,12 @@ function getInitials(name: string): string {
 }
 
 /** Shared shell rendered by every view with a skip link, header profile, and main landmark. */
-export function PageLayout({ children, workspace = false, loadSession = true }: PageLayoutProps) {
+export function PageLayout({
+  children,
+  workspace = false,
+  loadSession = true,
+  headerAction,
+}: PageLayoutProps) {
   const session = useSession(loadSession);
   const navigate = useNavigate();
   const [loggingOut, setLoggingOut] = useState(false);
@@ -62,6 +68,7 @@ export function PageLayout({ children, workspace = false, loadSession = true }: 
       <header className="app-header">
         <div className="app-header-inner">
           <div className="app-brand-group">
+            {headerAction}
             <Link className="app-brand" to={ROUTES.ACCESS}>
               {APP_COPY.BRAND_NAME}
             </Link>
