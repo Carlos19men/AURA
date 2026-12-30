@@ -111,7 +111,7 @@ export const CONVERSATION_COPY = {
   CITATION_DOCUMENT_LABEL: 'Documento',
   UPLOAD_SECTION_TITLE: 'Subir archivo privado',
   UPLOAD_SECTION_DESCRIPTION:
-    'Guarda un archivo privado en PDF o Excel (.xlsx) para referenciarlo con su identificador opaco. No se generan enlaces públicos.',
+    'Guarda un archivo privado en PDF o Excel (.xlsx) para usarlo en tus consultas. No se generan enlaces públicos.',
   UPLOAD_FILE_LABEL: 'Archivo privado (PDF o XLSX)',
   UPLOAD_PURPOSE_LABEL: 'Finalidad del archivo (opcional)',
   UPLOAD_PURPOSE_STUDY: 'Estudio general',
@@ -145,10 +145,10 @@ export const CONVERSATION_COPY = {
   IMPORT_SECTION_DESCRIPTION:
     'Registra tu documento privado en SyncNotes y consulta el estado de la operación asíncrona sin volver a importarlo.',
   IMPORT_DOCUMENT_ID_LABEL: 'ID de documento privado',
-  IMPORT_DOCUMENT_ID_PLACEHOLDER: 'UUID del documento subido',
-  IMPORT_SUBJECT_ID_LABEL: 'Materia (subjectId)',
+  IMPORT_DOCUMENT_ID_PLACEHOLDER: 'Código del documento subido',
+  IMPORT_SUBJECT_ID_LABEL: 'Materia',
   IMPORT_SUBJECT_ID_PLACEHOLDER: 'Ej. INF-101',
-  IMPORT_PERIOD_ID_LABEL: 'Período (periodId)',
+  IMPORT_PERIOD_ID_LABEL: 'Período',
   IMPORT_PERIOD_ID_PLACEHOLDER: 'Ej. 2026-1',
   IMPORT_PURPOSE_LABEL: 'Finalidad de importación (opcional)',
   IMPORT_BUTTON: 'Importar apuntes',
@@ -176,7 +176,7 @@ export const CONVERSATION_COPY = {
     'El documento privado no existe, pertenece a otra sesión o ya venció. Sube un archivo válido e intenta de nuevo.',
   IMPORT_NOT_FOUND: 'No se encontró la importación solicitada en esta conversación.',
   IMPORT_VALIDATION_ERROR:
-    'Los datos de importación no son válidos (verifica el UUID del documento, materia y período). Tus datos se conservaron.',
+    'Los datos de importación no son válidos (verifica el código del documento, la materia y el período). Tus datos se conservaron.',
   IMPORT_FORBIDDEN:
     'No tienes permiso para realizar esta operación en SyncNotes. Tus datos se conservaron.',
   IMPORT_UNAVAILABLE: 'El servicio SyncNotes no está disponible temporalmente. Intenta más tarde.',
@@ -226,7 +226,7 @@ export const CONVERSATION_COPY = {
   RESOURCES_COVERAGE_PARTIAL: 'Parcial',
   RESOURCES_MISSING_FIELDS_LABEL: 'Datos faltantes',
   RESOURCES_WARNING_UNVERIFIED_SOURCE:
-    'Fuente no verificada institucionalmente (UNVERIFIED_SOURCE): trata esta ficha solo como referencia preliminar.',
+    'Fuente no verificada institucionalmente: trata esta ficha solo como referencia preliminar.',
   RESOURCES_ERROR_FORBIDDEN:
     'No tienes permiso para consultar los recursos institucionales en SyncAcademia.',
   RESOURCES_ERROR_UNAVAILABLE:
@@ -252,8 +252,8 @@ export const SIDEBAR_COPY = {
   ACTIONS_HEADING: 'Secciones y materiales',
   CHAT_BUTTON: 'Chat de asesoría',
   NEW_CHAT_BUTTON: 'Nuevo chat',
-  ADD_NOTES_BUTTON: 'Agregar apuntes',
-  NEW_MATERIAL_BUTTON: 'Nuevo material',
+  ADD_NOTES_BUTTON: 'Mis apuntes',
+  NEW_MATERIAL_BUTTON: 'Subir archivo',
   RESOURCES_BUTTON: 'Recursos',
   HISTORY_HEADING: 'Historial de chats',
   HISTORY_NAV_LABEL: 'Historial de conversaciones',
@@ -262,14 +262,14 @@ export const SIDEBAR_COPY = {
 } as const;
 
 export const NOTES_PAGE_COPY = {
-  TITLE: 'Agregar apuntes',
-  SUBTITLE: 'Sube tu PDF o XLSX y luego incorpóralo a SyncNotes. El identificador se completa automáticamente.',
+  TITLE: 'Mis apuntes',
+  SUBTITLE: 'Sube tu PDF o XLSX y luego incorpóralo a SyncNotes. El código se completa automáticamente.',
   BACK_TO_CHAT: 'Volver al chat',
 } as const;
 
 export const MATERIALS_PAGE_COPY = {
   TITLE: 'Subir archivo privado',
-  SUBTITLE: 'Guarda un PDF o XLSX. Para consultarlo como apunte, continúa en Agregar apuntes.',
+  SUBTITLE: 'Guarda un PDF o XLSX. Para consultarlo como apunte, continúa en Mis apuntes.',
   CONTINUE_TO_NOTES: 'Incorporar como apunte',
   BACK_TO_CHAT: 'Volver al chat',
 } as const;
