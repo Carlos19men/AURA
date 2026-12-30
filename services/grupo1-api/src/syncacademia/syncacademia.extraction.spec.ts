@@ -1,11 +1,15 @@
+import { readFileSync } from 'node:fs';
 import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { DigitalPdfExtractionService } from './application/digital-pdf-extraction.service.js';
+import { ImportDraftService } from './application/import-draft.service.js';
 import {
   ExtractedFieldStatus,
   ExtractionIssueCode,
+  ImportDraftLifecycle,
   PdfDocumentKind,
+  ScheduleOperationResponseStatus,
 } from './domain/syncacademia.enums.js';
 import {
   ACADEMIC_TIMEZONE,
@@ -208,5 +212,59 @@ describe('DigitalPdfExtractionService Corpus (SA-07)', () => {
       UNVERIFIED_SOURCE_WARNING,
       SCANNED_PDF_OCR_WARNING,
     ]);
+  });
+
+  it('should extract the three classes from Juan_Perez_horario_2026_1.pdf into a needs_input draft', () => {
+    const fixtureBuffer = readFileSync(
+      new URL(
+        '../../../../docs/fixtures/juan-perez/Juan_Perez_horario_2026_1.pdf',
+        import.meta.url,
+      ),
+    );
+    const extraction = service.extractDraft({
+      documentId: 'fixture-juan-perez',
+      buffer: fixtureBuffer,
+      sourceVersion: 1,
+    });
+    const draftService = new ImportDraftService();
+    const review = draftService.buildReviewDraft(extraction);
+
+    expect(extraction.requiresOcr).toBe(false);
+    expect(extraction.confirmed).toBe(false);
+    expect(extraction.classes).toHaveLength(3);
+    expect(extraction.classes[0]).toMatchObject({
+      subject: { value: 'Calculo I', status: ExtractedFieldStatus.EXTRACTED },
+      dayOfWeekIso: { value: 1, status: ExtractedFieldStatus.EXTRACTED },
+      startTime: { value: '08:00', status: ExtractedFieldStatus.EXTRACTED },
+      endTime: { value: '10:00', status: ExtractedFieldStatus.EXTRACTED },
+      period: { value: 'period-2026-1', status: ExtractedFieldStatus.EXTRACTED },
+      classroom: { value: 'A-101', status: ExtractedFieldStatus.EXTRACTED },
+    });
+    expect(extraction.classes[1]).toMatchObject({
+      subject: { value: 'Calculo I', status: ExtractedFieldStatus.EXTRACTED },
+      dayOfWeekIso: { value: 3, status: ExtractedFieldStatus.EXTRACTED },
+      startTime: { value: '08:00', status: ExtractedFieldStatus.EXTRACTED },
+      endTime: { value: '10:00', status: ExtractedFieldStatus.EXTRACTED },
+      period: { value: 'period-2026-1', status: ExtractedFieldStatus.EXTRACTED },
+      classroom: { value: 'A-101', status: ExtractedFieldStatus.EXTRACTED },
+    });
+    expect(extraction.classes[2]).toMatchObject({
+      subject: {
+        value: 'Computacion en la Nube',
+        status: ExtractedFieldStatus.EXTRACTED,
+      },
+      dayOfWeekIso: { value: 2, status: ExtractedFieldStatus.EXTRACTED },
+      startTime: { value: '10:00', status: ExtractedFieldStatus.EXTRACTED },
+      endTime: { value: '12:00', status: ExtractedFieldStatus.EXTRACTED },
+      period: { value: 'period-2026-1', status: ExtractedFieldStatus.EXTRACTED },
+      classroom: { value: 'B-204', status: ExtractedFieldStatus.EXTRACTED },
+    });
+
+    expect(review.recommendedOperationStatus).toBe(
+      ScheduleOperationResponseStatus.NEEDS_INPUT,
+    );
+    expect(review.draft.lifecycle).toBe(ImportDraftLifecycle.NEEDS_INPUT);
+    expect(review.draft.confirmed).toBe(false);
+    expect(review.draft.items).toHaveLength(3);
   });
 });

@@ -22,8 +22,11 @@ import {
   IMPORT_RESULT_KIND_CANVAS,
   IMPORT_RESULT_KIND_SCHEDULE,
   LOCAL_EXECUTOR_DOUBLE_WARNING,
+  ScheduleStorageErrorCode,
   SYNTHETIC_RESULT_REF_PREFIX,
+  SyncacademiaErrorDetail,
 } from '../../syncacademia.constants.js';
+import { ChatDocumentStorageError } from './chat-document-storage.adapter.js';
 
 /** Handler signature used to customize local executor double outcomes in tests. */
 export type LocalExecutorHandler = (
@@ -61,17 +64,35 @@ export class LocalImportJobExecutorAdapter implements ImportJobExecutorPort {
     }
 
     if (input.channel === ImportJobChannel.PDF_SCHEDULE) {
-      const content = input.documentId && this.documents.getDocumentContent
-        ? await this.documents.getDocumentContent(input.documentId)
-        : null;
+      let content: Buffer | null = null;
+      if (input.documentId && this.documents.getDocumentContent) {
+        try {
+          content = await this.documents.getDocumentContent(
+            input.documentId,
+            input.ownerExternalId ?? undefined,
+          );
+        } catch (error) {
+          if (error instanceof ChatDocumentStorageError) {
+            return {
+              outcome: ImportExecutionOutcome.FAILED,
+              resultRefs: [],
+              warnings: [],
+              missingFields: [],
+              errorCode: error.code,
+              errorMessage: error.detail,
+            };
+          }
+          throw error;
+        }
+      }
       if (!content || !input.documentId) {
         return {
           outcome: ImportExecutionOutcome.FAILED,
           resultRefs: [],
           warnings: [],
           missingFields: [],
-          errorCode: 'DOCUMENT_CONTENT_UNAVAILABLE',
-          errorMessage: 'Authorized schedule PDF content is unavailable.',
+          errorCode: ScheduleStorageErrorCode.DOCUMENT_CONTENT_UNAVAILABLE,
+          errorMessage: SyncacademiaErrorDetail.DOCUMENT_CONTENT_UNAVAILABLE,
         };
       }
 

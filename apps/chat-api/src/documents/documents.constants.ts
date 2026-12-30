@@ -22,6 +22,7 @@ export const DOCUMENTS_SWAGGER_TAG = 'Documents';
 export const InternalDocumentHeader = {
   OWNER: 'x-aura-document-owner',
   TIME: 'x-aura-document-time',
+  PURPOSE: 'x-aura-document-purpose',
   SIGNATURE: 'x-aura-document-signature',
 } as const;
 
@@ -128,6 +129,7 @@ export const DocumentErrorCode = {
   DOCUMENT_SERVICE_UNAVAILABLE: 'DOCUMENT_SERVICE_UNAVAILABLE',
   DOCUMENT_INVALID_SERVICE_CREDENTIAL: 'DOCUMENT_INVALID_SERVICE_CREDENTIAL',
   DOCUMENT_NOT_AVAILABLE_FOR_STUDY: 'DOCUMENT_NOT_AVAILABLE_FOR_STUDY',
+  DOCUMENT_NOT_AVAILABLE_FOR_SCHEDULE: 'DOCUMENT_NOT_AVAILABLE_FOR_SCHEDULE',
   DOCUMENT_CONTENT_UNAVAILABLE: 'DOCUMENT_CONTENT_UNAVAILABLE',
 } as const;
 
@@ -155,6 +157,8 @@ export const DOCUMENT_ERROR_MESSAGES: Record<DocumentErrorCode, string> = {
   [DocumentErrorCode.DOCUMENT_SERVICE_UNAVAILABLE]: 'Document service is not configured.',
   [DocumentErrorCode.DOCUMENT_INVALID_SERVICE_CREDENTIAL]: 'Invalid document service credential.',
   [DocumentErrorCode.DOCUMENT_NOT_AVAILABLE_FOR_STUDY]: 'Document is not available for study.',
+  [DocumentErrorCode.DOCUMENT_NOT_AVAILABLE_FOR_SCHEDULE]:
+    'Document is not available for schedule import.',
   [DocumentErrorCode.DOCUMENT_CONTENT_UNAVAILABLE]: 'Document content is unavailable.',
 };
 

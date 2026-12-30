@@ -313,6 +313,17 @@ export const IMPORT_NEEDS_INPUT_WARNING =
   'NEEDS_INPUT: Ambiguous or incomplete academic data detected; no changes ' +
   'were confirmed.';
 
+/** Machine-readable error codes emitted by internal schedule document storage reads. */
+export const ScheduleStorageErrorCode = {
+  DOCUMENT_STORAGE_UNAVAILABLE: 'DOCUMENT_STORAGE_UNAVAILABLE',
+  DOCUMENT_CONTENT_UNAVAILABLE: 'DOCUMENT_CONTENT_UNAVAILABLE',
+  DOCUMENT_PURPOSE_DENIED: 'DOCUMENT_PURPOSE_DENIED',
+  DOCUMENT_INTEGRITY_FAILED: 'DOCUMENT_INTEGRITY_FAILED',
+} as const;
+
+export type ScheduleStorageErrorCode =
+  (typeof ScheduleStorageErrorCode)[keyof typeof ScheduleStorageErrorCode];
+
 /** Default error code recorded when an async executor fails unexpectedly. */
 export const IMPORT_EXECUTION_ERROR_CODE = 'IMPORT_PROCESSING_FAILED';
 
@@ -419,6 +430,12 @@ export const SyncacademiaErrorDetail = {
   MISSING_DOCUMENT_METADATA:
     'Required document metadata is missing for validation.',
   DOCUMENT_NOT_FOUND: 'The referenced document does not exist.',
+  DOCUMENT_STORAGE_UNAVAILABLE:
+    'The platform document storage service is temporarily unavailable.',
+  DOCUMENT_CONTENT_UNAVAILABLE:
+    'Authorized schedule PDF content is unavailable.',
+  DOCUMENT_INTEGRITY_FAILED:
+    'Retrieved schedule PDF failed integrity or purpose verification.',
   DOCUMENT_OWNERSHIP_DENIED:
     'The document does not belong to the authenticated actor.',
   OPERATION_NOT_FOUND: 'The requested import operation does not exist.',
