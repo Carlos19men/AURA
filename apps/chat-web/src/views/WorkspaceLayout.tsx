@@ -3,6 +3,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router';
 import { logout } from '../api/chat-api-client';
 import { DocumentPurpose, NOTES_IMPORT_PURPOSES } from '../api/chat-api.types';
 import type { NotesImportPurpose, StoredDocument } from '../api/chat-api.types';
+import { CampusPanel } from '../components/CampusPanel';
 import { ChatSidebar } from '../components/ChatSidebar';
 import { PageLayout } from '../components/PageLayout';
 import { SIDEBAR_COPY } from '../constants/copy';
@@ -20,7 +21,11 @@ function isNotesImportPurpose(value: string): value is NotesImportPurpose {
 }
 
 /** Shared authenticated workspace shell hosting chat, notes, and materials sub-pages. */
+/** Same width at which the stylesheet shows the panel; narrower screens never fetch it. */
+const CAMPUS_PANEL_MEDIA_QUERY = '(min-width: 1181px)';
+
 export function WorkspaceLayout() {
+  const showsCampusPanel = window.matchMedia?.(CAMPUS_PANEL_MEDIA_QUERY).matches ?? false;
   const location = useLocation();
   const navigate = useNavigate();
   const [draft, setDraft] = useState('');
@@ -219,6 +224,7 @@ export function WorkspaceLayout() {
           <div className="chat-workspace-main">
             <Outlet />
           </div>
+          {showsCampusPanel && <CampusPanel enabled={isReady} />}
         </div>
       </PageLayout>
     </WorkspaceContext.Provider>

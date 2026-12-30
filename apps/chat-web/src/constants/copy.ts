@@ -297,3 +297,14 @@ export const RESOURCES_PAGE_COPY = {
 export const CONVERSATION_HEADER_COPY = {
   SUBTITLE: 'Consulta y asesoría estudiantil · UCAB',
 } as const;
+
+export const CAMPUS_PANEL_COPY = {
+  TITLE: 'En el campus',
+  LOADING: 'Cargando recursos del campus…',
+  EMPTY: 'No hay recursos registrados por ahora.',
+  ERROR: 'No se pudieron cargar los recursos del campus.',
+  KIND_LABORATORY: 'Laboratorio',
+  KIND_LIBRARY: 'Biblioteca',
+  KIND_STUDY_ROOM: 'Sala de estudio',
+  VIEW_ALL_LINK: 'Ver todos los recursos',
+} as const;
