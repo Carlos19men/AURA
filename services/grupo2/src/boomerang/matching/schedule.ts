@@ -28,7 +28,17 @@ export function startsFor(edge: Pick<Edge, 'teacherId' | 'learnerId' | 'venues'>
   const people = [edge.teacherId, edge.learnerId];
   const [mine, theirs] = people.map(id => venues.get(id));
   if (!mine || !theirs) return [];
-  const free = (week: string) => people.every(id => (roster.get(id)?.remaining.get(week) ?? 0) > 0);
+  // Naming a week is slow, and a couple has many windows in the same two or three.
+  const places = new Map<number, boolean>();
+  const free = (monday: number, start: number) => {
+    let known = places.get(monday);
+    if (known === undefined) {
+      const week = weekOf(start);
+      known = people.every(id => (roster.get(id)?.remaining.get(week) ?? 0) > 0);
+      places.set(monday, known);
+    }
+    return known;
+  };
   const starts: Starts[] = [];
   for (const campusId of edge.venues) {
     const others: readonly Span[] = theirs.get(campusId) ?? [];
@@ -38,7 +48,7 @@ export function startsFor(edge: Pick<Edge, 'teacherId' | 'learnerId' | 'venues'>
         let first = ceil(Math.max(a, c, horizon[0], responseDeadline + marginMs));
         while (first <= last) {
           const monday = nextWeek(first);
-          if (free(weekOf(first))) starts.push({ first, last: Math.min(last, monday - step), campusId });
+          if (free(monday, first)) starts.push({ first, last: Math.min(last, monday - step), campusId });
           first = monday;
         }
       }

@@ -94,12 +94,13 @@ function candidateOf({ key, kind, edges }: Exchange, slots: Slot[]): Omit<Candid
 
 /** Yields to the event loop and renews the job lease during long calculations. */
 function pacer(renew: MatchingInput['renew']) {
-  let calls = 0;
-  let renewed = performance.now();
+  let yielded = performance.now();
+  let renewed = yielded;
   return async () => {
-    if (++calls % 128) return;
+    if (performance.now() - yielded < 10) return;
     await setImmediate();
-    if (performance.now() - renewed < 10_000) return;
+    yielded = performance.now();
+    if (yielded - renewed < 10_000) return;
     if (!await renew()) throw new ProblemException('STATE_CONFLICT');
     renewed = performance.now();
   };
