@@ -847,7 +847,7 @@ describe('SyncNotes SN-19 integrated local journey (PDF + XLSX + negatives)', ()
       .send(dto)
       .expect(202);
 
-    const accepted = res.body as {
+    const accepted = res.body.data as {
       operationId: string;
       materialId: string;
       status: string;
@@ -884,13 +884,13 @@ describe('SyncNotes SN-19 integrated local journey (PDF + XLSX + negatives)', ()
       .set('x-owner-id', store.ownerA.externalId)
       .expect(200);
 
-    expect(contentRes.body.blocks.length).toBeGreaterThanOrEqual(2);
-    expect(contentRes.body.blocks[0].sourceLocator).toMatchObject({
+    expect(contentRes.body.data.blocks.length).toBeGreaterThanOrEqual(2);
+    expect(contentRes.body.data.blocks[0].sourceLocator).toMatchObject({
       format: 'pdf',
       page: 1,
     });
     expect(
-      contentRes.body.blocks.some(
+      contentRes.body.data.blocks.some(
         (b: { sourceLocator?: { page?: number } }) =>
           b.sourceLocator?.page === 2,
       ),
@@ -928,7 +928,7 @@ describe('SyncNotes SN-19 integrated local journey (PDF + XLSX + negatives)', ()
       .set('x-owner-id', store.ownerA.externalId)
       .expect(200);
 
-    const blocks = contentRes.body.blocks as Array<{
+    const blocks = contentRes.body.data.blocks as Array<{
       text: string;
       sourceLocator: Record<string, unknown>;
     }>;
@@ -1062,8 +1062,8 @@ describe('SyncNotes SN-19 integrated local journey (PDF + XLSX + negatives)', ()
       .send(fixtures.pdf.dto)
       .expect(202);
 
-    expect(replay.body.operationId).toBe(first.operationId);
-    expect(replay.body.materialId).toBe(first.materialId);
+    expect(replay.body.data.operationId).toBe(first.operationId);
+    expect(replay.body.data.materialId).toBe(first.materialId);
     expect(store.materials.size).toBe(1);
     const ingestOps = [...store.operations.values()].filter(
       (o) => o.operationType === 'INGEST',

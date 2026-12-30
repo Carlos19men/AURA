@@ -535,8 +535,8 @@ describe('DELETE /api/v1/syncnotes/materials/:materialId (e2e - SN-15)', () => {
       })
       .expect(200)
       .expect((res) => {
-        expect(res.body.answerStatus).toBe('answered');
-        expect(res.body.citations).toHaveLength(1);
+        expect(res.body.data.answerStatus).toBe('answered');
+        expect(res.body.data.citations).toHaveLength(1);
       });
 
     // 2. Cross-user & viewer & unauthenticated retirement denied
@@ -599,7 +599,7 @@ describe('DELETE /api/v1/syncnotes/materials/:materialId (e2e - SN-15)', () => {
       .set('idempotency-key', 'e2e-idem-01')
       .expect(200);
 
-    expect(retireFirst.body).toMatchObject({
+    expect(retireFirst.body.data).toMatchObject({
       materialId: matA.id,
       status: 'REVOKED',
       state: 'revoked',
@@ -638,7 +638,7 @@ describe('DELETE /api/v1/syncnotes/materials/:materialId (e2e - SN-15)', () => {
       .set('idempotency-key', 'e2e-idem-01')
       .expect(200);
 
-    expect(retireRetry.body).toMatchObject({
+    expect(retireRetry.body.data).toMatchObject({
       materialId: matA.id,
       status: 'REVOKED',
       state: 'revoked',
@@ -646,7 +646,7 @@ describe('DELETE /api/v1/syncnotes/materials/:materialId (e2e - SN-15)', () => {
       version: 2,
       alreadyRevoked: true,
       idempotentReplay: true,
-      retiredAt: retireFirst.body.retiredAt,
+      retiredAt: retireFirst.body.data.retiredAt,
     });
 
     // 6. All list/detail/content/consultation/operation paths immediately deny access
@@ -656,7 +656,7 @@ describe('DELETE /api/v1/syncnotes/materials/:materialId (e2e - SN-15)', () => {
         .set('x-owner-id', actor.id)
         .expect(200)
         .expect((res) => {
-          expect(res.body.items).toEqual([]);
+          expect(res.body.data.items).toEqual([]);
         });
 
       await request(server)
@@ -696,8 +696,8 @@ describe('DELETE /api/v1/syncnotes/materials/:materialId (e2e - SN-15)', () => {
         })
         .expect(200)
         .expect((res) => {
-          expect(res.body.answerStatus).toBe('insufficient_evidence');
-          expect(res.body.citations).toEqual([]);
+          expect(res.body.data.answerStatus).toBe('insufficient_evidence');
+          expect(res.body.data.citations).toEqual([]);
         });
 
       await request(server)

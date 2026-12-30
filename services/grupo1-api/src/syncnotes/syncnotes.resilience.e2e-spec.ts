@@ -244,9 +244,9 @@ databaseSuite('SyncNotes SN-16 Full PostgreSQL E2E (AppModule)', () => {
         .set('idempotency-key', importKey)
         .send(importPayload)
         .expect(202);
-      createdMaterialIds.push(firstImport.body.materialId);
-      expect(firstImport.body.expiresAt).toBe('2026-12-17T10:00:00.000Z');
-      await worker.waitForOperation(firstImport.body.operationId);
+      createdMaterialIds.push(firstImport.body.data.materialId);
+      expect(firstImport.body.data.expiresAt).toBe('2026-12-17T10:00:00.000Z');
+      await worker.waitForOperation(firstImport.body.data.operationId);
 
       const replayedImport = await request(server)
         .post('/api/v1/syncnotes/materials/import')
@@ -257,7 +257,7 @@ databaseSuite('SyncNotes SN-16 Full PostgreSQL E2E (AppModule)', () => {
           metadata: { pageCount: 5, title: 'Clase E2E SN-16' },
         })
         .expect(202);
-      expect(replayedImport.body).toEqual(firstImport.body);
+      expect(replayedImport.body.data).toEqual(firstImport.body.data);
 
       await request(server)
         .post('/api/v1/syncnotes/materials/import')
@@ -282,7 +282,7 @@ databaseSuite('SyncNotes SN-16 Full PostgreSQL E2E (AppModule)', () => {
       // 3. Seed READY content + expired FAILED artifacts on the active material
       const readyVersion = await prisma.materialVersion.create({
         data: {
-          materialId: firstImport.body.materialId,
+          materialId: firstImport.body.data.materialId,
           versionNumber: 1,
           status: MaterialVersionStatus.READY,
           checksum: 'e2e-sn16-ready',
@@ -308,7 +308,7 @@ databaseSuite('SyncNotes SN-16 Full PostgreSQL E2E (AppModule)', () => {
       const oldTimestamp = new Date('2026-12-12T10:00:00.000Z');
       const failedVersion = await prisma.materialVersion.create({
         data: {
-          materialId: firstImport.body.materialId,
+          materialId: firstImport.body.data.materialId,
           versionNumber: 2,
           status: MaterialVersionStatus.FAILED,
           createdAt: oldTimestamp,
@@ -316,7 +316,7 @@ databaseSuite('SyncNotes SN-16 Full PostgreSQL E2E (AppModule)', () => {
       });
       const expiredFailedOp = await prisma.processingOperation.create({
         data: {
-          materialId: firstImport.body.materialId,
+          materialId: firstImport.body.data.materialId,
           versionId: failedVersion.id,
           operationType: OperationType.EXTRACT,
           status: OperationStatus.FAILED,
@@ -337,12 +337,12 @@ databaseSuite('SyncNotes SN-16 Full PostgreSQL E2E (AppModule)', () => {
         .set('x-owner-id', ownerA.id)
         .expect(200);
       await request(server)
-        .get(`/api/v1/syncnotes/materials/${firstImport.body.materialId}`)
+        .get(`/api/v1/syncnotes/materials/${firstImport.body.data.materialId}`)
         .set('x-owner-id', ownerA.id)
         .expect(200);
       await request(server)
         .get(
-          `/api/v1/syncnotes/materials/${firstImport.body.materialId}/content`,
+          `/api/v1/syncnotes/materials/${firstImport.body.data.materialId}/content`,
         )
         .set('x-owner-id', ownerA.id)
         .expect(200);
@@ -355,7 +355,7 @@ databaseSuite('SyncNotes SN-16 Full PostgreSQL E2E (AppModule)', () => {
         })
         .expect(200)
         .expect((res) => {
-          expect(res.body.answerStatus).toBe('answered');
+          expect(res.body.data.answerStatus).toBe('answered');
         });
 
       // 5. Controlled cleanup removes expired failed artifacts while preserving active material, READY version, and Source
@@ -378,7 +378,7 @@ databaseSuite('SyncNotes SN-16 Full PostgreSQL E2E (AppModule)', () => {
         }),
       ).not.toBeNull();
       const preservedMat = await prisma.studyMaterial.findUnique({
-        where: { id: firstImport.body.materialId },
+        where: { id: firstImport.body.data.materialId },
         include: { sources: true },
       });
       expect(preservedMat?.status).toBe(MaterialStatus.ACTIVE);
@@ -387,7 +387,7 @@ databaseSuite('SyncNotes SN-16 Full PostgreSQL E2E (AppModule)', () => {
 
       // 6. Authorization (403) and Dependency (503) Problem Details distinctions
       await request(server)
-        .get(`/api/v1/syncnotes/materials/${firstImport.body.materialId}`)
+        .get(`/api/v1/syncnotes/materials/${firstImport.body.data.materialId}`)
         .set('x-owner-id', ownerB.id)
         .expect(403)
         .expect((res) => {
@@ -427,25 +427,25 @@ databaseSuite('SyncNotes SN-16 Full PostgreSQL E2E (AppModule)', () => {
       // 7. Retirement idempotency replay and conflict (409)
       const retireKey = `e2e-sn16-retire-${randomUUID()}`;
       const retire1 = await request(server)
-        .delete(`/api/v1/syncnotes/materials/${firstImport.body.materialId}`)
+        .delete(`/api/v1/syncnotes/materials/${firstImport.body.data.materialId}`)
         .query({ expectedVersion: 1 })
         .set('x-owner-id', ownerA.id)
         .set('x-confirmation-id', 'e2e-confirm-01')
         .set('idempotency-key', retireKey)
         .expect(200);
-      expect(retire1.body.status).toBe('REVOKED');
+      expect(retire1.body.data.status).toBe('REVOKED');
 
       const retire2 = await request(server)
-        .delete(`/api/v1/syncnotes/materials/${firstImport.body.materialId}`)
+        .delete(`/api/v1/syncnotes/materials/${firstImport.body.data.materialId}`)
         .query({ expectedVersion: 1 })
         .set('x-owner-id', ownerA.id)
         .set('x-confirmation-id', 'e2e-confirm-01')
         .set('idempotency-key', retireKey)
         .expect(200);
-      expect(retire2.body.idempotentReplay).toBe(true);
+      expect(retire2.body.data.idempotentReplay).toBe(true);
 
       await request(server)
-        .delete(`/api/v1/syncnotes/materials/${firstImport.body.materialId}`)
+        .delete(`/api/v1/syncnotes/materials/${firstImport.body.data.materialId}`)
         .query({ expectedVersion: 2 })
         .set('x-owner-id', ownerA.id)
         .set('x-confirmation-id', 'e2e-confirm-01')
@@ -462,7 +462,7 @@ databaseSuite('SyncNotes SN-16 Full PostgreSQL E2E (AppModule)', () => {
 
       // Verify operation created earlier is still within 3-day retention (now + 2d) and cleaned after 4d
       const retainedOp = await prisma.processingOperation.findUnique({
-        where: { id: firstImport.body.operationId },
+        where: { id: firstImport.body.data.operationId },
       });
       expect(retainedOp).not.toBeNull();
       const postExpiryReport = await cleanup.runCleanup({

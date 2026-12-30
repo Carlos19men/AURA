@@ -832,9 +832,9 @@ databaseSuite('SyncNotes SN-16 PostgreSQL integration', () => {
       .set('idempotency-key', idemKey)
       .send(firstPayload)
       .expect(202);
-    createdMaterialIds.push(first.body.materialId);
+    createdMaterialIds.push(first.body.data.materialId);
 
-    await worker.waitForOperation(first.body.operationId);
+    await worker.waitForOperation(first.body.data.operationId);
 
     // 2. Canonical equivalent replay (owner externalId + reordered metadata keys + uppercase extension/MIME)
     const replay = await request(server)
@@ -853,7 +853,7 @@ databaseSuite('SyncNotes SN-16 PostgreSQL integration', () => {
       })
       .expect(202);
 
-    expect(replay.body).toEqual(first.body);
+    expect(replay.body.data).toEqual(first.body.data);
 
     // 3. Replay survives across a fresh SyncnotesService instance (process restart)
     const freshService = new SyncnotesService(
@@ -865,7 +865,7 @@ databaseSuite('SyncNotes SN-16 PostgreSQL integration', () => {
     const restartReplay = await freshService.importMaterial(firstPayload, {
       idempotencyKey: idemKey,
     });
-    expect(restartReplay).toEqual(first.body);
+    expect(restartReplay).toEqual(first.body.data);
 
     // Verify zero duplicates created in PostgreSQL
     const matchingMaterials = await prisma.studyMaterial.findMany({
@@ -923,7 +923,7 @@ databaseSuite('SyncNotes SN-16 PostgreSQL integration', () => {
 
     // 6. Retirement colliding with active import Idempotency-Key -> 409
     await request(server)
-      .delete(`/api/v1/syncnotes/materials/${first.body.materialId}`)
+      .delete(`/api/v1/syncnotes/materials/${first.body.data.materialId}`)
       .query({ expectedVersion: 1 })
       .set('x-owner-id', ownerA.id)
       .set('x-confirmation-id', 'confirm-sn16-collision')
@@ -940,7 +940,7 @@ databaseSuite('SyncNotes SN-16 PostgreSQL integration', () => {
       clock.now().getTime() - 3 * MILLISECONDS_PER_HOUR,
     );
     await prisma.processingOperation.update({
-      where: { id: first.body.operationId },
+      where: { id: first.body.data.operationId },
       data: { createdAt: threeHoursEarlier },
     });
 
@@ -953,14 +953,14 @@ databaseSuite('SyncNotes SN-16 PostgreSQL integration', () => {
         documentId: newDocAfterExpiry,
       })
       .expect(202);
-    createdMaterialIds.push(afterExpiry.body.materialId);
-    await worker.waitForOperation(afterExpiry.body.operationId);
+    createdMaterialIds.push(afterExpiry.body.data.materialId);
+    await worker.waitForOperation(afterExpiry.body.data.operationId);
 
-    expect(afterExpiry.body.materialId).not.toBe(first.body.materialId);
-    expect(afterExpiry.body.operationId).not.toBe(first.body.operationId);
+    expect(afterExpiry.body.data.materialId).not.toBe(first.body.data.materialId);
+    expect(afterExpiry.body.data.operationId).not.toBe(first.body.data.operationId);
 
     const oldOpAfterRelease = await prisma.processingOperation.findUnique({
-      where: { id: first.body.operationId },
+      where: { id: first.body.data.operationId },
     });
     expect(oldOpAfterRelease).not.toBeNull();
     expect(oldOpAfterRelease?.idempotencyKey).toBeNull();
@@ -1086,7 +1086,7 @@ databaseSuite('SyncNotes SN-16 PostgreSQL integration', () => {
       })
       .expect(200)
       .expect((res) => {
-        expect(res.body.answerStatus).toBe('answered');
+        expect(res.body.data.answerStatus).toBe('answered');
       });
 
     // Retirement write with Idempotency-Key: first 200, same-key replay 200, different material 409, import reusing retirement key 409
@@ -1106,8 +1106,8 @@ databaseSuite('SyncNotes SN-16 PostgreSQL integration', () => {
       .set('x-confirmation-id', 'confirm-sn16-retire')
       .set('idempotency-key', retireKey)
       .expect(200);
-    expect(retireReplay.body.idempotentReplay).toBe(true);
-    expect(retireReplay.body.retiredAt).toBe(retireFirst.body.retiredAt);
+    expect(retireReplay.body.data.idempotentReplay).toBe(true);
+    expect(retireReplay.body.data.retiredAt).toBe(retireFirst.body.data.retiredAt);
 
     await request(server)
       .delete(`/api/v1/syncnotes/materials/${secondMaterial.id}`)
@@ -1329,7 +1329,7 @@ databaseSuite('SyncNotes SN-16 PostgreSQL integration', () => {
       .set('x-owner-id', owner.id)
       .expect(200)
       .expect((res) => {
-        expect(res.body.blockCount).toBe(1);
+        expect(res.body.data.blockCount).toBe(1);
       });
   });
 
