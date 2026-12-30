@@ -5,6 +5,7 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import formats from 'ajv-formats';
 import { splitDocument, LocalDocuments } from '../../dist/refcheck/documents/reader.js';
 import { GoogleDocuments } from '../../dist/refcheck/documents/google.js';
+import { segment } from '../../dist/refcheck/intake/segment.js';
 import { crossCheck, inspectCitations } from '../../dist/refcheck/citations/check.js';
 import { parse } from '../../dist/refcheck/analysis/parse.js';
 
@@ -108,6 +109,11 @@ test('RC-05 flags partial coverage for unsupported, ambiguous or truncated marke
 
 const picked = { kind: 'google_docs', connectionId: 'demo-local', externalDocumentId: 'demo-ieee' };
 const paragraph = (...runs) => ({ paragraph: { elements: runs.map(content => ({ textRun: { content } })) } });
+function heading(namedStyleType, ...runs) {
+  const block = paragraph(...runs);
+  block.paragraph.paragraphStyle = { namedStyleType };
+  return block;
+}
 const tab = (content, childTabs = []) => ({ documentTab: { body: { content } }, childTabs });
 const payload = (...tabs) => ({ documentId: picked.externalDocumentId, tabs });
 function docs(get, overrides = {}) {
@@ -125,8 +131,7 @@ test('RC-05 reads a selected Google document in tab order, keeps split runs and 
     assert.equal(target.searchParams.get('suggestionsViewMode'), 'PREVIEW_WITHOUT_SUGGESTIONS');
     assert.deepEqual([init.method, init.redirect, init.cache], ['GET', 'error', 'no-store']);
     const table = { tableRows: [{ tableCells: [{ content: [paragraph('PRIVADO [', '3], [3].\n')] }] }] };
-    const notes = paragraph('Notas finales\n');
-    notes.paragraph.paragraphStyle = { namedStyleType: 'HEADING_1' };
+    const notes = heading('HEADING_1', 'Notas finales\n');
     return Response.json(payload(
       tab([{ sectionBreak: {} }, { tableOfContents: { content: [paragraph('Referencias\n')] } }, paragraph('Texto [1].\n')], [
         tab([{ table }]),
@@ -145,6 +150,50 @@ test('RC-05 reads a selected Google document in tab order, keeps split runs and 
   assert.deepEqual(result.citationsWithoutReference, [{ marker: '[3]', occurrences: 2 }]);
   assert.deepEqual(result.uncitedReferences, [{ referenceId: 'r1', position: 2 }]);
   assert.doesNotMatch(JSON.stringify(result), /PRIVADO|NOTA/);
+});
+
+async function readSections(...content) {
+  const reader = docs(async () => Response.json(payload(tab(content))));
+  return splitDocument(await reader.read('student-a', picked));
+}
+
+const first = '[1] A. Vega, “Redes”, 2022.';
+const second = '[2] B. Paz, “Mapas”, 2021.';
+
+test('RC-05 keeps entries under nested headings without treating the headings as references', async () => {
+  const { body, bibliography } = await readSections(
+    paragraph('Texto [1].\n'), heading('HEADING_1', 'Refer', 'encias\n'),
+    heading('HEADING_2', 'Libros\n'), paragraph(first), heading('HEADING_3', 'Artículos\n'), paragraph(second),
+    heading('HEADING_1', 'Notas finales\n'), paragraph('PRIVADO\n'),
+  );
+  assert.deepEqual(segment(bibliography), [first, second]);
+  assert.equal(body, 'Texto [1].\nNotas finales\nPRIVADO');
+  assert.deepEqual(crossCheck(body, 'ieee', refs).uncitedReferences, [{ referenceId: 'r1', position: 2 }]);
+});
+
+test('RC-05 ignores empty headings and stops at a nonempty peer or higher heading', async () => {
+  for (const style of ['HEADING_2', 'HEADING_1', 'TITLE']) {
+    const { bibliography } = await readSections(
+      heading('HEADING_2', 'Referencias\n'), paragraph(first), heading(style, ' \t\n'), paragraph(second),
+      heading(style, 'Notas\n'), paragraph('PRIVADO\n'),
+    );
+    assert.deepEqual(segment(bibliography), [first, second]);
+  }
+});
+
+test('RC-05 separates soft breaks and ends an unstyled bibliography at the next nonempty heading', async () => {
+  const { bibliography } = await readSections(
+    paragraph('Referencias\n'), heading('HEADING_1', '\n'), paragraph(first, '\u000b', second, '\n'),
+    heading('HEADING_3', 'Notas\n'), paragraph('PRIVADO\n'),
+  );
+  assert.deepEqual(segment(bibliography), [first, second]);
+});
+
+test('RC-05 excludes appendices and rejects duplicate reference headings even at deeper levels', async () => {
+  const start = [heading('HEADING_1', 'Referencias\n'), paragraph(first)];
+  const { bibliography } = await readSections(...start, heading('HEADING_2', 'Anexos\n'), paragraph('PRIVADO\n'));
+  assert.deepEqual(segment(bibliography), [first]);
+  await assert.rejects(readSections(...start, heading('HEADING_2', 'Bibliografía\n')), /INVALID_OR_INSUFFICIENT_INPUT/);
 });
 
 test('RC-05 checks Picker ownership and expiry before I/O and validates the returned document identity', async () => {
@@ -177,6 +226,24 @@ test('RC-05 interrupts the response body on revocation and never exposes upstrea
     await assert.rejects(upstream.read('student-a', picked), { message: status === 503 ? 'DEPENDENCY_UNAVAILABLE' : 'EXTERNAL_AUTHORIZATION_REQUIRED' });
   }
   await assert.rejects(docs(async () => { throw new Error('PRIVADO'); }).read('student-a', picked), { message: 'DEPENDENCY_UNAVAILABLE' });
+});
+
+test('RC-05 enforces the 16 MiB limit across chunks without Content-Length', async () => {
+  const chunk = new Uint8Array(1024 * 1024).fill(32);
+  let chunks = 0;
+  let cancelled = false;
+  const response = new Response(new ReadableStream({
+    pull(controller) {
+      if (++chunks <= 16) controller.enqueue(chunk);
+      else if (chunks === 17) controller.enqueue(chunk.subarray(0, 1));
+      else controller.error(new Error('Read past the limit'));
+    },
+    cancel() { cancelled = true; },
+  }, { highWaterMark: 0 }), { headers: { 'content-type': 'application/json' } });
+  assert.equal(response.headers.has('content-length'), false);
+  await assert.rejects(docs(async () => response).read('student-a', picked), { message: 'DOCUMENT_TOO_LARGE' });
+  assert.equal(chunks, 17);
+  assert.equal(cancelled, true);
 });
 
 test('RC-05 rejects binary or incomplete documents and bounds Unicode text across tabs', async () => {
