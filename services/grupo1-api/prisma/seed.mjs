@@ -400,6 +400,8 @@ await prisma.resourceAvailability.upsert({
   },
 });
 
+// Expired by validity dates, not by status: INACTIVE rows are hidden from the resources
+// endpoint, so SA-14 could not verify its expiration warning against them.
 const expiredResource = await prisma.institutionalResource.upsert({
   where: { id: EXPIRED_RESOURCE_ID },
   update: {
@@ -420,7 +422,7 @@ const expiredResource = await prisma.institutionalResource.upsert({
     reviewedBy: 'equipo-aura',
     validFrom: EXPIRED_VALID_FROM,
     validUntil: EXPIRED_VALID_UNTIL,
-    status: 'INACTIVE',
+    status: 'REQUIRES_CONFIRMATION',
   },
   create: {
     id: EXPIRED_RESOURCE_ID,
@@ -441,7 +443,7 @@ const expiredResource = await prisma.institutionalResource.upsert({
     reviewedBy: 'equipo-aura',
     validFrom: EXPIRED_VALID_FROM,
     validUntil: EXPIRED_VALID_UNTIL,
-    status: 'INACTIVE',
+    status: 'REQUIRES_CONFIRMATION',
   },
 });
 
@@ -456,7 +458,7 @@ await prisma.resourceAvailability.upsert({
     validFrom: EXPIRED_VALID_FROM,
     validUntil: EXPIRED_VALID_UNTIL,
     extraordinaryWarning: true,
-    status: 'INACTIVE',
+    status: 'ACTIVE',
     sourceId: manualSource.id,
   },
   create: {
@@ -469,7 +471,7 @@ await prisma.resourceAvailability.upsert({
     validFrom: EXPIRED_VALID_FROM,
     validUntil: EXPIRED_VALID_UNTIL,
     extraordinaryWarning: true,
-    status: 'INACTIVE',
+    status: 'ACTIVE',
     sourceId: manualSource.id,
   },
 });

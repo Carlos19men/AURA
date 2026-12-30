@@ -18,12 +18,11 @@ describe('AUR-81 seed and compose startup contract', () => {
     expect(startIndex).toBeGreaterThan(seedIndex);
   });
 
-  it('should be idempotent with no deletions and include expired plus valid resources for 2027-01-07', () => {
+  it('should not delete rows and should keep period and resources valid for 2027-01-07', () => {
     const seed = readFileSync(SEED_PATH, 'utf8');
 
     expect(seed).not.toContain('.delete(');
     expect(seed).not.toContain('.deleteMany(');
-    expect(seed).toContain("status: 'INACTIVE'");
     expect(seed).toContain("'period-2026-1'");
     expect(seed).toContain("'subject-calculo-1'");
     expect(seed).toContain("'LIBRARY'");
