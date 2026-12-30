@@ -6,6 +6,8 @@ import { type App, contractError, DOCUMENTS, OPERATION_IDS, specOf, startApp, to
 const IMPLEMENTED = new Set<OperationId>([
   'boomerang_consultar_perfil', 'boomerang_actualizar_perfil', 'boomerang_consultar_catalogo_temas', 'boomerang_mantener_tema',
   'boomerang_consultar_disponibilidad',
+  'boomerang_listar_rondas', 'boomerang_consultar_ronda', 'boomerang_iniciar_ronda',
+  'boomerang_listar_intercambios', 'boomerang_consultar_intercambio',
   'refcheck_iniciar_auditoria', 'refcheck_consultar_cruce_citas', 'refcheck_resolver_referencia',
   'refcheck_exportar_bibliografia', 'refcheck_consultar_fuentes', 'refcheck_consultar_catalogo_local',
   'refcheck_mantener_registro_local',
