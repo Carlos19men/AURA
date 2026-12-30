@@ -1,6 +1,8 @@
 import { Link } from 'react-router';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/LoadingState';
+import { MessageList } from '../components/MessageList';
+import { NotesConsultationForm } from '../components/NotesConsultationForm';
 import { NotesImportPanel } from '../components/NotesImportPanel';
 import { PrivateDocumentUpload } from '../components/PrivateDocumentUpload';
 import { SessionExpiredState } from '../components/SessionExpiredState';
@@ -9,10 +11,12 @@ import { ROUTES } from '../constants/routes';
 import { LoadStatus } from '../hooks/useConversation';
 import { useWorkspace } from '../hooks/WorkspaceContext';
 
-/** Dedicated view for registering and importing study notes into SyncNotes. */
+/** Dedicated view for uploading, importing, and consulting private study notes with citations. */
 export function NotesView() {
   const {
     conversation,
+    consultDraft,
+    setConsultDraft,
     importDocumentId,
     setImportDocumentId,
     importSubjectId,
@@ -30,6 +34,11 @@ export function NotesView() {
     handleDocumentUploaded,
   } = useWorkspace();
 
+  const isSessionExpiredWithConsultDraft =
+    effectiveSessionExpired && loadStatus !== LoadStatus.LOADING && consultDraft.length > 0;
+  const showConsultationForm = isReady || isSessionExpiredWithConsultDraft;
+  const isConsultationBlocked = isUploadBlocked || conversation.isSending;
+
   return (
     <section className="card">
       <div className="chat-header-bar">
@@ -43,7 +52,11 @@ export function NotesView() {
 
       {effectiveSessionExpired && loadStatus !== LoadStatus.LOADING ? (
         <SessionExpiredState
-          message={CONVERSATION_COPY.SESSION_EXPIRED}
+          message={
+            isSessionExpiredWithConsultDraft
+              ? CONVERSATION_COPY.SESSION_EXPIRED_SEND
+              : CONVERSATION_COPY.SESSION_EXPIRED
+          }
           onRetry={handleSessionRevalidate}
         />
       ) : null}
@@ -54,28 +67,62 @@ export function NotesView() {
 
       {isReady ? (
         <>
-        <PrivateDocumentUpload
-          onSessionExpired={handleUploadSessionExpired}
-          onUploaded={handleDocumentUploaded}
-          isBlocked={isUploadBlocked}
-        />
-        <NotesImportPanel
-          documentId={importDocumentId}
-          onDocumentIdChange={setImportDocumentId}
-          subjectId={importSubjectId}
-          onSubjectIdChange={setImportSubjectId}
-          periodId={importPeriodId}
-          onPeriodIdChange={setImportPeriodId}
-          purpose={importPurpose}
-          onPurposeChange={setImportPurpose}
-          imports={conversation.imports}
-          isCreatingImport={conversation.isCreatingImport}
-          refreshingImportId={conversation.refreshingImportId}
-          importError={conversation.importError}
-          isBlocked={isUploadBlocked}
-          onCreateImport={conversation.createImport}
-          onRefreshImport={conversation.refreshImport}
-        />
+          <PrivateDocumentUpload
+            onSessionExpired={handleUploadSessionExpired}
+            onUploaded={handleDocumentUploaded}
+            isBlocked={isUploadBlocked}
+          />
+          <NotesImportPanel
+            documentId={importDocumentId}
+            onDocumentIdChange={setImportDocumentId}
+            subjectId={importSubjectId}
+            onSubjectIdChange={setImportSubjectId}
+            periodId={importPeriodId}
+            onPeriodIdChange={setImportPeriodId}
+            purpose={importPurpose}
+            onPurposeChange={setImportPurpose}
+            imports={conversation.imports}
+            isCreatingImport={conversation.isCreatingImport}
+            refreshingImportId={conversation.refreshingImportId}
+            importError={conversation.importError}
+            isBlocked={isUploadBlocked}
+            onCreateImport={conversation.createImport}
+            onRefreshImport={conversation.refreshImport}
+          />
+        </>
+      ) : null}
+
+      {showConsultationForm ? (
+        <>
+          <NotesConsultationForm
+            question={consultDraft}
+            onQuestionChange={setConsultDraft}
+            onSubmit={conversation.consultNotes}
+            isConsulting={conversation.isConsulting}
+            isBlocked={isConsultationBlocked}
+          />
+          {isReady && conversation.isConsulting ? (
+            <LoadingState message={CONVERSATION_COPY.CONSULTING} />
+          ) : null}
+          {isReady && conversation.consultError ? (
+            <ErrorState message={conversation.consultError} />
+          ) : null}
+          {isReady ? (
+            <section
+              className="notes-consult-result"
+              aria-label={CONVERSATION_COPY.CONSULT_RESULT_LABEL}
+              aria-live="polite"
+            >
+              {conversation.lastConsultation ? (
+                <MessageList
+                  messages={[
+                    conversation.lastConsultation.userMessage,
+                    conversation.lastConsultation.assistantMessage,
+                  ]}
+                />
+              ) : null}
+            </section>
+          ) : null}
         </>
       ) : null}
 

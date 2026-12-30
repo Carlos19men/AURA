@@ -90,6 +90,7 @@ export const CONVERSATION_COPY = {
     'La consulta de apuntes privados no está configurada en el servidor en este momento. Tu pregunta se conservó.',
   CONSULT_CONVERSATION_GONE:
     'No se encontró la conversación actual. Tu pregunta se conservó; intenta consultar de nuevo para iniciar otra.',
+  CONSULT_RESULT_LABEL: 'Resultado de la consulta a tus apuntes',
   CITATIONS_HEADING: 'Fuentes citadas',
   LIMITATIONS_HEADING: 'Limitaciones',
   ANSWER_STATUS_ANSWERED: 'Respuesta basada en tus apuntes',
@@ -239,7 +240,7 @@ export const SIDEBAR_COPY = {
   REGION_LABEL: 'Navegación y materiales del chat',
   ACTIONS_HEADING: 'Secciones y materiales',
   CHAT_BUTTON: 'Chat de asesoría',
-  ADD_NOTES_BUTTON: 'Agregar apuntes',
+  ADD_NOTES_BUTTON: 'Apuntes',
   NEW_MATERIAL_BUTTON: 'Nuevo material',
   RESOURCES_BUTTON: 'Recursos',
   HISTORY_HEADING: 'Historial de chats',
@@ -247,14 +248,16 @@ export const SIDEBAR_COPY = {
 } as const;
 
 export const NOTES_PAGE_COPY = {
-  TITLE: 'Agregar apuntes',
-  SUBTITLE: 'Sube tu PDF o XLSX y luego incorpóralo a SyncNotes. El identificador se completa automáticamente.',
+  TITLE: 'Apuntes',
+  SUBTITLE:
+    'Sube tu PDF o XLSX, incorpóralo a SyncNotes y consulta tus apuntes privados con citas verificables.',
   BACK_TO_CHAT: 'Volver al chat',
 } as const;
 
 export const MATERIALS_PAGE_COPY = {
   TITLE: 'Subir archivo privado',
-  SUBTITLE: 'Guarda un PDF o XLSX. Para consultarlo como apunte, continúa en Agregar apuntes.',
+  SUBTITLE:
+    'Guarda un PDF o XLSX. Para incorporarlo y consultarlo como apunte, continúa en Apuntes.',
   CONTINUE_TO_NOTES: 'Incorporar como apunte',
   BACK_TO_CHAT: 'Volver al chat',
 } as const;

@@ -846,6 +846,12 @@ body {
   margin-bottom: var(--space-3);
 }
 
+.notes-consult-section + .status-box,
+.notes-consult-section + .error-box,
+.notes-consult-result:not(:empty) {
+  margin-top: var(--space-4);
+}
+
 .document-upload-section {
   margin-top: var(--space-6);
   padding-top: var(--space-5);

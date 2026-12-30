@@ -22,7 +22,7 @@ describe('ChatSidebar', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /\+?\s*Agregar apuntes/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^\+?\s*Apuntes$/i }));
     expect(onNavigate).toHaveBeenCalledWith(ROUTES.NOTES);
 
     fireEvent.click(screen.getByRole('button', { name: /\+?\s*Nuevo material/i }));

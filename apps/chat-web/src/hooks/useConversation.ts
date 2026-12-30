@@ -19,6 +19,7 @@ import {
 } from '../api/chat-api.types';
 import type {
   ConsultNotesInput,
+  ConsultNotesResponse,
   ConversationMessage,
   ImportReference,
   NotesImportInput,
@@ -178,6 +179,7 @@ function upsertImportReference(
 export interface UseConversationResult {
   loadStatus: LoadStatus;
   messages: ConversationMessage[];
+  lastConsultation: ConsultNotesResponse | null;
   imports: ImportReference[];
   sessionExpired: boolean;
   isSending: boolean;
@@ -237,6 +239,7 @@ function isUnauthorizedError(error: unknown): boolean {
 export function useConversation(): UseConversationResult {
   const [loadStatus, setLoadStatus] = useState<LoadStatus>(LoadStatus.LOADING);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
+  const [lastConsultation, setLastConsultation] = useState<ConsultNotesResponse | null>(null);
   const [imports, setImports] = useState<ImportReference[]>([]);
   const [sessionExpired, setSessionExpired] = useState(false);
   const [isSending, setIsSending] = useState(false);
@@ -300,6 +303,7 @@ export function useConversation(): UseConversationResult {
     refreshingImportIdRef.current = null;
     sessionExpiredRef.current = true;
     if (isMountedRef.current) {
+      setLastConsultation(null);
       setSessionExpired(true);
       setSendError(null);
       setConsultError(null);
@@ -314,6 +318,7 @@ export function useConversation(): UseConversationResult {
 
     const load = async (): Promise<void> => {
       setLoadStatus(LoadStatus.LOADING);
+      setLastConsultation(null);
       setSendError(null);
       setConsultError(null);
       setImportError(null);
@@ -578,6 +583,7 @@ export function useConversation(): UseConversationResult {
       inFlightRef.current = true;
       setIsConsulting(true);
       setConsultError(null);
+      setLastConsultation(null);
 
       let conversationId = conversationIdRef.current;
 
@@ -602,6 +608,10 @@ export function useConversation(): UseConversationResult {
             response.assistantMessage,
           ]),
         );
+        setLastConsultation({
+          userMessage: response.userMessage,
+          assistantMessage: response.assistantMessage,
+        });
         return true;
       } catch (error) {
         if (!isMountedRef.current) {
@@ -757,6 +767,7 @@ export function useConversation(): UseConversationResult {
   return {
     loadStatus,
     messages,
+    lastConsultation,
     imports,
     sessionExpired,
     isSending,

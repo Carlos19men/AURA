@@ -66,7 +66,7 @@ function goToMaterialsSection() {
 }
 
 function goToNotesSection() {
-  fireEvent.click(screen.getByRole('button', { name: /\+?\s*Agregar apuntes/i }));
+  fireEvent.click(screen.getByRole('button', { name: /^\+?\s*Apuntes$/i }));
 }
 
 function goToChatSection() {

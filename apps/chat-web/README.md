@@ -93,27 +93,37 @@ La vista `/conversation` consume los endpoints reales de `chat-api` (CHAT-05 y C
 
 ## Consulta de apuntes privados con citas (CHAT-12)
 
-- **Formulario separado del chat Gemini**: la vista `/conversation` incluye una sección accesible
-  independiente con la etiqueta **Pregunta a tus apuntes** y el botón **Consultar apuntes**. Envía
-  únicamente `POST /api/conversations/:conversationId/g1/syncnotes/consultations` con
+- **Vista dedicada Apuntes (`/notes`), separada del chat Gemini**: accesible desde el botón
+  **Apuntes** de la barra lateral, la vista `/notes` muestra `NotesConsultationForm` debajo de la
+  subida e incorporación de archivos, con la etiqueta **Pregunta a tus apuntes** y el botón
+  **Consultar apuntes**. Envía únicamente
+  `POST /api/conversations/:conversationId/g1/syncnotes/consultations` con
   `credentials: 'same-origin'` (creando la conversación si aún no existe), sin invocar a Gemini ni
   llamar directamente a Grupo 1 desde el navegador y sin exponer tokens.
-- **Visualización segura de citas, limitaciones y evidencia insuficiente**:
-  - `MessageList` muestra las citas persistidas (`citations`: título, ubicación/localizador,
-    metadatos disponibles como materia, período, versión y documento, y extracto literal) y las
-    limitaciones (`limitations`) como texto plano seguro, sin renderizar HTML crudo ni enlaces
-    inseguros.
-  - Cuando `answerStatus` es `insufficient_evidence`, se muestra un indicador visual diferenciado
+- **Resultado inmediato y visualización segura de citas, limitaciones y evidencia insuficiente**:
+  - `useConversation` guarda la última consulta realizada desde el formulario (`lastConsultation`,
+    par pregunta/respuesta) sin deducirla del historial del chat, y la limpia al iniciar otra
+    consulta, al vencer la sesión (`401`) y al recargar o revalidar.
+  - `NotesView` renderiza `lastConsultation` reutilizando `MessageList` dentro de una región
+    accesible (`aria-live="polite"`), mostrando citas (`citations`: título, ubicación/localizador
+    como página en PDF u hoja y celdas en Excel, metadatos disponibles como materia, período,
+    versión y documento, y extracto literal) y limitaciones (`limitations`) como texto plano
+    seguro, sin renderizar HTML crudo ni enlaces inseguros.
+  - Cuando `answerStatus` es `insufficient_evidence`, se muestra el indicador visual diferenciado
     (*Sin evidencia suficiente en tus apuntes*) y las limitaciones correspondientes, sin tratarlo
-    como un error técnico.
-  - Al recargar la página, las citas y limitaciones persisten intactas desde `GET /conversations/:id`.
-- **Bloqueo de duplicados, errores y privacidad `401`**:
-  - Comparte el bloqueo en curso (`isConsulting`) para evitar doble envío.
-  - Ante errores de Grupo 1 (`403`, `502`, `503`, `504`) o de validación (`400`), muestra un error
-    explícito en español y conserva la pregunta redactada para reintentar.
-  - Ante `401`, aplica el mismo aislamiento de privacidad: oculta el historial previo, bloquea
-    nuevos envíos, conserva la pregunta en modo solo lectura para copiarla y la descarta al
-    revalidar la sesión.
+    como un error técnico (`ErrorState`).
+  - Los mensajes de consulta también quedan persistidos en la conversación y pueden verse en el
+    historial de `/conversation` tras recargar mediante `GET /conversations/:id`.
+- **Bloqueo de duplicados, errores técnicos y privacidad `401`**:
+  - Bloquea el formulario durante una consulta en curso (`isConsulting`), cuando las operaciones
+    del espacio están bloqueadas (`isUploadBlocked`) o mientras se envía un mensaje del chat
+    (`isSending`).
+  - Ante errores de Grupo 1 (`403`, `502`, `503`, `504`), red o validación (`400`), muestra
+    `consultError` con `ErrorState` (`role="alert"`) separado de la falta de evidencia y conserva
+    la pregunta redactada para reintentar.
+  - Ante `401`, aplica aislamiento de privacidad: oculta inmediatamente la respuesta anterior y
+    los paneles privados, bloquea nuevos envíos, conserva la pregunta en modo solo lectura para
+    copiarla y la descarta al revalidar la sesión para evitar fugas entre cuentas UCAB.
 
 ## Subida de archivos privados de plataforma (CHAT-13 / AUR-76)
 
