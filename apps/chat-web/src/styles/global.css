@@ -476,17 +476,52 @@ body {
 
 .sidebar-section-title {
   margin: 0 0 var(--space-2) 0;
+  padding-inline: var(--space-3);
   font-size: 0.75rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-weight: 600;
   color: var(--color-sidebar-muted);
+}
+
+.sidebar-icon {
+  flex-shrink: 0;
+  color: currentColor;
+}
+
+.sidebar-new-chat-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-pill);
+  border: var(--border-width) solid transparent;
+  background-color: var(--color-primary);
+  color: var(--color-primary-text);
+  box-shadow: var(--shadow-sm);
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.sidebar-new-chat-button:hover:not(:disabled) {
+  background-color: var(--color-primary-hover);
+  box-shadow: var(--shadow-md);
+}
+
+.sidebar-new-chat-button:disabled {
+  background-color: var(--color-disabled-bg);
+  color: var(--color-disabled-text);
+  box-shadow: none;
+  cursor: not-allowed;
 }
 
 .sidebar-actions {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
   padding-bottom: var(--space-4);
   border-bottom: var(--border-width) solid var(--color-sidebar-border);
 }
@@ -495,32 +530,41 @@ body {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: var(--space-2);
+  gap: var(--space-3);
   width: 100%;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
-  border: var(--border-width) solid var(--color-sidebar-border);
-  background-color: var(--color-sidebar-surface);
-  color: var(--color-sidebar-text);
+  border: var(--border-width) solid transparent;
+  background-color: transparent;
+  color: var(--color-sidebar-muted);
   font-family: inherit;
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   text-align: left;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 .sidebar-action-button:hover {
-  background-color: var(--color-sidebar-active);
+  background-color: var(--color-sidebar-surface);
+  color: var(--color-sidebar-text);
 }
 
 .sidebar-action-button-active {
   background-color: var(--color-sidebar-active);
-  border-color: var(--color-accent);
+  color: var(--color-primary);
+  font-weight: 600;
 }
 
 .sidebar-action-button:focus-visible {
   outline: var(--border-width-strong) solid var(--color-focus);
   outline-offset: 2px;
+}
+
+.sidebar-history-section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .sidebar-history-nav {
@@ -542,6 +586,7 @@ body {
   font-family: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
 }
 
 .sidebar-history-item:hover {
@@ -550,7 +595,12 @@ body {
 
 .sidebar-history-item-active {
   background-color: var(--color-sidebar-active);
-  border-color: var(--color-accent);
+  border-color: var(--color-notice-border);
+}
+
+.sidebar-history-item-active .sidebar-history-title {
+  color: var(--color-primary);
+  font-weight: 600;
 }
 
 .sidebar-history-item:focus-visible {
@@ -560,8 +610,11 @@ body {
 
 .sidebar-history-title {
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-sidebar-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sidebar-history-meta {
