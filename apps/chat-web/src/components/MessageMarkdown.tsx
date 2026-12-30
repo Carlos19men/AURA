@@ -1,3 +1,4 @@
+import remarkGfm from 'remark-gfm';
 import type { AnchorHTMLAttributes } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { Components } from 'react-markdown';
@@ -24,5 +25,5 @@ export interface MessageMarkdownProps {
 
 /** Renders Markdown safely without raw HTML and opens links in a new tab with safe rel attributes. */
 export function MessageMarkdown({ content }: MessageMarkdownProps) {
-  return <ReactMarkdown components={MARKDOWN_COMPONENTS}>{content}</ReactMarkdown>;
+  return <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>{content}</ReactMarkdown>;
 }
