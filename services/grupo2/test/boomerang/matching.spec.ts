@@ -236,6 +236,31 @@ describe('BM-03 · review of PR 46', () => {
     }
   });
 
+  it('breaks a tie between subjects without looking at the order of the profile', async () => {
+    const needs = [topic('law'), topic('art')];
+    for (const list of [needs, needs.toReversed()]) {
+      const [found] = await generate(round({ V: { ...tutor('art'), offers: [topic('law'), topic('art')] }, A: { needs: list } }));
+      expect(found!.sessions[0]!.subjectId).toBe('art');
+    }
+  });
+
+  it('ranks a need by the hours that remain, not by a date that no session can meet', async () => {
+    const learner = (neededBy: string) => ({ needs: [topic('math', [], neededBy)] });
+    for (const people of [{ A: learner('2026-12-29'), B: learner('2027-01-02') }, { B: learner('2026-12-29'), A: learner('2027-01-02') }]) {
+      const [first] = await generate(round({ V: tutor('math'), ...people }));
+      expect(first!.components[0]!.urgency).toBeGreaterThan(0);
+    }
+  });
+
+  it('prefers finishing earlier and uses quality only to break a tie', async () => {
+    const gap = (days: number): Span => [at(days, 3), at(days, 4)];
+    const found = await generate(round({
+      V: { ...tutor('math'), free: [gap(2), gap(4)] }, A: { ...teach('art', 'math'), free: [gap(2), gap(3), gap(4)] },
+      B: { needs: [topic('art', [], '2026-12-30')], free: [gap(2), gap(3)] },
+    }));
+    expect(found.find(c => c.sessions.length === 2)!.sessions.map(s => s.start)).toEqual([at(2, 3), at(3, 3)]);
+  });
+
   it('gives the earlier hour to the need that expires first, whatever the IDs', async () => {
     const free: Span[] = [[at(2, 3), at(2, 4)], [at(3, 3), at(3, 4)]];
     const urgent = { offers: [topic('math')], needs: [topic('art', [], '2026-12-30')], free };

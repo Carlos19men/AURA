@@ -43,8 +43,8 @@ const endOfDay = (date: string) => Date.parse(date + 'T00:00:00Z') + caracas + d
 
 function urgencyOf(neededBy: string | null, { now, horizon }: MatchingInput) {
   if (!neededBy) return 0;
-  const left = endOfDay(neededBy) - now;
-  return left <= 0 ? 0 : Math.max(0, 1 - left / (horizon[1] - horizon[0] + day));
+  // A date already past is discarded in componentsAt, like any session after it.
+  return Math.max(0, 1 - (endOfDay(neededBy) - now) / (horizon[1] - horizon[0] + day));
 }
 
 // An empty list means the whole subject.
