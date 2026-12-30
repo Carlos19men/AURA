@@ -350,5 +350,19 @@ Un administrador crea o actualiza laboratorios, bibliotecas y salas de estudio. 
 - **Identificador:** un recurso nuevo conserva el `referenceId` enviado como `resourceId`. Los recursos
   del seed se actualizan con el `resourceId` que devuelve el listado.
 - **Seed:** `prisma/seed.mjs` no sobrescribe los recursos que un administrador ya modificó.
-- **Límite actual:** la confirmación solo tiene un doble local. Con `G1_AUTH_MODE=integrated` toda
-  confirmación se rechaza con `403` hasta conectar el servicio real de confirmaciones (`CHAT-18` / `AUR-83`).
+- **Límite actual:** `syncacademia` sigue usando el doble local en `local_double` y falla cerrado en
+  `integrated`. El verificador reutilizable real contra `chat-api` ya está disponible en
+  `src/common/confirmation/` (`ConfirmationModule` + `ChatApiConfirmationVerifierAdapter`, `CHAT-18` /
+  `AUR-83`) y aplicado al retiro de material en `SyncNotes`.
+
+---
+
+## 10. Verificador reutilizable de confirmaciones (`CHAT-18` / `AUR-83`)
+
+- **Módulo compartido:** `src/common/confirmation/` (`ConfirmationModule`, `CONFIRMATION_VERIFIER_PORT`,
+  `ChatApiConfirmationVerifierAdapter` y `computeConfirmationParametersHash`).
+- **Configuración:** `AURA_DELEGATED_TOKEN_SECRET`, `CHAT_API_INTERNAL_URL` y
+  `G1_CONFIRMATION_VERIFY_TIMEOUT_MS` (por defecto `3000`, rango `500..10000`).
+- **Uso actual:** `DELETE /api/v1/syncnotes/materials/:materialId` verifica el código contra
+  `chat-api` antes de cualquier escritura (`403` inválido/ajeno/sin aprobar, `409` ya usado,
+  `410` vencido, `503` servicio no disponible). Reutilizable directamente por `SA-09`.
