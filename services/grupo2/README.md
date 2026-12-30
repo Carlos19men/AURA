@@ -130,9 +130,12 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 | BM-02 calcula disponibilidad desde horarios y ocupaciones, con límite local de diez consultas por minuto | Conectado al perfil de BM-01. Faltan Calendar, horarios acordados y cuota compartida entre procesos |
 | BM-04 controla la admisión de rondas y vuelve a verificar plazos, cupos y disponibilidad. El selector prioriza cobertura, espera y calidad | BM-03 debe generar opciones completas. Faltan persistencia de propuestas, consultas, ejecución semanal y mediciones a escala |
 | BM-08 calcula minutos, saldo y reputación. Los puntos requieren reglas de simulación explícitas | BM-05 debe aportar las sesiones. Faltan cierre, persistencia, endpoints y aprobación de D08 |
-| INT-01 contrasta el simulador con el lector de VeritasAcademia por HTTP local | Falta acordar con plataforma cómo acreditar un trabajo tras siete días. Sin prueba vigente se requiere una nueva decisión del estudiante |
+| INT-01 contrasta el simulador con el lector de VeritasAcademia por HTTP local | Rige el primer vencimiento entre permiso, operación terminada y auditoría. Para ampliar la vigencia haría falta un comprobante verificable acordado con AURA |
+| A-04 contrasta los ejemplos de G2 con el lector y la vista previa de ChronoStudy | Faltan las consultas reales de intercambios, la cancelación y la disponibilidad completa de calendario |
 
 Los cálculos de rondas y saldos siguen sin rutas públicas. Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Las pruebas de A-03 incluyen automáticamente las muestras de API-06 si están presentes.
+
+La búsqueda síncrona queda para muestras pequeñas. El futuro ejecutor debe esperar `planRoundForJob` y pasarle un reloj en milisegundos y una función que llame a `Jobs.renew` con la reserva, progreso y total actuales. La búsqueda cede el control y comprueba la renovación cada diez segundos. El límite de cálculo sin propuesta produce `PROCESSING_DEADLINE_EXCEEDED`. Si ya existe una propuesta, se devuelve como `feasible_time_limit`. Un plazo de respuesta vencido produce `STATE_CONFLICT`. Verificar otra vez la vigencia antes de publicar.
 
 **Relevo para BM-03 y BM-04.** Entregar al selector una [opción](src/boomerang/rounds/selection.ts) por horario completo, con la misma `exchangeKey` para las alternativas del mismo intercambio. Expresar los tiempos en milisegundos desde la época Unix. [planRound](src/boomerang/rounds/plan.ts) recibe los participantes todavía elegibles, cupos y ventanas libres actualizados, el horizonte, el plazo de respuesta y un margen positivo. Una lista vacía de ventanas significa que la persona está ocupada. Si faltan todas las lecturas de calendario, la ronda falla. [enqueueManualRound](src/boomerang/rounds/admission.ts) reserva un solo trabajo activo. El repositorio de rondas debe guardar el motivo y la instantánea en el callback de la transacción. El ejecutor debe comunicar el total con `Jobs.renew` antes de publicar, incluso cuando sea cero.
 
@@ -190,6 +193,16 @@ node services/grupo2/test/integration/a03/interop.mjs ../AURA-G3/services/grupo3
 ```
 
 El ensayo inicia Nest en la interfaz local, crea una auditoría sintética y compara las lecturas de 50 y 1 referencias. Se espera un solo vínculo, sin la referencia con discrepancia de año. Un DOI repetido, un cambio de versión o la revocación impiden reutilizarlo. La prueba limpia los datos de su usuario temporal y simula el consentimiento. El comando `npm run test:reuse -w grupo2-api` cubre además la expiración del trabajo y los límites de lectura sin necesitar G3.
+
+**Vigencia de A-03.** El adaptador entrega titular, borrador, finalidad, permiso, operación, auditoría y versión. Usa el menor de los tres `expiresAt` devueltos durante toda la lectura y el análisis. Revalida el permiso y la versión al entregar. Aunque la auditoría siga disponible hasta 90 días, al vencer la operación a los siete días se descarta el vínculo. Una revisión independiente requiere nueva confirmación.
+
+**Ensayo de A-04 con ChronoStudy.** Usar la misma copia compilada de G3 que para INT-01. Desde la raíz de G2 ejecutar el comando siguiente, ajustando la ruta a G3.
+
+```sh
+node services/grupo2/test/integration/a04/interop.mjs ../AURA-G3/services/grupo3/dist/chronostudy/boomerang-reader.js
+```
+
+El ensayo inyecta respuestas sintéticas de API-06 en el lector de G3. Comprueba los filtros `confirmed` y `scheduled`, la relectura sin cambios y la respuesta `409 RECONFIRM_TUTORING` tras retirar cada intercambio de la lista activa. Solo se libera la tutoría cancelada. Se conserva la ocupación personal. También se prueban la disponibilidad parcial y la revocación del permiso. Este ensayo funciona sin red, credenciales ni base de datos. La prueba por HTTP de INT-02 queda pendiente de las rutas de BM-04 y las transiciones de BM-05.
 
 Para revisar el resto con `npm run test:db -w grupo2-api`, comprobar en `audits.db.spec.ts` el recorrido por HTTP desde la selección de candidato hasta APA e IEEE, en `intake.db.spec.ts` la ausencia del texto centinela de Docs en los registros y en `catalog.db.spec.ts` las cinco muestras MARCXML reducidas del SIB. Una importación con versión anterior debe devolver 409 y el retiro de una ficha debe conservar el diagnóstico de la auditoría anterior.
 
