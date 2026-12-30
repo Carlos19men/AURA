@@ -9,6 +9,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Res,
   StreamableFile,
   UploadedFile,
@@ -59,6 +60,8 @@ import type { UploadedFileInput } from '../domain/documents.types.js';
 import { DocumentUploadExceptionFilter } from './document-upload-exception.filter.js';
 import {
   DocumentErrorResponseDto,
+  DocumentListResponseDto,
+  ListDocumentsQueryDto,
   StoredDocumentDto,
   UploadDocumentBodyDto,
   UploadDocumentMultipartDto,
@@ -161,6 +164,38 @@ export class DocumentsController {
       ownerId: user.userId,
       file,
       purpose: body?.purpose,
+    });
+  }
+
+  /** Lists active private documents owned by the authenticated user with cursor pagination. */
+  @Get()
+  @HttpCode(HttpStatus.OK)
+  @UsePipes(createDocumentsValidationPipe())
+  @ApiOperation({
+    summary: 'List own private documents',
+    description:
+      'Returns a cursor-paginated list of active (non-deleted, non-expired) private documents strictly owned by the authenticated user, ordered newest first.',
+  })
+  @ApiOkResponse({
+    description: 'Cursor-paginated page of owned private documents.',
+    type: DocumentListResponseDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid pagination limit or malformed cursor.',
+    type: DocumentErrorResponseDto,
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Session cookie is missing, invalid, expired, or revoked.',
+    type: DocumentErrorResponseDto,
+  })
+  async listDocuments(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ListDocumentsQueryDto,
+  ): Promise<DocumentListResponseDto> {
+    return this.documentsUseCase.listDocuments({
+      ownerId: user.userId,
+      limit: query.limit,
+      cursor: query.cursor,
     });
   }
 
