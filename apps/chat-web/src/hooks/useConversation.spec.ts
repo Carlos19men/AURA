@@ -24,7 +24,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// No view calls consultNotes today, so its isolation is verified at hook level.
 describe('useConversation notes consultation', () => {
   it('should keep a consultation in its own conversation when switching while it is pending', async () => {
     const api = createFakeChatApi({ initialConversations: INITIAL_CONVERSATIONS });
@@ -47,9 +46,31 @@ describe('useConversation notes consultation', () => {
 
     expect(result.current.activeConversationId).toBe('conv-b');
     expect(result.current.messages).toEqual([]);
+    expect(result.current.lastConsultation).toBeNull();
 
     await act(() => result.current.selectConversation('conv-a'));
     expect(result.current.messages).toHaveLength(2);
+  });
+
+  it('should clear the last consultation when switching or starting a conversation', async () => {
+    const api = createFakeChatApi({ initialConversations: INITIAL_CONVERSATIONS });
+    vi.stubGlobal('fetch', api.fetch);
+    const { result } = renderHook(() => useConversation());
+    await waitFor(() => expect(result.current.loadStatus).toBe(LoadStatus.READY));
+
+    await act(async () => {
+      await result.current.consultNotes({ question: '¿Qué mide la derivada?' });
+    });
+    expect(result.current.lastConsultation).not.toBeNull();
+    await act(() => result.current.selectConversation('conv-b'));
+    expect(result.current.lastConsultation).toBeNull();
+
+    await act(async () => {
+      await result.current.consultNotes({ question: '¿Qué mide la derivada?' });
+    });
+    expect(result.current.lastConsultation).not.toBeNull();
+    await act(() => result.current.startNewConversation());
+    expect(result.current.lastConsultation).toBeNull();
   });
 
   it('should list the conversation created by the first consultation of a new account', async () => {

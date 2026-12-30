@@ -104,6 +104,7 @@ export const CONVERSATION_COPY = {
     'La consulta de apuntes privados no está configurada en el servidor en este momento. Tu pregunta se conservó.',
   CONSULT_CONVERSATION_GONE:
     'No se encontró la conversación actual. Tu pregunta se conservó; intenta consultar de nuevo para iniciar otra.',
+  CONSULT_RESULT_LABEL: 'Resultado de la consulta a tus apuntes',
   CITATIONS_HEADING: 'Fuentes citadas',
   LIMITATIONS_HEADING: 'Limitaciones',
   ANSWER_STATUS_ANSWERED: 'Respuesta basada en tus apuntes',
@@ -276,7 +277,8 @@ export const SIDEBAR_COPY = {
 
 export const NOTES_PAGE_COPY = {
   TITLE: 'Mis apuntes',
-  SUBTITLE: 'Sube tu PDF o XLSX y luego incorpóralo a SyncNotes. El código se completa automáticamente.',
+  SUBTITLE:
+    'Sube tu PDF o XLSX, incorpóralo a SyncNotes y consulta tus apuntes privados con citas verificables.',
   BACK_TO_CHAT: 'Volver al chat',
 } as const;
 
