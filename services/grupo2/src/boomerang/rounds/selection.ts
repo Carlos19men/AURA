@@ -53,7 +53,7 @@ export function* searchRound<T extends RoundOption>(
   if (!(budgetMs > 0 && budgetMs <= 600_000) || capacity.size > 500) throw new RangeError('ROUND_LIMIT');
   const deadline = now() + budgetMs;
   const ordered = [...options].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  const remaining = new Array<number>(ordered.length + 1);
+  const remaining = Array.from({ length: ordered.length + 1 }, () => 0);
   remaining[ordered.length] = 0;
   for (let i = ordered.length - 1; i >= 0; i--) {
     remaining[i] = remaining[i + 1]! + ordered[i]!.members.length;
