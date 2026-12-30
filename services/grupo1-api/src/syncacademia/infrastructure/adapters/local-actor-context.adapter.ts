@@ -13,17 +13,20 @@ const PRESET_TOKEN = {
   STUDENT_PRIMARY: 'local-student-001',
   STUDENT_SECONDARY: 'local-student-002',
   STUDENT_READONLY: 'local-readonly-001',
+  ADMIN_PRIMARY: 'local-admin-001',
 } as const;
 
 const FIXTURE_ACTOR_ID = {
   PRIMARY: 'fixture-student-001',
   SECONDARY: 'fixture-student-002',
+  ADMIN: 'fixture-admin-001',
 } as const;
 
 const FIXTURE_DISPLAY_NAME = {
   PRIMARY: 'Fixture Student',
   SECONDARY: 'Fixture Other Student',
   READONLY: 'Fixture Readonly Student',
+  ADMIN: 'Fixture Admin',
 } as const;
 
 const LOCAL_NAMED_ACTORS: Record<
@@ -48,6 +51,17 @@ const LOCAL_NAMED_ACTORS: Record<
     actorId: FIXTURE_ACTOR_ID.PRIMARY,
     displayName: FIXTURE_DISPLAY_NAME.READONLY,
     scopes: [SyncacademiaScope.READ],
+    serviceId: LocalDoubleDefaults.SERVICE_ID,
+    authMode: AuthContextMode.LOCAL_DOUBLE,
+  },
+  [PRESET_TOKEN.ADMIN_PRIMARY]: {
+    actorId: FIXTURE_ACTOR_ID.ADMIN,
+    displayName: FIXTURE_DISPLAY_NAME.ADMIN,
+    scopes: [
+      SyncacademiaScope.ADMIN,
+      SyncacademiaScope.WRITE,
+      SyncacademiaScope.READ,
+    ],
     serviceId: LocalDoubleDefaults.SERVICE_ID,
     authMode: AuthContextMode.LOCAL_DOUBLE,
   },

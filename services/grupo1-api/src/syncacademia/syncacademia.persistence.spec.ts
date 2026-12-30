@@ -20,6 +20,7 @@ databaseSuite('SyncAcademia persistence', () => {
     await prisma.importOperation.deleteMany();
     await prisma.academicEvent.deleteMany();
     await prisma.resourceAvailability.deleteMany();
+    await prisma.referenceIdempotencyKey.deleteMany();
     await prisma.course.deleteMany();
     await prisma.institutionalResource.deleteMany();
     await prisma.academicSource.deleteMany();

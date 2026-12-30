@@ -19,6 +19,7 @@ export type StorageMode = (typeof StorageMode)[keyof typeof StorageMode];
 export const SyncacademiaScope = {
   READ: 'syncacademia:read',
   WRITE: 'syncacademia:write',
+  ADMIN: 'syncacademia:admin',
 } as const;
 
 export type SyncacademiaScope =
@@ -179,3 +180,11 @@ export const ResourceValidationScope = {
 export type ResourceValidationScope =
   (typeof ResourceValidationScope)[keyof typeof ResourceValidationScope];
 
+/** Public reference kinds supported by administrative reference endpoints. */
+export const ReferenceKind = {
+  RESOURCE: 'resource',
+  EVALUATION: 'evaluation',
+  ACADEMIC_DATE: 'academic_date',
+} as const;
+
+export type ReferenceKind = (typeof ReferenceKind)[keyof typeof ReferenceKind];

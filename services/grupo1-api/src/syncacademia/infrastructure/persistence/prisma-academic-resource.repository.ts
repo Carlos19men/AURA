@@ -157,6 +157,7 @@ export class PrismaAcademicResourceRepository
   ): PersistedInstitutionalResourceRecord {
     return {
       id: row.id,
+      externalId: row.externalId,
       resourceType: row.resourceType,
       name: row.name,
       campus: row.campus,
