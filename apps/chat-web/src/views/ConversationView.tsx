@@ -1,9 +1,16 @@
+import { Link } from 'react-router';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/LoadingState';
 import { MessageForm } from '../components/MessageForm';
 import { ConversationTimeline } from '../components/ConversationTimeline';
 import { SessionExpiredState } from '../components/SessionExpiredState';
-import { APP_COPY, CONVERSATION_COPY } from '../constants/copy';
+import {
+  APP_COPY,
+  CONVERSATION_COPY,
+  CONVERSATION_HEADER_COPY,
+  SIDEBAR_COPY,
+} from '../constants/copy';
+import { ROUTES } from '../constants/routes';
 import { LoadStatus } from '../hooks/useConversation';
 import { useWorkspace } from '../hooks/WorkspaceContext';
 
@@ -48,6 +55,8 @@ export function ConversationView() {
 
   const {
     messages,
+    conversations,
+    activeConversationId,
     isSending,
     isConsulting,
     isReconciling,
@@ -57,6 +66,9 @@ export function ConversationView() {
     sendMessage,
     reconcilePendingSend,
   } = conversation;
+
+  const activeConversation = conversations.find((item) => item.id === activeConversationId);
+  const headerTitle = activeConversation?.title?.trim() || SIDEBAR_COPY.UNTITLED_CONVERSATION;
 
   const handleReconcile = (): void => {
     void reconcilePendingSend().then((wasPersisted) => {
@@ -78,7 +90,54 @@ export function ConversationView() {
 
   return (
     <section className="conversation-card">
-      <h1 className="visually-hidden">{CONVERSATION_COPY.TITLE}</h1>
+      <header className="conversation-header">
+        <div className="conversation-header-text">
+          <h1 className="conversation-header-title">{headerTitle}</h1>
+          <p className="conversation-header-subtitle">{CONVERSATION_HEADER_COPY.SUBTITLE}</p>
+        </div>
+        <div className="conversation-header-actions">
+          <Link
+            to={ROUTES.NOTES}
+            className="ghost-icon-button"
+            aria-label={CONVERSATION_COPY.COMPOSER_CHIP_NOTES}
+            title={CONVERSATION_COPY.COMPOSER_CHIP_NOTES}
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4" />
+            </svg>
+          </Link>
+          <Link
+            to={ROUTES.MATERIALS}
+            className="ghost-icon-button"
+            aria-label={CONVERSATION_COPY.COMPOSER_CHIP_ATTACH}
+            title={CONVERSATION_COPY.COMPOSER_CHIP_ATTACH}
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 16V4m0 0L7 9m5-5 5 5M5 20h14" />
+            </svg>
+          </Link>
+        </div>
+      </header>
 
       {loadStatus === LoadStatus.LOADING ? (
         <LoadingState message={APP_COPY.LOADING_MESSAGES} />

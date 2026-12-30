@@ -44,6 +44,10 @@ export const CONVERSATION_COPY = {
   RECONCILING: 'Comprobando historial en el servidor…',
   SEND_BUTTON: 'Enviar',
   SEND_BUTTON_BUSY: 'Enviando…',
+  COMPOSER_CHIPS_LABEL: 'Accesos rápidos',
+  COMPOSER_CHIP_ATTACH: 'Adjuntar',
+  COMPOSER_CHIP_RESOURCES: 'Recursos',
+  COMPOSER_CHIP_NOTES: 'Mis apuntes',
   CHECK_HISTORY_BUTTON: 'Comprobar historial',
   SEND_ERROR: 'No se pudo enviar el mensaje. Tu texto se conservó; intenta de nuevo.',
   SEND_RECONCILIATION_UNCERTAIN:

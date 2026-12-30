@@ -1,7 +1,9 @@
 import { useId, useRef } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
+import { Link } from 'react-router';
 import { MESSAGE_CONTENT_MAX_LENGTH } from '../constants/config';
 import { CONVERSATION_COPY } from '../constants/copy';
+import { ROUTES } from '../constants/routes';
 
 /** Props for the {@link MessageForm} component. */
 export interface MessageFormProps {
@@ -58,21 +60,75 @@ export function MessageForm({
   const sendLabel = isSending ? CONVERSATION_COPY.SEND_BUTTON_BUSY : CONVERSATION_COPY.SEND_BUTTON;
 
   return (
-    <form className="message-form" onSubmit={handleSubmit} aria-busy={isSending}>
+    <form className="message-form composer-card" onSubmit={handleSubmit} aria-busy={isSending}>
       <label className="visually-hidden" htmlFor={inputId}>
         {CONVERSATION_COPY.FORM_LABEL}
       </label>
-      <div className="message-form-row">
-        <input
-          id={inputId}
-          className="message-input"
-          type="text"
-          value={draft}
-          onChange={handleInputChange}
-          placeholder={CONVERSATION_COPY.INPUT_PLACEHOLDER}
-          maxLength={MESSAGE_CONTENT_MAX_LENGTH}
-          readOnly={isReadOnly}
-        />
+      <input
+        id={inputId}
+        className="message-input composer-input"
+        type="text"
+        value={draft}
+        onChange={handleInputChange}
+        placeholder={CONVERSATION_COPY.INPUT_PLACEHOLDER}
+        maxLength={MESSAGE_CONTENT_MAX_LENGTH}
+        readOnly={isReadOnly}
+      />
+      <div className="composer-bar">
+        <div
+          className="composer-chips"
+          role="group"
+          aria-label={CONVERSATION_COPY.COMPOSER_CHIPS_LABEL}
+        >
+          <Link to={ROUTES.MATERIALS} className="composer-chip">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 16V4m0 0L7 9m5-5 5 5M5 20h14" />
+            </svg>
+            <span>{CONVERSATION_COPY.COMPOSER_CHIP_ATTACH}</span>
+          </Link>
+          <Link to={ROUTES.RESOURCES} className="composer-chip">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zm0 13a3 3 0 0 1 3-3h11" />
+            </svg>
+            <span>{CONVERSATION_COPY.COMPOSER_CHIP_RESOURCES}</span>
+          </Link>
+          <Link to={ROUTES.NOTES} className="composer-chip">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4" />
+            </svg>
+            <span>{CONVERSATION_COPY.COMPOSER_CHIP_NOTES}</span>
+          </Link>
+        </div>
         <button
           type="submit"
           className="composer-send-button"
@@ -86,13 +142,12 @@ export function MessageForm({
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2"
+            strokeWidth="1.8"
             strokeLinecap="round"
             strokeLinejoin="round"
             aria-hidden="true"
           >
-            <path d="M5 12h14" />
-            <path d="m12 5 7 7-7 7" />
+            <path d="M12 19V5m-6 6 6-6 6 6" />
           </svg>
         </button>
       </div>

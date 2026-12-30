@@ -322,71 +322,313 @@ body {
   background: transparent;
   border: 0;
   border-radius: 0;
-  padding: var(--space-4);
-}
-
-.conversation-card .pending-message,
-.conversation-card .message-input {
-  background-color: var(--color-bg);
-}
-
-.conversation-card .message-item-user {
-  background-color: var(--color-notice-bg);
-}
-
-.conversation-card .message-item-assistant {
-  background-color: transparent;
-}
-
-.conversation-card > .message-form {
-  background: transparent;
-  border: 0;
   padding: 0;
 }
 
-.conversation-card > .message-form {
-  margin-top: var(--space-3);
+.conversation-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: 18px 28px;
+  border-bottom: var(--border-width) solid var(--color-border);
+  flex-shrink: 0;
+}
+
+.conversation-header-text {
+  min-width: 0;
+}
+
+.conversation-header-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conversation-header-subtitle {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+}
+
+.conversation-header-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.ghost-icon-button {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  border: var(--border-width) solid var(--color-border);
+  display: grid;
+  place-items: center;
+  color: var(--color-text-muted);
+  background-color: var(--color-surface);
+  text-decoration: none;
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.ghost-icon-button:hover {
+  color: var(--color-primary);
+  border-color: var(--color-notice-border);
+  background-color: var(--color-notice-bg);
+}
+
+.conversation-card .pending-message {
+  background-color: var(--color-primary);
+  color: var(--color-primary-text);
+  border-color: transparent;
+  box-shadow: var(--shadow-bubble);
+}
+
+.conversation-card .message-item-user {
+  align-self: flex-end;
+  width: fit-content;
+  max-width: 62%;
+  background-color: var(--color-primary);
+  color: var(--color-primary-text);
+  border: 0;
+  padding: 12px 18px;
+  border-radius: 20px 20px 6px 20px;
+  box-shadow: var(--shadow-bubble);
+}
+
+.conversation-card .message-content-user {
+  margin: 0;
+  color: var(--color-primary-text);
+  white-space: pre-wrap;
+}
+
+.conversation-card .message-item-assistant {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  align-self: flex-start;
+  width: 100%;
+  max-width: 640px;
+  background-color: transparent;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.message-orb {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  flex: none;
+  margin-top: 2px;
+  background: radial-gradient(circle at 30% 25%, #fff, var(--color-accent) 40%, var(--color-primary));
+}
+
+.message-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.message-body-user {
+  min-width: 0;
+}
+
+.conversation-card .message-markdown table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  background-color: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: 16px;
+  overflow: hidden;
+  margin: 0 0 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.conversation-card .message-markdown th,
+.conversation-card .message-markdown td {
+  padding: 10px 16px;
+  text-align: left;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.conversation-card .message-markdown thead tr:first-child th,
+.conversation-card .message-markdown tbody:first-child tr:first-child td {
+  border-top: 0;
+}
+
+.conversation-card .message-markdown th {
+  font-weight: 600;
+  color: var(--color-text);
+  background-color: var(--color-surface);
+}
+
+.conversation-card .message-markdown td {
+  color: var(--color-text-muted);
+}
+
+.source-chips {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.source-chip-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.source-chip {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-primary);
+  background-color: var(--color-notice-bg);
+  border-radius: 9px;
+  padding: 6px 10px;
+}
+
+.source-chip svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.conversation-card > .composer-card {
+  margin: 0 28px 24px;
+}
+
+.conversation-card .composer-card {
+  background-color: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: 14px 14px 12px 18px;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.conversation-card .composer-card:focus-within {
+  border-color: var(--color-focus);
+  box-shadow: 0 0 0 3px rgba(64, 180, 229, 0.2), var(--shadow-lg);
+}
+
+.conversation-card .composer-input {
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 2px 0 14px;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  box-shadow: none;
+  font-size: var(--font-size-md);
+  color: var(--color-text);
+}
+
+.conversation-card .composer-input::placeholder {
+  color: var(--color-text-placeholder);
+}
+
+.conversation-card .composer-input:focus-visible {
+  outline: none;
+}
+
+.composer-bar {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.composer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.composer-chip {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 6px 11px;
+  font-size: 12.5px;
+  color: var(--color-text);
+  background-color: var(--color-surface);
+  text-decoration: none;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.composer-chip:hover {
+  background-color: var(--color-notice-bg);
+  border-color: var(--color-notice-border);
+  color: var(--color-primary);
+}
+
+.composer-chip svg {
+  width: 15px;
+  height: 15px;
+  color: var(--color-primary);
+  flex: none;
+}
+
+.composer-send-button {
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background-color: var(--color-text);
+  color: var(--color-primary-text);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 150ms ease, opacity 150ms ease;
+}
+
+.composer-send-button:hover:not(:disabled) {
+  background-color: var(--color-primary);
+}
+
+.composer-send-button:disabled {
+  background-color: var(--color-disabled-bg);
+  color: var(--color-disabled-text);
+  cursor: not-allowed;
+}
+
+.conversation-card .message-list {
+  padding: 28px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
 }
 
 .conversation-card > .actions {
   margin-top: var(--space-2);
 }
 
-.conversation-card .message-list {
-  padding-inline: var(--space-2);
-}
-
-.conversation-card .message-item {
-  border-radius: var(--radius-lg);
-  padding: var(--space-4);
-}
-
-.conversation-card .message-item-user {
-  align-self: flex-end;
-  width: fit-content;
-  max-width: min(80%, 70ch);
-  border-color: var(--color-notice-border);
-  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg);
-  box-shadow: var(--shadow-sm);
-}
-
-.conversation-card .message-item-assistant {
-  align-self: flex-start;
-  width: 100%;
-  max-width: 70ch;
-  padding: var(--space-2) 0;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-
 .pending-message {
   margin-left: auto;
   align-self: flex-end;
-  width: min(80%, 56rem);
-  padding: var(--space-4);
-  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg);
-  border: var(--border-width) solid var(--color-border);
+  width: fit-content;
+  max-width: 62%;
+  padding: 12px 18px;
+  border-radius: 20px 20px 6px 20px;
+  border: 0;
   overflow-wrap: anywhere;
 }
 
@@ -399,64 +641,7 @@ body {
 }
 
 .conversation-card .assistant-processing {
-  padding-inline: var(--space-4);
-}
-
-.conversation-card .message-form-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-5);
-  background-color: var(--color-surface);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-pill);
-  box-shadow: var(--shadow-md);
-  transition: border-color 150ms ease, box-shadow 150ms ease;
-}
-
-.conversation-card .message-form-row:focus-within {
-  border-color: var(--color-focus);
-  box-shadow: 0 0 0 3px rgba(64, 180, 229, 0.2), var(--shadow-md);
-}
-
-.conversation-card .message-input {
-  min-height: 2.75rem;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background-color: transparent;
-  box-shadow: none;
-}
-
-.conversation-card .message-input:focus-visible {
-  outline: none;
-}
-
-.composer-send-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background-color: var(--color-primary);
-  color: var(--color-primary-text);
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background-color 150ms ease, transform 150ms ease;
-}
-
-.composer-send-button:hover:not(:disabled) {
-  background-color: var(--color-primary-hover);
-}
-
-.composer-send-button:disabled {
-  background-color: var(--color-disabled-bg);
-  color: var(--color-disabled-text);
-  cursor: not-allowed;
+  padding-inline: 40px;
 }
 
 .conversation-empty-state {
