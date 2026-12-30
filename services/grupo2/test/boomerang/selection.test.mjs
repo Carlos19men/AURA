@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { selectRound } from '../../dist/boomerang/rounds/selection.js';
-import { planRound } from '../../dist/boomerang/rounds/plan.js';
+import { planRound, planRoundForJob } from '../../dist/boomerang/rounds/plan.js';
 
 const capacity = (ids, n = 1, priority = '') => new Map([...ids].map(id => [id, {
   queuePriority: priority.includes(id), remaining: new Map([['a', n], ['b', 1]]),
@@ -25,6 +25,8 @@ test('BM-04 · use the latest windows and leave time to confirm every session in
     option('paused', 'AF', 270), option('last', 'BC', 390),
   ];
   const result = planRound(options, input);
+  assert.deepEqual(ids(planRound([option('outside', 'AB', 391)], input)), []);
+  assert.deepEqual(ids(planRound([option('edge', 'AB', 390)], input)), ['edge']);
   assert.deepEqual(ids(result), ['last', 'ok']);
   assert.equal(result.matchedParticipants, 3);
   assert.equal(result.skippedCalendarUnavailable, 1);
@@ -35,6 +37,32 @@ test('BM-04 · use the latest windows and leave time to confirm every session in
   assert.throws(() => planRound([], { ...input, windows: new Map() }), /DEPENDENCY_UNAVAILABLE/);
   assert.deepEqual(ids(planRound([], { ...input, roster: new Map(), windows: new Map() })), []);
   assert.deepEqual(ids(planRound(options, { ...input, windows: new Map([['A', []]]) })), []);
+});
+
+test('BM-04 · prune independent choices without losing coverage or reporting a timeout', () => {
+  const members = Array.from({ length: 48 }, (_, i) => 'user-' + i);
+  const options = Array.from({ length: 24 }, (_, i) => option('pair-' + i, members.slice(i * 2, i * 2 + 2), 120));
+  let ticks = 0;
+  const result = selectRound(options, capacity(members), { now: () => ticks++, budgetMs: 200 });
+  assert.equal(result.matchedParticipants, 48);
+  assert.equal(result.solution, 'optimal');
+});
+
+test('BM-04 · a long search yields, renews the lease, and stops when the reservation is lost', async () => {
+  const roster = capacity('AB');
+  const windows = new Map([...roster.keys()].map(id => [id, [[0, 50000]]]));
+  const input = { roster, windows, horizon: [0, 50000], responseDeadline: 20000, marginMs: 20, now: 0 };
+  const options = Array.from({ length: 300 }, (_, i) => option(String(i), 'AB', 20100, i));
+  let time = 0;
+  let renewals = 0;
+  const lease = { now: () => time, renew: async () => { renewals++; return true; } };
+  setImmediate(() => { time = 10000; });
+  const result = await planRoundForJob(options, input, lease);
+  assert.deepEqual(ids(result), ['299']);
+  assert.ok(renewals >= 2);
+  await assert.rejects(planRoundForJob(options, input, { ...lease, renew: async () => false }), /STATE_CONFLICT/);
+  setImmediate(() => { time = input.responseDeadline; });
+  await assert.rejects(planRoundForJob(options, input, lease), /STATE_CONFLICT/);
 });
 
 test('BM-04 · a proposal with overlapping slots for one member is invalid even when considered alone', () => {
