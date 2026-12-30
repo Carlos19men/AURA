@@ -163,6 +163,8 @@ Cada decisión de CP-SAT toma el ciclo o la cadena completos. Solo se admite un 
 
 El presupuesto de optimización es de 600 s para todos los componentes juntos. Se reservan 5 s para iniciar Python y devolver el resultado. El evento `round.plan` mide lectura y revalidación de calendarios, generación, optimización y escritura con reloj monotónico. A los 600 s exactos el indicador `optimizationUnder600s` es falso. La prueba de carga mide además el flujo desde la solicitud manual hasta la confirmación en PostgreSQL, con límite de 1 800 s.
 
+El selector agrupa las alternativas que comparten participantes o una clave de intercambio. Primero prepara una selección válida por grupo en orden de identificador, mientras quede tiempo. Luego procesa los grupos independientes de menor a mayor número de alternativas. En cada turno divide el tiempo restante entre los grupos pendientes. Si CP-SAT agota su parte, conserva la mejor selección válida entre la inicial y la encontrada, y continúa con los demás grupos. Basta que un grupo quede sin prueba de optimalidad para que la ronda se marque como `feasible_time_limit`.
+
 **Reproducción.** Desde la raíz, con las dependencias del servicio instaladas y una base desechable migrada en `G2_TEST_DATABASE_URL`, ejecutar en PowerShell con Python 3.12. Mantener el entorno virtual fuera del repositorio.
 
 ```powershell
@@ -170,6 +172,7 @@ python -m venv "$env:TEMP/aura-bm06"
 $python = "$env:TEMP/aura-bm06/Scripts/python.exe"
 & $python -m pip install ortools==9.14.6206
 $env:GRUPO2_BENCHMARK_PYTHON = $python
+& $python -I -B services/grupo2/test/boomerang/solver_test.py
 npm run build -w grupo2-api
 npm run test:boomerang -w grupo2-api
 npm run test:db -w grupo2-api
