@@ -114,6 +114,9 @@ export async function persist(db: Sql, input: Input, started: Date, now: Date, o
     const members = proposal.members.map(m => m.id);
     await db.$executeRaw`INSERT INTO grupo2.exchange_members(exchange_id,participant_id)
       SELECT ${id}, jsonb_array_elements_text(${JSON.stringify(members)}::jsonb)`;
+    // A new proposal uses up the priority. Publication already holds the lock on these profiles.
+    await db.$executeRaw`UPDATE grupo2.profiles SET queue_priority=false
+      WHERE participant_id IN (SELECT jsonb_array_elements_text(${JSON.stringify(members)}::jsonb))`;
     for (const s of proposal.sessions) {
       await db.$executeRaw`INSERT INTO grupo2.sessions(id,exchange_id,teacher_id,learner_id,subject_id,topic_ids,
         start_at,end_at,modality,campus_id,state) VALUES(${randomUUID()},${id},${s.teacherId},${s.learnerId},${s.subjectId},
