@@ -1656,19 +1656,23 @@ body {
 }
 
 .workspace-view {
-  padding: var(--space-6) var(--space-4) var(--space-10);
+  padding: 22px 28px var(--space-10);
   max-width: 56rem;
 }
 
 .workspace-view-header {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
+  padding-bottom: 18px;
   margin-bottom: var(--space-6);
+  border-bottom: var(--border-width) solid var(--color-border);
 }
 
 .workspace-view-header .heading {
   margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
   letter-spacing: -0.02em;
 }
 
@@ -2089,6 +2093,11 @@ body {
   flex-direction: column;
   gap: var(--space-4);
   max-width: 44rem;
+  padding: var(--space-5);
+  background-color: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
 }
 
 .document-upload-field {
@@ -2200,6 +2209,11 @@ body {
   flex-direction: column;
   gap: var(--space-4);
   max-width: 44rem;
+  padding: var(--space-5);
+  background-color: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
 }
 
 .notes-import-grid {
@@ -2321,6 +2335,11 @@ body {
   flex-direction: column;
   gap: var(--space-4);
   max-width: 44rem;
+  padding: var(--space-5);
+  background-color: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
 }
 
 .resources-filters-grid {
@@ -2529,10 +2548,27 @@ body {
   align-items: center;
   text-align: center;
   padding: var(--space-10) var(--space-8);
-  background-color: var(--color-surface);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
+  background-color: var(--color-glass-main);
+  -webkit-backdrop-filter: var(--blur-shell);
+  backdrop-filter: var(--blur-shell);
+  border: var(--border-width) solid var(--color-glass-border);
+  border-radius: var(--radius-win);
+  box-shadow: var(--shadow-win);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .access-panel {
+    background-color: var(--color-glass-fallback);
+  }
+}
+
+.access-logo {
+  display: block;
+  height: 36px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  margin: 0 0 var(--space-6) 0;
 }
 
 .access-wordmark {

@@ -1,10 +1,11 @@
 import { Link } from 'react-router';
 import { PageLayout } from '../components/PageLayout';
 import { buildGoogleLoginUrl } from '../config/app-config';
-import { ACCESS_COPY } from '../constants/copy';
+import { ACCESS_COPY, SIDEBAR_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
 
 const LOGIN_HELP_ID = 'login-help-note';
+const UCAB_LOGO_PATH = '/ucab-logo.svg';
 
 /** Initial access view linking to institutional Google OAuth login and the user's conversation. */
 export function AccessView() {
@@ -12,10 +13,11 @@ export function AccessView() {
     <PageLayout>
       <div className="access-stage">
         <section className="access-panel" aria-labelledby="access-heading">
-          <p className="access-wordmark" aria-hidden="true">
-            {ACCESS_COPY.WORDMARK}
-            <span className="access-wordmark-dot" />
-          </p>
+          <img
+            className="access-logo"
+            src={UCAB_LOGO_PATH}
+            alt={SIDEBAR_COPY.LOGO_ALT}
+          />
           <h1 id="access-heading" className="access-title">
             {ACCESS_COPY.TITLE}
           </h1>
