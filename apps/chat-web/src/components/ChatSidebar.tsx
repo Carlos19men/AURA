@@ -11,7 +11,7 @@ export interface ChatSidebarProps {
   onNewMaterial?: () => void;
 }
 
-/** Left sidebar providing navigation to chat, notes, and materials above mocked chat history. */
+/** Left sidebar providing navigation to chat, notes, materials, and resources above mocked chat history. */
 export function ChatSidebar({
   activeRoute = ROUTES.CONVERSATION,
   activeHistoryId,
@@ -77,6 +77,18 @@ export function ChatSidebar({
         >
           <span aria-hidden="true">+</span>
           <span>{SIDEBAR_COPY.NEW_MATERIAL_BUTTON}</span>
+        </button>
+        <button
+          type="button"
+          className={
+            activeRoute === ROUTES.RESOURCES
+              ? 'sidebar-action-button sidebar-action-button-active'
+              : 'sidebar-action-button'
+          }
+          aria-current={activeRoute === ROUTES.RESOURCES ? 'page' : undefined}
+          onClick={() => onNavigate?.(ROUTES.RESOURCES)}
+        >
+          <span>{SIDEBAR_COPY.RESOURCES_BUTTON}</span>
         </button>
       </div>
 

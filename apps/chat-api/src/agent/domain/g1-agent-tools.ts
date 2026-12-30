@@ -74,7 +74,7 @@ export const G1_AGENT_TOOL_DECLARATIONS: readonly LlmToolDeclaration[] = [
   {
     name: G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
     description:
-      'Lista recursos academicos institucionales orientativos (laboratorios, bibliotecas, salas de estudio). No contiene horarios personales ni notas.',
+      'Lista recursos academicos orientativos (laboratorios, bibliotecas, salas de estudio) con sus horarios semanales orientativos del espacio en weeklyWindows (dayOfWeek ISO 1=lunes..7=domingo, startLocalTime, endLocalTime, timeZone), su fuente (source.title, validFrom, validUntil, validationScope), confirmacion presencial (requiresOnSiteConfirmation) y advertencias (meta.warnings). Al listar recursos o responder por horarios, indica los horarios de weeklyWindows (dia en el idioma del estudiante, rango y zona) y di que no hay horario solo si weeklyWindows esta vacio; cita titulo de fuente, vigencia y confirmacion presencial para cada recurso; si validationScope es project_review indicalo como referencia del proyecto (no institucional, oficial ni actualizado), avisa si la vigencia vencio y vuelve a llamar esta herramienta si preguntan por el origen y no tienes la fuente a mano. No contiene horarios de clases personales del estudiante ni notas.',
     parameters: {
       type: 'object',
       properties: {

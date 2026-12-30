@@ -12,6 +12,7 @@ import {
 } from '../api/chat-api.types';
 import type {
   ResourceItem,
+  ResourceQueryMeta,
   ResourceQueryResponse,
   ResourceWeeklyWindow,
 } from '../api/chat-api.types';
@@ -66,6 +67,12 @@ function formatWarningText(warning: string): string {
     return CONVERSATION_COPY.RESOURCES_WARNING_UNVERIFIED_SOURCE;
   }
   return warning;
+}
+
+function formatCompleteness(completeness: ResourceQueryMeta['completeness']): string {
+  return completeness === 'complete'
+    ? CONVERSATION_COPY.RESOURCES_COVERAGE_COMPLETE
+    : CONVERSATION_COPY.RESOURCES_COVERAGE_PARTIAL;
 }
 
 function mapResourcesErrorMessage(error: unknown): string {
@@ -213,6 +220,7 @@ export function AcademicResourcesPanel({
   const isDisabled = isLoading || isBlocked;
   const items: ResourceItem[] = response?.data.items ?? [];
   const metaWarnings = response?.meta.warnings ?? [];
+  const metaMissingFields = response?.meta.missingFields ?? [];
 
   return (
     <section className="academic-resources-section" aria-labelledby={headingId}>
@@ -305,6 +313,21 @@ export function AcademicResourcesPanel({
           <h3 id={resultsHeadingId} className="resources-results-heading">
             {CONVERSATION_COPY.RESOURCES_RESULTS_HEADING}
           </h3>
+
+          <div className="resources-coverage">
+            <dl className="document-upload-meta-list">
+              <div className="document-upload-meta-row">
+                <dt>{CONVERSATION_COPY.RESOURCES_COVERAGE_LABEL}</dt>
+                <dd>{formatCompleteness(response.meta.completeness)}</dd>
+              </div>
+              {metaMissingFields.length > 0 ? (
+                <div className="document-upload-meta-row">
+                  <dt>{CONVERSATION_COPY.RESOURCES_MISSING_FIELDS_LABEL}</dt>
+                  <dd>{metaMissingFields.join(', ')}</dd>
+                </div>
+              ) : null}
+            </dl>
+          </div>
 
           {items.length === 0 ? (
             <p className="helper-text">{CONVERSATION_COPY.RESOURCES_EMPTY}</p>

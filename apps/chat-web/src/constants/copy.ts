@@ -211,6 +211,10 @@ export const CONVERSATION_COPY = {
   RESOURCES_SOURCE_SCOPE_PROJECT: 'Revisión de proyecto',
   RESOURCES_SOURCE_SCOPE_INSTITUTIONAL: 'Documento institucional',
   RESOURCES_WARNINGS_HEADING: 'Advertencias de la consulta',
+  RESOURCES_COVERAGE_LABEL: 'Cobertura de la consulta',
+  RESOURCES_COVERAGE_COMPLETE: 'Completa',
+  RESOURCES_COVERAGE_PARTIAL: 'Parcial',
+  RESOURCES_MISSING_FIELDS_LABEL: 'Datos faltantes',
   RESOURCES_WARNING_UNVERIFIED_SOURCE:
     'Fuente no verificada institucionalmente (UNVERIFIED_SOURCE): trata esta ficha solo como referencia preliminar.',
   RESOURCES_ERROR_FORBIDDEN:
@@ -237,6 +241,7 @@ export const SIDEBAR_COPY = {
   CHAT_BUTTON: 'Chat de asesoría',
   ADD_NOTES_BUTTON: 'Agregar apuntes',
   NEW_MATERIAL_BUTTON: 'Nuevo material',
+  RESOURCES_BUTTON: 'Recursos',
   HISTORY_HEADING: 'Historial de chats',
   HISTORY_NAV_LABEL: 'Historial de conversaciones',
 } as const;
@@ -251,6 +256,13 @@ export const MATERIALS_PAGE_COPY = {
   TITLE: 'Subir archivo privado',
   SUBTITLE: 'Guarda un PDF o XLSX. Para consultarlo como apunte, continúa en Agregar apuntes.',
   CONTINUE_TO_NOTES: 'Incorporar como apunte',
+  BACK_TO_CHAT: 'Volver al chat',
+} as const;
+
+export const RESOURCES_PAGE_COPY = {
+  TITLE: 'Recursos académicos',
+  SUBTITLE:
+    'Consulta laboratorios, bibliotecas y salas de estudio con su fuente, vigencia y advertencias.',
   BACK_TO_CHAT: 'Volver al chat',
 } as const;
 

@@ -536,4 +536,166 @@ describe('AgentExecutionService', () => {
     );
     expect(result.run.status).toBe(AgentRunStatus.SUCCEEDED);
   });
+
+  it('should include academic resource source/validity rules in systemPrompt and pass source, requiresOnSiteConfirmation, and meta.warnings to the model', async () => {
+    const userMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000010',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: '¿Qué laboratorios hay disponibles y de dónde sale la información?',
+      sequence: 1,
+      createdAt: new Date('2026-12-29T18:00:00.000Z'),
+    };
+    const assistantMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000011',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content:
+        'Laboratorio de Computación 1. Fuente: Guía referencial de laboratorios (fixture), referencia del proyecto, vigencia 2026-01-01 a 2026-12-31. Confirma presencialmente.',
+      sequence: 2,
+      createdAt: new Date('2026-12-29T18:00:01.000Z'),
+    };
+    const resourcesEnvelope = {
+      data: {
+        items: [
+          {
+            resourceId: '00000000-0000-4000-8000-000000000108',
+            kind: 'laboratory',
+            name: 'Laboratorio de Computación 1',
+            campus: 'Guayana',
+            location: 'Módulo B, Piso 1',
+            capabilities: ['pc_linux'],
+            weeklyWindows: [
+              {
+                dayOfWeek: 2,
+                startLocalTime: '14:00',
+                endLocalTime: '16:00',
+                timeZone: 'America/Caracas',
+              },
+            ],
+            conditions: [],
+            requiresOnSiteConfirmation: true,
+            knownExceptions: [],
+            source: {
+              sourceId: '00000000-0000-4000-8000-000000000105',
+              title: 'Guía referencial de laboratorios (fixture)',
+              documentId: null,
+              version: 1,
+              reviewedAt: '2026-01-10T14:00:00.000Z',
+              validFrom: '2026-01-01',
+              validUntil: '2026-12-31',
+              validationScope: 'project_review',
+            },
+          },
+        ],
+        page: { nextCursor: null },
+      },
+      meta: {
+        requestId: 'req-res-agent-1',
+        generatedAt: '2026-12-29T18:00:00.000Z',
+        completeness: 'partial',
+        warnings: ['UNVERIFIED_SOURCE'],
+        missingFields: ['source'],
+      },
+    };
+    generateResponseMock
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
+            arguments: { kind: 'laboratory' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: assistantMessage.content,
+        model: 'gemini-3.5-flash-lite',
+      });
+    g1ExecuteMock.mockResolvedValue({
+      operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
+      service: DelegatedAudience.SYNCACADEMIA,
+      method: G1HttpMethod.GET,
+      resolvedPath: '/api/v1/syncacademia/recursos?kind=laboratory',
+      status: 200,
+      durationMs: 9,
+      data: resourcesEnvelope,
+    });
+    const persistAssistantMessage = vi.fn().mockResolvedValue(assistantMessage);
+
+    const result = await service.executeTurn({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      history: [userMessage],
+      persistAssistantMessage,
+    });
+
+    const firstInput = generateResponseMock.mock.calls[0][0];
+    expect(firstInput.systemPrompt).toContain(
+      'You are AURA, the academic assistant for UCAB students.',
+    );
+    expect(firstInput.systemPrompt).toContain('source.title');
+    expect(firstInput.systemPrompt).toContain('project_review');
+    expect(firstInput.systemPrompt).toContain('referencia del proyecto');
+    expect(firstInput.systemPrompt).toContain('confirmar presencialmente');
+    expect(firstInput.systemPrompt).toContain('source.validUntil');
+    expect(firstInput.systemPrompt).toContain('syncacademia_consultar_recursos');
+    expect(firstInput.systemPrompt).toContain('weeklyWindows');
+    expect(firstInput.systemPrompt).toContain('dayOfWeek');
+    expect(firstInput.systemPrompt).toContain('horarios semanales orientativos');
+    expect(firstInput.systemPrompt).toContain('horarios de clases personales');
+
+    const resourcesTool = (firstInput.tools ?? []).find(
+      (tool) => tool.name === G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
+    );
+    expect(resourcesTool?.description).toContain('weeklyWindows');
+    expect(resourcesTool?.description).toContain('horarios de clases personales');
+    expect(resourcesTool?.description).toContain('project_review');
+    expect(resourcesTool?.description).toContain('referencia del proyecto');
+
+    const secondInput = generateResponseMock.mock.calls[1][0];
+    expect(secondInput.messages.at(-1)).toMatchObject({
+      role: LlmRole.TOOL,
+      toolResult: {
+        name: G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
+        result: {
+          data: {
+            items: [
+              {
+                weeklyWindows: [
+                  {
+                    dayOfWeek: 2,
+                    startLocalTime: '14:00',
+                    endLocalTime: '16:00',
+                    timeZone: 'America/Caracas',
+                  },
+                ],
+                requiresOnSiteConfirmation: true,
+                source: {
+                  title: 'Guía referencial de laboratorios (fixture)',
+                  validFrom: '2026-01-01',
+                  validUntil: '2026-12-31',
+                  validationScope: 'project_review',
+                },
+              },
+            ],
+          },
+          meta: {
+            warnings: ['UNVERIFIED_SOURCE'],
+          },
+        },
+      },
+    });
+    expect(recordToolCallMock).toHaveBeenCalledWith({
+      agentRunId: RUN_ID,
+      toolName: G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
+      documentId: null,
+      materialId: null,
+      resultStatus: AgentToolResultStatus.SUCCEEDED,
+      errorCode: null,
+      durationMs: expect.any(Number),
+    });
+    expect(result.run.status).toBe(AgentRunStatus.SUCCEEDED);
+  });
 });
