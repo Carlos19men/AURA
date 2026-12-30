@@ -1037,6 +1037,12 @@ describe('SyncNotes SN-17 Domain Event Contract, Privacy, Deduplication & Publis
       clock,
       undefined,
       orderedPublisher,
+      {
+        verifyConfirmation: vi.fn(async () => ({
+          verified: true,
+          mode: 'platform_auth' as const,
+        })),
+      },
     );
 
     // Version conflict (expectedVersion=1 != 2) must NOT publish
