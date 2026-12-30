@@ -8,6 +8,7 @@ import { type FieldError, ProblemException } from '../../shared/problem.js';
 import { WriteExecutor } from '../../shared/write-executor.js';
 import { ACADEMIC_CATALOG, type AcademicCatalog } from '../academic-catalog.js';
 import { CALENDAR_CONNECTIONS, type CalendarConnection, type CalendarConnections } from '../calendar.js';
+import { weekOf } from '../rounds/candidates.js';
 import { type Candidate, eligibilityOf } from './eligibility.js';
 
 interface Entry {
@@ -36,6 +37,7 @@ interface ProfileRow extends Omit<ProfileUpdate, 'expectedVersion'> {
   queuePriority: boolean;
   updated: Date;
   activeTopicIds: string[];
+  exchangesThisWeek: number;
 }
 
 const conflict = () => new ProblemException('VERSION_OR_IDEMPOTENCY_CONFLICT');
@@ -119,6 +121,9 @@ export class Profiles {
   }
 
   private async load(db: Sql, owner: string): Promise<ProfileRow | null> {
+    // As in round planning, charge each exchange once per participant and Caracas week.
+    const monday = new Date(`${weekOf(+this.clock())}T00:00:00-04:00`);
+    const nextMonday = new Date(+monday + 7 * 86_400_000);
     // One statement takes one snapshot, so the lists always belong to the returned version.
     const [row] = await db.$queryRaw<ProfileRow[]>`
       SELECT p.participant_id AS "participantId", p.version, p.state, p.role, p.queue_priority AS "queuePriority", p.updated,
@@ -132,7 +137,12 @@ export class Profiles {
           FROM grupo2.profile_needs n WHERE n.participant_id=p.participant_id), '[]') AS needs,
         coalesce((SELECT jsonb_agg(t.id) FROM grupo2.topics t WHERE t.state='active' AND t.id IN (
             SELECT unnest(o.topic_ids) FROM grupo2.profile_offers o WHERE o.participant_id=p.participant_id
-            UNION SELECT unnest(n.topic_ids) FROM grupo2.profile_needs n WHERE n.participant_id=p.participant_id)), '[]') AS "activeTopicIds"
+            UNION SELECT unnest(n.topic_ids) FROM grupo2.profile_needs n WHERE n.participant_id=p.participant_id)), '[]') AS "activeTopicIds",
+        (SELECT count(DISTINCT x.id)::int FROM grupo2.exchange_members m
+          JOIN grupo2.exchanges x ON x.id=m.exchange_id
+          JOIN grupo2.sessions s ON s.exchange_id=x.id AND m.participant_id IN (s.teacher_id,s.learner_id)
+          WHERE m.participant_id=p.participant_id AND x.state<>'cancelled' AND s.state NOT IN ('cancelled','not_held')
+            AND s.start_at>=${monday} AND s.start_at<${nextMonday}) AS "exchangesThisWeek"
       FROM grupo2.profiles p WHERE p.owner=${owner}`;
     return row ?? null;
   }
@@ -212,8 +222,7 @@ export class Profiles {
       calendarConnected: calendar.state === 'connected',
       usableOffers: offers.filter(isUsable).length,
       usableNeeds: needs.filter(isUsable).length,
-      // No exchange can exist before BM-05, which must count them here.
-      exchangesThisWeek: 0,
+      exchangesThisWeek: row.exchangesThisWeek,
       maxExchangesPerWeek: preferences.maxExchangesPerWeek,
     });
     return { participantId, version, state, role, preferences, offers, needs, calendar, eligibility, queuePriority, updatedAt: row.updated.toISOString() };
