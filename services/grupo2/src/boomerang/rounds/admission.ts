@@ -4,7 +4,7 @@ import type { Clock } from '../../shared/clock.js';
 import type { Call } from '../../shared/http.js';
 import { ProblemException } from '../../shared/problem.js';
 
-// The future round repository saves the reason and snapshot in this transaction,
+// The round repository saves the reason and snapshot in this transaction,
 // outside the generic job. No calendar or other network calls while holding the lock.
 type Prepare = (db: Sql, jobId: string, note: string | null) => Promise<void>;
 

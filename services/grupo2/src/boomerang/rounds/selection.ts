@@ -1,7 +1,7 @@
 import { ProblemException } from '../../shared/problem.js';
 
-// BM-03 supplies complete, individually feasible options, including existing bookings.
-// It assigns the weeks to charge and computes quality. All times are epoch milliseconds.
+// BM-03 supplies complete sessions and quality. BM-04 derives the charged
+// weeks and participant slots from those sessions. Times are epoch milliseconds.
 export interface RoundOption {
   id: string;
   exchangeKey: string; // Alternative schedules of one exchange share a key.
@@ -18,7 +18,7 @@ export interface Capacity {
   remaining: ReadonlyMap<string, number>; // Exchanges per week, after previous rounds.
 }
 
-function fits(option: RoundOption, selected: RoundOption[], capacity: ReadonlyMap<string, Capacity>) {
+export function fits(option: RoundOption, selected: RoundOption[], capacity: ReadonlyMap<string, Capacity>) {
   if (selected.some(other => option.exchangeKey === other.exchangeKey)) return false;
   for (const member of option.members) {
     const previous = selected.flatMap(o => o.members.filter(m => m.id === member.id));
