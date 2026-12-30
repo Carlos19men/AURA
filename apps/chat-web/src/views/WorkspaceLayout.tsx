@@ -101,6 +101,7 @@ export function WorkspaceLayout() {
     <WorkspaceContext.Provider
       value={{
         conversation,
+        session,
         draft,
         setDraft,
         consultDraft,

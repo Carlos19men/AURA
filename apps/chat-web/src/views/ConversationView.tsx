@@ -1,21 +1,43 @@
-import { Link } from 'react-router';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/LoadingState';
 import { MessageForm } from '../components/MessageForm';
 import { ConversationTimeline } from '../components/ConversationTimeline';
 import { SessionExpiredState } from '../components/SessionExpiredState';
-import {
-  APP_COPY,
-  CONVERSATION_COPY,
-} from '../constants/copy';
-import { ROUTES } from '../constants/routes';
+import { APP_COPY, CONVERSATION_COPY } from '../constants/copy';
 import { LoadStatus } from '../hooks/useConversation';
 import { useWorkspace } from '../hooks/WorkspaceContext';
+
+const SUGGESTION_CHIPS = [
+  {
+    id: 'resources',
+    label: CONVERSATION_COPY.SUGGESTION_RESOURCES,
+    prompt: CONVERSATION_COPY.SUGGESTION_RESOURCES_PROMPT,
+  },
+  {
+    id: 'notes',
+    label: CONVERSATION_COPY.SUGGESTION_NOTES,
+    prompt: CONVERSATION_COPY.SUGGESTION_NOTES_PROMPT,
+  },
+  {
+    id: 'library',
+    label: CONVERSATION_COPY.SUGGESTION_LIBRARY,
+    prompt: CONVERSATION_COPY.SUGGESTION_LIBRARY_PROMPT,
+  },
+] as const;
+
+function getFirstName(displayName?: string | null): string {
+  const trimmed = displayName?.trim() ?? '';
+  if (!trimmed) {
+    return '';
+  }
+  return trimmed.split(/\s+/)[0] ?? '';
+}
 
 /** Conversation view connected to the authenticated user's persisted chat-api history. */
 export function ConversationView() {
   const {
     conversation,
+    session,
     draft,
     setDraft,
     effectiveSessionExpired,
@@ -48,6 +70,11 @@ export function ConversationView() {
   const showComposer = isReady || (effectiveSessionExpired && draft.length > 0);
   const isComposerBlocked =
     effectiveSessionExpired || needsReconciliation || isReconciling || isConsulting;
+  const isEmptyConversation = isReady && messages.length === 0 && !isSending;
+  const firstName = getFirstName(session?.displayName);
+  const greeting = firstName
+    ? `${CONVERSATION_COPY.EMPTY_GREETING}, ${firstName}`
+    : CONVERSATION_COPY.EMPTY_GREETING;
 
   return (
     <section className="conversation-card">
@@ -72,35 +99,76 @@ export function ConversationView() {
         <ErrorState message={CONVERSATION_COPY.LOAD_ERROR} onRetry={retryLoad} />
       ) : null}
 
-      {isReady ? (
-        <ConversationTimeline messages={messages} isSending={isSending} pendingMessage={draft} />
-      ) : null}
+      {isEmptyConversation ? (
+        <div className="conversation-empty-state">
+          <h2 className="conversation-empty-greeting">{greeting}</h2>
+          <p className="conversation-empty-subtitle">{CONVERSATION_COPY.EMPTY}</p>
 
-      {isReady && sendError ? (
-        <ErrorState
-          message={sendError}
-          onRetry={needsReconciliation ? handleReconcile : undefined}
-          retryLabel={needsReconciliation ? CONVERSATION_COPY.CHECK_HISTORY_BUTTON : undefined}
-        />
-      ) : null}
+          {sendError ? (
+            <ErrorState
+              message={sendError}
+              onRetry={needsReconciliation ? handleReconcile : undefined}
+              retryLabel={needsReconciliation ? CONVERSATION_COPY.CHECK_HISTORY_BUTTON : undefined}
+            />
+          ) : null}
 
-      {isReady && isReconciling ? <LoadingState message={CONVERSATION_COPY.RECONCILING} /> : null}
+          {isReconciling ? <LoadingState message={CONVERSATION_COPY.RECONCILING} /> : null}
 
-      {showComposer ? (
-        <MessageForm
-          draft={draft}
-          onDraftChange={setDraft}
-          onSubmit={sendMessage}
-          isSending={isSending}
-          isBlocked={isComposerBlocked}
-        />
-      ) : null}
+          {showComposer ? (
+            <MessageForm
+              draft={draft}
+              onDraftChange={setDraft}
+              onSubmit={sendMessage}
+              isSending={isSending}
+              isBlocked={isComposerBlocked}
+            />
+          ) : null}
 
-      <div className="actions">
-        <Link className="button button-secondary" to={ROUTES.ACCESS}>
-          {CONVERSATION_COPY.BACK_TO_ACCESS}
-        </Link>
-      </div>
+          <div
+            className="suggestion-chips"
+            role="group"
+            aria-label={CONVERSATION_COPY.SUGGESTIONS_LABEL}
+          >
+            {SUGGESTION_CHIPS.map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                className="suggestion-chip"
+                onClick={() => setDraft(chip.prompt)}
+                disabled={isComposerBlocked}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <>
+          {isReady ? (
+            <ConversationTimeline messages={messages} isSending={isSending} pendingMessage={draft} />
+          ) : null}
+
+          {isReady && sendError ? (
+            <ErrorState
+              message={sendError}
+              onRetry={needsReconciliation ? handleReconcile : undefined}
+              retryLabel={needsReconciliation ? CONVERSATION_COPY.CHECK_HISTORY_BUTTON : undefined}
+            />
+          ) : null}
+
+          {isReady && isReconciling ? <LoadingState message={CONVERSATION_COPY.RECONCILING} /> : null}
+
+          {showComposer ? (
+            <MessageForm
+              draft={draft}
+              onDraftChange={setDraft}
+              onSubmit={sendMessage}
+              isSending={isSending}
+              isBlocked={isComposerBlocked}
+            />
+          ) : null}
+        </>
+      )}
     </section>
   );
 }

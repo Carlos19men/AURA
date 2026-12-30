@@ -55,6 +55,7 @@ export function MessageForm({
   const isEmptyDraft = draft.trim().length === 0;
   const isReadOnly = isSending || isBlocked;
   const isDisabled = isEmptyDraft || isSending || isBlocked;
+  const sendLabel = isSending ? CONVERSATION_COPY.SEND_BUTTON_BUSY : CONVERSATION_COPY.SEND_BUTTON;
 
   return (
     <form className="message-form" onSubmit={handleSubmit} aria-busy={isSending}>
@@ -72,8 +73,27 @@ export function MessageForm({
           maxLength={MESSAGE_CONTENT_MAX_LENGTH}
           readOnly={isReadOnly}
         />
-        <button type="submit" className="button button-primary" disabled={isDisabled}>
-          {isSending ? CONVERSATION_COPY.SEND_BUTTON_BUSY : CONVERSATION_COPY.SEND_BUTTON}
+        <button
+          type="submit"
+          className="composer-send-button"
+          disabled={isDisabled}
+          aria-label={sendLabel}
+          title={sendLabel}
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M5 12h14" />
+            <path d="m12 5 7 7-7 7" />
+          </svg>
         </button>
       </div>
     </form>
