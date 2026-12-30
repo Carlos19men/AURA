@@ -151,6 +151,7 @@ export const ImportJobLogEvent = {
   STARTED: 'import_job_started',
   COMPLETED: 'import_job_completed',
   FAILED: 'import_job_failed',
+  RECOVERED: 'import_job_recovered',
 } as const;
 
 /** Structured log events emitted during digital PDF class extraction. */

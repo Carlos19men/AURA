@@ -2,11 +2,16 @@ import {
   Inject,
   Injectable,
   Logger,
+  OnApplicationBootstrap,
   OnModuleDestroy,
   Optional,
 } from '@nestjs/common';
 import { MaterialStatus, Prisma } from '@prisma/client';
 import { PrismaService } from './prisma.service.js';
+import {
+  SyncnotesErrorCode,
+  SyncnotesErrorMessage,
+} from '../syncnotes.constants.js';
 import { SYNCNOTES_IMPORT_PURPOSES } from '../presentation/dto/import-material.dto.js';
 import {
   DEFAULT_OPERATION_RETENTION_DAYS,
@@ -140,7 +145,9 @@ export async function defaultExecuteImportJob(
 }
 
 @Injectable()
-export class SyncnotesImportWorker implements OnModuleDestroy {
+export class SyncnotesImportWorker
+  implements OnApplicationBootstrap, OnModuleDestroy
+{
   private readonly logger = new Logger(SyncnotesImportWorker.name);
   private readonly executor: SyncnotesImportJobExecutor;
   private readonly clock: SyncnotesClock;
@@ -170,6 +177,95 @@ export class SyncnotesImportWorker implements OnModuleDestroy {
     this.eventPublisher =
       eventPublisher ??
       new SyncnotesDomainEventPublisherService(undefined, this.clock);
+  }
+
+  async onApplicationBootstrap(): Promise<void> {
+    await this.recoverInterruptedOperations();
+  }
+
+  /**
+   * Recovers operations left in QUEUED or PROCESSING across a restart.
+   * Orphan EXTRACT/NORMALIZE operations are marked FAILED with a retryable code,
+   * while INGEST operations are reset (if needed) and re-enqueued.
+   */
+  async recoverInterruptedOperations(): Promise<number> {
+    if (
+      this.destroyed ||
+      typeof this.prisma.processingOperation?.findMany !== 'function'
+    ) {
+      return 0;
+    }
+
+    try {
+      const pending = await this.prisma.processingOperation.findMany({
+        where: {
+          status: { in: ['QUEUED', 'PROCESSING'] },
+        },
+        orderBy: { createdAt: 'asc' },
+        select: {
+          id: true,
+          materialId: true,
+          versionId: true,
+          operationType: true,
+          status: true,
+        },
+      });
+
+      for (const op of pending) {
+        if (op.operationType !== 'INGEST') {
+          await this.markFailed(
+            op.id,
+            SyncnotesErrorCode.IMPORT_INTERRUPTED_BY_RESTART,
+            SyncnotesErrorMessage.IMPORT_INTERRUPTED_BY_RESTART,
+          );
+          if (
+            op.versionId !== null &&
+            typeof this.prisma.materialVersion?.updateMany === 'function'
+          ) {
+            await this.prisma.materialVersion.updateMany({
+              where: { id: op.versionId, status: 'PROCESSING' },
+              data: { status: 'FAILED' },
+            });
+          }
+          continue;
+        }
+
+        if (op.status === 'PROCESSING') {
+          if (typeof this.prisma.materialVersion?.updateMany === 'function') {
+            await this.prisma.materialVersion.updateMany({
+              where: { materialId: op.materialId, status: 'PROCESSING' },
+              data: { status: 'FAILED' },
+            });
+          }
+
+          const reset = await this.prisma.processingOperation.updateMany({
+            where: { id: op.id, status: 'PROCESSING' },
+            data: { status: 'QUEUED' },
+          });
+          if (reset.count > 0) {
+            this.enqueue(op.id);
+          }
+          continue;
+        }
+
+        this.enqueue(op.id);
+      }
+
+      if (pending.length > 0) {
+        this.logger.log(
+          `Recovered ${pending.length} interrupted SyncNotes processing operation(s) on startup`,
+        );
+      }
+
+      return pending.length;
+    } catch (error) {
+      this.logger.warn(
+        `Failed to recover interrupted SyncNotes operations on startup: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+      return 0;
+    }
   }
 
   enqueue(
