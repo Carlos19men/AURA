@@ -10,4 +10,9 @@ export class ExchangesController {
   @HttpCode(200)
   @Operation('boomerang_responder_intercambio')
   respond(@CurrentCall() call: Call) { return this.exchanges.respond(call); }
+
+  @Post('intercambios/:exchangeId/cancelacion')
+  @HttpCode(200)
+  @Operation('boomerang_cancelar_intercambio')
+  cancel(@CurrentCall() call: Call) { return this.exchanges.cancel(call); }
 }

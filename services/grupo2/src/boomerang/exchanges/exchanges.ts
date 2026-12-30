@@ -37,6 +37,21 @@ export class Exchanges {
     });
   }
 
+  cancel(call: Call) {
+    const { reason, expectedVersion } = call.input.body as { reason: string | null; expectedVersion: number };
+    return this.change(call, async (db, { exchange, members, me }) => {
+      const cause = { now: this.clock(), correlationId: call.requestId };
+      const active = exchange.state === 'confirmed' || exchange.state === 'scheduled' ||
+        (exchange.state === 'proposed' && me.response === 'accepted' && cause.now < exchange.response_deadline);
+      const [left] = await db.$queryRaw<unknown[]>`SELECT 1::int FROM grupo2.sessions
+        WHERE exchange_id=${exchange.id} AND state IN ('proposed','scheduled') AND end_at>${cause.now} LIMIT 1`;
+      if (!active || !left) throw conflict();
+      this.expect(exchange.version, expectedVersion);
+      await dissolve(db, exchange, 'cancelled_by_participant', members.filter(m => m !== me).map(m => m.id), cause);
+      await db.$executeRaw`UPDATE grupo2.exchanges SET cancelled_by=${me.id}, cancel_note=${reason || null} WHERE id=${exchange.id}`;
+    });
+  }
+
   // The state is checked first: repeating an answer with an old version is a state conflict, as the contract says.
   private expect(version: number, expected: number) {
     if (version !== expected) throw new ProblemException('VERSION_OR_IDEMPOTENCY_CONFLICT');
