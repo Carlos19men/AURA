@@ -5,6 +5,8 @@ import { Test } from '@nestjs/testing';
 import { MaterialStatus, OperationStatus } from '@prisma/client';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
+import { vi } from 'vitest';
+import { ChatApiConfirmationVerifierAdapter } from '../common/confirmation/chat-api-confirmation-verifier.adapter.js';
 import { AppModule } from '../app.module.js';
 import {
   SYNCNOTES_DOMAIN_EVENT_TRANSPORT,
@@ -164,6 +166,13 @@ databaseSuite(
         .useValue({ execute: defaultExecuteImportJob })
         .overrideProvider(SYNCNOTES_DOMAIN_EVENT_TRANSPORT)
         .useValue(transport)
+        .overrideProvider(ChatApiConfirmationVerifierAdapter)
+        .useValue({
+          verifyConfirmation: vi.fn(async () => ({
+            verified: true,
+            mode: 'platform_auth' as const,
+          })),
+        })
         .compile();
 
       const app = moduleFixture.createNestApplication();

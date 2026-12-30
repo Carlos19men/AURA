@@ -1,4 +1,10 @@
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  GoneException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfirmationRejectionReason } from '../../../common/confirmation/confirmation.constants.js';
 import { MaterialStatus } from '@prisma/client';
 import {
   SyncnotesErrorCode,
@@ -99,7 +105,11 @@ export function recordRetirementIdempotencyKey(
   });
 }
 
-/** Validates a retirement idempotency key against in-memory and persisted operations. */
+/**
+ * Validates a retirement idempotency key against in-memory and persisted
+ * operations without writing. Returns the expired operation still holding the
+ * key, which the caller releases once the confirmation has been verified.
+ */
 export async function assertRetirementIdempotencyKey(params: {
   repository: SyncnotesRepository;
   records: Map<string, RetirementIdempotencyRecord>;
@@ -108,7 +118,7 @@ export async function assertRetirementIdempotencyKey(params: {
   materialId: string;
   expectedVersion: number;
   now: Date;
-}): Promise<void> {
+}): Promise<string | null> {
   const {
     repository,
     records,
@@ -134,13 +144,13 @@ export async function assertRetirementIdempotencyKey(params: {
   }
 
   if (!repository.canFindOperationByIdempotencyKey()) {
-    return;
+    return null;
   }
 
   const existingOperation =
     await repository.findOperationSummaryByIdempotencyKey(idempotencyKey);
   if (!existingOperation) {
-    return;
+    return null;
   }
 
   if (isOperationIdempotencyWindowActive(existingOperation, now)) {
@@ -150,12 +160,7 @@ export async function assertRetirementIdempotencyKey(params: {
     });
   }
 
-  if (repository.canReleaseOperationIdempotencyKey()) {
-    await repository.releaseOperationIdempotencyKey(
-      existingOperation.id,
-      idempotencyKey,
-    );
-  }
+  return existingOperation.id;
 }
 
 /** Computes the affected resource counts for a material retirement response. */
@@ -211,4 +216,26 @@ export function buildRetirementResponse(params: {
     affectedResources: params.affectedResources,
     purgePolicy: buildMaterialPurgePolicy(params.retentionUntil),
   };
+}
+
+/** Maps a rejected confirmation verification result to its HTTP exception. */
+export function throwForRejectedConfirmation(
+  reason?: string,
+  message?: string,
+): never {
+  const code =
+    reason?.trim() || ConfirmationRejectionReason.CONFIRMATION_NOT_FOUND;
+  const detail =
+    message?.trim() || 'Confirmation code could not be verified for this action.';
+
+  if (code === ConfirmationRejectionReason.CONFIRMATION_ALREADY_USED) {
+    throw new ConflictException({ code, message: detail });
+  }
+  if (code === ConfirmationRejectionReason.CONFIRMATION_EXPIRED) {
+    throw new GoneException({ code, message: detail });
+  }
+  if (code === ConfirmationRejectionReason.CONFIRMATION_SERVICE_UNAVAILABLE) {
+    throw new ServiceUnavailableException({ code, message: detail });
+  }
+  throw new ForbiddenException({ code, message: detail });
 }

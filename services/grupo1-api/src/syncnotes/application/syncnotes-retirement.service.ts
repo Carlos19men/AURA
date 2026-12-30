@@ -7,6 +7,14 @@ import {
   Optional,
 } from '@nestjs/common';
 import { MaterialStatus } from '@prisma/client';
+import { PlatformDelegatedTokenVerifierService } from '../../common/auth/platform-delegated-token-verifier.service.js';
+import { ChatApiConfirmationVerifierAdapter } from '../../common/confirmation/chat-api-confirmation-verifier.adapter.js';
+import { computeConfirmationParametersHash } from '../../common/confirmation/confirmation-parameters.hash.js';
+import {
+  CONFIRMATION_VERIFIER_PORT,
+  type ConfirmationVerifierPort,
+} from '../../common/confirmation/confirmation-verifier.port.js';
+import { CONFIRMATION_PARAMETERS_VERSION_V1 } from '../../common/confirmation/confirmation.constants.js';
 import {
   SyncnotesCorrelationPrefix,
   SyncnotesErrorCode,
@@ -46,7 +54,10 @@ import {
   pruneExpiredRetirementRecords,
   recordRetirementIdempotencyKey,
   resolveRetireActorInput,
+  throwForRejectedConfirmation,
 } from './retirement/retirement-flow.helpers.js';
+
+const RETIRE_MATERIAL_OPERATION_ID = 'syncnotes_retirar_material';
 
 /**
  * Handles logical material retirement, optimistic concurrency, and retirement idempotency.
@@ -56,6 +67,7 @@ export class SyncnotesRetirementService {
   private readonly logger = new Logger(SyncnotesRetirementService.name);
   private readonly clock: SyncnotesClock;
   private readonly eventPublisher: SyncnotesDomainEventPublisher;
+  private readonly confirmationVerifier: ConfirmationVerifierPort;
   private readonly retirementIdempotencyRecords = new Map<
     string,
     RetirementIdempotencyRecord
@@ -70,11 +82,19 @@ export class SyncnotesRetirementService {
     @Optional()
     @Inject(SYNCNOTES_DOMAIN_EVENT_PUBLISHER)
     eventPublisher?: SyncnotesDomainEventPublisher,
+    @Optional()
+    @Inject(CONFIRMATION_VERIFIER_PORT)
+    confirmationVerifier?: ConfirmationVerifierPort,
   ) {
     this.clock = clock ?? SYSTEM_SYNCNOTES_CLOCK;
     this.eventPublisher =
       eventPublisher ??
       new SyncnotesDomainEventPublisherService(undefined, this.clock);
+    this.confirmationVerifier =
+      confirmationVerifier ??
+      new ChatApiConfirmationVerifierAdapter(
+        new PlatformDelegatedTokenVerifierService(),
+      );
   }
 
   /** Prunes expired in-memory retirement idempotency records and returns the expired count. */
@@ -117,18 +137,18 @@ export class SyncnotesRetirementService {
       });
 
       const now = this.clock.now();
-
-      if (validated.idempotencyKey !== null) {
-        await assertRetirementIdempotencyKey({
-          repository: this.repository,
-          records: this.retirementIdempotencyRecords,
-          idempotencyKey: validated.idempotencyKey,
-          actorId: authorized.actor.ownerId,
-          materialId: authorized.material.id,
-          expectedVersion: validated.expectedVersion,
-          now,
-        });
-      }
+      const expiredKeyOperationId =
+        validated.idempotencyKey === null
+          ? null
+          : await assertRetirementIdempotencyKey({
+              repository: this.repository,
+              records: this.retirementIdempotencyRecords,
+              idempotencyKey: validated.idempotencyKey,
+              actorId: authorized.actor.ownerId,
+              materialId: authorized.material.id,
+              expectedVersion: validated.expectedVersion,
+              now,
+            });
 
       const [
         versionRows,
@@ -150,6 +170,38 @@ export class SyncnotesRetirementService {
           code: SyncnotesErrorCode.VERSION_CONFLICT,
           message: `Material version mismatch: expected version ${validated.expectedVersion}, current version is ${currentVersion}`,
         });
+      }
+
+      // Consumes the single-use code: key and version conflicts are rejected above,
+      // and every write stays below.
+      const parametersHash = computeConfirmationParametersHash(
+        {
+          materialId: authorized.material.id,
+          expectedVersion: validated.expectedVersion,
+        },
+        CONFIRMATION_PARAMETERS_VERSION_V1,
+      );
+      const verification = await this.confirmationVerifier.verifyConfirmation({
+        confirmationId: validated.confirmationId,
+        actorId: authorized.actor.externalId,
+        operationId: RETIRE_MATERIAL_OPERATION_ID,
+        parametersHash,
+        parametersVersion: CONFIRMATION_PARAMETERS_VERSION_V1,
+        idempotencyKey: validated.idempotencyKey,
+      });
+      if (!verification.verified) {
+        throwForRejectedConfirmation(verification.reason, verification.message);
+      }
+
+      if (
+        validated.idempotencyKey !== null &&
+        expiredKeyOperationId !== null &&
+        this.repository.canReleaseOperationIdempotencyKey()
+      ) {
+        await this.repository.releaseOperationIdempotencyKey(
+          expiredKeyOperationId,
+          validated.idempotencyKey,
+        );
       }
 
       const affectedResources = computeRetirementAffectedResources({

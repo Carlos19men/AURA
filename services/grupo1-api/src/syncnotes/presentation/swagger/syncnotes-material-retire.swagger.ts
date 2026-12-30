@@ -3,6 +3,7 @@ import {
   ApiConflictResponse,
   ApiExtension,
   ApiForbiddenResponse,
+  ApiGoneResponse,
   ApiHeader,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -134,6 +135,10 @@ export function ApiRetireMaterial() {
     ApiConflictResponse({
       type: SyncnotesErrorDto,
       description: SyncnotesSwaggerText.RETIRE_CONFLICT_DESC,
+    }),
+    ApiGoneResponse({
+      type: SyncnotesErrorDto,
+      description: 'The confirmation code has expired (CONFIRMATION_EXPIRED).',
     }),
     ApiUnprocessableEntityResponse({
       type: SyncnotesProblemDetailsDto,

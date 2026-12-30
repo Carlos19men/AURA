@@ -1390,6 +1390,26 @@
               }
             }
           },
+          "410": {
+            "description": "CONFIRMATION_EXPIRED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "CONFIRMATION_EXPIRED",
+                  "status": 410,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "CONFIRMATION_EXPIRED",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
           "413": {
             "description": "FILE_TOO_LARGE",
             "content": {
