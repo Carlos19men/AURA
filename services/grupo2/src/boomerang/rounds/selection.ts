@@ -59,12 +59,62 @@ function sameChoice(a: RoundOption, b: RoundOption) {
     });
 }
 
+// A person required by d exchanges with room for only c must miss at least
+// d - c keys. Take the largest deficit: one omitted key can help several people.
+function* exchangeBound(ordered: readonly RoundOption[], capacity: ReadonlyMap<string, Capacity>) {
+  const required = new Map<string, Set<string>>();
+  const starts = new Map<string, Map<string, Set<number>>>();
+  for (const [i, { exchangeKey, members }] of ordered.entries()) {
+    if (i && i % 256 === 0) yield;
+    // Only people common to every schedule of this key are mandatory.
+    const common = required.get(exchangeKey);
+    if (common) {
+      for (const id of common) {
+        if (!members.some(member => member.id === id)) common.delete(id);
+      }
+    } else {
+      required.set(exchangeKey, new Set(members.map(member => member.id)));
+    }
+    for (const { id, weeks, slots } of members) {
+      // Each selection charges at least its first week. Two occupied slots
+      // with the same start always overlap, even if their durations differ.
+      const week = weeks[0]!;
+      const limit = capacity.get(id)?.remaining.get(week) ?? 0;
+      if (!Number.isInteger(limit) || limit <= 0) continue;
+      let byWeek = starts.get(id);
+      if (!byWeek) {
+        byWeek = new Map();
+        starts.set(id, byWeek);
+      }
+      let times = byWeek.get(week);
+      if (!times) {
+        times = new Set();
+        byWeek.set(week, times);
+      }
+      if (times.size < limit) times.add(slots[0]![0]);
+    }
+  }
+  const demand = new Map<string, number>();
+  let keys = 0;
+  for (const common of required.values()) {
+    if (++keys % 256 === 0) yield;
+    for (const id of common) demand.set(id, (demand.get(id) ?? 0) + 1);
+  }
+  let deficit = 0;
+  for (const [id, count] of demand) {
+    let room = 0;
+    for (const times of starts.get(id)?.values() ?? []) room += times.size;
+    deficit = Math.max(deficit, count - room);
+  }
+  return required.size - deficit;
+}
+
 // Once everyone reachable has been matched, priority is also maximal. Bound
 // additional quality by taking at most one schedule per exchange and charging
 // at least two participant-week places for each additional exchange.
 function* canImproveQuality(
   ordered: readonly RoundOption[], next: number, selected: RoundOption[],
-  capacity: ReadonlyMap<string, Capacity>, quality: number, best: number,
+  capacity: ReadonlyMap<string, Capacity>, quality: number, best: number, exchangeLimit: number,
 ) {
   const scores = new Map<string, number>();
   const places = new Map<string, Map<string, number>>();
@@ -102,7 +152,7 @@ function* canImproveQuality(
   for (const weeks of places.values()) {
     for (const count of weeks.values()) free += count;
   }
-  const count = Math.min(scores.size, Math.floor(free / 2));
+  const count = Math.min(scores.size, Math.floor(free / 2), exchangeLimit - selected.length);
   // Reordering fractional additions can round down. Repeating the largest
   // score instead is a monotone upper bound in the selector's addition order.
   const exact = integral && Math.abs(quality) + largest * count <= Number.MAX_SAFE_INTEGER;
@@ -157,6 +207,7 @@ export function* searchRound<T extends RoundOption>(
     const following = ordered[i + 1];
     if (following && sameChoice(ordered[i]!, following)) afterChoice[i] = afterChoice[i + 1]!;
   }
+  const exchangeLimit = yield* exchangeBound(ordered, capacity);
   let best = { selected: [] as T[], matchedParticipants: 0, prioritizedParticipants: 0, quality: 0 };
   const selected: T[] = [];
   const resume: { next: number; retry: number; matched: number; quality: number }[] = [];
@@ -175,7 +226,7 @@ export function* searchRound<T extends RoundOption>(
     // only when entering a branch or returning to it, not for each failed fit.
     if (next === ordered.length || matched + remaining[next]! < best.matchedParticipants ||
         (checkBound && best.matchedParticipants === reachable.size &&
-          !(yield* canImproveQuality(ordered, next, selected, capacity, quality, best.quality)))) {
+          !(yield* canImproveQuality(ordered, next, selected, capacity, quality, best.quality, exchangeLimit)))) {
       if (!resume.length) break;
       selected.pop();
       ({ next, matched, quality } = resume.pop()!);
