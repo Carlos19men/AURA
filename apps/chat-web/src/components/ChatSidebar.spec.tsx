@@ -28,11 +28,28 @@ describe('ChatSidebar', () => {
     fireEvent.click(screen.getByRole('button', { name: /\+?\s*Nuevo material/i }));
     expect(onNavigate).toHaveBeenCalledWith(ROUTES.MATERIALS);
 
+    fireEvent.click(screen.getByRole('button', { name: SIDEBAR_COPY.RESOURCES_BUTTON }));
+    expect(onNavigate).toHaveBeenCalledWith(ROUTES.RESOURCES);
+
     const historyNav = screen.getByRole('navigation', { name: SIDEBAR_COPY.HISTORY_NAV_LABEL });
     expect(historyNav.textContent).toContain(MOCK_CHAT_HISTORY[0].title);
     expect(historyNav.textContent).toContain(MOCK_CHAT_HISTORY[1].title);
 
     fireEvent.click(screen.getByRole('button', { name: new RegExp(MOCK_CHAT_HISTORY[1].title) }));
     expect(onSelectHistory).toHaveBeenCalledWith(MOCK_CHAT_HISTORY[1].id);
+  });
+
+  it('should mark the resources button as active when activeRoute is /resources', () => {
+    render(
+      <ChatSidebar
+        activeRoute={ROUTES.RESOURCES}
+        activeHistoryId={MOCK_CHAT_HISTORY[0].id}
+        onSelectHistory={vi.fn()}
+        onNavigate={vi.fn()}
+      />,
+    );
+
+    const resourcesButton = screen.getByRole('button', { name: SIDEBAR_COPY.RESOURCES_BUTTON });
+    expect(resourcesButton.getAttribute('aria-current')).toBe('page');
   });
 });

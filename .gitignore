@@ -69,3 +69,8 @@ docs/execution/
 docs/opencode/
 opencode.json
 AGENTS.md
+
+# Skills y graphify locales para agentes (no se suben al repositorio)
+.claude/skills/
+.claude/rules/graphify.md
+graphify-out/

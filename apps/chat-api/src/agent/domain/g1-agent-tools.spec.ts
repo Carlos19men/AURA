@@ -13,7 +13,11 @@ import {
   G1OperationId,
 } from '../../g1-catalog/g1-catalog.constants.js';
 import { G1CatalogError } from '../../g1-catalog/domain/g1-operation.types.js';
-import { executeG1AgentTool, type G1AgentToolContext } from './g1-agent-tools.js';
+import {
+  G1_AGENT_TOOL_DECLARATIONS,
+  executeG1AgentTool,
+  type G1AgentToolContext,
+} from './g1-agent-tools.js';
 
 const OWNER_USER: AuthenticatedUser = {
   userId: '00000000-0000-4000-8000-000000000001',
@@ -435,5 +439,115 @@ describe('executeG1AgentTool', () => {
       },
     });
     expect(result.audit).toEqual({ documentId: 'doc-1', materialId: 'mat-missing' });
+  });
+
+  it('should preserve source, requiresOnSiteConfirmation, and meta.warnings when querying academic resources', async () => {
+    const { context, execute } = createContext();
+    const resourcesEnvelope = {
+      data: {
+        items: [
+          {
+            resourceId: '00000000-0000-4000-8000-000000000108',
+            kind: 'laboratory',
+            name: 'Laboratorio de Computación 1',
+            campus: 'Guayana',
+            location: 'Módulo B, Piso 1',
+            capacity: 30,
+            capabilities: ['pc_linux'],
+            weeklyWindows: [
+              {
+                dayOfWeek: 2,
+                startLocalTime: '14:00',
+                endLocalTime: '16:00',
+                timeZone: 'America/Caracas',
+              },
+            ],
+            conditions: ['Confirmar disponibilidad presencialmente.'],
+            requiresOnSiteConfirmation: true,
+            knownExceptions: [],
+            source: {
+              sourceId: '00000000-0000-4000-8000-000000000105',
+              title: 'Guía referencial de laboratorios (fixture)',
+              documentId: 'fixture-library-manual-001',
+              version: 1,
+              reviewedAt: '2026-01-10T14:00:00.000Z',
+              validFrom: '2026-01-01',
+              validUntil: '2026-12-31',
+              validationScope: 'project_review',
+            },
+          },
+        ],
+        page: { nextCursor: null },
+      },
+      meta: {
+        requestId: 'req-res-1',
+        generatedAt: '2026-12-29T18:00:00.000Z',
+        completeness: 'partial',
+        warnings: ['UNVERIFIED_SOURCE'],
+        missingFields: ['source'],
+      },
+    };
+    execute.mockResolvedValue({
+      operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
+      service: DelegatedAudience.SYNCACADEMIA,
+      method: G1HttpMethod.GET,
+      resolvedPath: '/api/v1/syncacademia/recursos?kind=laboratory&campus=Guayana',
+      status: 200,
+      durationMs: 11,
+      data: resourcesEnvelope,
+    });
+
+    const result = await executeG1AgentTool(
+      {
+        name: G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
+        arguments: { kind: 'laboratory', campus: 'Guayana' },
+      },
+      context,
+    );
+
+    expect(execute).toHaveBeenCalledWith({
+      operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
+      callerContext: G1CallerContext.AGENT,
+      user: OWNER_USER,
+      input: { query: { kind: 'laboratory', campus: 'Guayana' } },
+    });
+    expect(result.output).toEqual(resourcesEnvelope);
+    expect(result.output).toMatchObject({
+      data: {
+        items: [
+          {
+            weeklyWindows: [
+              {
+                dayOfWeek: 2,
+                startLocalTime: '14:00',
+                endLocalTime: '16:00',
+                timeZone: 'America/Caracas',
+              },
+            ],
+            requiresOnSiteConfirmation: true,
+            source: {
+              title: 'Guía referencial de laboratorios (fixture)',
+              validFrom: '2026-01-01',
+              validUntil: '2026-12-31',
+              validationScope: 'project_review',
+            },
+          },
+        ],
+      },
+      meta: {
+        warnings: ['UNVERIFIED_SOURCE'],
+      },
+    });
+
+    const resourcesTool = G1_AGENT_TOOL_DECLARATIONS.find(
+      (tool) => tool.name === G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
+    );
+    expect(resourcesTool?.description).toContain('weeklyWindows');
+    expect(resourcesTool?.description).toContain('dayOfWeek');
+    expect(resourcesTool?.description).toContain('horarios de clases personales');
+    expect(resourcesTool?.description).toContain('source.title');
+    expect(resourcesTool?.description).toContain('project_review');
+    expect(resourcesTool?.description).toContain('requiresOnSiteConfirmation');
+    expect(resourcesTool?.description).toContain('meta.warnings');
   });
 });

@@ -4,5 +4,6 @@ export const ROUTES = {
   CONVERSATION: '/conversation',
   NOTES: '/notes',
   MATERIALS: '/materials',
+  RESOURCES: '/resources',
   NOT_FOUND: '*',
 } as const;

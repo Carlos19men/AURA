@@ -1107,6 +1107,14 @@ body {
   color: var(--color-text);
 }
 
+.resources-coverage {
+  margin-bottom: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background-color: var(--color-surface-subtle);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
 .resources-list {
   list-style: none;
   margin: 0;

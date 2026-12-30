@@ -6,6 +6,7 @@ import { ConversationView } from './views/ConversationView';
 import { MaterialsView } from './views/MaterialsView';
 import { NotFoundView } from './views/NotFoundView';
 import { NotesView } from './views/NotesView';
+import { ResourcesView } from './views/ResourcesView';
 import { WorkspaceLayout } from './views/WorkspaceLayout';
 
 /** Route definitions shared between the browser app and router-based tests. */
@@ -18,6 +19,7 @@ export function AppRoutes() {
           <Route path={ROUTES.CONVERSATION} element={<ConversationView />} />
           <Route path={ROUTES.NOTES} element={<NotesView />} />
           <Route path={ROUTES.MATERIALS} element={<MaterialsView />} />
+          <Route path={ROUTES.RESOURCES} element={<ResourcesView />} />
         </Route>
         <Route path={ROUTES.NOT_FOUND} element={<NotFoundView />} />
       </Routes>
