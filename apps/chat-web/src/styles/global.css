@@ -33,8 +33,6 @@ body {
   background-color: var(--color-glass-shell);
   -webkit-backdrop-filter: var(--blur-shell);
   backdrop-filter: var(--blur-shell);
-  border: var(--border-width) solid var(--color-glass-border);
-  box-shadow: var(--shadow-win);
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -304,8 +302,6 @@ body {
     background-color: var(--color-glass-shell);
     -webkit-backdrop-filter: var(--blur-shell);
     backdrop-filter: var(--blur-shell);
-    border: var(--border-width) solid var(--color-glass-border);
-    box-shadow: var(--shadow-win);
   }
 }
 
@@ -2553,7 +2549,6 @@ body {
   backdrop-filter: var(--blur-shell);
   border: var(--border-width) solid var(--color-glass-border);
   border-radius: var(--radius-win);
-  box-shadow: var(--shadow-win);
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
