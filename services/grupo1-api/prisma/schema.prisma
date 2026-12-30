@@ -78,6 +78,11 @@ enum AcademicEventStatus {
   DRAFT
 }
 
+enum AcademicEvaluationState {
+  SCHEDULED
+  CANCELLED
+}
+
 enum InstitutionalResourceType {
   LIBRARY
   LABORATORY
@@ -362,6 +367,68 @@ model ReferenceIdempotencyKey {
   @@map("reference_idempotency_keys")
 }
 
+model AcademicEvaluation {
+  id               String                  @id @default(uuid()) @db.Uuid
+  externalId       String                  @unique @map("external_id")
+  subjectId        String                  @map("subject_id")
+  courseOfferingId String                  @map("course_offering_id")
+  periodId         String                  @map("period_id")
+  title            String
+  dueAt            DateTime                @map("due_at")
+  kind             String
+  weightPercent    Float?                  @map("weight_percent")
+  state            AcademicEvaluationState
+  version          Int                     @default(1)
+  sourceId         String?                 @map("source_id") @db.Uuid
+  sourceExternalId String                  @map("source_external_id")
+  sourceTitle      String                  @map("source_title")
+  sourceDocumentId String?                 @map("source_document_id")
+  sourceVersion    Int                     @default(1) @map("source_version")
+  validationScope  String                  @default("project_review") @map("validation_scope")
+  reviewedAt       DateTime                @default(now()) @map("reviewed_at")
+  reviewedBy       String                  @map("reviewed_by")
+  validFrom        DateTime                @map("valid_from") @db.Date
+  validUntil       DateTime?               @map("valid_until") @db.Date
+  createdAt        DateTime                @default(now()) @map("created_at")
+  updatedAt        DateTime                @updatedAt @map("updated_at")
+  source           AcademicSource?         @relation(fields: [sourceId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([periodId, subjectId])
+  @@index([courseOfferingId])
+  @@index([dueAt])
+  @@index([sourceId])
+  @@map("academic_evaluations")
+}
+
+model AcademicDateReference {
+  id               String          @id @default(uuid()) @db.Uuid
+  externalId       String          @unique @map("external_id")
+  title            String
+  startAt          DateTime        @map("start_at")
+  endAt            DateTime        @map("end_at")
+  campus           String
+  nonTeaching      Boolean         @map("non_teaching")
+  version          Int             @default(1)
+  sourceId         String?         @map("source_id") @db.Uuid
+  sourceExternalId String          @map("source_external_id")
+  sourceTitle      String          @map("source_title")
+  sourceDocumentId String?         @map("source_document_id")
+  sourceVersion    Int             @default(1) @map("source_version")
+  validationScope  String          @default("project_review") @map("validation_scope")
+  reviewedAt       DateTime        @default(now()) @map("reviewed_at")
+  reviewedBy       String          @map("reviewed_by")
+  validFrom        DateTime        @map("valid_from") @db.Date
+  validUntil       DateTime?       @map("valid_until") @db.Date
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+  source           AcademicSource? @relation(fields: [sourceId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([campus, startAt])
+  @@index([nonTeaching])
+  @@index([sourceId])
+  @@map("academic_date_references")
+}
+
 model ResourceAvailability {
   id                   String                     @id @default(uuid()) @db.Uuid
   resourceId           String                     @map("resource_id") @db.Uuid
@@ -396,6 +463,8 @@ model AcademicSource {
   events         AcademicEvent[]
   availabilities ResourceAvailability[]
   resources      InstitutionalResource[]
+  evaluations    AcademicEvaluation[]
+  academicDates  AcademicDateReference[]
   operations     ImportOperation[]
 
   @@index([sourceType])
