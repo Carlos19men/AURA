@@ -137,6 +137,38 @@ def optimise(people, options, indices, deadline):
     return best, True
 
 
+def greedy(people, options, indices, deadline):
+    """One feasible starting point per group, in the caller's stable ID order."""
+    used = set()
+    occupied = defaultdict(list)
+    charges = Counter()
+    selected = []
+    for i in indices:
+        if monotonic() >= deadline:
+            break
+        option = options[i]
+        if option["key"] in used:
+            continue
+        places = {(m["person"], w) for m in option["members"] for w in m["weeks"]}
+        if any(charges[p, w] >= people[p]["remaining"][w] for p, w in places):
+            continue
+        if any(a < end and start < b for m in option["members"]
+               for start, end in m["slots"] for a, b in occupied[m["person"]]):
+            continue
+        selected.append(i)
+        used.add(option["key"])
+        charges.update(places)
+        for member in option["members"]:
+            occupied[member["person"]].extend(member["slots"])
+    return selected
+
+
+def rank(people, options, selected):
+    covered = {m["person"] for i in selected for m in options[i]["members"]}
+    return (-len(covered), -sum(people[p]["priority"] for p in covered),
+            -sum(options[i]["quality"] for i in selected), selected)
+
+
 def solve(data):
     budget = data["budgetMs"]
     if type(budget) is not int or not 0 < budget <= 600_000:
@@ -149,15 +181,22 @@ def solve(data):
         raise ValueError("Invalid round limits")
     selected = []
     solution = "optimal"
-    for indices in components(people, options):
-        if monotonic() >= deadline:
-            solution = "feasible_time_limit"
-            break
-        best, proven = optimise(people, options, indices, deadline)
-        selected.extend(best)
+    groups = sorted(components(people, options), key=len)
+    # Reserve a feasible assignment for every independent group before the
+    # first expensive search. A solver can overrun its slice during presolve.
+    seeds = [greedy(people, options, group, deadline) for group in groups]
+    for i, indices in enumerate(groups):
+        now = monotonic()
+        best, proven = [], False
+        if now < deadline:
+            # Unused time goes to the remaining groups. Never restart the global clock.
+            group_deadline = now + (deadline - now) / (len(groups) - i)
+            best, proven = optimise(people, options, indices, group_deadline)
         if not proven:
             solution = "feasible_time_limit"
-            break
+            if rank(people, options, seeds[i]) < rank(people, options, best):
+                best = seeds[i]
+        selected.extend(best)
     selected.sort()
     # The shorter list wins prefix ties. Trim only after combining components,
     # since a zero-score option may precede a required ID in another group.
