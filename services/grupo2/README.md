@@ -265,13 +265,26 @@ node services/grupo2/test/integration/a04/interop.mjs ../AURA-G3/services/grupo3
 
 El primer ensayo usa ejemplos de API-06 sin base de datos. Comprueba `confirmed`, `scheduled`, reconfirmación, ocupación personal, disponibilidad parcial y revocación.
 
-El segundo ensayo requiere G2 compilado y `G2_TEST_DATABASE_URL` sobre una base aislada terminada en `_test`, migrada con `?schema=grupo2` y sin consumidores concurrentes. Ejecutar desde la raíz del repositorio.
+El segundo ensayo requiere G2 compilado y `G2_TEST_DATABASE_URL` sobre una base aislada terminada en `_test`, migrada con `?schema=grupo2`, sin intercambios pendientes ni consumidores concurrentes. Ejecutar desde la raíz del repositorio.
 
 ```sh
 node services/grupo2/test/integration/a04/http.mjs ../AURA-G3/services/grupo3/dist/chronostudy/boomerang-reader.js
 ```
 
-El lector de ChronoStudy consulta por HTTP las dos listas reales de Boomerang. Se simulan autorización y disponibilidad. El ensayo prepara los intercambios y cancela cada uno por SQL. Se espera `409 RECONFIRM_TUTORING` al reutilizar la vista anterior. Al releer se libera únicamente el intervalo de la tutoría cancelada y se conserva la ocupación personal. INT-02 sigue pendiente de probar las transiciones por API de BM-05 y la disponibilidad completa.
+El lector y el planificador de ChronoStudy consultan la API real de Boomerang. Las respuestas y cancelaciones pasan por las rutas de BM-05. Se simulan la identidad, las confirmaciones, el calendario y las propuestas que publicaría una ronda.
+
+| Caso | Resultado esperado |
+| --- | --- |
+| Meta de 80 min, ventana de 3 h, clase del minuto 30 al 120 y tutoría del 120 al 180 | 80 min con la propuesta, 30 al confirmar, 30 al agendar y 80 al cancelar. El plan anterior no cambia |
+| Cambio de estado o cancelación después de la vista previa | `409 RECONFIRM_TUTORING` |
+| Paso de confirmado a agendado entre páginas | Lectura completa. Si la tutoría aparece en ambas listas, `503 MANUAL_ENTRY_AVAILABLE` y la siguiente lectura es correcta |
+| Sesiones terminadas o canceladas, o tutoría a la misma hora que la clase | No restan tiempo de nuevo |
+| Sin ventanas sugeridas | Se conserva el horario personal. El plan manual de 31 días no consulta Boomerang |
+| Permiso retirado durante la lectura | `403` y ninguna consulta más |
+
+Solo salen del lector los intervalos, su estado y una huella. Leer 51 intercambios en dos páginas tarda menos de 0,1 s en local, lejos del límite de 5 s, por lo que no hace falta una proyección reducida.
+
+**Pendiente de D04.** Boomerang marca como parcial la disponibilidad simulada y ChronoStudy la rechaza, como debe. El ensayo la declara completa para continuar. Hay que repetirlo con Google Calendar.
 
 Para revisar el resto con `npm run test:db -w grupo2-api`, comprobar en `audits.db.spec.ts` el recorrido por HTTP desde la selección de candidato hasta APA e IEEE, en `intake.db.spec.ts` la ausencia del texto centinela de Docs en los registros y en `catalog.db.spec.ts` las cinco muestras MARCXML reducidas del SIB. Una importación con versión anterior debe devolver 409 y el retiro de una ficha debe conservar el diagnóstico de la auditoría anterior.
 

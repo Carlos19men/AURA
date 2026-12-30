@@ -1,15 +1,18 @@
-// Real G2 exchange reads over loopback. Only availability, identity and BM-05 transitions are simulated.
+// The real ChronoStudy reader and planner against the real Boomerang API, over loopback and PostgreSQL.
+// Simulated: identity, confirmations, the calendar, and the proposals that a round would publish.
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../../dist/app.module.js';
+import { CALENDAR_CONNECTIONS } from '../../../dist/boomerang/calendar.js';
+import { ExchangeWorker } from '../../../dist/boomerang/scheduling/worker.js';
 import { Jobs } from '../../../dist/operations/jobs.js';
 import { LOCAL_TOKEN, loadConfig } from '../../../dist/shared/config.js';
+import { CONFIRMATIONS } from '../../../dist/shared/confirmations.js';
+import { fingerprint } from '../../../dist/shared/fingerprint.js';
 import { configureHttp, HTTP_OPTIONS } from '../../../dist/shared/shared.module.js';
-import { a04, now } from '../../contracts/fixtures.mjs';
-import { tutoring } from '../../contracts/projections.mjs';
 
 const database = process.env.G2_TEST_DATABASE_URL;
 assert.ok(database && new URL(database).pathname.endsWith('_test') &&
@@ -18,107 +21,266 @@ assert.ok(process.argv[2], 'Pass the compiled G3 chronostudy/boomerang-reader.js
 const moduleUrl = pathToFileURL(process.argv[2]);
 const { boomerangReader } = await import(moduleUrl.href);
 const { previewTutoring } = await import(new URL('./boomerang.js', moduleUrl).href);
-const sample = a04();
-const { slots, lists } = sample;
-const { from, to } = slots.data;
-const ownerId = 'a04-' + randomUUID();
-const member = randomUUID();
-const round = randomUUID();
-const scope = 'boomerang:read';
-const config = loadConfig({ GRUPO2_MODE: 'local', DATABASE_URL: database });
-const app = await NestFactory.create(AppModule.register(config), { ...HTTP_OPTIONS, logger: false, abortOnError: false });
-const jobs = app.get(Jobs);
+const { StudyPlanner } = await import(new URL('./planner.js', moduleUrl).href);
 
-function bearer() {
+const minute = 60_000;
+const day = 1440 * minute;
+// Three hours from 13:00 in Caracas, three days ahead. The simulated calendar is free all that time.
+const noon = Math.floor(Date.now() / day) * day + 3 * day + 17 * 60 * minute;
+const at = minutes => new Date(noon + minutes * minute);
+const span = (from, to) => ({ start: at(from).toISOString(), end: at(to).toISOString() });
+const lesson = span(30, 120);
+// The tutoring starts when the class ends, so both make one interval.
+const occupied = [span(30, 180)];
+// ChronoStudy estimates 80 minutes for this exam.
+const schedule = {
+  source: 'manual', asOf: new Date().toISOString(), periodId: 'period-a04', minimumMinutes: 25,
+  windows: [span(0, 180)], busy: [lesson],
+  assessments: [{ evaluationId: 'exam-a04', topic: 'Graphs', dueAt: new Date(noon + day).toISOString(), weightPercent: 40, difficulty: 1, mastery: 3 }],
+};
+const untouched = structuredClone(schedule);
+const planner = new StudyPlanner();
+const run = 'a04-' + randomUUID();
+
+// The scenarios decide when the calendar work happens.
+ExchangeWorker.prototype.onApplicationBootstrap = () => {};
+const app = await NestFactory.create(AppModule.register(loadConfig({ GRUPO2_MODE: 'local', DATABASE_URL: database })),
+  { ...HTTP_OPTIONS, logger: false, abortOnError: false });
+const jobs = app.get(Jobs);
+const worker = app.get(ExchangeWorker);
+let origin;
+const usedConfirmations = [];
+
+function bearer(sub, scope) {
   const iat = Math.floor(Date.now() / 1000);
-  const claims = { iss: LOCAL_TOKEN.issuer, azp: LOCAL_TOKEN.issuer, sub: ownerId, aud: 'g2.boomerang',
-    role: 'USER', scope, iat, exp: iat + 90, jti: randomUUID() };
+  const claims = { iss: LOCAL_TOKEN.issuer, azp: LOCAL_TOKEN.issuer, sub, aud: 'g2.boomerang', role: 'USER', scope, iat, exp: iat + 90, jti: randomUUID() };
   const input = [{ alg: 'HS256', typ: 'JWT' }, claims].map(x => Buffer.from(JSON.stringify(x)).toString('base64url')).join('.');
   return 'Bearer ' + input + '.' + createHmac('sha256', LOCAL_TOKEN.secret).update(input).digest('base64url');
 }
 
-async function seed(db) {
-  const pending = await db.$queryRaw`SELECT id FROM grupo2.jobs WHERE status IN ('queued','processing') LIMIT 1`;
-  assert.equal(pending.length, 0, 'Use an isolated database without pending jobs or competing workers');
-  const created = new Date(now);
-  const deadline = new Date(now + 86_400_000);
-  await db.$executeRaw`INSERT INTO grupo2.profiles
-    (owner,participant_id,version,state,role,modalities,campus_ids,session_minutes,max_exchanges_per_week,created,updated)
-    VALUES (${ownerId},${member},1,'active','exchange',ARRAY['online'],ARRAY[]::text[],60,2,${created},${created})`;
-  await db.$executeRaw`INSERT INTO grupo2.rounds
-    (id,state,version,scheduled_at,started_at,completed_at,horizon_from,horizon_to,response_deadline)
-    VALUES (${round},'completed',1,${created},${created},${created},${new Date(from)},${new Date(to)},${deadline})`;
-  for (const list of lists) {
-    const [item] = list.data.items;
-    const [session] = item.sessions;
-    const id = randomUUID();
-    const teacher = randomUUID();
-    await db.$executeRaw`INSERT INTO grupo2.exchanges
-      (id,round_id,kind,state,response_deadline,version,created,updated)
-      VALUES (${id},${round},'chain',${item.state},${deadline},${item.version}::int,${created},${created})`;
-    await db.$executeRaw`INSERT INTO grupo2.exchange_members (exchange_id,participant_id,response)
-      VALUES (${id},${teacher},'accepted'),(${id},${member},'accepted')`;
-    await db.$executeRaw`INSERT INTO grupo2.sessions
-      (id,exchange_id,teacher_id,learner_id,subject_id,topic_ids,start_at,end_at,modality,meeting_url,state)
-      VALUES (${randomUUID()},${id},${teacher},${member},'subject-a04',ARRAY[]::text[],
-        ${new Date(session.startAt)},${new Date(session.endAt)},'online',${session.meetingUrl},${session.state})`;
+/** One student with exchanges in the given states. Every session is [from, to, state], in minutes. */
+async function student(exchanges) {
+  const id = randomUUID();
+  const [owner, partner] = [`${run}-${id}`, `${run}-${id}-partner`];
+  app.get(CALENDAR_CONNECTIONS).set(owner, 'connected');
+  const ids = exchanges.map(() => randomUUID());
+  await jobs.transaction(async db => {
+    const now = new Date();
+    for (const who of [owner, partner]) {
+      await db.$executeRaw`INSERT INTO grupo2.profiles
+        (owner,participant_id,version,state,role,modalities,campus_ids,session_minutes,max_exchanges_per_week,created,updated)
+        VALUES (${who},${who + '-id'},1,'active','exchange',ARRAY['online'],ARRAY[]::text[],60,5,${now},${now})`;
+    }
+    for (const [i, { state, sessions }] of exchanges.entries()) {
+      const answer = state === 'proposed' ? 'pending' : 'accepted';
+      const work = state === 'confirmed' ? now : null;
+      await db.$executeRaw`INSERT INTO grupo2.exchanges (id,round_id,kind,state,response_deadline,version,created,updated,confirmed_at,next_attempt_at,cancel_reason)
+        VALUES (${ids[i]},${run},'chain',${state},${new Date(+now + day)},1,${now},${now},${work},${work},${state === 'cancelled' ? 'rejected' : null})`;
+      await db.$executeRaw`INSERT INTO grupo2.exchange_members (exchange_id,participant_id,response)
+        VALUES (${ids[i]},${owner + '-id'},${answer}),(${ids[i]},${partner + '-id'},${answer})`;
+      for (const [turn, [from, to, status]] of sessions.entries()) {
+        // In a pair each person teaches once.
+        const [teacher, learner] = turn ? [owner, partner] : [partner, owner];
+        await db.$executeRaw`INSERT INTO grupo2.sessions
+          (id,exchange_id,teacher_id,learner_id,subject_id,topic_ids,start_at,end_at,modality,meeting_url,state)
+          VALUES (${randomUUID()},${ids[i]},${teacher + '-id'},${learner + '-id'},'subject-private',ARRAY[]::text[],${at(from)},${at(to)},'online',
+            ${status === 'scheduled' ? 'https://meet.example.invalid/private' : null},${status})`;
+      }
+    }
+  });
+
+  const consent = new AbortController();
+  const grant = { ownerId: owner, scope: 'boomerang:read', expiresAt: Date.now() + minute, signal: consent.signal };
+  const calls = [];
+  const received = [];
+  const hooks = { before: async () => {}, complete: true, slots: true };
+  const read = boomerangReader(grant, async (path, { signal }) => {
+    const url = new URL(path, origin);
+    assert.equal(url.origin, origin);
+    calls.push(url.pathname.split('/').at(-1) + (url.searchParams.has('state') ? ':' + url.searchParams.get('state') : ''));
+    await hooks.before(calls);
+    const reply = await fetch(url, { signal, redirect: 'error', cache: 'no-store', headers: { authorization: bearer(owner, 'boomerang:read') } });
+    assert.equal(reply.status, 200);
+    if (!url.pathname.endsWith('/disponibilidad') || !hooks.complete) return reply;
+    // Boomerang marks its simulated calendar as partial. Google will provide complete coverage (D04).
+    const body = await reply.json();
+    assert.equal(body.meta.completeness, 'partial');
+    Object.assign(body.meta, { completeness: 'complete', missingFields: [] });
+    if (!hooks.slots) body.data.windows = [];
+    return Response.json(body);
+  });
+  const observed = async (...args) => {
+    const result = await read(...args);
+    received.push(result);
+    return result;
+  };
+  const preview = stamp => previewTutoring(owner, schedule, observed, Date.now(), consent.signal, stamp);
+  const plan = async () => {
+    const seen = await preview();
+    return { ...seen, plan: planner.create({ ...schedule, busy: seen.busy }) };
+  };
+  async function write(who, exchangeId, action, body) {
+    const operationId = action === 'respuesta' ? 'boomerang_responder_intercambio' : 'boomerang_cancelar_intercambio';
+    const confirmation = randomUUID();
+    usedConfirmations.push(fingerprint(confirmation));
+    app.get(CONFIRMATIONS).grant(confirmation, { subject: who, operationId,
+      inputFingerprint: fingerprint({ path: { exchangeId }, query: {}, body }), expiresAt: new Date(Date.now() + minute) });
+    const reply = await fetch(`${origin}/api/v1/boomerang/intercambios/${exchangeId}/${action}`, {
+      method: 'POST', body: JSON.stringify(body),
+      headers: { 'content-type': 'application/json', authorization: bearer(who, 'boomerang:write'), 'idempotency-key': randomUUID(), 'x-confirmation-id': confirmation },
+    });
+    const result = await reply.json();
+    assert.equal(reply.status, 200, JSON.stringify(result));
+    return result.data;
   }
+  return {
+    ids, calls, received, hooks, consent, preview, plan,
+    accept: async (exchangeId, version) => {
+      await write(owner, exchangeId, 'respuesta', { expectedVersion: version, decision: 'accept' });
+      return write(partner, exchangeId, 'respuesta', { expectedVersion: version + 1, decision: 'accept' });
+    },
+    cancel: (exchangeId, version) => write(partner, exchangeId, 'cancelacion', { expectedVersion: version, reason: null }),
+  };
+}
+
+const minutes = plan => plan.sessions.reduce((sum, { interval }) => sum + (Date.parse(interval.end) - Date.parse(interval.start)) / minute, 0);
+const reconfirm = { status: 409, code: 'RECONFIRM_TUTORING' };
+const manual = { status: 503, code: 'MANUAL_ENTRY_AVAILABLE' };
+const drain = async () => { while (await worker.tick()); };
+
+async function lifecycle() {
+  const s = await student([{ state: 'proposed', sessions: [[120, 180, 'proposed']] }]);
+  const [id] = s.ids;
+  const proposed = await s.plan();
+  assert.deepEqual(proposed.busy, [lesson]);
+  assert.equal(minutes(proposed.plan), 80);
+
+  const { state, version } = await s.accept(id, 1);
+  assert.equal(state, 'confirmed');
+  await assert.rejects(s.preview(proposed.stamp), reconfirm);
+  const confirmed = await s.plan();
+  const saved = structuredClone(confirmed.plan);
+  assert.deepEqual(confirmed.busy, occupied);
+  assert.equal(minutes(confirmed.plan), 30);
+  assert.equal(confirmed.plan.effort[0].unscheduledMinutes, 50);
+  assert.deepEqual(await s.preview(confirmed.stamp), { busy: confirmed.busy, study: confirmed.study, suggestions: confirmed.suggestions, stamp: confirmed.stamp });
+
+  await drain();
+  const scheduled = await s.plan();
+  assert.deepEqual(scheduled.busy, confirmed.busy);
+  assert.equal(minutes(scheduled.plan), 30);
+
+  await s.cancel(id, version + 1);
+  await assert.rejects(s.preview(scheduled.stamp), reconfirm);
+  const cancelled = await s.plan();
+  assert.deepEqual(cancelled.busy, [lesson]);
+  assert.equal(minutes(cancelled.plan), 80);
+  assert.deepEqual(confirmed.plan, saved);
+  // Only intervals, states and the fingerprint leave the reader.
+  for (const result of s.received) {
+    assert.deepEqual(Object.keys(result).sort(), ['sessions', 'stamp', 'windows']);
+    for (const session of result.sessions) assert.deepEqual(Object.keys(session).sort(), ['interval', 'state']);
+    for (const text of ['private', 'invalid', run, id]) assert.ok(!JSON.stringify(result).includes(text));
+  }
+  return 'propuesta 80 min · confirmada 30 · agendada 30 · cancelada 80';
+}
+
+async function onlyCurrentSessions() {
+  const s = await student([
+    { state: 'scheduled', sessions: [[-30, 30, 'completed'], [120, 180, 'scheduled']] },
+    { state: 'cancelled', sessions: [[-30, 30, 'cancelled']] },
+    // The same time as the class. It must not be subtracted again.
+    { state: 'scheduled', sessions: [[60, 120, 'scheduled']] },
+  ]);
+  const { busy, study } = await s.preview();
+  assert.deepEqual(study, [span(0, 30)]);
+  assert.deepEqual(busy, occupied);
+  s.hooks.slots = false;
+  const without = await s.preview();
+  assert.deepEqual(without.study, study);
+  assert.deepEqual(without.suggestions, []);
+  // Planning by hand does not read Boomerang and can cover 31 days.
+  const before = s.calls.length;
+  const long = planner.create({ ...schedule, windows: [span(0, 180), span(30 * 1440, 30 * 1440 + 180)] });
+  assert.equal(minutes(long), 80);
+  assert.equal(s.calls.length, before);
+  s.hooks.complete = false;
+  await assert.rejects(s.preview(), manual);
+  return 'sesiones terminadas o canceladas fuera, solape contado una vez, plan manual disponible';
+}
+
+/** Two pages of confirmed exchanges. The first one is the only one inside the study window. */
+async function busyStudent(page) {
+  const rest = Array.from({ length: 51 }, (_, i) => ({ state: 'confirmed', sessions: [[1440 + 90 * i, 1500 + 90 * i, 'proposed']] }));
+  const s = await student([{ state: 'confirmed', sessions: [[120, 180, 'proposed']] }, ...rest]);
+  await jobs.transaction(async db => {
+    // The list starts with the latest change. Only the tutoring under test has calendar work left.
+    await db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=NULL WHERE round_id=${run} AND id<>${s.ids[0]}`;
+    await db.$executeRaw`UPDATE grupo2.exchanges SET updated=${new Date(Date.now() + (page === 1 ? minute : -minute))} WHERE id=${s.ids[0]}`;
+  });
+  return s;
+}
+
+async function changesWhilePaging() {
+  // Requests: availability, two pages of confirmed exchanges, then the scheduled ones.
+  // The tutoring moves from confirmed to scheduled just before one of them.
+  for (const [page, request, consistent] of [[1, 2, true], [1, 3, false], [2, 3, true], [2, 4, false]]) {
+    const s = await busyStudent(page);
+    s.hooks.before = async calls => { if (calls.length === request) await drain(); };
+    // Seen in both lists, the reading is refused. It never loses the tutoring.
+    if (consistent) assert.deepEqual((await s.preview()).busy, occupied);
+    else await assert.rejects(s.preview(), manual);
+    assert.deepEqual(s.calls, ['disponibilidad', 'intercambios:confirmed', 'intercambios:confirmed', 'intercambios:scheduled']);
+    s.hooks.before = async () => {};
+    assert.deepEqual((await s.preview()).busy, occupied);
+  }
+
+  const s = await busyStudent(1);
+  s.hooks.before = async calls => { if (calls.length === 4) await s.cancel(s.ids[0], 1); };
+  const stale = await s.preview();
+  assert.deepEqual(stale.busy, occupied);
+  s.hooks.before = async () => {};
+  await assert.rejects(s.preview(stale.stamp), reconfirm);
+  const started = performance.now();
+  assert.deepEqual((await s.preview()).busy, [lesson]);
+  const took = performance.now() - started;
+  assert.ok(took < 5000);
+  return `cambio de estado entre páginas y cancelación antes de confirmar el plan · 51 intercambios leídos en ${Math.round(took)} ms`;
+}
+
+async function revoked() {
+  const s = await student([{ state: 'confirmed', sessions: [[120, 180, 'proposed']] }]);
+  s.hooks.before = async calls => { if (calls.length === 2) s.consent.abort(); };
+  await assert.rejects(s.preview(), { status: 403, code: 'TUTORING_ACCESS_DENIED' });
+  await assert.rejects(s.preview(), { status: 403, code: 'TUTORING_ACCESS_DENIED' });
+  assert.equal(s.calls.length, 2);
+  return 'permiso retirado, sin más consultas';
 }
 
 try {
   configureHttp(app);
   await app.listen(0, '127.0.0.1');
-  await jobs.transaction(seed);
-  const origin = await app.getUrl();
-  const grant = { ownerId, scope, expiresAt: Date.now() + 60_000, signal: new AbortController().signal };
-  const filters = [];
-  const reader = boomerangReader(grant, async (path, { signal }) => {
-    signal.throwIfAborted();
-    const url = new URL(path, origin);
-    assert.equal(url.origin, origin);
-    if (url.pathname === '/api/v1/boomerang/disponibilidad') {
-      assert.deepEqual(Object.fromEntries(url.searchParams), { from: new Date(from).toISOString(), to: new Date(to).toISOString() });
-      return Response.json(slots);
-    }
-    assert.equal(url.pathname, '/api/v1/boomerang/intercambios');
-    filters.push(url.searchParams.get('state'));
-    const result = await fetch(url, { signal, redirect: 'error', cache: 'no-store', headers: { authorization: bearer() } });
-    assert.equal(result.status, 200);
-    return result;
+  origin = await app.getUrl();
+  await jobs.transaction(async db => {
+    const pending = await db.$queryRaw`SELECT 1::int AS n FROM grupo2.exchanges WHERE next_attempt_at IS NOT NULL OR state='proposed' LIMIT 1`;
+    assert.equal(pending.length, 0, 'Use an isolated database without pending exchanges or competing workers');
+    const now = new Date();
+    await db.$executeRaw`INSERT INTO grupo2.rounds
+      (id,state,version,scheduled_at,started_at,completed_at,horizon_from,horizon_to,response_deadline)
+      VALUES (${run},'completed',1,${now},${now},${now},${now},${new Date(+now + 14 * day)},${new Date(+now + day)})`;
   });
-  const personal = { start: '2026-12-14T16:00:00.000Z', end: '2026-12-14T16:30:00.000Z' };
-  const plan = { windows: [{ start: from, end: to }], busy: [personal], minimumMinutes: 25 };
-  const preview = stamp => previewTutoring(ownerId, plan, reader, now, undefined, stamp);
-  const initial = await preview();
-  const before = [personal, ...tutoring(sample).sessions.map(s => s.interval)];
-  assert.deepEqual(filters, ['confirmed', 'scheduled']);
-  assert.deepEqual(initial.busy, before);
-  assert.ok(initial.stamp);
-  assert.deepEqual(await preview(initial.stamp), initial);
-  assert.ok(!JSON.stringify(initial).includes('example.invalid/private'));
-
-  // Apply each persisted state change in one transaction, without claiming a cancellation endpoint.
-  let previous = initial;
-  for (const [index, state] of ['confirmed', 'scheduled'].entries()) {
-    await jobs.transaction(async db => {
-      const [changed] = await db.$queryRaw`UPDATE grupo2.exchanges SET state='cancelled',
-        cancel_reason='cancelled_by_participant', version=version+1, updated=now()
-        WHERE round_id=${round} AND state=${state} RETURNING id`;
-      assert.ok(changed);
-      assert.equal(await db.$executeRaw`UPDATE grupo2.sessions SET state='cancelled', meeting_url=NULL
-        WHERE exchange_id=${changed.id}`, 1);
-    });
-    await assert.rejects(preview(previous.stamp), { status: 409, code: 'RECONFIRM_TUTORING' });
-    previous = await preview();
-    assert.deepEqual(previous.busy, [personal, ...before.slice(index + 2)]);
-    assert.deepEqual(initial.busy, before);
+  for (const scenario of [lifecycle, onlyCurrentSessions, changesWhilePaging, revoked]) {
+    console.log('INT-02 · ' + await scenario());
   }
-  console.log('A-04 HTTP · confirmed y scheduled, 409 tras cada cancelación SQL y compromiso personal conservado');
+  assert.deepEqual(schedule, untouched);
 } finally {
   try {
     await jobs.transaction(async db => {
-      await db.$executeRaw`DELETE FROM grupo2.rounds WHERE id=${round}`;
-      await db.$executeRaw`DELETE FROM grupo2.profiles WHERE owner=${ownerId} AND participant_id=${member}`;
+      await db.$executeRaw`DELETE FROM grupo2.outbox WHERE starts_with(recipient,${run})`;
+      await db.$executeRaw`DELETE FROM grupo2.rounds WHERE id=${run}`;
+      await db.$executeRaw`DELETE FROM grupo2.receipts WHERE starts_with(subject,${run})`;
+      await db.$executeRaw`DELETE FROM grupo2.profiles WHERE starts_with(owner,${run})`;
+      await db.$executeRaw`DELETE FROM grupo2.confirmations WHERE digest IN (SELECT jsonb_array_elements_text(${JSON.stringify(usedConfirmations)}::jsonb))`;
     });
   } finally {
     await app.close();
