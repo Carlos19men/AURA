@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PlatformDelegatedTokenVerifierService } from '../common/auth/platform-delegated-token-verifier.service.js';
+import { ConfirmationModule } from '../common/confirmation/confirmation.module.js';
 import { SyncnotesController } from './presentation/syncnotes.controller.js';
 import { SyncnotesService } from './application/syncnotes.service.js';
 import { SyncnotesImportService } from './application/syncnotes-import.service.js';
@@ -34,6 +35,7 @@ import {
 } from './domain/domain-events.types.js';
 
 @Module({
+  imports: [ConfirmationModule],
   controllers: [SyncnotesController],
   providers: [
     SyncnotesRepository,

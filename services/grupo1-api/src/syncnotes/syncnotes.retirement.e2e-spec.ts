@@ -16,6 +16,7 @@ import {
 } from '@prisma/client';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
+import { ChatApiConfirmationVerifierAdapter } from '../common/confirmation/chat-api-confirmation-verifier.adapter.js';
 import { AppModule } from '../app.module.js';
 import { PrismaService } from './infrastructure/prisma.service.js';
 
@@ -507,6 +508,13 @@ describe('DELETE /api/v1/syncnotes/materials/:materialId (e2e - SN-15)', () => {
     })
       .overrideProvider(PrismaService)
       .useValue(stub.prismaStub)
+      .overrideProvider(ChatApiConfirmationVerifierAdapter)
+      .useValue({
+        verifyConfirmation: vi.fn(async () => ({
+          verified: true,
+          mode: 'platform_auth' as const,
+        })),
+      })
       .compile();
 
     app = moduleFixture.createNestApplication();

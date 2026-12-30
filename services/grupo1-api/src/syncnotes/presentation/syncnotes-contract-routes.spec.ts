@@ -16,6 +16,7 @@ import {
   G1AuthMode,
 } from '../../common/auth/delegated-auth.constants.js';
 import { PlatformDelegatedTokenVerifierService } from '../../common/auth/platform-delegated-token-verifier.service.js';
+import { CONFIRMATION_VERIFIER_PORT } from '../../common/confirmation/confirmation-verifier.port.js';
 import { MaterialAccessService } from '../application/material-access.service.js';
 import { SyncnotesService } from '../application/syncnotes.service.js';
 import { SyncnotesImportWorker } from '../infrastructure/import-worker.service.js';
@@ -227,6 +228,15 @@ describe('CHAT-10 — SyncNotes Spanish contract routes vs English controller ro
         },
         MaterialAccessRepository,
         MaterialAccessService,
+        {
+          provide: CONFIRMATION_VERIFIER_PORT,
+          useValue: {
+            verifyConfirmation: async () => ({
+              verified: true,
+              mode: 'platform_auth' as const,
+            }),
+          },
+        },
         SyncnotesService,
       ],
     }).compile();

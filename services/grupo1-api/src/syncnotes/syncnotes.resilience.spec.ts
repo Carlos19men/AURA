@@ -24,6 +24,7 @@ import {
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { vi } from 'vitest';
+import { ChatApiConfirmationVerifierAdapter } from '../common/confirmation/chat-api-confirmation-verifier.adapter.js';
 import { validateImportMaterialInput } from './domain/import-validation.js';
 import {
   SYNCNOTES_IMPORT_JOB_EXECUTOR,
@@ -756,6 +757,13 @@ databaseSuite('SyncNotes SN-16 PostgreSQL integration', () => {
       .useValue(clock)
       .overrideProvider(SYNCNOTES_IMPORT_JOB_EXECUTOR)
       .useValue({ execute: defaultExecuteImportJob })
+      .overrideProvider(ChatApiConfirmationVerifierAdapter)
+      .useValue({
+        verifyConfirmation: vi.fn(async () => ({
+          verified: true,
+          mode: 'platform_auth' as const,
+        })),
+      })
       .compile();
 
     app = moduleFixture.createNestApplication();
