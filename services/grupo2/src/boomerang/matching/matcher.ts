@@ -46,7 +46,8 @@ export class CycleMatcher extends RoundMatcher {
     const candidates: { exchange: Exchange; layer: number; turn: number; candidate: Omit<Candidate, 'id'> }[] = [];
     const accept = (exchange: Exchange) => {
       const { minutes } = byId.get(exchange.members[0]!)!;
-      const schedules = schedulesFor(exchange.edges.map(edge => startsFor(edge, minutes, input)), minutes, limits.schedules);
+      const schedules = schedulesFor(exchange.edges.map(edge => startsFor(edge, minutes, input)), minutes, limits.schedules,
+        slots => qualityOf(exchange, slots));
       if (!schedules.length) return;
       // Exchanges in one layer share nobody. A search that runs out of time has then covered more people.
       let layer = layers.findIndex(used => !exchange.members.some(id => used.has(id)));
@@ -76,6 +77,8 @@ export class CycleMatcher extends RoundMatcher {
       .map(({ candidate }, rank) => ({ ...candidate, id: String(rank).padStart(6, '0') }));
   }
 }
+
+const qualityOf = ({ edges }: Exchange, slots: Slot[]) => mean(edges.map((edge, i) => bestSubject(edge, slots[i]!.end).score));
 
 function candidateOf({ key, kind, edges }: Exchange, slots: Slot[]): Omit<Candidate, 'id'> {
   const chosen = edges.map((edge, i) => bestSubject(edge, slots[i]!.end));

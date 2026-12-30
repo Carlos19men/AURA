@@ -235,6 +235,17 @@ describe('BM-03 · review of PR 46', () => {
       expect(found!.quality).toBe(764);
     }
   });
+
+  it('gives the earlier hour to the need that expires first, whatever the IDs', async () => {
+    const free: Span[] = [[at(2, 3), at(2, 4)], [at(3, 3), at(3, 4)]];
+    const urgent = { offers: [topic('math')], needs: [topic('art', [], '2026-12-30')], free };
+    const other = { offers: [topic('art')], needs: [topic('math')], free };
+    const found = await Promise.all([{ A: urgent, B: other }, { A: other, B: urgent }].map(people => generate(round(people))));
+    for (const [first] of found) {
+      expect(first!.sessions.find(s => s.subjectId === 'art')!.start).toBe(at(2, 3));
+      expect(first!.quality).toBe(found[0]![0]!.quality);
+    }
+  });
 });
 
 describe('BM-03 · against an independent search', () => {

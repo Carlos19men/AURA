@@ -76,7 +76,7 @@ function spread<T extends { start: number }>(options: T[], limit: number): T[] {
  * In a pair, a trio or a chain of three, any two legs share a person. No two legs can overlap,
  * so placing each one as early as possible, in every order, finds a schedule whenever one exists.
  */
-export function schedulesFor(legs: Starts[][], minutes: number, limit: number): Slot[][] {
+export function schedulesFor(legs: Starts[][], minutes: number, limit: number, quality: (slots: Slot[]) => number): Slot[][] {
   const length = minutes * 60_000;
   const days = new Map<number, { slots: Slot[]; start: number }[]>();
   let from = 0;
@@ -92,7 +92,9 @@ export function schedulesFor(legs: Starts[][], minutes: number, limit: number): 
         slots[leg] = slot;
         after = slot.end;
       }
-      if (slots.filter(Boolean).length === legs.length && after < finish) {
+      if (slots.filter(Boolean).length !== legs.length || after > finish) continue;
+      // Orders that finish together may still help more or less with an evaluation.
+      if (!best || after < finish || quality(slots) > quality(best)) {
         best = slots;
         finish = after;
       }
