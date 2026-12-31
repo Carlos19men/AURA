@@ -234,7 +234,22 @@ export const G1_SYNCACADEMIA_ROUTE_PREFIX = 'g1/syncacademia';
 export const G1_SYNCACADEMIA_AGENDA_ROUTE = 'agenda';
 export const G1_SYNCACADEMIA_RESOURCES_ROUTE = 'resources';
 export const G1_SYNCACADEMIA_CATALOG_ROUTE = 'catalog';
+export const G1_SYNCACADEMIA_CANVAS_STATUS_ROUTE = 'integrations/canvas/status';
+export const G1_SYNCACADEMIA_CANVAS_CONNECT_ROUTE = 'integrations/canvas/connection';
+export const G1_SYNCACADEMIA_CANVAS_DISCONNECT_ROUTE = 'integrations/canvas/connection';
+export const G1_SYNCACADEMIA_CANVAS_SYNC_ROUTE = 'integrations/canvas/sync';
 export const G1_SYNCACADEMIA_SWAGGER_TAG = 'G1 SyncAcademia';
+
+/** Allowed Canvas connection status values returned by SyncAcademia. */
+export const CANVAS_CONNECTION_STATUSES = [
+  'unavailable',
+  'disconnected',
+  'connected',
+] as const;
+
+/** Input bounds for student Canvas personal access token validation. */
+export const CANVAS_TOKEN_MIN_LENGTH = 1;
+export const CANVAS_TOKEN_MAX_LENGTH = 512;
 
 /** Allowed values for SyncNotes material import and query requests (aligned with grupo1-api). */
 export const SYNCNOTES_ALLOWED_PURPOSES = [

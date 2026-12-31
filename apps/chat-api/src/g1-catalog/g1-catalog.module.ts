@@ -3,6 +3,7 @@ import { DelegatedIdentityService } from '../auth/application/delegated-identity
 import { G1CatalogExecutorService } from './application/g1-catalog-executor.service.js';
 import { G1HttpAdapter } from './infrastructure/g1-http.adapter.js';
 import { SyncacademiaAgendaController } from './presentation/syncacademia-agenda.controller.js';
+import { SyncacademiaCanvasController } from './presentation/syncacademia-canvas.controller.js';
 import { SyncacademiaCatalogController } from './presentation/syncacademia-catalog.controller.js';
 import { SyncacademiaResourcesController } from './presentation/syncacademia-resources.controller.js';
 
@@ -15,6 +16,7 @@ import { SyncacademiaResourcesController } from './presentation/syncacademia-res
 @Module({
   controllers: [
     SyncacademiaAgendaController,
+    SyncacademiaCanvasController,
     SyncacademiaResourcesController,
     SyncacademiaCatalogController,
   ],

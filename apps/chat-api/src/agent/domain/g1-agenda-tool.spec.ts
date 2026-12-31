@@ -9,6 +9,7 @@ import {
   SYNCACADEMIA_ACADEMIC_TIMEZONE,
 } from '../../g1-catalog/g1-catalog.constants.js';
 import {
+  AGENDA_CANVAS_DUE_DATES_MESSAGE,
   AGENDA_INVALID_DATE_MESSAGE,
   AGENDA_INVALID_RANGE_MESSAGE,
   AGENDA_NO_ACTIVE_PERIOD_MESSAGE,
@@ -234,6 +235,91 @@ describe('g1-agenda-tool', () => {
         code: G1CatalogErrorCode.G1_INVALID_INPUT,
         message: AGENDA_INVALID_DATE_MESSAGE,
       },
+    });
+  });
+
+  it('should include Canvas due dates when there is no confirmed schedule', async () => {
+    const today = getCaracasTodayDate();
+    const evaluation = {
+      evaluationId: 'eval-canvas-1',
+      title: 'Canvas Assignment 1',
+      dueAt: `${today}T23:59:00-04:00`,
+      kind: 'canvas_assignment',
+    };
+    const executeOp = vi.fn<ExecuteG1OperationFn>();
+    executeOp
+      .mockResolvedValueOnce({
+        data: { periods: [{ periodId: 'period-active', status: 'ACTIVE' }] },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          periodId: 'period-active',
+          classes: [],
+          evaluations: [evaluation],
+          academicDates: [],
+        },
+        meta: { completeness: 'partial', missingFields: ['classes'] },
+      });
+
+    const result = await executeConsultAgenda(
+      {
+        name: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+        arguments: { from: today, to: today },
+      },
+      createToolContext(),
+      executeOp,
+    );
+
+    expect(result).toMatchObject({
+      hasConfirmedSchedule: false,
+      message: `${AGENDA_NO_SCHEDULE_MESSAGE} ${AGENDA_CANVAS_DUE_DATES_MESSAGE}`,
+      evaluations: [evaluation],
+    });
+  });
+
+  it('should label evaluations as Canvas due dates when classes exist', async () => {
+    const today = getCaracasTodayDate();
+    const evaluation = {
+      evaluationId: 'eval-canvas-2',
+      title: 'Canvas Assignment 2',
+      dueAt: `${today}T23:59:00-04:00`,
+      kind: 'canvas_assignment',
+    };
+    const executeOp = vi.fn<ExecuteG1OperationFn>();
+    executeOp
+      .mockResolvedValueOnce({
+        data: { periods: [{ periodId: 'period-active', status: 'ACTIVE' }] },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          periodId: 'period-active',
+          classes: [
+            {
+              classId: 'cls-1',
+              title: 'Software Architecture',
+              startAt: `${today}T08:00:00-04:00`,
+              endAt: `${today}T10:00:00-04:00`,
+            },
+          ],
+          evaluations: [evaluation],
+          academicDates: [],
+        },
+        meta: { completeness: 'complete', missingFields: [] },
+      });
+
+    const result = await executeConsultAgenda(
+      {
+        name: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+        arguments: { from: today, to: today },
+      },
+      createToolContext(),
+      executeOp,
+    );
+
+    expect(result).toMatchObject({
+      hasConfirmedSchedule: true,
+      message: AGENDA_CANVAS_DUE_DATES_MESSAGE,
+      evaluations: [evaluation],
     });
   });
 });

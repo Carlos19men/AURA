@@ -15,6 +15,12 @@ import {
   validateSyncacademiaAgendaOutput,
 } from './syncacademia-agenda.validators.js';
 import {
+  validateCanvasConnectInput,
+  validateCanvasEmptyInput,
+  validateCanvasStatusOutput,
+  validateCanvasSyncOutput,
+} from './syncacademia-canvas.validators.js';
+import {
   validateSyncacademiaCatalogInput,
   validateSyncacademiaCatalogOutput,
   validateSyncacademiaImportScheduleInput,
@@ -239,7 +245,7 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       summary: 'Check the authenticated user Canvas connection status (never agent-exposed).',
       category: G1OperationCategory.INTERNAL_PLATFORM,
       agentExposed: false,
-      enabled: false,
+      enabled: true,
       implementationStatus: G1ImplementationStatus.IMPLEMENTED,
       effect: G1OperationEffect.QUERY,
       requiredScopes: [DelegatedScope.SYNCACADEMIA_READ],
@@ -249,6 +255,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       timeoutMs: 3_000,
       expectedSuccessStatus: 200,
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      validateInput: validateCanvasEmptyInput,
+      validateOutput: validateCanvasStatusOutput,
     }),
 
     [G1OperationId.SYNCACADEMIA_CONECTAR_CANVAS]: Object.freeze({
@@ -260,7 +268,7 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       summary: 'Connect a student Canvas personal access token (never agent-exposed).',
       category: G1OperationCategory.INTERNAL_PLATFORM,
       agentExposed: false,
-      enabled: false,
+      enabled: true,
       implementationStatus: G1ImplementationStatus.IMPLEMENTED,
       effect: G1OperationEffect.WRITE,
       requiredScopes: [DelegatedScope.SYNCACADEMIA_WRITE],
@@ -270,6 +278,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       timeoutMs: 8_000,
       expectedSuccessStatus: 200,
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      validateInput: validateCanvasConnectInput,
+      validateOutput: validateCanvasStatusOutput,
     }),
 
     [G1OperationId.SYNCACADEMIA_DESCONECTAR_CANVAS]: Object.freeze({
@@ -281,7 +291,7 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       summary: 'Disconnect Canvas and delete token and imported assignments (never agent-exposed).',
       category: G1OperationCategory.INTERNAL_PLATFORM,
       agentExposed: false,
-      enabled: false,
+      enabled: true,
       implementationStatus: G1ImplementationStatus.IMPLEMENTED,
       effect: G1OperationEffect.WRITE,
       requiredScopes: [DelegatedScope.SYNCACADEMIA_WRITE],
@@ -291,6 +301,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       timeoutMs: 3_000,
       expectedSuccessStatus: 200,
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      validateInput: validateCanvasEmptyInput,
+      validateOutput: validateCanvasStatusOutput,
     }),
 
     [G1OperationId.SYNCACADEMIA_MANTENER_REFERENCIA]: Object.freeze({
@@ -320,19 +332,21 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       method: G1HttpMethod.POST,
       contractPath: '/api/v1/syncacademia/integraciones/canvas/sincronizacion',
       realPath: '/api/v1/syncacademia/integraciones/canvas/sincronizacion',
-      summary: 'Trigger deferred Canvas academic synchronization (internal platform only).',
+      summary: 'Synchronize active Canvas courses and due assignments (never agent-exposed).',
       category: G1OperationCategory.INTERNAL_PLATFORM,
       agentExposed: false,
-      enabled: false,
-      implementationStatus: G1ImplementationStatus.DEFERRED,
+      enabled: true,
+      implementationStatus: G1ImplementationStatus.IMPLEMENTED,
       effect: G1OperationEffect.PRIVATE_PROCESSING,
       requiredScopes: [DelegatedScope.SYNCACADEMIA_WRITE],
       allowedRoles: USER_AND_ADMIN_ROLES,
       confirmationPolicy: G1ConfirmationPolicy.NOT_REQUIRED,
-      idempotencyPolicy: G1IdempotencyPolicy.REQUIRED,
-      timeoutMs: 3_000,
-      expectedSuccessStatus: 202,
+      idempotencyPolicy: G1IdempotencyPolicy.NOT_APPLICABLE,
+      timeoutMs: 8_000,
+      expectedSuccessStatus: 200,
       errorStatuses: [401, 403, 409, 503],
+      validateInput: validateCanvasEmptyInput,
+      validateOutput: validateCanvasSyncOutput,
     }),
 
     // =========================================================================

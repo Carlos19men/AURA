@@ -27,6 +27,9 @@ export const AGENDA_NO_CLASSES_IN_RANGE_MESSAGE =
   'El estudiante tiene un horario confirmado, pero no hay clases en el rango consultado ' +
   '(por ejemplo, fuera del periodo academico). No digas que le falta el horario.';
 
+/** Message explaining that evaluations returned by the agenda are Canvas due dates. */
+export const AGENDA_CANVAS_DUE_DATES_MESSAGE =
+  'El campo evaluations contiene fechas de entrega de tareas sincronizadas desde Canvas.';
 /** Message returned when the academic catalog has no active period. */
 export const AGENDA_NO_ACTIVE_PERIOD_MESSAGE =
   'No se encontro un periodo academico activo para consultar la agenda del estudiante. ' +
@@ -131,13 +134,22 @@ function buildAgendaOutput(
   // Grupo 1 lists `classes` as missing only when there is no confirmed schedule.
   const missing = Array.isArray(meta?.missingFields) ? meta.missingFields : [];
   const hasConfirmedSchedule = !missing.includes(MISSING_CLASSES_FIELD);
-  const emptyMessage = hasConfirmedSchedule
+  const baseMessage = hasConfirmedSchedule
     ? AGENDA_NO_CLASSES_IN_RANGE_MESSAGE
     : AGENDA_NO_SCHEDULE_MESSAGE;
+  const hasEvaluations = evaluations.length > 0;
+  let message: string | undefined;
+  if (classes.length === 0 && hasEvaluations) {
+    message = `${baseMessage} ${AGENDA_CANVAS_DUE_DATES_MESSAGE}`;
+  } else if (classes.length === 0) {
+    message = baseMessage;
+  } else if (hasEvaluations) {
+    message = AGENDA_CANVAS_DUE_DATES_MESSAGE;
+  }
 
   return {
     hasConfirmedSchedule,
-    ...(classes.length > 0 ? {} : { message: emptyMessage }),
+    ...(message ? { message } : {}),
     periodId,
     timeZone: SYNCACADEMIA_ACADEMIC_TIMEZONE,
     range,
