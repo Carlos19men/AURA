@@ -1515,6 +1515,7 @@ describe('AgentExecutionService', () => {
             evaluations: [],
             academicDates: [],
           },
+          meta: { completeness: 'partial', missingFields: ['classes'] },
         },
       });
     const persistAssistantMessage = vi.fn().mockResolvedValue(assistantMessage);

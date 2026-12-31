@@ -12,6 +12,7 @@ import {
   AGENDA_INVALID_DATE_MESSAGE,
   AGENDA_INVALID_RANGE_MESSAGE,
   AGENDA_NO_ACTIVE_PERIOD_MESSAGE,
+  AGENDA_NO_CLASSES_IN_RANGE_MESSAGE,
   AGENDA_NO_SCHEDULE_MESSAGE,
   executeConsultAgenda,
   getCaracasTodayDate,
@@ -127,6 +128,7 @@ describe('g1-agenda-tool', () => {
       })
       .mockResolvedValueOnce({
         data: { periodId: 'period-2026-1', classes: [], evaluations: [], academicDates: [] },
+        meta: { completeness: 'partial', missingFields: ['classes'] },
       });
 
     const result = await executeConsultAgenda(
@@ -141,6 +143,32 @@ describe('g1-agenda-tool', () => {
     expect(result).toMatchObject({
       hasConfirmedSchedule: false,
       message: AGENDA_NO_SCHEDULE_MESSAGE,
+      classes: [],
+    });
+  });
+
+  it('should keep the confirmed schedule when the range has no classes', async () => {
+    const executeOp = vi.fn<ExecuteG1OperationFn>();
+    executeOp
+      .mockResolvedValueOnce({
+        data: { periods: [{ periodId: 'period-2026-1', status: 'ACTIVE' }] },
+      })
+      .mockResolvedValueOnce({
+        data: { periodId: 'period-2026-1', classes: [], evaluations: [], academicDates: [] },
+      });
+
+    const result = await executeConsultAgenda(
+      {
+        name: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+        arguments: { from: '2027-01-04', to: '2027-01-04' },
+      },
+      createToolContext(),
+      executeOp,
+    );
+
+    expect(result).toMatchObject({
+      hasConfirmedSchedule: true,
+      message: AGENDA_NO_CLASSES_IN_RANGE_MESSAGE,
       classes: [],
     });
   });

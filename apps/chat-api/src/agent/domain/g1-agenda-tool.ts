@@ -15,11 +15,17 @@ const DAY_END_TIME = '23:59:59';
 const MS_PER_DAY = 24 * 60 * 60 * 1_000;
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const ACTIVE_PERIOD_STATUS = 'ACTIVE';
+const MISSING_CLASSES_FIELD = 'classes';
 
 /** Message returned when the student has no confirmed classes in the requested range. */
 export const AGENDA_NO_SCHEDULE_MESSAGE =
   'No hay un horario de clases confirmado registrado para este estudiante en el rango consultado. ' +
   'Indicalo claramente y no inventes clases, horas ni aulas.';
+
+/** Message returned when the schedule exists but the requested range has no classes. */
+export const AGENDA_NO_CLASSES_IN_RANGE_MESSAGE =
+  'El estudiante tiene un horario confirmado, pero no hay clases en el rango consultado ' +
+  '(por ejemplo, fuera del periodo academico). No digas que le falta el horario.';
 
 /** Message returned when the academic catalog has no active period. */
 export const AGENDA_NO_ACTIVE_PERIOD_MESSAGE =
@@ -122,11 +128,16 @@ function buildAgendaOutput(
   const evaluations = Array.isArray(data.evaluations) ? data.evaluations : [];
   const academicDates = Array.isArray(data.academicDates) ? data.academicDates : [];
   const meta = isPlainRecord(raw.meta) ? raw.meta : undefined;
-  const hasConfirmedSchedule = classes.length > 0;
+  // Grupo 1 lists `classes` as missing only when there is no confirmed schedule.
+  const missing = Array.isArray(meta?.missingFields) ? meta.missingFields : [];
+  const hasConfirmedSchedule = !missing.includes(MISSING_CLASSES_FIELD);
+  const emptyMessage = hasConfirmedSchedule
+    ? AGENDA_NO_CLASSES_IN_RANGE_MESSAGE
+    : AGENDA_NO_SCHEDULE_MESSAGE;
 
   return {
     hasConfirmedSchedule,
-    ...(hasConfirmedSchedule ? {} : { message: AGENDA_NO_SCHEDULE_MESSAGE }),
+    ...(classes.length > 0 ? {} : { message: emptyMessage }),
     periodId,
     timeZone: SYNCACADEMIA_ACADEMIC_TIMEZONE,
     range,
