@@ -74,13 +74,13 @@ function buildImportRecord(): ScheduleImportReviewRecord {
     periodExternalId: 'period-2026-1',
     periodStartsAt: new Date('2026-01-01T00:00:00.000Z'),
     periodEndsAt: new Date('2026-07-31T00:00:00.000Z'),
-    periodStatus: AcademicPeriodStatus.OPEN,
+    periodStatus: AcademicPeriodStatus.ACTIVE,
     sourceId: 'source-db-001',
     sourceDocumentId: 'doc-001',
     status: AcademicImportOperationStatus.NEEDS_INPUT,
     metadata: { draft: { draftId: 'draft-001', items: [], issues: [] } },
-    createdAt: new Date('2026-12-30T10:00:00.000Z'),
-    completedAt: new Date('2026-12-30T10:05:00.000Z'),
+    createdAt: new Date(Date.now() - 10 * 60 * 1000),
+    completedAt: new Date(Date.now() - 5 * 60 * 1000),
     confirmedLoadVersion: null,
   };
 }
