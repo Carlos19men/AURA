@@ -486,6 +486,84 @@ export interface AgendaQueryResponse {
   meta: ResourceQueryMeta;
 }
 
+/** Evaluation plan issue codes emitted during PDF extraction. */
+export const EvaluationPlanIssueCode = {
+  MISSING_DATE: 'MISSING_DATE',
+  DATE_OUT_OF_RANGE: 'DATE_OUT_OF_RANGE',
+  WEIGHT_TOTAL_NOT_100: 'WEIGHT_TOTAL_NOT_100',
+  NO_EVALUATIONS_FOUND: 'NO_EVALUATIONS_FOUND',
+} as const;
+
+export type EvaluationPlanIssueCode =
+  (typeof EvaluationPlanIssueCode)[keyof typeof EvaluationPlanIssueCode];
+
+/** Draft evaluation row returned by POST /g1/syncacademia/evaluation-plans/extract. */
+export interface ExtractedEvaluationItem {
+  title: string;
+  date: string | null;
+  time: string | null;
+  weight: number | null;
+  issues: string[];
+}
+
+/** Extraction result payload returned by POST /g1/syncacademia/evaluation-plans/extract. */
+export interface ExtractedEvaluationPlan {
+  documentId: string;
+  courseName: string;
+  evaluations: ExtractedEvaluationItem[];
+  issues: string[];
+}
+
+/** Confirmed evaluation item input accepted by POST /g1/syncacademia/evaluation-plans. */
+export interface EvaluationPlanItemInput {
+  title: string;
+  date: string;
+  time: string | null;
+  weight: number | null;
+}
+
+/** Request payload accepted by POST /g1/syncacademia/evaluation-plans. */
+export interface SaveEvaluationPlanInput {
+  documentId: string;
+  courseName: string;
+  evaluations: EvaluationPlanItemInput[];
+}
+
+/** Persisted evaluation item belonging to a confirmed plan. */
+export interface EvaluationPlanItem {
+  evaluationId: string;
+  title: string;
+  date: string;
+  time: string | null;
+  weight: number | null;
+}
+
+/** Persisted confirmed evaluation plan. */
+export interface EvaluationPlan {
+  planId: string;
+  documentId: string;
+  courseName: string;
+  confirmedAt: string;
+  evaluations: EvaluationPlanItem[];
+}
+
+/** Standard `{ data, meta }` envelope for evaluation plan endpoints. */
+export interface EvaluationPlanEnvelope<T> {
+  data: T;
+  meta: Record<string, unknown>;
+}
+
+/** List payload returned by GET /g1/syncacademia/evaluation-plans. */
+export interface EvaluationPlanListData {
+  items: EvaluationPlan[];
+}
+
+/** Delete payload returned by DELETE /g1/syncacademia/evaluation-plans/:planId. */
+export interface DeleteEvaluationPlanData {
+  planId: string;
+  deleted: boolean;
+}
+
 /** Public session summary returned by GET /auth/session. */
 export interface SessionSummary {
   userId: string;

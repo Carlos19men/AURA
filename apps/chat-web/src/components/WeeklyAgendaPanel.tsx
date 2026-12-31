@@ -19,6 +19,7 @@ import {
   hasNoConfirmedSchedule,
 } from '../utils/agenda-week';
 import { CanvasConnectionCard } from './CanvasConnectionCard';
+import { EvaluationPlanCard } from './EvaluationPlanCard';
 import { GoogleCalendarConnectionCard } from './GoogleCalendarConnectionCard';
 import { ErrorState } from './ErrorState';
 import { LoadingState } from './LoadingState';
@@ -267,6 +268,7 @@ export function WeeklyAgendaPanel({ onSessionExpired }: WeeklyAgendaPanelProps) 
 
       <CanvasConnectionCard onSessionExpired={onSessionExpired} onSynced={handleRetry} />
       <GoogleCalendarConnectionCard onSessionExpired={onSessionExpired} />
+      <EvaluationPlanCard onSessionExpired={onSessionExpired} onChanged={handleRetry} />
 
       {status === 'loading' ? <LoadingState message={AGENDA_PAGE_COPY.LOADING} /> : null}
 

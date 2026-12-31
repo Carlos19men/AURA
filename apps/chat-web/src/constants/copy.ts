@@ -469,6 +469,48 @@ export const GOOGLE_CALENDAR_COPY = {
   ERROR_LOAD_STATUS: 'No se pudo consultar el estado de conexión con Google Calendar.',
 } as const;
 
+export const EVALUATION_PLAN_COPY = {
+  TITLE: 'Plan de evaluación (PDF)',
+  DESCRIPTION:
+    'Sube el PDF del plan de evaluación de una materia, revisa y edita las fechas extraídas antes de confirmarlas.',
+  FILE_LABEL: 'PDF del plan de evaluación',
+  EXTRACT_BUTTON: 'Extraer evaluaciones',
+  EXTRACT_BUSY: 'Extrayendo evaluaciones…',
+  COURSE_NAME_LABEL: 'Nombre de la materia',
+  COURSE_NAME_PLACEHOLDER: 'Ej. Computación en la Nube',
+  COLUMN_TITLE: 'Evaluación',
+  COLUMN_DATE: 'Fecha',
+  COLUMN_TIME: 'Hora (opcional)',
+  COLUMN_WEIGHT: 'Peso % (opcional)',
+  COLUMN_ACTIONS: 'Acciones',
+  ADD_ROW_BUTTON: 'Agregar evaluación',
+  REMOVE_ROW_BUTTON: 'Quitar',
+  CONFIRM_BUTTON: 'Confirmar plan',
+  CONFIRM_BUSY: 'Guardando plan…',
+  DISCARD_BUTTON: 'Descartar borrador',
+  CONFIRM_DISABLED_HINT: 'Completa el nombre de la materia, título y fecha de cada fila para confirmar.',
+  CONFIRMED_HEADING: 'Planes confirmados',
+  CONFIRMED_EMPTY: 'Aún no tienes planes de evaluación confirmados.',
+  EVALUATIONS_COUNT_SUFFIX: 'evaluaciones',
+  DELETE_BUTTON: 'Eliminar',
+  DELETE_CONFIRM_TITLE: '¿Eliminar plan de evaluación?',
+  DELETE_CONFIRM_MESSAGE:
+    'Se eliminarán las evaluaciones confirmadas de este plan de tu agenda semanal.',
+  DELETE_CONFIRM_BUTTON: 'Confirmar eliminación',
+  DELETE_CANCEL_BUTTON: 'Cancelar',
+  DELETE_BUSY: 'Eliminando…',
+  ISSUE_MISSING_DATE: 'Falta la fecha de esta evaluación.',
+  ISSUE_DATE_OUT_OF_RANGE: 'La fecha está fuera del rango esperado del período (más de 183 días).',
+  ISSUE_WEIGHT_TOTAL_NOT_100: 'La suma de los porcentajes de evaluación no es 100%.',
+  ISSUE_NO_EVALUATIONS_FOUND: 'No se encontraron evaluaciones en el PDF. Puedes agregarlas manualmente.',
+  ERROR_LOAD_PLANS: 'No se pudieron cargar tus planes de evaluación.',
+  ERROR_UPLOAD: 'No se pudo subir el PDF del plan de evaluación. Intenta de nuevo.',
+  ERROR_EXTRACT: 'No se pudieron extraer las evaluaciones del PDF. Intenta de nuevo.',
+  ERROR_SAVE: 'No se pudo guardar el plan de evaluación. Revisa los datos e intenta de nuevo.',
+  ERROR_DELETE: 'No se pudo eliminar el plan de evaluación. Intenta de nuevo.',
+  ERROR_INVALID_FILE: 'Selecciona un archivo PDF válido antes de extraer.',
+} as const;
+
 export const CONVERSATION_HEADER_COPY = {
   SUBTITLE: 'Consulta y asesoría estudiantil · UCAB',
 } as const;

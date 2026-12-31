@@ -24,9 +24,14 @@ import type {
   ConsultNotesResponse,
   ConversationDetail,
   ConversationSummary,
+  DeleteEvaluationPlanData,
   DocumentListItem,
   DocumentListResponse,
   DocumentPurpose,
+  EvaluationPlan,
+  EvaluationPlanEnvelope,
+  EvaluationPlanListData,
+  ExtractedEvaluationPlan,
   ImportReference,
   ListDocumentsInput,
   NotesImportInput,
@@ -34,6 +39,7 @@ import type {
   ResourceItem,
   ResourceQueryInput,
   ResourceQueryResponse,
+  SaveEvaluationPlanInput,
   SendMessageResponse,
   SessionSummary,
   StoredDocument,
@@ -62,6 +68,13 @@ const SEND_MESSAGE_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 30_000);
 
 /** Extended timeout for private document multipart uploads. */
 const UPLOAD_DOCUMENT_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 30_000);
+
+/** Endpoints managing extracted and confirmed course evaluation plans. */
+const EVALUATION_PLANS_PATH = '/g1/syncacademia/evaluation-plans';
+const EVALUATION_PLANS_EXTRACT_PATH = '/g1/syncacademia/evaluation-plans/extract';
+
+/** Extended timeout allowing model-based PDF extraction to complete. */
+const EXTRACT_EVALUATION_PLAN_TIMEOUT_MS = 90_000;
 
 /** High-level error categories produced by the chat API client. */
 export const ChatApiErrorKind = {
@@ -897,4 +910,44 @@ export async function deleteDocument(documentId: string): Promise<void> {
       message: payload?.message ?? `Request failed with status ${response.status}.`,
     });
   }
+}
+
+/** Extracts draft evaluations from an uploaded PDF using a 90s timeout. */
+export function extractEvaluationPlan(
+  documentId: string,
+): Promise<EvaluationPlanEnvelope<ExtractedEvaluationPlan>> {
+  return request<EvaluationPlanEnvelope<ExtractedEvaluationPlan>>(EVALUATION_PLANS_EXTRACT_PATH, {
+    method: 'POST',
+    body: { documentId },
+    timeoutMs: EXTRACT_EVALUATION_PLAN_TIMEOUT_MS,
+  });
+}
+
+/** Lists confirmed evaluation plans owned by the authenticated student. */
+export function listEvaluationPlans(): Promise<EvaluationPlanEnvelope<EvaluationPlanListData>> {
+  return request<EvaluationPlanEnvelope<EvaluationPlanListData>>(EVALUATION_PLANS_PATH, {
+    method: 'GET',
+  });
+}
+
+/** Saves and confirms an evaluation plan, replacing any previous plan for the same document. */
+export function saveEvaluationPlan(
+  input: SaveEvaluationPlanInput,
+): Promise<EvaluationPlanEnvelope<EvaluationPlan>> {
+  return request<EvaluationPlanEnvelope<EvaluationPlan>>(EVALUATION_PLANS_PATH, {
+    method: 'POST',
+    body: input,
+  });
+}
+
+/** Deletes a confirmed evaluation plan owned by the authenticated student. */
+export function deleteEvaluationPlan(
+  planId: string,
+): Promise<EvaluationPlanEnvelope<DeleteEvaluationPlanData>> {
+  return request<EvaluationPlanEnvelope<DeleteEvaluationPlanData>>(
+    `${EVALUATION_PLANS_PATH}/${encodeURIComponent(planId)}`,
+    {
+      method: 'DELETE',
+    },
+  );
 }

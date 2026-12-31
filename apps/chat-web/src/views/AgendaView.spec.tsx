@@ -153,6 +153,15 @@ function mockFetchWithAgenda(
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     }
+    if (url.startsWith('/api/g1/syncacademia/evaluation-plans')) {
+      return new Response(
+        JSON.stringify({
+          data: { items: [] },
+          meta: {},
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
     if (url.startsWith('/api/g1/syncacademia/agenda')) {
       return handler(url);
     }
