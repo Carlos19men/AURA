@@ -1,0 +1,94 @@
+import type { ResponseCompleteness } from '../../common/constants/http.constants.js';
+import type {
+  ResourceValidationScope,
+  ScheduleClassModality,
+} from './syncacademia.enums.js';
+
+/** Persisted academic period bounds needed to clip agenda class occurrences. */
+export interface PersistedAgendaPeriod {
+  id: string;
+  externalId: string;
+  startsAt: Date;
+  endsAt: Date;
+}
+
+/** Persisted weekly class entry belonging to a confirmed active AcademicLoad. */
+export interface PersistedAgendaClass {
+  id: string;
+  subjectId: string;
+  courseOfferingId: string | null;
+  title: string;
+  dayOfWeek: number;
+  startLocalTime: string;
+  endLocalTime: string;
+  timeZone: string;
+  startsOn: Date;
+  endsOn: Date;
+  room: string | null;
+  teacher: string | null;
+  modality: ScheduleClassModality;
+}
+
+/** Persisted active AcademicLoad snapshot with source metadata and weekly classes. */
+export interface PersistedActiveAcademicLoad {
+  loadId: string;
+  version: number;
+  confirmedAt: Date;
+  sourceId: string;
+  sourceDocumentId: string | null;
+  classes: readonly PersistedAgendaClass[];
+}
+
+/** Source traceability metadata matching the OpenAPI Source schema. */
+export interface AgendaSource {
+  sourceId: string;
+  title: string;
+  documentId: string | null;
+  version: number;
+  reviewedAt: string;
+  validFrom: string;
+  validUntil: string | null;
+  validationScope: ResourceValidationScope;
+}
+
+/** Concrete class occurrence matching the OpenAPI ClassOccurrence schema. */
+export interface AgendaClassOccurrence {
+  classId: string;
+  subjectId: string;
+  courseOfferingId: string | null;
+  title: string;
+  startAt: string;
+  endAt: string;
+  room: string | null;
+  teacher: string | null;
+  modality: ScheduleClassModality;
+  source: AgendaSource;
+}
+
+/** Agenda payload matching the OpenAPI Agenda schema. */
+export interface AgendaData {
+  periodId: string;
+  classes: AgendaClassOccurrence[];
+  evaluations: [];
+  academicDates: [];
+}
+
+/** Standard `{ data, meta }` envelope returned by GET /api/v1/syncacademia/agenda. */
+export interface AgendaResponse {
+  data: AgendaData;
+  meta: {
+    requestId: string;
+    generatedAt: string;
+    completeness: ResponseCompleteness;
+    warnings: string[];
+    missingFields: string[];
+  };
+}
+
+/** Validated half-open `[from, to)` interval with epoch millisecond bounds. */
+export interface ValidatedAgendaInterval {
+  fromDate: Date;
+  toDate: Date;
+  fromMs: number;
+  toMs: number;
+}

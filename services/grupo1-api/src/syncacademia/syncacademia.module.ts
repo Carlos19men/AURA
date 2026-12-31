@@ -5,6 +5,7 @@ import { PrismaModule } from '../prisma/prisma.module.js';
 import { AcademicCatalogService } from './application/academic-catalog.service.js';
 import { AcademicReferencesService } from './application/academic-references.service.js';
 import { AcademicResourcesService } from './application/academic-resources.service.js';
+import { AgendaService } from './application/agenda.service.js';
 import { DigitalPdfExtractionService } from './application/digital-pdf-extraction.service.js';
 import { ImportDraftService } from './application/import-draft.service.js';
 import { ImportOperationRunnerService } from './application/import-operation-runner.service.js';
@@ -13,6 +14,7 @@ import { ACADEMIC_CATALOG_REPOSITORY_PORT } from './application/ports/academic-c
 import { ACADEMIC_LOAD_REPOSITORY_PORT } from './application/ports/academic-load-repository.port.js';
 import { ACADEMIC_REFERENCE_REPOSITORY_PORT } from './application/ports/academic-reference-repository.port.js';
 import { ACADEMIC_RESOURCE_REPOSITORY_PORT } from './application/ports/academic-resource-repository.port.js';
+import { AGENDA_REPOSITORY_PORT } from './application/ports/agenda-repository.port.js';
 import { ACTOR_CONTEXT_PORT } from './application/ports/actor-context.port.js';
 import { CONFIRMATION_VERIFIER_PORT } from './application/ports/confirmation-verifier.port.js';
 import {
@@ -37,10 +39,12 @@ import { PrismaAcademicCatalogRepository } from './infrastructure/persistence/pr
 import { PrismaAcademicLoadRepository } from './infrastructure/persistence/prisma-academic-load.repository.js';
 import { PrismaAcademicReferenceRepository } from './infrastructure/persistence/prisma-academic-reference.repository.js';
 import { PrismaAcademicResourceRepository } from './infrastructure/persistence/prisma-academic-resource.repository.js';
+import { PrismaAgendaRepository } from './infrastructure/persistence/prisma-agenda.repository.js';
 import { PrismaResourceCatalogRepository } from './infrastructure/persistence/prisma-resource-catalog.repository.js';
 import { PrismaScheduleImportRepository } from './infrastructure/persistence/prisma-schedule-import.repository.js';
 import { AcademicCatalogController } from './presentation/academic-catalog.controller.js';
 import { AcademicResourcesController } from './presentation/academic-resources.controller.js';
+import { AgendaController } from './presentation/agenda.controller.js';
 import { ActorContextGuard } from './presentation/guards/actor-context.guard.js';
 import { ResourceCatalogController } from './presentation/resource-catalog.controller.js';
 import { ScheduleConfirmationController } from './presentation/schedule-confirmation.controller.js';
@@ -55,6 +59,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     AcademicCatalogController,
     ResourceCatalogController,
     ScheduleConfirmationController,
+    AgendaController,
   ],
   providers: [
     PdfValidationConfig,
@@ -67,6 +72,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     AcademicReferencesService,
     ResourceCatalogService,
     ScheduleConfirmationService,
+    AgendaService,
     SyncacademiaService,
     ActorContextGuard,
     PlatformDelegatedTokenVerifierService,
@@ -81,12 +87,17 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     PrismaAcademicReferenceRepository,
     PrismaAcademicLoadRepository,
     PrismaAcademicResourceRepository,
+    PrismaAgendaRepository,
     PrismaAcademicCatalogRepository,
     PrismaResourceCatalogRepository,
     PrismaScheduleImportRepository,
     {
       provide: ACADEMIC_LOAD_REPOSITORY_PORT,
       useExisting: PrismaAcademicLoadRepository,
+    },
+    {
+      provide: AGENDA_REPOSITORY_PORT,
+      useExisting: PrismaAgendaRepository,
     },
     {
       provide: DOCUMENT_STORAGE_PORT,
@@ -146,6 +157,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     AcademicReferencesService,
     ResourceCatalogService,
     ScheduleConfirmationService,
+    AgendaService,
     SyncacademiaService,
     DOCUMENT_STORAGE_PORT,
     ACTOR_CONTEXT_PORT,
@@ -153,6 +165,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     SCHEDULE_IMPORT_REPOSITORY_PORT,
     ACADEMIC_REFERENCE_REPOSITORY_PORT,
     ACADEMIC_LOAD_REPOSITORY_PORT,
+    AGENDA_REPOSITORY_PORT,
     ACADEMIC_RESOURCE_REPOSITORY_PORT,
     ACADEMIC_CATALOG_REPOSITORY_PORT,
     CONFIRMATION_VERIFIER_PORT,
