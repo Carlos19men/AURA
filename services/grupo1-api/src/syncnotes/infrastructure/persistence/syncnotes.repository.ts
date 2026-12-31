@@ -29,6 +29,12 @@ export interface AtomicRetireMaterialInput {
   expectedVersion: number;
 }
 
+const ACTIVE_IMPORT_OPERATION_STATUSES: OperationStatus[] = [
+  OperationStatus.QUEUED,
+  OperationStatus.PROCESSING,
+  OperationStatus.SUCCEEDED,
+];
+
 /**
  * Persistence repository for SyncNotes core read, import, consultation, and retirement queries.
  */
@@ -46,11 +52,49 @@ export class SyncnotesRepository {
     return typeof this.prisma.processingOperation?.updateMany === 'function';
   }
 
+  /** Returns whether the underlying Prisma client supports studyMaterial.findFirst. */
+  canFindActiveImportByOwnerAndDocument(): boolean {
+    return typeof this.prisma.studyMaterial?.findFirst === 'function';
+  }
+
   /** Finds a source by its external reference along with its owning material ownerId. */
   findSourceWithMaterialOwner(reference: string) {
     return this.prisma.source.findFirst({
       where: { reference },
       include: { material: { select: { ownerId: true } } },
+    });
+  }
+
+  /**
+   * Finds the latest non-revoked material for an owner and documentId whose ingest
+   * operation is queued, processing, or succeeded.
+   */
+  findActiveImportByOwnerAndDocument(ownerId: string, documentId: string) {
+    return this.prisma.studyMaterial.findFirst({
+      where: {
+        ownerId,
+        status: { not: MaterialStatus.REVOKED },
+        sources: {
+          some: { reference: documentId },
+        },
+        operations: {
+          some: {
+            operationType: OperationType.INGEST,
+            status: { in: ACTIVE_IMPORT_OPERATION_STATUSES },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        operations: {
+          where: {
+            operationType: OperationType.INGEST,
+            status: { in: ACTIVE_IMPORT_OPERATION_STATUSES },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+      },
     });
   }
 
