@@ -69,6 +69,37 @@ describe('AppController (e2e)', () => {
         expect(scheduleImportOp.responses?.['415']).toBeDefined();
         expect(scheduleImportOp.responses?.['422']).toBeDefined();
         expect(scheduleImportOp.security).toEqual([{ platformBearer: [] }]);
+
+        const draftOp =
+          response.body.paths['/api/v1/syncacademia/importaciones/{importId}']
+            ?.get;
+        expect(draftOp).toBeDefined();
+        expect(draftOp.operationId).toBe('syncacademia_consultar_extraccion');
+        expect(draftOp.security).toEqual([{ platformBearer: [] }]);
+        for (const status of ['200', '400', '401', '403', '404', '409', '422']) {
+          expect(draftOp.responses?.[status]).toBeDefined();
+        }
+
+        const confirmOp =
+          response.body.paths[
+            '/api/v1/syncacademia/importaciones/{importId}/confirmacion'
+          ]?.post;
+        expect(confirmOp).toBeDefined();
+        expect(confirmOp.operationId).toBe('syncacademia_confirmar_horario');
+        expect(confirmOp.requestBody?.required).toBe(true);
+        expect(confirmOp.security).toEqual([{ platformBearer: [] }]);
+        const requiredHeaders = (confirmOp.parameters ?? [])
+          .filter(
+            (param: { in?: string; required?: boolean }) =>
+              param.in === 'header' && param.required === true,
+          )
+          .map((param: { name: string }) => param.name);
+        expect(requiredHeaders).toEqual(
+          expect.arrayContaining(['Idempotency-Key', 'X-Confirmation-Id']),
+        );
+        for (const status of ['200', '400', '401', '403', '404', '409', '422']) {
+          expect(confirmOp.responses?.[status]).toBeDefined();
+        }
       });
   });
 

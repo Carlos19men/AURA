@@ -197,3 +197,26 @@ export const AcademicEvaluationState = {
 
 export type AcademicEvaluationState =
   (typeof AcademicEvaluationState)[keyof typeof AcademicEvaluationState];
+
+/** Delivery modality values for draft and confirmed schedule classes. */
+export const ScheduleClassModality = {
+  IN_PERSON: 'in_person',
+  ONLINE: 'online',
+  HYBRID: 'hybrid',
+  UNKNOWN: 'unknown',
+} as const;
+
+export type ScheduleClassModality =
+  (typeof ScheduleClassModality)[keyof typeof ScheduleClassModality];
+
+/** Machine-readable reasons returned when confirmation verification fails. */
+export const ConfirmationRejectionReason = {
+  EXPIRED: 'CONFIRMATION_EXPIRED',
+  OPERATION_MISMATCH: 'CONFIRMATION_OPERATION_MISMATCH',
+  RESOURCE_MISMATCH: 'CONFIRMATION_RESOURCE_MISMATCH',
+  ACTOR_MISMATCH: 'CONFIRMATION_ACTOR_MISMATCH',
+  INVALID: 'CONFIRMATION_INVALID',
+} as const;
+
+export type ConfirmationRejectionReason =
+  (typeof ConfirmationRejectionReason)[keyof typeof ConfirmationRejectionReason];

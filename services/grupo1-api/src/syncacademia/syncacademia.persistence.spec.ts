@@ -17,6 +17,9 @@ databaseSuite('SyncAcademia persistence', () => {
   });
 
   beforeEach(async () => {
+    await prisma.scheduleConfirmationIdempotencyKey.deleteMany();
+    await prisma.academicLoadClass.deleteMany();
+    await prisma.academicLoad.deleteMany();
     await prisma.importOperation.deleteMany();
     await prisma.academicEvent.deleteMany();
     await prisma.resourceAvailability.deleteMany();
