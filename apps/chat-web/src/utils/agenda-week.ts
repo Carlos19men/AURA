@@ -1,0 +1,166 @@
+import type { AgendaClassOccurrence } from '../api/chat-api.types';
+
+/** IANA timezone mandated for SyncAcademia schedules. */
+export const CARACAS_TIME_ZONE = 'America/Caracas';
+
+/** Fixed UTC offset for America/Caracas (no DST). */
+export const CARACAS_UTC_OFFSET = '-04:00';
+
+const SPANISH_LOCALE = 'es-VE';
+const ISO_DATE_LOCALE = 'en-CA';
+const MILLIS_PER_DAY = 86_400_000;
+const DAYS_IN_WEEK = 7;
+
+const NO_SCHEDULE_WARNING_CODES = new Set([
+  'no_confirmed_schedule',
+  'NO_CONFIRMED_SCHEDULE',
+  'sin_horario_confirmado',
+]);
+
+/** Computed Monday-to-Sunday window expressed in Caracas local time. */
+export interface CaracasWeekRange {
+  from: string;
+  to: string;
+  mondayDateKey: string;
+  sundayDateKey: string;
+  label: string;
+}
+
+/** Group of confirmed classes occurring on the same Caracas calendar date. */
+export interface AgendaDayGroup {
+  dateKey: string;
+  heading: string;
+  classes: AgendaClassOccurrence[];
+}
+
+function getDatePartsInCaracas(date: Date): { year: number; month: number; day: number } {
+  const formatter = new Intl.DateTimeFormat(ISO_DATE_LOCALE, {
+    timeZone: CARACAS_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const parts = formatter.formatToParts(date);
+  const year = Number(parts.find((p) => p.type === 'year')?.value ?? '1970');
+  const month = Number(parts.find((p) => p.type === 'month')?.value ?? '1');
+  const day = Number(parts.find((p) => p.type === 'day')?.value ?? '1');
+  return { year, month, day };
+}
+
+function formatDateKey(utcMs: number): string {
+  const d = new Date(utcMs);
+  const y = String(d.getUTCFullYear()).padStart(4, '0');
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatShortDate(dateKey: string): string {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  const instant = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  return new Intl.DateTimeFormat(SPANISH_LOCALE, {
+    timeZone: CARACAS_TIME_ZONE,
+    day: 'numeric',
+    month: 'short',
+  }).format(instant);
+}
+
+/** Computes the Monday-to-Sunday range in America/Caracas for a given week offset. */
+export function getCaracasWeekRange(anchorDate: Date = new Date(), weekOffset = 0): CaracasWeekRange {
+  const { year, month, day } = getDatePartsInCaracas(anchorDate);
+  const todayUtcMidnight = Date.UTC(year, month - 1, day);
+  const isoWeekday = new Date(todayUtcMidnight).getUTCDay() || 7;
+  const mondayMs = todayUtcMidnight - (isoWeekday - 1) * MILLIS_PER_DAY + weekOffset * DAYS_IN_WEEK * MILLIS_PER_DAY;
+  const sundayMs = mondayMs + (DAYS_IN_WEEK - 1) * MILLIS_PER_DAY;
+
+  const mondayDateKey = formatDateKey(mondayMs);
+  const sundayDateKey = formatDateKey(sundayMs);
+
+  return {
+    from: `${mondayDateKey}T00:00:00${CARACAS_UTC_OFFSET}`,
+    to: `${sundayDateKey}T23:59:59${CARACAS_UTC_OFFSET}`,
+    mondayDateKey,
+    sundayDateKey,
+    label: `${formatShortDate(mondayDateKey)} – ${formatShortDate(sundayDateKey)}`,
+  };
+}
+
+/** Formats an ISO timestamp as HH:mm strictly in America/Caracas time. */
+export function formatCaracasTime(isoDateTime: string): string {
+  const parsed = new Date(isoDateTime);
+  if (Number.isNaN(parsed.getTime())) {
+    return isoDateTime;
+  }
+  return new Intl.DateTimeFormat(SPANISH_LOCALE, {
+    timeZone: CARACAS_TIME_ZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(parsed);
+}
+
+/** Returns the YYYY-MM-DD calendar date key for an ISO timestamp in America/Caracas. */
+export function getCaracasDateKey(isoDateTime: string): string {
+  const parsed = new Date(isoDateTime);
+  if (Number.isNaN(parsed.getTime())) {
+    return isoDateTime.slice(0, 10);
+  }
+  const { year, month, day } = getDatePartsInCaracas(parsed);
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/** Formats a YYYY-MM-DD key as a Spanish weekday and date heading in America/Caracas. */
+export function formatCaracasDayHeading(dateKey: string): string {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  const instant = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  const raw = new Intl.DateTimeFormat(SPANISH_LOCALE, {
+    timeZone: CARACAS_TIME_ZONE,
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  }).format(instant);
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+/** Sorts confirmed classes chronologically and groups them by Caracas calendar date. */
+export function groupClassesByCaracasDay(
+  classes: readonly AgendaClassOccurrence[],
+): AgendaDayGroup[] {
+  const sorted = [...classes].sort((a, b) => {
+    const startDiff = Date.parse(a.startAt) - Date.parse(b.startAt);
+    if (startDiff !== 0) {
+      return startDiff;
+    }
+    const endDiff = Date.parse(a.endAt) - Date.parse(b.endAt);
+    if (endDiff !== 0) {
+      return endDiff;
+    }
+    return a.title.localeCompare(b.title);
+  });
+
+  const groups = new Map<string, AgendaClassOccurrence[]>();
+  for (const item of sorted) {
+    const key = getCaracasDateKey(item.startAt);
+    const list = groups.get(key) ?? [];
+    list.push(item);
+    groups.set(key, list);
+  }
+
+  return Array.from(groups.entries()).map(([dateKey, items]) => ({
+    dateKey,
+    heading: formatCaracasDayHeading(dateKey),
+    classes: items,
+  }));
+}
+
+/** Detects whether agenda metadata signals that no schedule has been confirmed yet. */
+export function hasNoConfirmedSchedule(meta: {
+  completeness: 'complete' | 'partial';
+  warnings: readonly string[];
+  missingFields: readonly string[];
+}): boolean {
+  if (meta.warnings.some((warning) => NO_SCHEDULE_WARNING_CODES.has(warning.trim()))) {
+    return true;
+  }
+  return meta.completeness === 'partial' && meta.missingFields.includes('classes');
+}

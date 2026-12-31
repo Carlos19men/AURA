@@ -1,6 +1,7 @@
 import { API_BASE_PATH, REQUEST_TIMEOUT_MS } from '../constants/config';
 import {
   AcademicResourceKind,
+  ClassModality,
   DocumentStatus,
   G1ErrorCode,
   LlmErrorCode,
@@ -9,6 +10,9 @@ import {
 } from './chat-api.types';
 import type {
   AcademicOptionItem,
+  AgendaClassOccurrence,
+  AgendaQueryInput,
+  AgendaQueryResponse,
   ApiErrorPayload,
   ConsultNotesInput,
   ConsultNotesResponse,
@@ -31,6 +35,9 @@ import type {
 
 /** Endpoint returning selectable subjects and periods for SyncNotes imports. */
 const NOTES_IMPORT_OPTIONS_PATH = '/g1/syncacademia/catalog';
+
+/** Endpoint returning the student's confirmed weekly agenda from SyncAcademia. */
+const AGENDA_PATH = '/g1/syncacademia/agenda';
 
 /** Extended timeout for message sends to allow backend Gemini execution (default 20s) to settle. */
 const SEND_MESSAGE_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 30_000);
@@ -564,6 +571,73 @@ export async function queryAcademicResources(
       kind: ChatApiErrorKind.SERVER,
       code: G1ErrorCode.G1_INVALID_OUTPUT,
       message: 'Received an invalid academic resources response from chat-api.',
+    });
+  }
+
+  return result;
+}
+
+const VALID_CLASS_MODALITIES = new Set<string>(Object.values(ClassModality));
+
+function isValidAgendaClass(candidate: unknown): candidate is AgendaClassOccurrence {
+  if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
+    return false;
+  }
+  const item = candidate as Partial<AgendaClassOccurrence>;
+  return (
+    typeof item.classId === 'string' &&
+    item.classId.trim().length > 0 &&
+    typeof item.subjectId === 'string' &&
+    item.subjectId.trim().length > 0 &&
+    (item.courseOfferingId === null || typeof item.courseOfferingId === 'string') &&
+    typeof item.title === 'string' &&
+    typeof item.startAt === 'string' &&
+    typeof item.endAt === 'string' &&
+    (item.room === null || typeof item.room === 'string') &&
+    (item.teacher === null || typeof item.teacher === 'string') &&
+    typeof item.modality === 'string' &&
+    VALID_CLASS_MODALITIES.has(item.modality)
+  );
+}
+
+function isValidAgendaResponse(candidate: unknown): candidate is AgendaQueryResponse {
+  if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
+    return false;
+  }
+  const root = candidate as Partial<AgendaQueryResponse>;
+  return (
+    typeof root.data === 'object' &&
+    root.data !== null &&
+    typeof root.data.periodId === 'string' &&
+    Array.isArray(root.data.classes) &&
+    root.data.classes.every(isValidAgendaClass) &&
+    Array.isArray(root.data.evaluations) &&
+    Array.isArray(root.data.academicDates) &&
+    typeof root.meta === 'object' &&
+    root.meta !== null &&
+    typeof root.meta.requestId === 'string' &&
+    typeof root.meta.generatedAt === 'string' &&
+    typeof root.meta.completeness === 'string' &&
+    VALID_COMPLETENESS.has(root.meta.completeness) &&
+    isStringArray(root.meta.warnings) &&
+    isStringArray(root.meta.missingFields)
+  );
+}
+
+/** Queries the student's confirmed weekly agenda from chat-api. */
+export async function queryAgenda(input: AgendaQueryInput): Promise<AgendaQueryResponse> {
+  const params = new URLSearchParams({
+    periodId: input.periodId,
+    from: input.from,
+    to: input.to,
+  });
+
+  const result = await request<unknown>(`${AGENDA_PATH}?${params.toString()}`, { method: 'GET' });
+  if (!isValidAgendaResponse(result)) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: G1ErrorCode.G1_INVALID_OUTPUT,
+      message: 'Received an invalid academic agenda response from chat-api.',
     });
   }
 

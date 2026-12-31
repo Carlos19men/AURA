@@ -1,0 +1,264 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ChatApiError,
+  ChatApiErrorKind,
+  getNotesImportOptions,
+  queryAgenda,
+} from '../api/chat-api-client';
+import { ClassModality } from '../api/chat-api.types';
+import type { AcademicOptionItem, AgendaClassOccurrence } from '../api/chat-api.types';
+import { AGENDA_PAGE_COPY } from '../constants/copy';
+import {
+  formatCaracasTime,
+  getCaracasWeekRange,
+  groupClassesByCaracasDay,
+  hasNoConfirmedSchedule,
+} from '../utils/agenda-week';
+import { ErrorState } from './ErrorState';
+import { LoadingState } from './LoadingState';
+
+interface WeeklyAgendaPanelProps {
+  onSessionExpired: () => void;
+}
+
+type AgendaStatus =
+  | 'loading'
+  | 'ready'
+  | 'empty_week'
+  | 'no_confirmed_schedule'
+  | 'no_periods'
+  | 'error';
+
+const MODALITY_LABELS: Record<ClassModality, string> = {
+  [ClassModality.IN_PERSON]: AGENDA_PAGE_COPY.MODALITY_IN_PERSON,
+  [ClassModality.ONLINE]: AGENDA_PAGE_COPY.MODALITY_ONLINE,
+  [ClassModality.HYBRID]: AGENDA_PAGE_COPY.MODALITY_HYBRID,
+  [ClassModality.UNKNOWN]: AGENDA_PAGE_COPY.MODALITY_UNKNOWN,
+};
+
+function mapAgendaErrorMessage(error: unknown): string {
+  if (error instanceof ChatApiError) {
+    if (error.status === 403) {
+      return AGENDA_PAGE_COPY.ERROR_FORBIDDEN;
+    }
+    if (error.status === 503) {
+      return AGENDA_PAGE_COPY.ERROR_UNAVAILABLE;
+    }
+  }
+  return AGENDA_PAGE_COPY.ERROR_GENERIC;
+}
+
+function ClassItemCard({ item }: { item: AgendaClassOccurrence }) {
+  const start = formatCaracasTime(item.startAt);
+  const end = formatCaracasTime(item.endAt);
+  const modalityLabel = MODALITY_LABELS[item.modality];
+
+  return (
+    <li className="agenda-class-card">
+      <div className="agenda-class-time">
+        <span>{`${start} – ${end}`}</span>
+        <span className="agenda-class-modality">{modalityLabel}</span>
+      </div>
+      <div className="agenda-class-body">
+        <strong className="agenda-class-title">{item.title}</strong>
+        <div className="agenda-class-meta">
+          {item.room ? <span>{`${AGENDA_PAGE_COPY.ROOM_LABEL}: ${item.room}`}</span> : null}
+          {item.teacher ? (
+            <span>{`${AGENDA_PAGE_COPY.TEACHER_LABEL}: ${item.teacher}`}</span>
+          ) : null}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+/** Weekly agenda panel displaying confirmed classes in America/Caracas time. */
+export function WeeklyAgendaPanel({ onSessionExpired }: WeeklyAgendaPanelProps) {
+  const [periods, setPeriods] = useState<AcademicOptionItem[]>([]);
+  const [selectedPeriodId, setSelectedPeriodId] = useState('');
+  const [weekOffset, setWeekOffset] = useState(0);
+  const [classes, setClasses] = useState<AgendaClassOccurrence[]>([]);
+  const [status, setStatus] = useState<AgendaStatus>('loading');
+  const [errorMessage, setErrorMessage] = useState<string>(AGENDA_PAGE_COPY.ERROR_GENERIC);
+  const [reloadToken, setReloadToken] = useState(0);
+
+  const weekRange = useMemo(() => getCaracasWeekRange(new Date(), weekOffset), [weekOffset]);
+  const dayGroups = useMemo(() => groupClassesByCaracasDay(classes), [classes]);
+
+  useEffect(() => {
+    let isCancelled = false;
+    setStatus('loading');
+
+    getNotesImportOptions()
+      .then((catalog) => {
+        if (isCancelled) {
+          return;
+        }
+        setPeriods(catalog.periods);
+        if (catalog.periods.length === 0) {
+          setStatus('no_periods');
+          return;
+        }
+        setSelectedPeriodId((current) => current || catalog.periods[0].id);
+      })
+      .catch((error: unknown) => {
+        if (isCancelled) {
+          return;
+        }
+        if (error instanceof ChatApiError && error.kind === ChatApiErrorKind.UNAUTHORIZED) {
+          onSessionExpired();
+          return;
+        }
+        setErrorMessage(mapAgendaErrorMessage(error));
+        setStatus('error');
+      });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [onSessionExpired, reloadToken]);
+
+  useEffect(() => {
+    if (!selectedPeriodId) {
+      return undefined;
+    }
+
+    let isCancelled = false;
+    setStatus('loading');
+
+    queryAgenda({
+      periodId: selectedPeriodId,
+      from: weekRange.from,
+      to: weekRange.to,
+    })
+      .then((response) => {
+        if (isCancelled) {
+          return;
+        }
+        if (hasNoConfirmedSchedule(response.meta)) {
+          setClasses([]);
+          setStatus('no_confirmed_schedule');
+          return;
+        }
+        if (response.data.classes.length === 0) {
+          setClasses([]);
+          setStatus('empty_week');
+          return;
+        }
+        setClasses(response.data.classes);
+        setStatus('ready');
+      })
+      .catch((error: unknown) => {
+        if (isCancelled) {
+          return;
+        }
+        if (error instanceof ChatApiError && error.kind === ChatApiErrorKind.UNAUTHORIZED) {
+          onSessionExpired();
+          return;
+        }
+        setClasses([]);
+        setErrorMessage(mapAgendaErrorMessage(error));
+        setStatus('error');
+      });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [selectedPeriodId, weekRange.from, weekRange.to, onSessionExpired, reloadToken]);
+
+  const handleRetry = useCallback((): void => {
+    setReloadToken((token) => token + 1);
+  }, []);
+
+  return (
+    <section className="agenda-panel" aria-label={AGENDA_PAGE_COPY.TITLE}>
+      <div className="agenda-toolbar">
+        <div className="agenda-week-controls">
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => setWeekOffset((offset) => offset - 1)}
+          >
+            {AGENDA_PAGE_COPY.PREV_WEEK_BUTTON}
+          </button>
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => setWeekOffset(0)}
+          >
+            {AGENDA_PAGE_COPY.CURRENT_WEEK_BUTTON}
+          </button>
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => setWeekOffset((offset) => offset + 1)}
+          >
+            {AGENDA_PAGE_COPY.NEXT_WEEK_BUTTON}
+          </button>
+        </div>
+
+        <div className="agenda-toolbar-meta">
+          <span className="agenda-week-range" aria-label={AGENDA_PAGE_COPY.WEEK_RANGE_LABEL}>
+            {weekRange.label}
+          </span>
+          {periods.length > 1 ? (
+            <label className="agenda-period-select">
+              <span className="visually-hidden">{AGENDA_PAGE_COPY.PERIOD_LABEL}</span>
+              <select
+                value={selectedPeriodId}
+                onChange={(event) => setSelectedPeriodId(event.target.value)}
+              >
+                {periods.map((period) => (
+                  <option key={period.id} value={period.id}>
+                    {period.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+        </div>
+      </div>
+
+      <p className="agenda-timezone-notice">{AGENDA_PAGE_COPY.TIME_ZONE_NOTICE}</p>
+
+      {status === 'loading' ? <LoadingState message={AGENDA_PAGE_COPY.LOADING} /> : null}
+
+      {status === 'error' ? <ErrorState message={errorMessage} onRetry={handleRetry} /> : null}
+
+      {status === 'no_periods' ? (
+        <div className="agenda-state-card" role="status" aria-live="polite">
+          <p>{AGENDA_PAGE_COPY.NO_PERIODS_MESSAGE}</p>
+        </div>
+      ) : null}
+
+      {status === 'no_confirmed_schedule' ? (
+        <div className="agenda-state-card" role="status" aria-live="polite">
+          <h2 className="agenda-state-title">{AGENDA_PAGE_COPY.NO_SCHEDULE_TITLE}</h2>
+          <p>{AGENDA_PAGE_COPY.NO_SCHEDULE_MESSAGE}</p>
+        </div>
+      ) : null}
+
+      {status === 'empty_week' ? (
+        <div className="agenda-state-card" role="status" aria-live="polite">
+          <h2 className="agenda-state-title">{AGENDA_PAGE_COPY.EMPTY_WEEK_TITLE}</h2>
+          <p>{AGENDA_PAGE_COPY.EMPTY_WEEK_MESSAGE}</p>
+        </div>
+      ) : null}
+
+      {status === 'ready' ? (
+        <div className="agenda-days" aria-label={AGENDA_PAGE_COPY.DAY_LIST_LABEL}>
+          {dayGroups.map((group) => (
+            <section key={group.dateKey} className="agenda-day-group">
+              <h2 className="agenda-day-heading">{group.heading}</h2>
+              <ul className="agenda-class-list">
+                {group.classes.map((item) => (
+                  <ClassItemCard key={item.classId} item={item} />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
