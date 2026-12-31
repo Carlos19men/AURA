@@ -225,12 +225,13 @@ export class AgentExecutionService {
 
         stepsExecuted += 1;
         const remainingTimeoutMs = Math.max(1, stepDeadline - Date.now());
+        const isLastStep = stepsExecuted >= limits.maxSteps;
         const generation = await this.llmProvider.generateResponse({
           messages: workingMessages,
           systemPrompt,
           maxOutputTokens: limits.maxOutputTokens,
           timeoutMs: remainingTimeoutMs,
-          tools: [...G1_AGENT_TOOL_DECLARATIONS],
+          ...(isLastStep ? {} : { tools: [...G1_AGENT_TOOL_DECLARATIONS] }),
         });
 
         const toolCalls = generation.toolCalls ?? [];

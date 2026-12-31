@@ -56,9 +56,9 @@ const MATERIAL_NOT_FOUND_MESSAGE =
 const MATERIAL_NOT_AUTHORIZED_MESSAGE =
   'No se pudo acceder al documento seleccionado por falta de autorizacion.';
 const DOCUMENT_NOT_IMPORTED_MESSAGE =
-  'No hay un documento importado disponible para esta conversacion.';
+  'No hay un documento importado disponible para esta conversacion. No reintentes sin una referencia valida; usa syncnotes_listar_materiales o syncnotes_consultar_apuntes primero, o importa un documento con syncnotes_incorporar_material.';
 const DOCUMENT_REFERENCE_NOT_FOUND_MESSAGE =
-  'El documento indicado no pertenece a las importaciones de esta conversacion.';
+  'El documento indicado no pertenece a las importaciones de esta conversacion. No reintentes con la misma referencia invalida; usa syncnotes_listar_materiales o syncnotes_consultar_apuntes primero, u omite documentId para usar el documento actual.';
 const OPERATION_SUMMARY_KEYS = [
   'operationId',
   'status',
@@ -115,7 +115,7 @@ export const G1_AGENT_TOOL_DECLARATIONS: readonly LlmToolDeclaration[] = [
   {
     name: G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
     description:
-      'Lee el contenido estructurado de un documento importado por el estudiante para resumirlo o repasarlo. El servidor resuelve el material; no uses materialId. Si omites documentId se usa el documento actual de la conversacion.',
+      'Lee el contenido estructurado de un documento importado por el estudiante para resumirlo o repasarlo. El servidor resuelve el material; no uses materialId. Si omites documentId se usa el documento actual de la conversacion. Si no conoces un documentId valido, usa syncnotes_listar_materiales o syncnotes_consultar_apuntes primero; no reintentes con la misma referencia invalida.',
     parameters: {
       type: 'object',
       properties: {
@@ -129,7 +129,7 @@ export const G1_AGENT_TOOL_DECLARATIONS: readonly LlmToolDeclaration[] = [
   {
     name: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
     description:
-      'Responde una pregunta academica de forma extractiva usando solo los apuntes autorizados del estudiante y devuelve citas verificables. No uses materialId; el servidor resuelve el documento actual o el documentId indicado.',
+      'Responde una pregunta academica de forma extractiva usando solo los apuntes autorizados del estudiante y devuelve citas verificables. No uses materialId; el servidor resuelve el documento actual o el documentId indicado. Si no conoces un documentId valido, omite documentId o usa allDocuments:true o syncnotes_listar_materiales primero; no reintentes con la misma referencia invalida.',
     parameters: {
       type: 'object',
       properties: {

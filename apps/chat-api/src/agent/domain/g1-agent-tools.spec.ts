@@ -550,4 +550,41 @@ describe('executeG1AgentTool', () => {
     expect(resourcesTool?.description).toContain('requiresOnSiteConfirmation');
     expect(resourcesTool?.description).toContain('meta.warnings');
   });
+
+  it('should instruct the model how to obtain a valid reference when document reference is not found', async () => {
+    const { context, resolveImportedDocument } = createContext();
+    resolveImportedDocument.mockResolvedValue(null);
+
+    const result = await executeG1AgentTool(
+      {
+        name: G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
+        arguments: { documentId: 'wrong-ref' },
+      },
+      context,
+    );
+
+    expect(result.output).toMatchObject({
+      error: {
+        code: 'DOCUMENT_REFERENCE_NOT_FOUND',
+        message: expect.stringContaining('syncnotes_listar_materiales'),
+      },
+    });
+    expect(String((result.output.error as { message: string }).message)).toContain(
+      'syncnotes_consultar_apuntes',
+    );
+    expect(String((result.output.error as { message: string }).message)).toContain(
+      'No reintentes',
+    );
+
+    const readTool = G1_AGENT_TOOL_DECLARATIONS.find(
+      (tool) => tool.name === G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
+    );
+    const consultTool = G1_AGENT_TOOL_DECLARATIONS.find(
+      (tool) => tool.name === G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+    );
+    expect(readTool?.description).toContain('syncnotes_listar_materiales');
+    expect(readTool?.description).toContain('no reintentes');
+    expect(consultTool?.description).toContain('syncnotes_listar_materiales');
+    expect(consultTool?.description).toContain('no reintentes');
+  });
 });

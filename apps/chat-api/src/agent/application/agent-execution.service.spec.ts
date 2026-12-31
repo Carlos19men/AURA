@@ -1030,4 +1030,100 @@ describe('AgentExecutionService', () => {
     ).toBe(true);
     expect(result.run.status).toBe(AgentRunStatus.SUCCEEDED);
   });
+
+  it('should disable tools on the last allowed step and preserve gathered citations', async () => {
+    const userMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000030',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: 'Resume mis apuntes de cálculo y cita de dónde sale cada idea',
+      sequence: 1,
+      createdAt: new Date('2026-12-30T05:00:00.000Z'),
+    };
+    const finalSummary = 'Resumen basado en las citas recopiladas.';
+    const assistantMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000031',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: finalSummary,
+      sequence: 2,
+      answerStatus: NotesAnswerStatus.ANSWERED,
+      citations: [],
+      limitations: [],
+      createdAt: new Date('2026-12-30T05:00:01.000Z'),
+    };
+    generateResponseMock
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
+            arguments: { documentId: 'invalid-ref' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+            arguments: { question: 'Resume mis apuntes de cálculo' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: finalSummary,
+        model: 'gemini-3.5-flash-lite',
+      });
+    g1ExecuteMock.mockResolvedValue({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+      service: DelegatedAudience.SYNCNOTES,
+      method: G1HttpMethod.POST,
+      resolvedPath: '/api/v1/syncnotes/consultas',
+      status: 200,
+      durationMs: 10,
+      data: {
+        answerStatus: NotesAnswerStatus.ANSWERED,
+        answer: 'La derivada mide la razón de cambio instantánea.',
+        citations: [
+          {
+            materialId: 'mat-calculo-1',
+            title: 'Apuntes Cálculo',
+            locator: 'página 1',
+            excerpt: 'La derivada mide la razón de cambio instantánea.',
+          },
+        ],
+        limitations: [],
+      },
+    });
+    const resolveImportedDocument = vi.fn().mockResolvedValue(null);
+    const persistAssistantMessage = vi.fn().mockResolvedValue(assistantMessage);
+
+    const result = await service.executeTurn({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      history: [userMessage],
+      resolveImportedDocument,
+      persistAssistantMessage,
+    });
+
+    expect(generateResponseMock).toHaveBeenCalledTimes(3);
+    expect(generateResponseMock.mock.calls[0][0].tools?.length).toBeGreaterThan(0);
+    expect(generateResponseMock.mock.calls[1][0].tools?.length).toBeGreaterThan(0);
+    expect(generateResponseMock.mock.calls[2][0].tools).toBeUndefined();
+    expect(persistAssistantMessage).toHaveBeenCalledWith(finalSummary, {
+      answerStatus: NotesAnswerStatus.ANSWERED,
+      citations: [
+        expect.objectContaining({
+          materialId: 'mat-calculo-1',
+          title: 'Apuntes Cálculo',
+          locator: 'página 1',
+        }),
+      ],
+      limitations: [],
+    });
+    expect(result.run.status).toBe(AgentRunStatus.SUCCEEDED);
+  });
 });
