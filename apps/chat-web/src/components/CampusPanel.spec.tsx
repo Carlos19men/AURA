@@ -133,4 +133,25 @@ describe('CampusPanel', () => {
     });
     expect(mockedQueryAcademicResources).toHaveBeenCalledTimes(2);
   });
+
+  it('should flag only the expired resource when one of several is past its validity', async () => {
+    const [library, lab] = sampleResponse.data.items;
+    const recent = new Date().toISOString();
+    mockedQueryAcademicResources.mockResolvedValueOnce({
+      ...sampleResponse,
+      data: {
+        ...sampleResponse.data,
+        items: [
+          { ...library, source: { ...library.source, reviewedAt: recent } },
+          { ...lab, source: { ...lab.source, reviewedAt: recent, validUntil: '2025-12-31' } },
+        ],
+      },
+    });
+
+    render(<CampusPanel enabled />);
+
+    const flag = await screen.findByText(CAMPUS_PANEL_COPY.WARNING_EXPIRED_REFERENCE);
+    expect(flag.closest('li')?.textContent).toContain('Laboratorio de Redes');
+    expect(screen.getAllByText(CAMPUS_PANEL_COPY.WARNING_EXPIRED_REFERENCE)).toHaveLength(1);
+  });
 });

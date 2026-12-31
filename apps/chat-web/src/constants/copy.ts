@@ -149,12 +149,17 @@ export const CONVERSATION_COPY = {
   IMPORT_SECTION_TITLE: 'Importar apuntes a SyncNotes',
   IMPORT_SECTION_DESCRIPTION:
     'Registra tu documento privado en SyncNotes y consulta el estado de la operación asíncrona sin volver a importarlo.',
-  IMPORT_DOCUMENT_ID_LABEL: 'ID de documento privado',
-  IMPORT_DOCUMENT_ID_PLACEHOLDER: 'Código del documento subido',
+  IMPORT_SELECTED_DOCUMENT_LABEL: 'Archivo seleccionado',
+  IMPORT_NO_DOCUMENT_SELECTED:
+    'Selecciona un archivo desde Mis archivos para iniciar la importación.',
   IMPORT_SUBJECT_ID_LABEL: 'Materia',
-  IMPORT_SUBJECT_ID_PLACEHOLDER: 'Ej. INF-101',
+  IMPORT_SUBJECT_PLACEHOLDER: 'Selecciona una materia',
   IMPORT_PERIOD_ID_LABEL: 'Período',
-  IMPORT_PERIOD_ID_PLACEHOLDER: 'Ej. 2026-1',
+  IMPORT_PERIOD_PLACEHOLDER: 'Selecciona un período',
+  IMPORT_OPTIONS_LOADING: 'Cargando materias y períodos…',
+  IMPORT_OPTIONS_EMPTY: 'No hay materias ni períodos disponibles por ahora.',
+  IMPORT_OPTIONS_ERROR: 'No se pudieron cargar las materias y períodos. Intenta de nuevo.',
+  IMPORT_OPTIONS_RETRY: 'Reintentar',
   IMPORT_PURPOSE_LABEL: 'Finalidad de importación (opcional)',
   IMPORT_BUTTON: 'Importar apuntes',
   IMPORT_BUTTON_BUSY: 'Importando apuntes…',
@@ -252,6 +257,10 @@ export const CONVERSATION_COPY = {
   RESOURCES_MISSING_FIELDS_LABEL: 'Datos faltantes',
   RESOURCES_WARNING_UNVERIFIED_SOURCE:
     'Fuente no verificada institucionalmente: trata esta ficha solo como referencia preliminar.',
+  RESOURCES_WARNING_EXPIRED_REFERENCE:
+    'Esta referencia está vencida. Sus horarios no se muestran como disponibilidad actual; confirma presencialmente antes de asistir.',
+  RESOURCES_WARNING_STALE_REVIEW:
+    'La última revisión de esta referencia tiene más de 30 días. Está pendiente de actualización; verifica la información en el campus.',
   RESOURCES_ERROR_FORBIDDEN:
     'No tienes permiso para consultar los recursos institucionales en SyncAcademia.',
   RESOURCES_ERROR_UNAVAILABLE:
@@ -309,6 +318,38 @@ export const MATERIALS_PAGE_COPY = {
   BACK_TO_CHAT: 'Volver al chat',
 } as const;
 
+export const MATERIALS_LIST_COPY = {
+  TITLE: 'Mis archivos',
+  DESCRIPTION: 'Archivos privados que has subido a tu cuenta.',
+  LOADING: 'Cargando tus archivos…',
+  EMPTY: 'Aún no has subido archivos privados.',
+  ERROR: 'No se pudieron cargar tus archivos. Intenta de nuevo.',
+  RETRY: 'Reintentar',
+  LOAD_MORE: 'Cargar más',
+  LOAD_MORE_BUSY: 'Cargando más…',
+  COLUMN_NAME: 'Nombre',
+  COLUMN_TYPE: 'Tipo',
+  COLUMN_DATE: 'Fecha',
+  COLUMN_STATUS: 'Estado',
+  COLUMN_ACTIONS: 'Acciones',
+  TYPE_PDF: 'PDF',
+  TYPE_XLSX: 'Excel (.xlsx)',
+  TYPE_OTHER: 'Archivo',
+  STATUS_AVAILABLE: 'Disponible',
+  IMPORT_BUTTON: 'Importar como apunte',
+  DELETE_BUTTON: 'Eliminar',
+  DELETE_DIALOG_TITLE: 'Eliminar archivo',
+  DELETE_DIALOG_FILE_PREFIX: '¿Deseas eliminar',
+  DELETE_DIALOG_DESCRIPTION:
+    'Este archivo privado se eliminará de forma permanente y ya no podrás descargarlo ni volver a importarlo.',
+  DELETE_DIALOG_NOTES_IMPACT:
+    'Los apuntes que ya fueron importados en SyncNotes no se eliminarán y seguirán disponibles en tus consultas.',
+  DELETE_DIALOG_CANCEL: 'Cancelar',
+  DELETE_DIALOG_CONFIRM: 'Eliminar archivo',
+  DELETE_DIALOG_BUSY: 'Eliminando…',
+  DELETE_ERROR: 'No se pudo eliminar el archivo. Intenta de nuevo.',
+} as const;
+
 export const RESOURCES_PAGE_COPY = {
   TITLE: 'Recursos académicos',
   SUBTITLE:
@@ -329,4 +370,6 @@ export const CAMPUS_PANEL_COPY = {
   KIND_LIBRARY: 'Biblioteca',
   KIND_STUDY_ROOM: 'Sala de estudio',
   VIEW_ALL_LINK: 'Ver todos los recursos',
+  WARNING_EXPIRED_REFERENCE: 'Vencido: confirma en el sitio',
+  WARNING_STALE_REVIEW: 'Revisión pendiente',
 } as const;

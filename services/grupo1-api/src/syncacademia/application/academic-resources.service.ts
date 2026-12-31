@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import { ResponseCompleteness } from '../../common/constants/http.constants.js';
 import {
   decodeAcademicResourceCursor,
@@ -22,6 +22,12 @@ import {
   ACADEMIC_RESOURCE_REPOSITORY_PORT,
   type AcademicResourceRepositoryPort,
 } from './ports/academic-resource-repository.port.js';
+
+/** Injection token for an optional clock provider used to evaluate date validity. */
+export const SYNCACADEMIA_CLOCK_PORT = Symbol('SYNCACADEMIA_CLOCK_PORT');
+
+/** Clock function returning the current instant. */
+export type ClockProvider = () => Date;
 
 const ALLOWED_KINDS = new Set<string>(Object.values(AcademicResourceKind));
 
@@ -53,6 +59,9 @@ export class AcademicResourcesService {
   constructor(
     @Inject(ACADEMIC_RESOURCE_REPOSITORY_PORT)
     private readonly repository: AcademicResourceRepositoryPort,
+    @Optional()
+    @Inject(SYNCACADEMIA_CLOCK_PORT)
+    private readonly clock: ClockProvider = () => new Date(),
   ) {}
 
   async listResources(
@@ -61,11 +70,12 @@ export class AcademicResourcesService {
   ): Promise<AcademicResourceListResponse> {
     const filter = this.normalizeAndValidateQuery(query);
     const page = await this.repository.findResources(filter);
+    const now = this.clock();
 
     const warningsSet = new Set<string>();
     const missingFieldsSet = new Set<string>();
     const items = page.items.map((record) => {
-      const mapped = mapPersistedResourceToItem(record);
+      const mapped = mapPersistedResourceToItem(record, now);
       for (const warning of mapped.warnings) {
         warningsSet.add(warning);
       }

@@ -2,6 +2,7 @@ import type {
   AllowedDocumentExtension,
   AllowedDocumentMediaType,
   DocumentPurpose,
+  DocumentStatus,
 } from '../documents.constants.js';
 
 /** Minimal uploaded file shape provided by Express/Multer memory storage. */
@@ -73,6 +74,23 @@ export interface PublicStoredDocument {
   purpose: string;
   createdAt: Date;
   expiresAt: Date;
+}
+
+/** Public item returned in the cursor-paginated private documents list. */
+export interface DocumentListItem extends PublicStoredDocument {
+  status: DocumentStatus;
+}
+
+/** Decoded pagination cursor pointing to the last returned document. */
+export interface DocumentListCursor {
+  id: string;
+  createdAt: Date;
+}
+
+/** Cursor-paginated list response for a user's active private documents. */
+export interface DocumentListPage {
+  items: DocumentListItem[];
+  nextCursor: string | null;
 }
 
 /** Authorized binary content payload returned internally for streaming to the owner. */

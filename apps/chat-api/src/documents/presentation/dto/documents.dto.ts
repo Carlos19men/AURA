@@ -1,10 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import {
   ALLOWED_DOCUMENT_PURPOSES,
   AllowedDocumentExtension,
   AllowedDocumentMediaType,
+  DEFAULT_DOCUMENT_LIST_LIMIT,
   DEFAULT_DOCUMENT_PURPOSE,
+  DocumentStatus,
+  MAX_DOCUMENT_LIST_LIMIT,
+  MIN_DOCUMENT_LIST_LIMIT,
 } from '../../documents.constants.js';
 
 /** Validated text fields accompanying the multipart file upload body. */
@@ -95,6 +100,59 @@ export class StoredDocumentDto {
     example: '2027-01-27T16:00:00.000Z',
   })
   expiresAt!: Date;
+}
+
+/** Query parameters for cursor-paginated listing of the user's private documents. */
+export class ListDocumentsQueryDto {
+  @ApiPropertyOptional({
+    description: 'Maximum number of documents to return in this page.',
+    type: 'integer',
+    minimum: MIN_DOCUMENT_LIST_LIMIT,
+    maximum: MAX_DOCUMENT_LIST_LIMIT,
+    default: DEFAULT_DOCUMENT_LIST_LIMIT,
+    example: DEFAULT_DOCUMENT_LIST_LIMIT,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(MIN_DOCUMENT_LIST_LIMIT)
+  @Max(MAX_DOCUMENT_LIST_LIMIT)
+  limit?: number;
+
+  @ApiPropertyOptional({
+    description: 'Opaque pagination cursor returned by the previous page.',
+    example: 'eyJpZCI6IjU1MGU4NDAwLWUyOWItNDFkNC1hNzE2LTQ0NjY1NTQ0MDAwMCIsImNyZWF0ZWRBdCI6IjIwMjYtMTItMjhUMTY6MDA6MDAuMDAwWiJ9',
+  })
+  @IsOptional()
+  @IsString()
+  cursor?: string;
+}
+
+/** List item metadata returned by the cursor-paginated private documents endpoint. */
+export class DocumentListItemDto extends StoredDocumentDto {
+  @ApiProperty({
+    description: 'Current lifecycle status of the private document.',
+    enum: Object.values(DocumentStatus),
+    example: DocumentStatus.AVAILABLE,
+  })
+  status!: DocumentStatus;
+}
+
+/** Cursor-paginated list response containing the user's active private documents. */
+export class DocumentListResponseDto {
+  @ApiProperty({
+    description: 'Active private documents owned by the authenticated user.',
+    type: [DocumentListItemDto],
+  })
+  items!: DocumentListItemDto[];
+
+  @ApiProperty({
+    description: 'Opaque cursor for fetching the next page, or null when no more items exist.',
+    type: String,
+    nullable: true,
+    example: null,
+  })
+  nextCursor!: string | null;
 }
 
 /** Standardized error response payload returned by private document endpoints. */

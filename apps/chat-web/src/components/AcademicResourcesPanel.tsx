@@ -1,3 +1,4 @@
+import { getResourceFreshness } from '../utils/resource-freshness';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import {
@@ -16,7 +17,7 @@ import type {
   ResourceQueryResponse,
   ResourceWeeklyWindow,
 } from '../api/chat-api.types';
-import { CONVERSATION_COPY } from '../constants/copy';
+import { CAMPUS_PANEL_COPY, CONVERSATION_COPY } from '../constants/copy';
 import { ErrorState } from './ErrorState';
 import { LoadingState } from './LoadingState';
 
@@ -65,6 +66,12 @@ function formatValidationScope(scope: ResourceValidationScope): string {
 function formatWarningText(warning: string): string {
   if (warning === 'UNVERIFIED_SOURCE') {
     return CONVERSATION_COPY.RESOURCES_WARNING_UNVERIFIED_SOURCE;
+  }
+  if (warning.startsWith('EXPIRED_REFERENCE:')) {
+    return CONVERSATION_COPY.RESOURCES_WARNING_EXPIRED_REFERENCE;
+  }
+  if (warning.startsWith('STALE_REVIEW:')) {
+    return CONVERSATION_COPY.RESOURCES_WARNING_STALE_REVIEW;
   }
   return warning;
 }
@@ -337,6 +344,11 @@ export function AcademicResourcesPanel({
                 <li key={item.resourceId} className="resource-card">
                   <div className="resource-card-header">
                     <span className="resource-card-name">{item.name}</span>
+                    {getResourceFreshness(item.source).isExpired ? (
+                      <span className="resource-flag">{CAMPUS_PANEL_COPY.WARNING_EXPIRED_REFERENCE}</span>
+                    ) : getResourceFreshness(item.source).isStale ? (
+                      <span className="resource-flag">{CAMPUS_PANEL_COPY.WARNING_STALE_REVIEW}</span>
+                    ) : null}
                     <span className="resource-kind-badge">
                       {KIND_LABEL_BY_VALUE[item.kind] ?? item.kind}
                     </span>

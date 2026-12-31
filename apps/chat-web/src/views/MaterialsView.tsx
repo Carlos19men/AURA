@@ -1,6 +1,9 @@
-import { Link } from 'react-router';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router';
+import type { DocumentListItem, StoredDocument } from '../api/chat-api.types';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/LoadingState';
+import { PrivateDocumentsList } from '../components/PrivateDocumentsList';
 import { PrivateDocumentUpload } from '../components/PrivateDocumentUpload';
 import { SessionExpiredState } from '../components/SessionExpiredState';
 import { APP_COPY, CONVERSATION_COPY, MATERIALS_PAGE_COPY } from '../constants/copy';
@@ -8,8 +11,9 @@ import { ROUTES } from '../constants/routes';
 import { LoadStatus } from '../hooks/useConversation';
 import { useWorkspace } from '../hooks/WorkspaceContext';
 
-/** Dedicated view for uploading private PDF or Excel materials. */
+/** Dedicated view for uploading and managing private PDF or Excel materials. */
 export function MaterialsView() {
+  const navigate = useNavigate();
   const {
     conversation,
     effectiveSessionExpired,
@@ -20,6 +24,17 @@ export function MaterialsView() {
     handleUploadSessionExpired,
     handleDocumentUploaded,
   } = useWorkspace();
+  const [latestUploaded, setLatestUploaded] = useState<StoredDocument | null>(null);
+
+  const onUploaded = (storedDocument: StoredDocument): void => {
+    setLatestUploaded(storedDocument);
+    handleDocumentUploaded(storedDocument);
+  };
+
+  const handleImportFromRow = (document: DocumentListItem): void => {
+    handleDocumentUploaded(document);
+    void navigate(ROUTES.NOTES);
+  };
 
   return (
     <section className="workspace-view">
@@ -44,11 +59,18 @@ export function MaterialsView() {
       ) : null}
 
       {isReady ? (
-        <PrivateDocumentUpload
-          onSessionExpired={handleUploadSessionExpired}
-          onUploaded={handleDocumentUploaded}
-          isBlocked={isUploadBlocked}
-        />
+        <>
+          <PrivateDocumentUpload
+            onSessionExpired={handleUploadSessionExpired}
+            onUploaded={onUploaded}
+            isBlocked={isUploadBlocked}
+          />
+          <PrivateDocumentsList
+            onSessionExpired={handleUploadSessionExpired}
+            latestUploaded={latestUploaded}
+            onImport={handleImportFromRow}
+          />
+        </>
       ) : null}
 
       <div className="actions">

@@ -1,20 +1,26 @@
 import { API_BASE_PATH, REQUEST_TIMEOUT_MS } from '../constants/config';
 import {
   AcademicResourceKind,
+  DocumentStatus,
   G1ErrorCode,
   LlmErrorCode,
   NotesImportStatus,
   ResourceValidationScope,
 } from './chat-api.types';
 import type {
+  AcademicOptionItem,
   ApiErrorPayload,
   ConsultNotesInput,
   ConsultNotesResponse,
   ConversationDetail,
   ConversationSummary,
+  DocumentListItem,
+  DocumentListResponse,
   DocumentPurpose,
   ImportReference,
+  ListDocumentsInput,
   NotesImportInput,
+  NotesImportOptionsResponse,
   ResourceItem,
   ResourceQueryInput,
   ResourceQueryResponse,
@@ -22,6 +28,9 @@ import type {
   SessionSummary,
   StoredDocument,
 } from './chat-api.types';
+
+/** Endpoint returning selectable subjects and periods for SyncNotes imports. */
+const NOTES_IMPORT_OPTIONS_PATH = '/g1/syncacademia/catalog';
 
 /** Extended timeout for message sends to allow backend Gemini execution (default 20s) to settle. */
 const SEND_MESSAGE_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 30_000);
@@ -309,6 +318,41 @@ export async function createNotesImport(
   }
 
   return result;
+}
+
+function toOption(id: unknown, label: unknown): AcademicOptionItem {
+  if (typeof id !== 'string' || !id.trim() || typeof label !== 'string' || !label.trim()) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: G1ErrorCode.G1_INVALID_OUTPUT,
+      message: 'Received an invalid academic catalog from chat-api.',
+    });
+  }
+  return { id, label };
+}
+
+/** Fetches selectable subject and period options for SyncNotes imports. */
+export async function getNotesImportOptions(): Promise<NotesImportOptionsResponse> {
+  const result = await request<{ data?: { periods?: unknown; subjects?: unknown } }>(
+    NOTES_IMPORT_OPTIONS_PATH,
+    { method: 'GET' },
+  );
+  const { periods, subjects } = result?.data ?? {};
+  if (!Array.isArray(periods) || !Array.isArray(subjects)) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: G1ErrorCode.G1_INVALID_OUTPUT,
+      message: 'Received an incomplete academic catalog from chat-api.',
+    });
+  }
+
+  return {
+    periods: periods.map((period) => toOption(period?.periodId, period?.name)),
+    subjects: subjects.map((subject) => ({
+      ...toOption(subject?.subjectId, subject?.name),
+      periodId: toOption(subject?.periodId, subject?.name).id,
+    })),
+  };
 }
 
 /** Lists persisted SyncNotes import references for a conversation without invoking Grupo 1. */
@@ -604,6 +648,65 @@ export async function uploadDocument(
   }
 
   return candidate as StoredDocument;
+}
+
+const VALID_DOCUMENT_STATUSES = new Set<string>(Object.values(DocumentStatus));
+
+function isValidDocumentListItem(candidate: unknown): candidate is DocumentListItem {
+  if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
+    return false;
+  }
+  const item = candidate as Partial<DocumentListItem>;
+  return (
+    typeof item.documentId === 'string' &&
+    item.documentId.trim().length > 0 &&
+    typeof item.fileName === 'string' &&
+    typeof item.mediaType === 'string' &&
+    typeof item.extension === 'string' &&
+    typeof item.sizeBytes === 'number' &&
+    typeof item.createdAt === 'string' &&
+    typeof item.expiresAt === 'string' &&
+    typeof item.status === 'string' &&
+    VALID_DOCUMENT_STATUSES.has(item.status)
+  );
+}
+
+/** Lists active private documents owned by the authenticated session user. */
+export async function listDocuments(
+  input: ListDocumentsInput = {},
+): Promise<DocumentListResponse> {
+  const params = new URLSearchParams();
+  if (input.limit !== undefined) {
+    params.set('limit', String(input.limit));
+  }
+  const trimmedCursor = input.cursor?.trim();
+  if (trimmedCursor) {
+    params.set('cursor', trimmedCursor);
+  }
+  const queryString = params.toString();
+  const path = queryString ? `/documents?${queryString}` : '/documents';
+
+  const result = await request<unknown>(path, { method: 'GET' });
+  if (typeof result !== 'object' || result === null || Array.isArray(result)) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      message: 'Received an invalid documents list response from chat-api.',
+    });
+  }
+
+  const candidate = result as Partial<DocumentListResponse>;
+  if (
+    !Array.isArray(candidate.items) ||
+    !candidate.items.every(isValidDocumentListItem) ||
+    (candidate.nextCursor !== null && typeof candidate.nextCursor !== 'string')
+  ) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      message: 'Received an incomplete documents list response from chat-api.',
+    });
+  }
+
+  return candidate as DocumentListResponse;
 }
 
 /** Deletes a private document owned by the authenticated session user. */

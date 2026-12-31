@@ -2669,3 +2669,72 @@ body {
     display: none;
   }
 }
+
+.resource-flag {
+  display: block;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-error-text);
+}
+
+.document-list-section {
+  margin-top: var(--space-8);
+}
+
+.document-list-table-wrapper {
+  overflow-x: auto;
+}
+
+.document-list-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.document-list-table th,
+.document-list-table td {
+  padding: var(--space-3) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.document-list-table th {
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.document-list-table td:first-child {
+  width: 100%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.document-list-table td:last-child .button + .button {
+  margin-left: var(--space-2);
+}
+
+.dialog-surface {
+  width: min(28rem, calc(100vw - var(--space-8)));
+  margin: auto;
+  padding: var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-lg);
+}
+
+.dialog-surface::backdrop {
+  background: rgb(15 23 42 / 45%);
+}
+
+.dialog-title {
+  margin: 0 0 var(--space-3);
+}
+
+.button-danger {
+  background: var(--color-error-text);
+  color: var(--color-primary-text);
+}

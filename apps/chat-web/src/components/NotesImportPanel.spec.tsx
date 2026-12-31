@@ -38,6 +38,8 @@ function renderPanel(
     onSubjectIdChange: vi.fn(),
     periodId: '',
     onPeriodIdChange: vi.fn(),
+    subjects: [],
+    periods: [],
     purpose: DocumentPurpose.STUDY,
     onPurposeChange: vi.fn(),
     imports,
