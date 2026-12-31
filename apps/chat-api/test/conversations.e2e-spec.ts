@@ -325,6 +325,16 @@ describe('Private conversations endpoints (e2e)', () => {
         }
         return found;
       },
+      async findImportReferenceByOperationId(
+        operationId: string,
+        ownerId: string,
+      ): Promise<ImportReferenceRecord | null> {
+        return (
+          Array.from(importsById.values()).find(
+            (item) => item.operationId === operationId && item.ownerId === ownerId,
+          ) ?? null
+        );
+      },
       async updateImportReferenceStatus(
         input: UpdateImportReferenceStatusInput,
       ): Promise<ImportReferenceRecord | null> {

@@ -74,6 +74,9 @@ describe('ConversationsUseCase', () => {
   let findImportReferenceByIdMock: ReturnType<
     typeof vi.fn<ConversationsRepositoryPort['findImportReferenceById']>
   >;
+  let findImportReferenceByOperationIdMock: ReturnType<
+    typeof vi.fn<ConversationsRepositoryPort['findImportReferenceByOperationId']>
+  >;
   let updateImportReferenceStatusMock: ReturnType<
     typeof vi.fn<ConversationsRepositoryPort['updateImportReferenceStatus']>
   >;
@@ -99,6 +102,9 @@ describe('ConversationsUseCase', () => {
       vi.fn<ConversationsRepositoryPort['listImportReferencesByConversation']>()
         .mockResolvedValue([]);
     findImportReferenceByIdMock = vi.fn<ConversationsRepositoryPort['findImportReferenceById']>();
+    findImportReferenceByOperationIdMock =
+      vi.fn<ConversationsRepositoryPort['findImportReferenceByOperationId']>()
+        .mockResolvedValue(null);
     updateImportReferenceStatusMock =
       vi.fn<ConversationsRepositoryPort['updateImportReferenceStatus']>();
     executeTurnMock = vi.fn<AgentExecutionService['executeTurn']>();
@@ -118,6 +124,7 @@ describe('ConversationsUseCase', () => {
       createImportReference: createImportReferenceMock,
       listImportReferencesByConversation: listImportReferencesByConversationMock,
       findImportReferenceById: findImportReferenceByIdMock,
+      findImportReferenceByOperationId: findImportReferenceByOperationIdMock,
       updateImportReferenceStatus: updateImportReferenceStatusMock,
     };
     const agentExecutionService = {
@@ -1165,5 +1172,143 @@ describe('ConversationsUseCase', () => {
     expect(result.status).toBe(NotesImportStatus.FAILED);
     expect(result.errorCode).toBe('INGESTION_FAILED');
     expect(result.errorMessage).toBe('No se pudo extraer texto del PDF.');
+  });
+
+  it('should return existing import reference for this user when operationId already exists', async () => {
+    const documentId = '550e8400-e29b-41d4-a716-446655440001';
+    const importId = '8a1c3f40-51a4-4f6a-8c3e-6b4e93db1a22';
+    const now = new Date('2026-12-28T16:00:00.000Z');
+    const updatedAt = new Date('2026-12-28T16:05:00.000Z');
+
+    getConversationWithMessagesMock.mockResolvedValue({
+      id: CONVERSATION_ID,
+      ownerId: OWNER_ID,
+      title: 'Importaciones',
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+    });
+    getDocumentMetadataMock.mockResolvedValue({
+      documentId,
+      fileName: 'apuntes-nube.pdf',
+      mediaType: 'application/pdf',
+      extension: '.pdf',
+      sizeBytes: 4_096,
+      checksumSha256: 'a'.repeat(64),
+      purpose: 'academic_notes',
+      createdAt: now,
+      expiresAt: null,
+    });
+    g1ExecuteMock.mockResolvedValue({
+      operationId: G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
+      service: DelegatedAudience.SYNCNOTES,
+      method: G1HttpMethod.POST,
+      resolvedPath: '/api/v1/syncnotes/materials/import',
+      status: 200,
+      durationMs: 25,
+      data: {
+        operationId: 'op-sync-existing',
+        status: 'queued',
+        statusUrl: '/api/v1/syncnotes/operations/op-sync-existing',
+        materialId: 'mat-sync-existing',
+      },
+    });
+    const existing: ImportReferenceRecord = {
+      id: importId,
+      ownerId: OWNER_ID,
+      conversationId: CONVERSATION_ID,
+      documentId,
+      documentName: 'apuntes-nube.pdf',
+      service: IMPORT_SERVICE_SYNCNOTES,
+      operationId: 'op-sync-existing',
+      statusUrl: '/api/v1/syncnotes/operations/op-sync-existing',
+      materialId: 'mat-sync-existing',
+      status: NotesImportStatus.SUCCEEDED,
+      errorCode: null,
+      errorMessage: null,
+      expiresAt: null,
+      createdAt: now,
+      updatedAt,
+    };
+    findImportReferenceByOperationIdMock.mockResolvedValue(existing);
+
+    const result = await useCase.createNotesImport({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      documentId,
+      subjectId: 'INF-101',
+      periodId: '2026-1',
+    });
+
+    expect(findImportReferenceByOperationIdMock).toHaveBeenCalledWith('op-sync-existing', OWNER_ID);
+    expect(createImportReferenceMock).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      importId,
+      documentId,
+      documentName: 'apuntes-nube.pdf',
+      operationId: 'op-sync-existing',
+      statusUrl: '/api/v1/syncnotes/operations/op-sync-existing',
+      materialId: 'mat-sync-existing',
+      status: NotesImportStatus.SUCCEEDED,
+      errorCode: null,
+      errorMessage: null,
+      expiresAt: null,
+      createdAt: now,
+      updatedAt,
+    });
+  });
+
+  it('should not return another user import reference when operationId belongs to someone else', async () => {
+    const documentId = '550e8400-e29b-41d4-a716-446655440001';
+    const now = new Date('2026-12-28T16:00:00.000Z');
+
+    getConversationWithMessagesMock.mockResolvedValue({
+      id: CONVERSATION_ID,
+      ownerId: OWNER_ID,
+      title: 'Importaciones',
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+    });
+    getDocumentMetadataMock.mockResolvedValue({
+      documentId,
+      fileName: 'apuntes-nube.pdf',
+      mediaType: 'application/pdf',
+      extension: '.pdf',
+      sizeBytes: 4_096,
+      checksumSha256: 'a'.repeat(64),
+      purpose: 'academic_notes',
+      createdAt: now,
+      expiresAt: null,
+    });
+    g1ExecuteMock.mockResolvedValue({
+      operationId: G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
+      service: DelegatedAudience.SYNCNOTES,
+      method: G1HttpMethod.POST,
+      resolvedPath: '/api/v1/syncnotes/materials/import',
+      status: 200,
+      durationMs: 25,
+      data: {
+        operationId: 'op-sync-other',
+        status: 'queued',
+        statusUrl: '/api/v1/syncnotes/operations/op-sync-other',
+        materialId: 'mat-sync-other',
+      },
+    });
+    findImportReferenceByOperationIdMock.mockResolvedValue(null);
+    createImportReferenceMock.mockRejectedValue(new Error('Unique constraint failed'));
+
+    await expect(
+      useCase.createNotesImport({
+        conversationId: CONVERSATION_ID,
+        user: OWNER_USER,
+        documentId,
+        subjectId: 'INF-101',
+        periodId: '2026-1',
+      }),
+    ).rejects.toThrow('Unique constraint failed');
+
+    expect(findImportReferenceByOperationIdMock).toHaveBeenCalledWith('op-sync-other', OWNER_ID);
+    expect(createImportReferenceMock).toHaveBeenCalledTimes(1);
   });
 });

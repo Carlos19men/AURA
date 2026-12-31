@@ -486,6 +486,14 @@ export class ConversationsUseCase {
       );
     }
 
+    const existing = await this.conversationsRepository.findImportReferenceByOperationId(
+      accepted.operationId,
+      ownerId,
+    );
+    if (existing) {
+      return toPublicImportReference(existing);
+    }
+
     const created = await this.conversationsRepository.createImportReference({
       ownerId,
       conversationId: input.conversationId,
