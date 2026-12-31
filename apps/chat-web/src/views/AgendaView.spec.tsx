@@ -117,6 +117,24 @@ function mockFetchWithAgenda(
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     }
+    if (url.startsWith('/api/g1/syncacademia/integraciones/canvas/estado')) {
+      return new Response(
+        JSON.stringify({
+          data: {
+            status: 'disconnected',
+            canvasUserId: null,
+            canvasUserName: null,
+            lastSyncedAt: null,
+            lastSyncError: null,
+          },
+          meta: {
+            requestId: 'req-canvas-1',
+            generatedAt: '2026-12-28T12:00:00-04:00',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
     if (url.startsWith('/api/g1/syncacademia/agenda')) {
       return handler(url);
     }

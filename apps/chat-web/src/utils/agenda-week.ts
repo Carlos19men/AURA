@@ -1,4 +1,4 @@
-import type { AgendaClassOccurrence } from '../api/chat-api.types';
+import type { AgendaClassOccurrence, AgendaEvaluationItem } from '../api/chat-api.types';
 
 /** IANA timezone mandated for SyncAcademia schedules. */
 export const CARACAS_TIME_ZONE = 'America/Caracas';
@@ -26,11 +26,12 @@ export interface CaracasWeekRange {
   label: string;
 }
 
-/** Group of confirmed classes occurring on the same Caracas calendar date. */
+/** Group of confirmed classes and due evaluations occurring on the same Caracas calendar date. */
 export interface AgendaDayGroup {
   dateKey: string;
   heading: string;
   classes: AgendaClassOccurrence[];
+  evaluations: AgendaEvaluationItem[];
 }
 
 function getDatePartsInCaracas(date: Date): { year: number; month: number; day: number } {
@@ -122,11 +123,29 @@ export function formatCaracasDayHeading(dateKey: string): string {
   return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
 
-/** Sorts confirmed classes chronologically and groups them by Caracas calendar date. */
+/** Formats an ISO timestamp as date and time in America/Caracas. */
+export function formatCaracasDateTime(isoDateTime: string): string {
+  const parsed = new Date(isoDateTime);
+  if (Number.isNaN(parsed.getTime())) {
+    return isoDateTime;
+  }
+  return new Intl.DateTimeFormat(SPANISH_LOCALE, {
+    timeZone: CARACAS_TIME_ZONE,
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(parsed);
+}
+
+/** Sorts confirmed classes and due evaluations chronologically by Caracas calendar date. */
 export function groupClassesByCaracasDay(
   classes: readonly AgendaClassOccurrence[],
+  evaluations: readonly AgendaEvaluationItem[] = [],
 ): AgendaDayGroup[] {
-  const sorted = [...classes].sort((a, b) => {
+  const sortedClasses = [...classes].sort((a, b) => {
     const startDiff = Date.parse(a.startAt) - Date.parse(b.startAt);
     if (startDiff !== 0) {
       return startDiff;
@@ -138,19 +157,33 @@ export function groupClassesByCaracasDay(
     return a.title.localeCompare(b.title);
   });
 
-  const groups = new Map<string, AgendaClassOccurrence[]>();
-  for (const item of sorted) {
+  const groups = new Map<string, { classes: AgendaClassOccurrence[]; evaluations: AgendaEvaluationItem[] }>();
+  for (const item of sortedClasses) {
     const key = getCaracasDateKey(item.startAt);
-    const list = groups.get(key) ?? [];
-    list.push(item);
-    groups.set(key, list);
+    const bucket = groups.get(key) ?? { classes: [], evaluations: [] };
+    bucket.classes.push(item);
+    groups.set(key, bucket);
   }
 
-  return Array.from(groups.entries()).map(([dateKey, items]) => ({
-    dateKey,
-    heading: formatCaracasDayHeading(dateKey),
-    classes: items,
-  }));
+  const sortedEvaluations = [...evaluations]
+    .filter((item) => typeof item.dueAt === 'string' && item.dueAt.trim().length > 0)
+    .sort((a, b) => Date.parse(a.dueAt ?? '') - Date.parse(b.dueAt ?? ''));
+
+  for (const evaluation of sortedEvaluations) {
+    const key = getCaracasDateKey(evaluation.dueAt ?? '');
+    const bucket = groups.get(key) ?? { classes: [], evaluations: [] };
+    bucket.evaluations.push(evaluation);
+    groups.set(key, bucket);
+  }
+
+  return Array.from(groups.entries())
+    .sort(([keyA], [keyB]) => keyA.localeCompare(keyB))
+    .map(([dateKey, items]) => ({
+      dateKey,
+      heading: formatCaracasDayHeading(dateKey),
+      classes: items.classes,
+      evaluations: items.evaluations,
+    }));
 }
 
 /** Detects whether agenda metadata signals that no schedule has been confirmed yet. */

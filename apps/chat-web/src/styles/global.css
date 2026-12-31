@@ -2879,3 +2879,127 @@ body {
     gap: var(--space-2);
   }
 }
+
+.canvas-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+}
+
+.canvas-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.canvas-card-title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-md);
+  color: var(--color-text);
+}
+
+.canvas-card-description,
+.canvas-steps,
+.canvas-privacy-note,
+.canvas-confirm-message {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.canvas-status-badge {
+  display: inline-flex;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.canvas-status-connected {
+  background-color: var(--color-notice-bg);
+  color: var(--color-notice-text);
+}
+
+.canvas-status-disconnected,
+.canvas-status-unavailable {
+  background-color: var(--color-disabled-bg);
+  color: var(--color-disabled-text);
+}
+
+.canvas-form,
+.canvas-connected-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.canvas-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.canvas-token-input {
+  flex: 1 1 16rem;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  color: var(--color-text);
+  background-color: var(--color-surface);
+}
+
+.canvas-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+}
+
+.canvas-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.canvas-confirm-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-error-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-error-bg);
+}
+
+.canvas-confirm-title {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-error-text);
+}
+
+.canvas-notice,
+.canvas-sync-summary {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-notice-text);
+}
+
+.canvas-error {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-error-text);
+}
+
+.agenda-assignment-badge {
+  background-color: var(--color-primary);
+  color: var(--color-primary-text);
+}

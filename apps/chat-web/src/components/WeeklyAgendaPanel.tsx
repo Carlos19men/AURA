@@ -6,7 +6,11 @@ import {
   queryAgenda,
 } from '../api/chat-api-client';
 import { ClassModality } from '../api/chat-api.types';
-import type { AcademicOptionItem, AgendaClassOccurrence } from '../api/chat-api.types';
+import type {
+  AcademicOptionItem,
+  AgendaClassOccurrence,
+  AgendaEvaluationItem,
+} from '../api/chat-api.types';
 import { AGENDA_PAGE_COPY } from '../constants/copy';
 import {
   formatCaracasTime,
@@ -14,6 +18,7 @@ import {
   groupClassesByCaracasDay,
   hasNoConfirmedSchedule,
 } from '../utils/agenda-week';
+import { CanvasConnectionCard } from './CanvasConnectionCard';
 import { ErrorState } from './ErrorState';
 import { LoadingState } from './LoadingState';
 
@@ -72,18 +77,49 @@ function ClassItemCard({ item }: { item: AgendaClassOccurrence }) {
   );
 }
 
+function EvaluationItemCard({ item }: { item: AgendaEvaluationItem }) {
+  const dueTime = item.dueAt ? formatCaracasTime(item.dueAt) : null;
+  const title = item.title?.trim() || AGENDA_PAGE_COPY.ASSIGNMENT_FALLBACK_TITLE;
+  const pointsLabel =
+    typeof item.pointsPossible === 'number'
+      ? `${item.pointsPossible} ${AGENDA_PAGE_COPY.ASSIGNMENT_POINTS_SUFFIX}`
+      : null;
+
+  return (
+    <li className="agenda-class-card agenda-assignment-card">
+      <div className="agenda-class-time">
+        {dueTime ? <span>{`${AGENDA_PAGE_COPY.ASSIGNMENT_DUE_PREFIX} ${dueTime}`}</span> : null}
+        <span className="agenda-class-modality agenda-assignment-badge">
+          {AGENDA_PAGE_COPY.ASSIGNMENT_BADGE}
+        </span>
+      </div>
+      <div className="agenda-class-body">
+        <strong className="agenda-class-title">{title}</strong>
+        <div className="agenda-class-meta">
+          {item.courseName ? <span>{item.courseName}</span> : null}
+          {pointsLabel ? <span>{pointsLabel}</span> : null}
+        </div>
+      </div>
+    </li>
+  );
+}
+
 /** Weekly agenda panel displaying confirmed classes in America/Caracas time. */
 export function WeeklyAgendaPanel({ onSessionExpired }: WeeklyAgendaPanelProps) {
   const [periods, setPeriods] = useState<AcademicOptionItem[]>([]);
   const [selectedPeriodId, setSelectedPeriodId] = useState('');
   const [weekOffset, setWeekOffset] = useState(0);
   const [classes, setClasses] = useState<AgendaClassOccurrence[]>([]);
+  const [evaluations, setEvaluations] = useState<AgendaEvaluationItem[]>([]);
   const [status, setStatus] = useState<AgendaStatus>('loading');
   const [errorMessage, setErrorMessage] = useState<string>(AGENDA_PAGE_COPY.ERROR_GENERIC);
   const [reloadToken, setReloadToken] = useState(0);
 
   const weekRange = useMemo(() => getCaracasWeekRange(new Date(), weekOffset), [weekOffset]);
-  const dayGroups = useMemo(() => groupClassesByCaracasDay(classes), [classes]);
+  const dayGroups = useMemo(
+    () => groupClassesByCaracasDay(classes, evaluations),
+    [classes, evaluations],
+  );
 
   useEffect(() => {
     let isCancelled = false;
@@ -135,17 +171,23 @@ export function WeeklyAgendaPanel({ onSessionExpired }: WeeklyAgendaPanelProps) 
         if (isCancelled) {
           return;
         }
+        const nextEvaluations = Array.isArray(response.data.evaluations)
+          ? response.data.evaluations
+          : [];
         if (hasNoConfirmedSchedule(response.meta)) {
           setClasses([]);
+          setEvaluations(nextEvaluations);
           setStatus('no_confirmed_schedule');
           return;
         }
-        if (response.data.classes.length === 0) {
+        if (response.data.classes.length === 0 && nextEvaluations.length === 0) {
           setClasses([]);
+          setEvaluations([]);
           setStatus('empty_week');
           return;
         }
         setClasses(response.data.classes);
+        setEvaluations(nextEvaluations);
         setStatus('ready');
       })
       .catch((error: unknown) => {
@@ -157,6 +199,7 @@ export function WeeklyAgendaPanel({ onSessionExpired }: WeeklyAgendaPanelProps) 
           return;
         }
         setClasses([]);
+        setEvaluations([]);
         setErrorMessage(mapAgendaErrorMessage(error));
         setStatus('error');
       });
@@ -221,6 +264,8 @@ export function WeeklyAgendaPanel({ onSessionExpired }: WeeklyAgendaPanelProps) 
 
       <p className="agenda-timezone-notice">{AGENDA_PAGE_COPY.TIME_ZONE_NOTICE}</p>
 
+      <CanvasConnectionCard onSessionExpired={onSessionExpired} onSynced={handleRetry} />
+
       {status === 'loading' ? <LoadingState message={AGENDA_PAGE_COPY.LOADING} /> : null}
 
       {status === 'error' ? <ErrorState message={errorMessage} onRetry={handleRetry} /> : null}
@@ -245,7 +290,7 @@ export function WeeklyAgendaPanel({ onSessionExpired }: WeeklyAgendaPanelProps) 
         </div>
       ) : null}
 
-      {status === 'ready' ? (
+      {(status === 'ready' || status === 'no_confirmed_schedule') && dayGroups.length > 0 ? (
         <div className="agenda-days" aria-label={AGENDA_PAGE_COPY.DAY_LIST_LABEL}>
           {dayGroups.map((group) => (
             <section key={group.dateKey} className="agenda-day-group">
@@ -253,6 +298,12 @@ export function WeeklyAgendaPanel({ onSessionExpired }: WeeklyAgendaPanelProps) 
               <ul className="agenda-class-list">
                 {group.classes.map((item) => (
                   <ClassItemCard key={item.classId} item={item} />
+                ))}
+                {group.evaluations.map((evaluation, index) => (
+                  <EvaluationItemCard
+                    key={evaluation.evaluationId ?? `${group.dateKey}-eval-${index}`}
+                    item={evaluation}
+                  />
                 ))}
               </ul>
             </section>

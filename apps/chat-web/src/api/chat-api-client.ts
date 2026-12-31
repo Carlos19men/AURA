@@ -14,6 +14,9 @@ import type {
   AgendaQueryInput,
   AgendaQueryResponse,
   ApiErrorPayload,
+  CanvasEnvelope,
+  CanvasStatusData,
+  CanvasSyncResultData,
   ConsultNotesInput,
   ConsultNotesResponse,
   ConversationDetail,
@@ -38,6 +41,11 @@ const NOTES_IMPORT_OPTIONS_PATH = '/g1/syncacademia/catalog';
 
 /** Endpoint returning the student's confirmed weekly agenda from SyncAcademia. */
 const AGENDA_PATH = '/g1/syncacademia/agenda';
+
+/** Endpoints managing the student's personal Canvas integration. */
+const CANVAS_STATUS_PATH = '/g1/syncacademia/integraciones/canvas/estado';
+const CANVAS_CONNECTION_PATH = '/g1/syncacademia/integraciones/canvas/conexion';
+const CANVAS_SYNC_PATH = '/g1/syncacademia/integraciones/canvas/sincronizacion';
 
 /** Extended timeout for message sends to allow backend Gemini execution (default 20s) to settle. */
 const SEND_MESSAGE_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 30_000);
@@ -77,7 +85,7 @@ export class ChatApiError extends Error {
 }
 
 interface RequestOptions {
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'DELETE';
   body?: unknown;
   timeoutMs?: number;
 }
@@ -642,6 +650,33 @@ export async function queryAgenda(input: AgendaQueryInput): Promise<AgendaQueryR
   }
 
   return result;
+}
+
+/** Fetches the authenticated student's Canvas connection status without exposing tokens. */
+export function getCanvasStatus(): Promise<CanvasEnvelope<CanvasStatusData>> {
+  return request<CanvasEnvelope<CanvasStatusData>>(CANVAS_STATUS_PATH, { method: 'GET' });
+}
+
+/** Connects a Canvas personal access token for the authenticated student. */
+export function connectCanvas(token: string): Promise<CanvasEnvelope<CanvasStatusData>> {
+  return request<CanvasEnvelope<CanvasStatusData>>(CANVAS_CONNECTION_PATH, {
+    method: 'POST',
+    body: { token },
+  });
+}
+
+/** Disconnects Canvas and removes the stored token and imported assignments. */
+export function disconnectCanvas(): Promise<CanvasEnvelope<CanvasStatusData>> {
+  return request<CanvasEnvelope<CanvasStatusData>>(CANVAS_CONNECTION_PATH, {
+    method: 'DELETE',
+  });
+}
+
+/** Triggers a manual synchronization of active Canvas courses and due assignments. */
+export function syncCanvas(): Promise<CanvasEnvelope<CanvasSyncResultData>> {
+  return request<CanvasEnvelope<CanvasSyncResultData>>(CANVAS_SYNC_PATH, {
+    method: 'POST',
+  });
 }
 
 /**

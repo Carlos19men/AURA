@@ -386,12 +386,62 @@ export interface AgendaQueryInput {
   to: string;
 }
 
+/** Canvas connection status values returned by SyncAcademia. */
+export const CanvasConnectionStatus = {
+  UNAVAILABLE: 'unavailable',
+  DISCONNECTED: 'disconnected',
+  CONNECTED: 'connected',
+} as const;
+
+export type CanvasConnectionStatus =
+  (typeof CanvasConnectionStatus)[keyof typeof CanvasConnectionStatus];
+
+/** Public status payload returned by GET /integraciones/canvas/estado. */
+export interface CanvasStatusData {
+  status: CanvasConnectionStatus;
+  canvasUserId: string | null;
+  canvasUserName: string | null;
+  lastSyncedAt: string | null;
+  lastSyncError: string | null;
+}
+
+/** Public result payload returned by POST /integraciones/canvas/sincronizacion. */
+export interface CanvasSyncResultData {
+  status: CanvasConnectionStatus;
+  syncedCourses: number;
+  upsertedAssignments: number;
+  removedAssignments: number;
+  syncedAt: string;
+}
+
+/** Standard `{ data, meta }` envelope for Canvas endpoints. */
+export interface CanvasEnvelope<T> {
+  data: T;
+  meta: {
+    requestId: string;
+    generatedAt: string;
+  };
+}
+
+/** Evaluation or Canvas assignment occurrence returned by GET /g1/syncacademia/agenda. */
+export interface AgendaEvaluationItem {
+  evaluationId?: string;
+  title?: string;
+  subjectId?: string;
+  courseName?: string;
+  dueAt?: string;
+  kind?: string;
+  pointsPossible?: number | null;
+  htmlUrl?: string | null;
+  source?: Partial<ResourceSource>;
+}
+
 /** `{ data, meta }` envelope returned by GET /g1/syncacademia/agenda. */
 export interface AgendaQueryResponse {
   data: {
     periodId: string;
     classes: AgendaClassOccurrence[];
-    evaluations: unknown[];
+    evaluations: AgendaEvaluationItem[];
     academicDates: unknown[];
   };
   meta: ResourceQueryMeta;
