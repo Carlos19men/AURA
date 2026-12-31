@@ -627,3 +627,18 @@ model CanvasAssignment {
   @@index([connectionId])
   @@map("canvas_assignments")
 }
+
+model GoogleCalendarConnection {
+  id                    String    @id @default(uuid()) @db.Uuid
+  ownerExternalId       String    @unique @map("owner_external_id")
+  encryptedRefreshToken String    @map("encrypted_refresh_token")
+  calendarId            String?   @map("calendar_id")
+  needsReconnection     Boolean   @default(false) @map("needs_reconnection")
+  lastSyncedAt          DateTime? @map("last_synced_at")
+  lastSyncError         String?   @map("last_sync_error")
+  syncedEventIds        String[]  @default([]) @map("synced_event_ids")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  @@map("google_calendar_connections")
+}

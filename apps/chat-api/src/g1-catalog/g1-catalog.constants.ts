@@ -14,6 +14,11 @@ export const G1OperationId = {
   SYNCACADEMIA_CONECTAR_CANVAS: 'syncacademia_conectar_canvas',
   SYNCACADEMIA_DESCONECTAR_CANVAS: 'syncacademia_desconectar_canvas',
   SYNCACADEMIA_SINCRONIZAR_CANVAS: 'syncacademia_sincronizar_canvas',
+  SYNCACADEMIA_AUTORIZACION_GOOGLE_CALENDAR: 'syncacademia_autorizacion_google_calendar',
+  SYNCACADEMIA_ESTADO_GOOGLE_CALENDAR: 'syncacademia_estado_google_calendar',
+  SYNCACADEMIA_CONECTAR_GOOGLE_CALENDAR: 'syncacademia_conectar_google_calendar',
+  SYNCACADEMIA_DESCONECTAR_GOOGLE_CALENDAR: 'syncacademia_desconectar_google_calendar',
+  SYNCACADEMIA_SINCRONIZAR_GOOGLE_CALENDAR: 'syncacademia_sincronizar_google_calendar',
 
   // SyncNotes (g1.syncnotes)
   SYNCNOTES_INCORPORAR_MATERIAL: 'syncnotes_incorporar_material',

@@ -97,6 +97,85 @@
         }
       }
     },
+    "/api/v1/syncacademia/integraciones/google-calendar/autorizacion": {
+      "get": {
+        "operationId": "syncacademia_autorizacion_google_calendar",
+        "summary": "Generar URL de consentimiento OAuth para Google Calendar.",
+        "description": "Genera la URL de Google OAuth con scope calendar.app.created, access_type=offline, prompt=consent y un state aleatorio de un solo uso ligado a la sesión.",
+        "x-delivery-state": "proposed",
+        "x-effect": "query",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": ["syncacademia:write"],
+        "x-agent": {"exposed": false, "alias": "syncacademia_autorizacion_google_calendar"},
+        "responses": {
+          "200": {"description": "URL de autorización y state generados."},
+          "503": {"description": "Integración no disponible."}
+        }
+      }
+    },
+    "/api/v1/syncacademia/integraciones/google-calendar/estado": {
+      "get": {
+        "operationId": "syncacademia_estado_google_calendar",
+        "summary": "Consultar el estado de la conexión Google Calendar del estudiante.",
+        "description": "Devuelve el estado (unavailable, disconnected, connected o needs_reconnection) sin exponer tokens.",
+        "x-delivery-state": "proposed",
+        "x-effect": "query",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": ["syncacademia:read"],
+        "x-agent": {"exposed": false, "alias": "syncacademia_estado_google_calendar"},
+        "responses": {
+          "200": {"description": "Estado de conexión Google Calendar."}
+        }
+      }
+    },
+    "/api/v1/syncacademia/integraciones/google-calendar/conexion": {
+      "post": {
+        "operationId": "syncacademia_conectar_google_calendar",
+        "summary": "Conectar cuenta de Google Calendar con código de autorización OAuth.",
+        "description": "Intercambia el authorization code por tokens, cifra el refresh token con AES-256-GCM y lo almacena por usuario.",
+        "x-delivery-state": "proposed",
+        "x-effect": "mutation",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": ["syncacademia:write"],
+        "x-agent": {"exposed": false, "alias": "syncacademia_conectar_google_calendar"},
+        "responses": {
+          "200": {"description": "Conexión Google Calendar establecida."},
+          "400": {"description": "State inválido o parámetros faltantes."},
+          "503": {"description": "Integración no disponible."}
+        }
+      },
+      "delete": {
+        "operationId": "syncacademia_desconectar_google_calendar",
+        "summary": "Revocar acceso en Google y eliminar la conexión local.",
+        "description": "Intenta revocar el refresh token en Google y elimina la conexión del usuario autenticado.",
+        "x-delivery-state": "proposed",
+        "x-effect": "mutation",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": ["syncacademia:write"],
+        "x-agent": {"exposed": false, "alias": "syncacademia_desconectar_google_calendar"},
+        "responses": {
+          "200": {"description": "Conexión eliminada."}
+        }
+      }
+    },
+    "/api/v1/syncacademia/integraciones/google-calendar/sincronizacion": {
+      "post": {
+        "operationId": "syncacademia_sincronizar_google_calendar",
+        "summary": "Sincronizar clases confirmadas y entregas de Canvas en el calendario AURA.",
+        "description": "Crea una sola vez el calendario secundario AURA y hace upsert idempotente (IDs base32hex) de clases semanales recurrentes (America/Caracas, excluyendo fechas no lectivas) y entregas de Canvas.",
+        "x-delivery-state": "proposed",
+        "x-effect": "mutation",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": ["syncacademia:write"],
+        "x-agent": {"exposed": false, "alias": "syncacademia_sincronizar_google_calendar"},
+        "responses": {
+          "200": {"description": "Sincronización completada."},
+          "401": {"description": "invalid_grant; se requiere reconexión."},
+          "404": {"description": "No existe conexión activa."},
+          "503": {"description": "Google Calendar no disponible."}
+        }
+      }
+    },
     "/api/v1/syncacademia/integraciones/canvas/estado": {
       "get": {
         "operationId": "syncacademia_estado_canvas",
