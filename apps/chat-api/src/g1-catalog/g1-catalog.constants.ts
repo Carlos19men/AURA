@@ -19,6 +19,9 @@ export const G1OperationId = {
   SYNCACADEMIA_CONECTAR_GOOGLE_CALENDAR: 'syncacademia_conectar_google_calendar',
   SYNCACADEMIA_DESCONECTAR_GOOGLE_CALENDAR: 'syncacademia_desconectar_google_calendar',
   SYNCACADEMIA_SINCRONIZAR_GOOGLE_CALENDAR: 'syncacademia_sincronizar_google_calendar',
+  SYNCACADEMIA_CONFIRMAR_PLAN_EVALUACION: 'syncacademia_confirmar_plan_evaluacion',
+  SYNCACADEMIA_LISTAR_PLANES_EVALUACION: 'syncacademia_listar_planes_evaluacion',
+  SYNCACADEMIA_ELIMINAR_PLAN_EVALUACION: 'syncacademia_eliminar_plan_evaluacion',
 
   // SyncNotes (g1.syncnotes)
   SYNCNOTES_INCORPORAR_MATERIAL: 'syncnotes_incorporar_material',

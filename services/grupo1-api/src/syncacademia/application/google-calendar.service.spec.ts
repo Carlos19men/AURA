@@ -26,6 +26,7 @@ function createMocks() {
     recordSyncSuccess: vi.fn(),
     findActiveConfirmedClasses: vi.fn(),
     findCanvasDeadlines: vi.fn(),
+    findPlanEvaluations: vi.fn(),
     findNonTeachingDates: vi.fn(),
   };
   const client: GoogleCalendarClientPort = {
@@ -156,6 +157,7 @@ describe('GoogleCalendarService', () => {
     vi.mocked(client.refreshAccessToken).mockResolvedValue('acc-1');
     vi.mocked(client.createCalendar).mockResolvedValue('cal-new');
     vi.mocked(repository.findActiveConfirmedClasses).mockResolvedValue([]);
+    vi.mocked(repository.findPlanEvaluations).mockResolvedValue([]);
     vi.mocked(repository.findNonTeachingDates).mockResolvedValue([]);
     vi.mocked(repository.findCanvasDeadlines).mockResolvedValue([
       {
@@ -196,6 +198,7 @@ describe('GoogleCalendarService', () => {
     );
     vi.mocked(client.refreshAccessToken).mockResolvedValue('acc-1');
     vi.mocked(repository.findActiveConfirmedClasses).mockResolvedValue([]);
+    vi.mocked(repository.findPlanEvaluations).mockResolvedValue([]);
     vi.mocked(repository.findNonTeachingDates).mockResolvedValue([]);
     vi.mocked(repository.findCanvasDeadlines).mockResolvedValue([
       {

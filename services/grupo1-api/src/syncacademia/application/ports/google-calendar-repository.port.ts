@@ -3,6 +3,7 @@ import type {
   PersistedGoogleCalendarConnection,
   SyncableAcademicClass,
   SyncableCanvasDeadline,
+  SyncablePlanEvaluation,
 } from '../../domain/google-calendar.types.js';
 
 /** Injection token for the Google Calendar persistence port. */
@@ -52,6 +53,10 @@ export interface GoogleCalendarRepositoryPort {
   findCanvasDeadlines(
     ownerExternalId: string,
   ): Promise<SyncableCanvasDeadline[]>;
+
+  findPlanEvaluations(
+    ownerExternalId: string,
+  ): Promise<SyncablePlanEvaluation[]>;
 
   findNonTeachingDates(): Promise<NonTeachingDateRange[]>;
 }

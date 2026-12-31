@@ -642,3 +642,35 @@ model GoogleCalendarConnection {
 
   @@map("google_calendar_connections")
 }
+
+model EvaluationPlan {
+  id              String               @id @default(uuid()) @db.Uuid
+  ownerExternalId String               @map("owner_external_id")
+  documentId      String               @map("document_id")
+  courseName      String               @map("course_name")
+  confirmedAt     DateTime             @default(now()) @map("confirmed_at")
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
+  evaluations     EvaluationPlanItem[]
+
+  @@unique([ownerExternalId, documentId])
+  @@index([ownerExternalId])
+  @@map("evaluation_plans")
+}
+
+model EvaluationPlanItem {
+  id        String         @id @default(uuid()) @db.Uuid
+  planId    String         @map("plan_id") @db.Uuid
+  ordinal   Int
+  title     String
+  date      String
+  time      String?
+  weight    Float?
+  createdAt DateTime       @default(now()) @map("created_at")
+  plan      EvaluationPlan @relation(fields: [planId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([planId, ordinal])
+  @@index([planId])
+  @@index([date])
+  @@map("evaluation_plan_items")
+}

@@ -14,6 +14,7 @@ import type {
   PersistedGoogleCalendarConnection,
   SyncableAcademicClass,
   SyncableCanvasDeadline,
+  SyncablePlanEvaluation,
 } from '../../domain/google-calendar.types.js';
 
 /**
@@ -154,6 +155,36 @@ export class PrismaGoogleCalendarRepository
         htmlUrl: true,
       },
     });
+  }
+
+  async findPlanEvaluations(
+    ownerExternalId: string,
+  ): Promise<SyncablePlanEvaluation[]> {
+    const items = await this.prisma.evaluationPlanItem.findMany({
+      where: {
+        plan: { ownerExternalId },
+      },
+      orderBy: [{ date: 'asc' }, { ordinal: 'asc' }],
+      select: {
+        id: true,
+        title: true,
+        date: true,
+        time: true,
+        weight: true,
+        plan: {
+          select: { courseName: true },
+        },
+      },
+    });
+
+    return items.map((item) => ({
+      evaluationId: item.id,
+      courseName: item.plan.courseName,
+      title: item.title,
+      date: item.date,
+      time: item.time,
+      weight: item.weight,
+    }));
   }
 
   async findNonTeachingDates(): Promise<NonTeachingDateRange[]> {

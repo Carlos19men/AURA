@@ -7,6 +7,7 @@ import { AcademicReferencesService } from './application/academic-references.ser
 import { AcademicResourcesService } from './application/academic-resources.service.js';
 import { AgendaService } from './application/agenda.service.js';
 import { CanvasService } from './application/canvas.service.js';
+import { EvaluationPlanService } from './application/evaluation-plan.service.js';
 import { GoogleCalendarService } from './application/google-calendar.service.js';
 import { DigitalPdfExtractionService } from './application/digital-pdf-extraction.service.js';
 import { ImportDraftService } from './application/import-draft.service.js';
@@ -19,6 +20,7 @@ import { ACADEMIC_RESOURCE_REPOSITORY_PORT } from './application/ports/academic-
 import { AGENDA_REPOSITORY_PORT } from './application/ports/agenda-repository.port.js';
 import { CANVAS_CLIENT_PORT } from './application/ports/canvas-client.port.js';
 import { CANVAS_REPOSITORY_PORT } from './application/ports/canvas-repository.port.js';
+import { EVALUATION_PLAN_REPOSITORY_PORT } from './application/ports/evaluation-plan-repository.port.js';
 import { GOOGLE_CALENDAR_CLIENT_PORT } from './application/ports/google-calendar-client.port.js';
 import { GOOGLE_CALENDAR_REPOSITORY_PORT } from './application/ports/google-calendar-repository.port.js';
 import { ACTOR_CONTEXT_PORT } from './application/ports/actor-context.port.js';
@@ -51,6 +53,7 @@ import { PrismaAcademicReferenceRepository } from './infrastructure/persistence/
 import { PrismaAcademicResourceRepository } from './infrastructure/persistence/prisma-academic-resource.repository.js';
 import { PrismaAgendaRepository } from './infrastructure/persistence/prisma-agenda.repository.js';
 import { PrismaCanvasRepository } from './infrastructure/persistence/prisma-canvas.repository.js';
+import { PrismaEvaluationPlanRepository } from './infrastructure/persistence/prisma-evaluation-plan.repository.js';
 import { PrismaGoogleCalendarRepository } from './infrastructure/persistence/prisma-google-calendar.repository.js';
 import { PrismaResourceCatalogRepository } from './infrastructure/persistence/prisma-resource-catalog.repository.js';
 import { PrismaScheduleImportRepository } from './infrastructure/persistence/prisma-schedule-import.repository.js';
@@ -58,6 +61,7 @@ import { AcademicCatalogController } from './presentation/academic-catalog.contr
 import { AcademicResourcesController } from './presentation/academic-resources.controller.js';
 import { AgendaController } from './presentation/agenda.controller.js';
 import { CanvasController } from './presentation/canvas.controller.js';
+import { EvaluationPlanController } from './presentation/evaluation-plan.controller.js';
 import { GoogleCalendarController } from './presentation/google-calendar.controller.js';
 import { ActorContextGuard } from './presentation/guards/actor-context.guard.js';
 import { ResourceCatalogController } from './presentation/resource-catalog.controller.js';
@@ -75,6 +79,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     ScheduleConfirmationController,
     AgendaController,
     CanvasController,
+    EvaluationPlanController,
     GoogleCalendarController,
   ],
   providers: [
@@ -91,6 +96,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     AgendaService,
     CanvasService,
     CanvasTokenCryptoService,
+    EvaluationPlanService,
     GoogleCalendarService,
     GoogleCalendarTokenCryptoService,
     SyncacademiaService,
@@ -111,6 +117,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     PrismaAcademicResourceRepository,
     PrismaAgendaRepository,
     PrismaCanvasRepository,
+    PrismaEvaluationPlanRepository,
     PrismaGoogleCalendarRepository,
     PrismaAcademicCatalogRepository,
     PrismaResourceCatalogRepository,
@@ -130,6 +137,10 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     {
       provide: CANVAS_REPOSITORY_PORT,
       useExisting: PrismaCanvasRepository,
+    },
+    {
+      provide: EVALUATION_PLAN_REPOSITORY_PORT,
+      useExisting: PrismaEvaluationPlanRepository,
     },
     {
       provide: GOOGLE_CALENDAR_CLIENT_PORT,
@@ -199,6 +210,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     ScheduleConfirmationService,
     AgendaService,
     CanvasService,
+    EvaluationPlanService,
     GoogleCalendarService,
     SyncacademiaService,
     DOCUMENT_STORAGE_PORT,
@@ -210,6 +222,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     AGENDA_REPOSITORY_PORT,
     CANVAS_CLIENT_PORT,
     CANVAS_REPOSITORY_PORT,
+    EVALUATION_PLAN_REPOSITORY_PORT,
     GOOGLE_CALENDAR_CLIENT_PORT,
     GOOGLE_CALENDAR_REPOSITORY_PORT,
     ACADEMIC_RESOURCE_REPOSITORY_PORT,

@@ -19,6 +19,11 @@ import {
   buildCanvasEvaluationId,
   resolveCanvasEvaluationKind,
 } from '../domain/canvas.policy.js';
+import {
+  isWithinInterval,
+  toCaracasDueDate,
+} from '../domain/evaluation-plan.policy.js';
+import { EvaluationPlanDefaults } from '../evaluation-plan.constants.js';
 import { ResourceValidationScope } from '../domain/syncacademia.enums.js';
 import { SyncacademiaProblemException } from '../presentation/errors/syncacademia-problem.exception.js';
 import { ErrorCode } from '../syncacademia.constants.js';
@@ -30,6 +35,10 @@ import {
   CANVAS_REPOSITORY_PORT,
   type CanvasRepositoryPort,
 } from './ports/canvas-repository.port.js';
+import {
+  EVALUATION_PLAN_REPOSITORY_PORT,
+  type EvaluationPlanRepositoryPort,
+} from './ports/evaluation-plan-repository.port.js';
 
 /** Raw query parameters accepted by `AgendaService.getAgenda()`. */
 export interface GetAgendaQueryInput {
@@ -58,6 +67,9 @@ export class AgendaService {
     @Optional()
     @Inject(CANVAS_REPOSITORY_PORT)
     private readonly canvasRepository?: CanvasRepositoryPort,
+    @Optional()
+    @Inject(EVALUATION_PLAN_REPOSITORY_PORT)
+    private readonly evaluationPlanRepository?: EvaluationPlanRepositoryPort,
   ) {}
 
   /** Returns class occurrences, Canvas evaluations, and coverage metadata. */
@@ -86,12 +98,21 @@ export class AgendaService {
       });
     }
 
-    const evaluations = await this.loadCanvasEvaluations(
-      params.actorExternalId,
-      period.externalId,
-      intervalResult.interval.fromDate,
-      intervalResult.interval.toDate,
-    );
+    const [canvasEvaluations, planEvaluations] = await Promise.all([
+      this.loadCanvasEvaluations(
+        params.actorExternalId,
+        period.externalId,
+        intervalResult.interval.fromDate,
+        intervalResult.interval.toDate,
+      ),
+      this.loadPlanEvaluations(
+        params.actorExternalId,
+        period.externalId,
+        intervalResult.interval.fromDate,
+        intervalResult.interval.toDate,
+      ),
+    ]);
+    const evaluations = [...canvasEvaluations, ...planEvaluations];
 
     const activeLoad = await this.repository.findActiveAcademicLoad(
       params.actorExternalId,
@@ -191,6 +212,56 @@ export class AgendaService {
         },
       };
     });
+  }
+
+  private async loadPlanEvaluations(
+    ownerExternalId: string,
+    periodExternalId: string,
+    from: Date,
+    to: Date,
+  ): Promise<AgendaEvaluation[]> {
+    if (!this.evaluationPlanRepository) {
+      return [];
+    }
+
+    const items = await this.evaluationPlanRepository.findEvaluationsByOwner(
+      ownerExternalId,
+    );
+    const result: AgendaEvaluation[] = [];
+
+    for (const item of items) {
+      const dueAt = toCaracasDueDate(item.date, item.time);
+      if (!isWithinInterval(dueAt, from, to)) {
+        continue;
+      }
+      const courseOfferingId =
+        `${EvaluationPlanDefaults.COURSE_OFFERING_PREFIX}${item.documentId}`;
+      result.push({
+        evaluationId:
+          `${EvaluationPlanDefaults.EVALUATION_ID_PREFIX}${item.evaluationId}`,
+        subjectId: courseOfferingId,
+        courseOfferingId,
+        periodId: periodExternalId,
+        title: `${item.title} (${item.courseName})`,
+        dueAt: dueAt.toISOString(),
+        kind: EvaluationPlanDefaults.EVALUATION_KIND,
+        weightPercent: item.weight,
+        state: EvaluationPlanDefaults.EVALUATION_STATE_SCHEDULED,
+        version: EvaluationPlanDefaults.SOURCE_VERSION,
+        source: {
+          sourceId: item.planId,
+          title: EvaluationPlanDefaults.SOURCE_TITLE,
+          documentId: item.documentId,
+          version: EvaluationPlanDefaults.SOURCE_VERSION,
+          reviewedAt: item.confirmedAt.toISOString(),
+          validFrom: item.confirmedAt.toISOString().slice(0, 10),
+          validUntil: null,
+          validationScope: ResourceValidationScope.PROJECT_REVIEW,
+        },
+      });
+    }
+
+    return result;
   }
 
   private throwUnprocessable(detail: string): never {

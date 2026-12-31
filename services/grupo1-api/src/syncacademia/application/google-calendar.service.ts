@@ -4,6 +4,7 @@ import {
   buildAuthorizationUrl,
   buildClassGoogleEvent,
   buildDeadlineGoogleEvent,
+  buildPlanEvaluationGoogleEvent,
 } from '../domain/google-calendar.policy.js';
 import type {
   GoogleCalendarAuthUrlData,
@@ -339,15 +340,18 @@ export class GoogleCalendarService {
   private async buildDesiredEvents(
     ownerExternalId: string,
   ): Promise<GoogleCalendarEventInput[]> {
-    const [classes, deadlines, nonTeachingDates] = await Promise.all([
-      this.repository.findActiveConfirmedClasses(ownerExternalId),
-      this.repository.findCanvasDeadlines(ownerExternalId),
-      this.repository.findNonTeachingDates(),
-    ]);
+    const [classes, deadlines, planEvaluations, nonTeachingDates] =
+      await Promise.all([
+        this.repository.findActiveConfirmedClasses(ownerExternalId),
+        this.repository.findCanvasDeadlines(ownerExternalId),
+        this.repository.findPlanEvaluations(ownerExternalId),
+        this.repository.findNonTeachingDates(),
+      ]);
 
     return [
       ...classes.map((cls) => buildClassGoogleEvent(cls, nonTeachingDates)),
       ...deadlines.map((item) => buildDeadlineGoogleEvent(item)),
+      ...planEvaluations.map((item) => buildPlanEvaluationGoogleEvent(item)),
     ];
   }
 

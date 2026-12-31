@@ -82,6 +82,9 @@ function createFakeRepo(): GoogleCalendarRepositoryPort {
         },
       ];
     },
+    async findPlanEvaluations() {
+      return [];
+    },
     async findNonTeachingDates() {
       return [];
     },

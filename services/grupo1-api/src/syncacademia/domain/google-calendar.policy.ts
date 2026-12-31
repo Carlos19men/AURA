@@ -9,6 +9,7 @@ import type {
   NonTeachingDateRange,
   SyncableAcademicClass,
   SyncableCanvasDeadline,
+  SyncablePlanEvaluation,
 } from './google-calendar.types.js';
 
 const BASE32HEX_ALPHABET = '0123456789abcdefghijklmnopqrstuv';
@@ -198,6 +199,61 @@ export function buildDeadlineGoogleEvent(
     },
     end: {
       dateTime: endAt.toISOString(),
+      timeZone: GoogleCalendarDefaults.TIME_ZONE,
+    },
+  };
+}
+
+function addOneDay(dateStr: string): string {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + 1));
+  return formatDateOnly(next);
+}
+
+/**
+ * Builds a deterministic Google Calendar event for a confirmed plan evaluation.
+ * Timed evaluations last one hour in America/Caracas; untimed ones are all-day.
+ */
+export function buildPlanEvaluationGoogleEvent(
+  item: SyncablePlanEvaluation,
+): GoogleCalendarEventInput {
+  const descriptionParts = [`Course: ${item.courseName}`];
+  if (item.weight !== null) {
+    descriptionParts.push(`Weight: ${item.weight}%`);
+  }
+  const id = toBase32HexId(
+    GoogleCalendarDefaults.EVENT_ID_PREFIX_EVALUATION,
+    item.evaluationId,
+  );
+  const summary = `${item.title} (${item.courseName})`;
+
+  if (!item.time) {
+    return {
+      id,
+      summary,
+      description: descriptionParts.join('\n'),
+      location: null,
+      start: { date: item.date },
+      end: { date: addOneDay(item.date) },
+    };
+  }
+
+  const startDate = new Date(`${item.date}T${item.time}:00-04:00`);
+  const durationMs =
+    GoogleCalendarDefaults.EVALUATION_DURATION_MINUTES * MS_PER_MINUTE;
+  const endDate = new Date(startDate.getTime() + durationMs);
+
+  return {
+    id,
+    summary,
+    description: descriptionParts.join('\n'),
+    location: null,
+    start: {
+      dateTime: startDate.toISOString(),
+      timeZone: GoogleCalendarDefaults.TIME_ZONE,
+    },
+    end: {
+      dateTime: endDate.toISOString(),
       timeZone: GoogleCalendarDefaults.TIME_ZONE,
     },
   };

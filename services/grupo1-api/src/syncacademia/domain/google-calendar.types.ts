@@ -55,20 +55,19 @@ export interface GoogleTokenResponse {
   refreshToken: string | null;
 }
 
+/** Event time boundary sent to Google Calendar API (timed or all-day). */
+export type GoogleCalendarEventTime =
+  | { dateTime: string; timeZone: string }
+  | { date: string };
+
 /** Event payload sent to Google Calendar API. */
 export interface GoogleCalendarEventInput {
   id: string;
   summary: string;
   description: string | null;
   location: string | null;
-  start: {
-    dateTime: string;
-    timeZone: string;
-  };
-  end: {
-    dateTime: string;
-    timeZone: string;
-  };
+  start: GoogleCalendarEventTime;
+  end: GoogleCalendarEventTime;
   recurrence?: string[];
 }
 
@@ -101,4 +100,14 @@ export interface SyncableCanvasDeadline {
 export interface NonTeachingDateRange {
   startAt: Date;
   endAt: Date;
+}
+
+/** Confirmed evaluation plan item synced to Google Calendar. */
+export interface SyncablePlanEvaluation {
+  evaluationId: string;
+  courseName: string;
+  title: string;
+  date: string;
+  time: string | null;
+  weight: number | null;
 }

@@ -97,6 +97,88 @@
         }
       }
     },
+    "/api/v1/syncacademia/evaluation-plans": {
+      "post": {
+        "operationId": "syncacademia_confirmar_plan_evaluacion",
+        "summary": "Confirm and save a student evaluation plan.",
+        "description": "Stores the confirmed evaluation plan for the authenticated student, replacing any existing plan with the same owner and documentId.",
+        "x-delivery-state": "proposed",
+        "x-effect": "mutation",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": ["syncacademia:write"],
+        "x-agent": {"exposed": false, "alias": "syncacademia_confirmar_plan_evaluacion"},
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["documentId", "courseName", "evaluations"],
+                "properties": {
+                  "documentId": {"type": "string", "minLength": 1, "maxLength": 128},
+                  "courseName": {"type": "string", "minLength": 1, "maxLength": 200},
+                  "evaluations": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 60,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["title", "date", "time", "weight"],
+                      "properties": {
+                        "title": {"type": "string", "minLength": 1, "maxLength": 200},
+                        "date": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+                        "time": {"type": ["string", "null"], "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"},
+                        "weight": {"type": ["number", "null"], "minimum": 0, "maximum": 100}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Confirmed evaluation plan saved."},
+          "400": {"description": "Invalid payload."},
+          "422": {"description": "Evaluation plan validation failed."}
+        }
+      },
+      "get": {
+        "operationId": "syncacademia_listar_planes_evaluacion",
+        "summary": "List confirmed evaluation plans of the authenticated student.",
+        "description": "Returns all confirmed evaluation plans owned by the authenticated student.",
+        "x-delivery-state": "proposed",
+        "x-effect": "query",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": ["syncacademia:read"],
+        "x-agent": {"exposed": false, "alias": "syncacademia_listar_planes_evaluacion"},
+        "responses": {
+          "200": {"description": "List of confirmed evaluation plans."}
+        }
+      }
+    },
+    "/api/v1/syncacademia/evaluation-plans/{planId}": {
+      "delete": {
+        "operationId": "syncacademia_eliminar_plan_evaluacion",
+        "summary": "Delete a confirmed evaluation plan.",
+        "description": "Deletes a confirmed evaluation plan owned by the authenticated student.",
+        "x-delivery-state": "proposed",
+        "x-effect": "mutation",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": ["syncacademia:write"],
+        "x-agent": {"exposed": false, "alias": "syncacademia_eliminar_plan_evaluacion"},
+        "parameters": [
+          {"name": "planId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        ],
+        "responses": {
+          "200": {"description": "Evaluation plan deleted."},
+          "400": {"description": "Invalid planId."},
+          "404": {"description": "Evaluation plan not found."}
+        }
+      }
+    },
     "/api/v1/syncacademia/integraciones/google-calendar/autorizacion": {
       "get": {
         "operationId": "syncacademia_autorizacion_google_calendar",
