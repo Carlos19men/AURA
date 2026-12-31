@@ -50,6 +50,7 @@ export interface LlmGenerateInput {
   maxOutputTokens?: number;
   timeoutMs?: number;
   tools?: LlmToolDeclaration[];
+  disableToolCalling?: boolean;
 }
 
 /** Optional token usage metadata reported by the provider. */

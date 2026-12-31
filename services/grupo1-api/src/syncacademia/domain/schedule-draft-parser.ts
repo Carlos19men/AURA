@@ -284,6 +284,116 @@ function applyFieldEntry(
   }
 }
 
+const COMPACT_SCHEDULE_LINE_PATTERN =
+  /^([a-záéíóúñ]+)\s+(\d{1,2}:\d{2}\s*(?:-|–|a|to)\s*\d{1,2}:\d{2})\s+(.+)$/i;
+const COMPACT_LABELED_SEGMENT_PATTERN = /^([a-záéíóúñ]+)\s+(.+)$/i;
+
+function parseCompactScheduleLine(
+  line: DigitalPdfTextLine,
+): {
+  entries: Array<{ label: string; value: string; locator: FieldLocator }>;
+} | null {
+  const rawSegments = line.text
+    .split(DigitalPdfPattern.FIELD_SEPARATOR)
+    .map((segment) => segment.trim())
+    .filter((segment) => segment.length > 0);
+  if (rawSegments.length === 0) {
+    return null;
+  }
+
+  const primary = COMPACT_SCHEDULE_LINE_PATTERN.exec(rawSegments[0] ?? '');
+  if (!primary) {
+    return null;
+  }
+
+  const dayToken = (primary[1] ?? '').trim();
+  const timeValue = (primary[2] ?? '').trim();
+  const subjectValue = (primary[3] ?? '').trim();
+  if (parseIsoWeekday(dayToken) === null || subjectValue.length === 0) {
+    return null;
+  }
+
+  const primaryLocator = buildSegmentLocator(line, rawSegments[0] ?? '');
+  const entries: Array<{ label: string; value: string; locator: FieldLocator }> = [
+    { label: 'dia', value: dayToken, locator: primaryLocator },
+    { label: 'hora', value: timeValue, locator: primaryLocator },
+    { label: 'materia', value: subjectValue, locator: primaryLocator },
+  ];
+
+  const knownSecondaryLabels = [
+    ...ScheduleFieldLabel.CLASSROOM,
+    ...ScheduleFieldLabel.INSTRUCTOR,
+    ...ScheduleFieldLabel.SECTION,
+    ...ScheduleFieldLabel.COURSE,
+    ...ScheduleFieldLabel.PERIOD,
+  ];
+
+  for (let i = 1; i < rawSegments.length; i += 1) {
+    const segment = rawSegments[i] ?? '';
+    const colonMatch = DigitalPdfPattern.LABELED_FIELD.exec(segment);
+    if (colonMatch) {
+      const label = normalizeToken(colonMatch[1] ?? '');
+      const value = (colonMatch[2] ?? '').trim();
+      if (value.length > 0) {
+        entries.push({
+          label,
+          value,
+          locator: buildSegmentLocator(line, segment),
+        });
+      }
+      continue;
+    }
+
+    const spaceMatch = COMPACT_LABELED_SEGMENT_PATTERN.exec(segment);
+    if (spaceMatch) {
+      const label = normalizeToken(spaceMatch[1] ?? '');
+      const value = (spaceMatch[2] ?? '').trim();
+      if (knownSecondaryLabels.includes(label) && value.length > 0) {
+        entries.push({
+          label,
+          value,
+          locator: buildSegmentLocator(line, segment),
+        });
+      }
+    }
+  }
+
+  return { entries };
+}
+
+function isMetadataPeriodHeader(
+  line: DigitalPdfTextLine,
+): { value: string; locator: FieldLocator } | null {
+  const labeledEntries = parseLabeledSegments(line);
+  const periodEntry = labeledEntries.find((entry) =>
+    matchesLabel(entry.label, ScheduleFieldLabel.PERIOD),
+  );
+  const hasClassField = labeledEntries.some(
+    (entry) =>
+      matchesLabel(entry.label, ScheduleFieldLabel.SUBJECT) ||
+      matchesLabel(entry.label, ScheduleFieldLabel.COURSE) ||
+      matchesLabel(entry.label, ScheduleFieldLabel.DAY) ||
+      matchesLabel(entry.label, ScheduleFieldLabel.TIME),
+  );
+  if (periodEntry && !hasClassField) {
+    return {
+      value: periodEntry.value.trim(),
+      locator: periodEntry.locator,
+    };
+  }
+
+  const headerMatch = DigitalPdfPattern.PERIOD_HEADER.exec(line.text);
+  const isSingleHeader = headerMatch !== null && !line.text.includes('|');
+  if (isSingleHeader) {
+    return {
+      value: headerMatch[1] ?? '',
+      locator: buildLineLocator(line),
+    };
+  }
+
+  return null;
+}
+
 /**
  * Parses a single structured schedule line into a draft entry plus any
  * extraction issues without fabricating missing fields.
@@ -305,7 +415,11 @@ export function parseScheduleLineToDraft(
     return { draft: null, issues };
   }
 
-  const entries = parseLabeledSegments(line);
+  const labeledEntries = parseLabeledSegments(line);
+  const entries =
+    labeledEntries.length > 0
+      ? labeledEntries
+      : (parseCompactScheduleLine(line)?.entries ?? []);
   if (entries.length === 0) {
     issues.push({
       code: ExtractionIssueCode.AMBIGUOUS_SCHEDULE_LINE,
@@ -358,14 +472,9 @@ export function parseScheduleLinesToDraft(
   let periodContext: ScheduleParseContext['fallbackPeriod'] = null;
 
   for (const line of lines) {
-    const headerMatch = DigitalPdfPattern.PERIOD_HEADER.exec(line.text);
-    const isSingleHeader =
-      headerMatch !== null && !line.text.includes('|');
-    if (isSingleHeader) {
-      periodContext = {
-        value: headerMatch[1] ?? '',
-        locator: buildLineLocator(line),
-      };
+    const metadataPeriod = isMetadataPeriodHeader(line);
+    if (metadataPeriod) {
+      periodContext = metadataPeriod;
       continue;
     }
 

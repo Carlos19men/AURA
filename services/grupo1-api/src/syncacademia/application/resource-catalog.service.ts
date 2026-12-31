@@ -3,6 +3,8 @@ import {
   MAX_HEADER_ID_LENGTH,
   ResponseCompleteness,
 } from '../../common/constants/http.constants.js';
+import { computeConfirmationParametersHash } from '../../common/confirmation/confirmation-parameters.hash.js';
+import { CONFIRMATION_PARAMETERS_VERSION_V1 } from '../../common/confirmation/confirmation.constants.js';
 import {
   computeReferenceRequestHash,
   isResourceExpired,
@@ -88,9 +90,15 @@ export class ResourceCatalogService {
       ResourceCatalogErrorDetail.MISSING_CONFIRMATION_ID,
     );
 
+    const parametersHash = computeConfirmationParametersHash(
+      { referenceId, ...command },
+      CONFIRMATION_PARAMETERS_VERSION_V1,
+    );
     const confirmationMode = await this.verifyConfirmationOrThrow(
       confirmationId,
       actor.actorId,
+      parametersHash,
+      idempotencyKey,
     );
     this.validateUpsertCommand(referenceId, command);
     await this.verifySourceBacking(command.record);
@@ -152,11 +160,16 @@ export class ResourceCatalogService {
   private async verifyConfirmationOrThrow(
     confirmationId: string,
     actorId: string,
+    parametersHash: string,
+    idempotencyKey: string,
   ): Promise<AuthContextMode> {
     const result = await this.confirmationVerifier.verifyConfirmation({
       confirmationId,
       actorId,
       operationId: ResourceCatalogOperationId.UPSERT_REFERENCE,
+      parametersHash,
+      parametersVersion: CONFIRMATION_PARAMETERS_VERSION_V1,
+      idempotencyKey,
     });
     if (!result.verified) {
       throw new SyncacademiaProblemException({

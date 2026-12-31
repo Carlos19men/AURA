@@ -386,6 +386,40 @@ describe('GeminiLlmAdapter', () => {
     ]);
   });
 
+  it('should set functionCallingConfig mode NONE and omit tools when disableToolCalling is true', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Resumen final.' }] }, finishReason: 'STOP' }],
+          modelVersion: 'gemini-3.5-flash-lite',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    const adapter = new GeminiLlmAdapter(createConfig(), fetchMock);
+
+    await adapter.generateResponse({
+      messages: [{ role: LlmRole.USER, content: 'Resume' }],
+      disableToolCalling: true,
+      tools: [
+        {
+          name: 'syncnotes_consultar_material',
+          description: 'Lee material',
+          parameters: { type: 'object', properties: {} },
+        },
+      ],
+    });
+
+    const parsedBody = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string) as {
+      tools?: unknown;
+      toolConfig?: unknown;
+    };
+    expect(parsedBody.tools).toBeUndefined();
+    expect(parsedBody.toolConfig).toEqual({
+      functionCallingConfig: { mode: 'NONE' },
+    });
+  });
+
   it('should map empty candidate text to LLM_EMPTY_RESPONSE (502)', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify({ candidates: [{ content: { parts: [] } }] }), {

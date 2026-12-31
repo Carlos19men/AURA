@@ -32,6 +32,10 @@ export interface DocumentStoragePort {
   readonly storageMode: StorageMode;
   getDocumentDescriptor(
     documentId: string,
+    ownerExternalId?: string,
   ): Promise<StoredDocumentDescriptor | null>;
-  getDocumentContent?(documentId: string): Promise<Buffer | null>;
+  getDocumentContent?(
+    documentId: string,
+    ownerExternalId?: string,
+  ): Promise<Buffer | null>;
 }

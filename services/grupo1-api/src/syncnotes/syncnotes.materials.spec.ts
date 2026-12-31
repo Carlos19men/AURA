@@ -199,6 +199,13 @@ function createInMemoryMaterialListStore() {
       }
     }
 
+    if (where.NOT) {
+      const notClauses = Array.isArray(where.NOT) ? where.NOT : [where.NOT];
+      if (notClauses.some((clause) => matchesWhere(material, clause))) {
+        return false;
+      }
+    }
+
     if (where.status !== undefined && material.status !== where.status) {
       return false;
     }
@@ -310,7 +317,28 @@ function createInMemoryMaterialListStore() {
     if (where.versions?.some) {
       const cond = where.versions.some;
       const matVersions = getMaterialVersions(material.id);
-      const matched = matVersions.some(
+      const matched = matVersions.some((ver) => {
+        if (cond.status === undefined) {
+          return true;
+        }
+        if (
+          typeof cond.status === 'object' &&
+          cond.status !== null &&
+          'not' in cond.status
+        ) {
+          return ver.status !== cond.status.not;
+        }
+        return ver.status === cond.status;
+      });
+      if (!matched) {
+        return false;
+      }
+    }
+
+    if (where.versions?.every) {
+      const cond = where.versions.every;
+      const matVersions = getMaterialVersions(material.id);
+      const matched = matVersions.every(
         (ver) => cond.status === undefined || ver.status === cond.status,
       );
       if (!matched) {
@@ -1403,7 +1431,6 @@ databaseSuite(
             .expect(202);
 
           createdMaterialIds.push(imported.body.data.materialId);
-          await worker.waitForOperation(imported.body.data.operationId);
 
           const afterImportOwner = await request(app.getHttpServer())
             .get('/api/v1/syncnotes/materials')
@@ -1421,6 +1448,8 @@ databaseSuite(
             .query({ documentId: `${runTag}-imported-doc` })
             .expect(200);
           expect(afterImportIntruder.body.data.items).toHaveLength(0);
+
+          await worker.waitForOperation(imported.body.data.operationId);
         } finally {
           await worker.waitForIdle();
           for (const id of createdMaterialIds) {

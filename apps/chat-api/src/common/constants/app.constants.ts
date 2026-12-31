@@ -35,7 +35,7 @@ export const MIN_GEMINI_MAX_CONTEXT_CHARS = 500;
 export const MAX_GEMINI_MAX_CONTEXT_CHARS = 200_000;
 
 /** Default and allowed bounds for maximum agent execution steps per turn. */
-export const DEFAULT_GEMINI_MAX_STEPS = 3;
+export const DEFAULT_GEMINI_MAX_STEPS = 6;
 export const MIN_GEMINI_MAX_STEPS = 1;
 export const MAX_GEMINI_MAX_STEPS = 10;
 

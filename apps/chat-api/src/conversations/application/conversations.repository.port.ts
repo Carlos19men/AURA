@@ -31,6 +31,10 @@ export interface ConversationsRepositoryPort {
     conversationId: string,
     ownerId: string,
   ): Promise<ImportReferenceRecord | null>;
+  findImportReferenceByOperationId(
+    operationId: string,
+    ownerId: string,
+  ): Promise<ImportReferenceRecord | null>;
   updateImportReferenceStatus(
     input: UpdateImportReferenceStatusInput,
   ): Promise<ImportReferenceRecord | null>;

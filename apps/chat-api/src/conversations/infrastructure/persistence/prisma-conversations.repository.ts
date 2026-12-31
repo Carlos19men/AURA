@@ -223,6 +223,20 @@ export class PrismaConversationsRepository implements ConversationsRepositoryPor
     return row ? mapPrismaImportReference(row) : null;
   }
 
+  async findImportReferenceByOperationId(
+    operationId: string,
+    ownerId: string,
+  ): Promise<ImportReferenceRecord | null> {
+    const row = await this.prisma.importReference.findFirst({
+      where: {
+        operationId,
+        ownerId,
+      },
+    });
+
+    return row ? mapPrismaImportReference(row) : null;
+  }
+
   async updateImportReferenceStatus(
     input: UpdateImportReferenceStatusInput,
   ): Promise<ImportReferenceRecord | null> {

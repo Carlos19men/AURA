@@ -1,9 +1,13 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DocumentPurpose, NotesImportStatus } from '../api/chat-api.types';
 import type { ImportReference } from '../api/chat-api.types';
 import { CONVERSATION_COPY } from '../constants/copy';
-import { getImportFailureReason, NotesImportPanel } from './NotesImportPanel';
+import {
+  getImportFailureReason,
+  IMPORT_STATUS_POLL_INTERVAL_MS,
+  NotesImportPanel,
+} from './NotesImportPanel';
 import type { NotesImportPanelProps } from './NotesImportPanel';
 
 const TIMESTAMP = '2026-12-30T12:00:00.000Z';
@@ -240,5 +244,136 @@ describe('NotesImportPanel', () => {
     expect(container.querySelector('.import-error-detail')).toBeNull();
     expect(screen.queryByText(CONVERSATION_COPY.IMPORT_FAILURE_CORRUPTED)).toBeNull();
     expect(screen.queryByText(TECHNICAL_ENGLISH_ERROR)).toBeNull();
+  });
+
+  it('should hide raw operation and material IDs from the import status list', () => {
+    const item = buildImport({
+      operationId: 'op-secret-uuid-1234',
+      materialId: 'mat-secret-uuid-5678',
+      status: NotesImportStatus.SUCCEEDED,
+    });
+
+    renderPanel([item]);
+
+    expect(screen.queryByText('op-secret-uuid-1234')).toBeNull();
+    expect(screen.queryByText('mat-secret-uuid-5678')).toBeNull();
+    expect(screen.queryByText(CONVERSATION_COPY.IMPORT_OPERATION_LABEL)).toBeNull();
+    expect(screen.queryByText(CONVERSATION_COPY.IMPORT_MATERIAL_LABEL)).toBeNull();
+    expect(
+      screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }),
+    ).not.toBeNull();
+  });
+
+  it('should poll pending imports automatically and stop when none remain', async () => {
+    vi.useFakeTimers();
+    try {
+      const onRefreshImport = vi.fn(() => Promise.resolve(true));
+      const queued = buildImport({
+        importId: 'imp-1',
+        status: NotesImportStatus.QUEUED,
+      });
+      const succeeded = buildImport({
+        importId: 'imp-1',
+        status: NotesImportStatus.SUCCEEDED,
+      });
+
+      const { rerender } = renderPanel([queued], { onRefreshImport });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(IMPORT_STATUS_POLL_INTERVAL_MS);
+      });
+      expect(onRefreshImport).toHaveBeenCalledTimes(1);
+      expect(onRefreshImport).toHaveBeenCalledWith('imp-1');
+
+      rerender(
+        <NotesImportPanel
+          documentId=""
+          onDocumentIdChange={vi.fn()}
+          subjectId=""
+          onSubjectIdChange={vi.fn()}
+          periodId=""
+          onPeriodIdChange={vi.fn()}
+          subjects={[]}
+          periods={[]}
+          purpose={DocumentPurpose.STUDY}
+          onPurposeChange={vi.fn()}
+          imports={[succeeded]}
+          isCreatingImport={false}
+          refreshingImportId={null}
+          importError={null}
+          onCreateImport={vi.fn(() => Promise.resolve(true))}
+          onRefreshImport={onRefreshImport}
+        />,
+      );
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(IMPORT_STATUS_POLL_INTERVAL_MS * 2);
+      });
+      expect(onRefreshImport).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('should not overlap polling requests when a refresh is still in flight', async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveRefresh: (value: boolean) => void = () => {};
+      const onRefreshImport = vi.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveRefresh = resolve;
+          }),
+      );
+      const processing = buildImport({
+        importId: 'imp-processing',
+        status: NotesImportStatus.PROCESSING,
+      });
+
+      renderPanel([processing], { onRefreshImport });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(IMPORT_STATUS_POLL_INTERVAL_MS);
+      });
+      expect(onRefreshImport).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(IMPORT_STATUS_POLL_INTERVAL_MS * 2);
+      });
+      expect(onRefreshImport).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        resolveRefresh(true);
+        await Promise.resolve();
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(IMPORT_STATUS_POLL_INTERVAL_MS);
+      });
+      expect(onRefreshImport).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('should stop polling when the panel unmounts', async () => {
+    vi.useFakeTimers();
+    try {
+      const onRefreshImport = vi.fn(() => Promise.resolve(true));
+      const queued = buildImport({
+        importId: 'imp-unmount',
+        status: NotesImportStatus.QUEUED,
+      });
+
+      const { unmount } = renderPanel([queued], { onRefreshImport });
+      unmount();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(IMPORT_STATUS_POLL_INTERVAL_MS * 2);
+      });
+      expect(onRefreshImport).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

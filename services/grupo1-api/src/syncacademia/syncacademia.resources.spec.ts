@@ -21,6 +21,7 @@ import {
   type UpsertResourcePersistenceInput,
   type UpsertResourcePersistenceResult,
 } from './application/ports/resource-catalog-repository.port.js';
+import { AcademicReferencesService } from './application/academic-references.service.js';
 import { ResourceCatalogService } from './application/resource-catalog.service.js';
 import {
   ReferenceKind,
@@ -171,6 +172,10 @@ describe('SyncAcademia resource catalog HTTP endpoints (SA-13)', () => {
         Reflector,
         ActorContextGuard,
         ResourceCatalogService,
+        {
+          provide: AcademicReferencesService,
+          useValue: {},
+        },
         LocalActorContextAdapter,
         LocalConfirmationVerifierAdapter,
         PlatformDelegatedTokenVerifierService,

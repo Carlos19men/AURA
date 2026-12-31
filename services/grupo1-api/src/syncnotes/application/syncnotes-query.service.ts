@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { MaterialVersionStatus, Prisma } from '@prisma/client';
 import { SyncnotesErrorCode } from '../syncnotes.constants.js';
 import {
   ConsultationRequestDto,
@@ -95,6 +95,18 @@ export class SyncnotesQueryService {
       const where: Prisma.StudyMaterialWhereInput = {
         AND: [
           authorizedWhere,
+          {
+            NOT: {
+              AND: [
+                { versions: { some: {} } },
+                {
+                  versions: {
+                    every: { status: MaterialVersionStatus.FAILED },
+                  },
+                },
+              ],
+            },
+          },
           ...filterClauses,
           ...(cursorClause ? [cursorClause] : []),
         ],

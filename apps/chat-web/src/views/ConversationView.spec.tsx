@@ -856,10 +856,13 @@ describe('ConversationView', () => {
 
     fireEvent.click(importButton);
 
-    // Shows queued ("Pendiente") with fileName and operationId
-    await screen.findByText('op-syncnotes-1');
-    expect(screen.getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
-    expect(screen.getAllByText('apuntes-nube.pdf').length).toBeGreaterThanOrEqual(1);
+    // Shows queued ("Pendiente") with fileName and hides raw operationId
+    const importList = await screen.findByRole('list', {
+      name: CONVERSATION_COPY.IMPORT_LIST_HEADING,
+    });
+    expect(within(importList).getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
+    expect(within(importList).getByText('apuntes-nube.pdf')).toBeTruthy();
+    expect(screen.queryByText('op-syncnotes-1')).toBeNull();
     expect(container.querySelectorAll('.notes-import-section a')).toHaveLength(0);
     expect(api.createImportPostCount).toBe(1);
     expect(api.refreshImportGetCount).toBe(0);
@@ -867,12 +870,16 @@ describe('ConversationView', () => {
     // 3. Reload view: persisted import is recovered via GET without any extra POST
     cleanup();
     renderConversation(ROUTES.NOTES);
-    await screen.findByText('op-syncnotes-1');
-    expect(screen.getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
+    const reloadedList = await screen.findByRole('list', {
+      name: CONVERSATION_COPY.IMPORT_LIST_HEADING,
+    });
+    expect(within(reloadedList).getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
+    expect(within(reloadedList).getByText('apuntes-nube.pdf')).toBeTruthy();
+    expect(screen.queryByText('op-syncnotes-1')).toBeNull();
     expect(api.createImportPostCount).toBe(1);
     expect(api.refreshImportGetCount).toBe(0);
 
-    // 4. Refresh status -> succeeded ("Completada")
+    // 4. Refresh status -> succeeded ("Completada") without exposing raw materialId
     api.setNextImportRefreshOutcome({
       status: NotesImportStatus.SUCCEEDED,
       materialId: 'mat-syncnotes-final-1',
@@ -883,7 +890,7 @@ describe('ConversationView', () => {
     fireEvent.click(refreshButton);
 
     await screen.findByText(CONVERSATION_COPY.IMPORT_STATUS_SUCCEEDED);
-    expect(screen.getByText('mat-syncnotes-final-1')).toBeTruthy();
+    expect(screen.queryByText('mat-syncnotes-final-1')).toBeNull();
     expect(api.createImportPostCount).toBe(1);
     expect(api.refreshImportGetCount).toBe(1);
 
@@ -962,7 +969,10 @@ describe('ConversationView', () => {
 
     deferred.resolve();
 
-    await screen.findByText('op-syncnotes-1');
+    const importList = await screen.findByRole('list', {
+      name: CONVERSATION_COPY.IMPORT_LIST_HEADING,
+    });
+    expect(within(importList).getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
     expect(api.createImportPostCount).toBe(2);
     expect(api.refreshImportGetCount).toBe(0);
   });
@@ -992,8 +1002,8 @@ describe('ConversationView', () => {
     vi.stubGlobal('fetch', api.fetch);
 
     renderConversation(ROUTES.NOTES);
-    await screen.findByText('op-user-a-only');
-    expect(screen.getByText('privado-usuario-a.pdf')).toBeTruthy();
+    await screen.findByText('privado-usuario-a.pdf');
+    expect(screen.queryByText('op-user-a-only')).toBeNull();
 
     api.setNextImportRefreshFailure('unauthorized');
     fireEvent.click(
@@ -1063,7 +1073,10 @@ describe('ConversationView', () => {
       }),
     );
 
-    await screen.findByText('op-syncnotes-1');
+    const importList = await screen.findByRole('list', {
+      name: CONVERSATION_COPY.IMPORT_LIST_HEADING,
+    });
+    expect(within(importList).getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
     expect(api.createConversationPostCount).toBe(1);
     expect(api.createImportPostCount).toBe(1);
   });
