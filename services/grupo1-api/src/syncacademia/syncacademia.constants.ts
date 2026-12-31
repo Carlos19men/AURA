@@ -537,6 +537,12 @@ export const ResourceCatalogDefaults = {
   CURSOR_VERSION: 1,
 } as const;
 
+/** Default fallback subject returned when a student has no registered subjects. */
+export const AcademicCatalogDefaults = {
+  GENERAL_SUBJECT_ID: 'subject-general',
+  GENERAL_SUBJECT_NAME: 'General (sin materia)',
+} as const;
+
 /** Stable OpenAPI operationIds published in the SyncAcademia contract. */
 export const SyncacademiaOperationId = {
   IMPORT_SCHEDULE: 'syncacademia_importar_horario',

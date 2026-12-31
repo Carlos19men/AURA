@@ -1,6 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { AcademicPeriodStatus } from '@prisma/client';
 import { ResponseCompleteness } from '../../common/constants/http.constants.js';
-import type { AcademicCatalogResponse } from '../domain/academic-catalog.types.js';
+import type {
+  AcademicCatalogData,
+  AcademicCatalogResponse,
+} from '../domain/academic-catalog.types.js';
+import { AcademicCatalogDefaults } from '../syncacademia.constants.js';
 import {
   ACADEMIC_CATALOG_REPOSITORY_PORT,
   type AcademicCatalogRepositoryPort,
@@ -19,7 +24,8 @@ export class AcademicCatalogService {
     actorExternalId: string,
     requestId: string,
   ): Promise<AcademicCatalogResponse> {
-    const data = await this.repository.findCatalogForActor(actorExternalId);
+    const catalog = await this.repository.findCatalogForActor(actorExternalId);
+    const data = this.withGeneralSubjectFallback(catalog);
 
     return {
       data,
@@ -30,6 +36,28 @@ export class AcademicCatalogService {
         warnings: [],
         missingFields: [],
       },
+    };
+  }
+
+  private withGeneralSubjectFallback(
+    catalog: AcademicCatalogData,
+  ): AcademicCatalogData {
+    if (catalog.subjects.length > 0) {
+      return catalog;
+    }
+
+    // Allow new accounts without an imported schedule to select a general subject.
+    const generalSubjects = catalog.periods
+      .filter((period) => period.status === AcademicPeriodStatus.ACTIVE)
+      .map((period) => ({
+        subjectId: AcademicCatalogDefaults.GENERAL_SUBJECT_ID,
+        name: AcademicCatalogDefaults.GENERAL_SUBJECT_NAME,
+        periodId: period.periodId,
+      }));
+
+    return {
+      periods: catalog.periods,
+      subjects: generalSubjects,
     };
   }
 }
