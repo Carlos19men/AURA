@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { DocumentPurpose, NotesImportStatus } from '../api/chat-api.types';
 import type {
@@ -10,6 +10,13 @@ import type {
 import { CONVERSATION_COPY } from '../constants/copy';
 import { ErrorState } from './ErrorState';
 import { LoadingState } from './LoadingState';
+
+/** Interval in milliseconds between automatic status polls for pending imports. */
+export const IMPORT_STATUS_POLL_INTERVAL_MS = 3_000;
+
+function isPendingImportStatus(status: NotesImportStatus): boolean {
+  return status === NotesImportStatus.QUEUED || status === NotesImportStatus.PROCESSING;
+}
 
 const IMPORT_PURPOSE_OPTIONS: ReadonlyArray<{ value: NotesImportPurpose; label: string }> = [
   { value: DocumentPurpose.STUDY, label: CONVERSATION_COPY.UPLOAD_PURPOSE_STUDY },
@@ -156,6 +163,44 @@ export function NotesImportPanel({
   const purposeSelectId = useId();
   const listHeadingId = useId();
   const submittingRef = useRef(false);
+  const isPollingRef = useRef(false);
+  const pollCursorRef = useRef(0);
+  const pendingImportIds = imports
+    .filter((item) => isPendingImportStatus(item.status))
+    .map((item) => item.importId);
+  const hasPendingImports = pendingImportIds.length > 0;
+  const pendingImportIdsRef = useRef<string[]>(pendingImportIds);
+  const refreshingImportIdRef = useRef<string | null>(refreshingImportId);
+  const onRefreshImportRef = useRef(onRefreshImport);
+
+  pendingImportIdsRef.current = pendingImportIds;
+  refreshingImportIdRef.current = refreshingImportId;
+  onRefreshImportRef.current = onRefreshImport;
+
+  useEffect(() => {
+    if (!hasPendingImports || isBlocked) {
+      return;
+    }
+
+    const intervalId = window.setInterval(() => {
+      const pendingIds = pendingImportIdsRef.current;
+      const isBusy = isPollingRef.current || refreshingImportIdRef.current !== null;
+      if (pendingIds.length === 0 || isBusy) {
+        return;
+      }
+
+      const index = pollCursorRef.current % pendingIds.length;
+      pollCursorRef.current = index + 1;
+      isPollingRef.current = true;
+      void onRefreshImportRef.current(pendingIds[index]).finally(() => {
+        isPollingRef.current = false;
+      });
+    }, IMPORT_STATUS_POLL_INTERVAL_MS);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [hasPendingImports, isBlocked]);
 
   const handleSubjectChange = (event: ChangeEvent<HTMLSelectElement>): void => {
     if (isCreatingImport || isBlocked) {
@@ -365,19 +410,6 @@ export function NotesImportPanel({
                     <span className="import-document-name">{item.documentName}</span>
                     <span className={`import-status-badge ${statusClassName}`}>{statusLabel}</span>
                   </div>
-
-                  <dl className="document-upload-meta-list">
-                    <div className="document-upload-meta-row">
-                      <dt>{CONVERSATION_COPY.IMPORT_OPERATION_LABEL}</dt>
-                      <dd className="document-upload-id">{item.operationId}</dd>
-                    </div>
-                    {item.materialId ? (
-                      <div className="document-upload-meta-row">
-                        <dt>{CONVERSATION_COPY.IMPORT_MATERIAL_LABEL}</dt>
-                        <dd className="document-upload-id">{item.materialId}</dd>
-                      </div>
-                    ) : null}
-                  </dl>
 
                   {failureReason ? (
                     <p className="import-error-detail">

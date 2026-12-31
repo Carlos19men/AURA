@@ -581,15 +581,21 @@ describe('NotesView — estado de importaciones (CHAT-14 / AUR-77)', () => {
     vi.stubGlobal('fetch', api.fetch);
 
     renderAtRoute(ROUTES.NOTES);
-    await screen.findByText('op-syncnotes-processing-1');
-    expect(screen.getByText(CONVERSATION_COPY.IMPORT_STATUS_PROCESSING)).toBeTruthy();
+    const firstList = await screen.findByRole('list', {
+      name: CONVERSATION_COPY.IMPORT_LIST_HEADING,
+    });
+    expect(within(firstList).getByText(CONVERSATION_COPY.IMPORT_STATUS_PROCESSING)).toBeTruthy();
+    expect(screen.queryByText('op-syncnotes-processing-1')).toBeNull();
 
-    // Recargar la vista: recupera la misma operationId en "Procesando" sin volver a importar.
+    // Recargar la vista: recupera la misma importación en "Procesando" sin volver a importar.
     cleanup();
     renderAtRoute(ROUTES.NOTES);
 
-    await screen.findByText('op-syncnotes-processing-1');
-    expect(screen.getByText(CONVERSATION_COPY.IMPORT_STATUS_PROCESSING)).toBeTruthy();
+    const reloadedList = await screen.findByRole('list', {
+      name: CONVERSATION_COPY.IMPORT_LIST_HEADING,
+    });
+    expect(within(reloadedList).getByText(CONVERSATION_COPY.IMPORT_STATUS_PROCESSING)).toBeTruthy();
+    expect(screen.queryByText('op-syncnotes-processing-1')).toBeNull();
     expect(api.createImportPostCount).toBe(0);
     expect(api.refreshImportGetCount).toBe(0);
 
@@ -629,7 +635,7 @@ describe('NotesView — estado de importaciones (CHAT-14 / AUR-77)', () => {
     const importList = screen.getByRole('list', { name: CONVERSATION_COPY.IMPORT_LIST_HEADING });
     await within(importList).findByText(CONVERSATION_COPY.IMPORT_STATUS_SUCCEEDED);
     expect(within(importList).getAllByRole('listitem')).toHaveLength(1);
-    expect(within(importList).getByText('op-syncnotes-processing-1')).toBeTruthy();
+    expect(screen.queryByText('op-syncnotes-processing-1')).toBeNull();
     expect(api.createImportPostCount).toBe(0);
     expect(api.refreshImportGetCount).toBe(3);
   });
@@ -656,7 +662,8 @@ describe('NotesView — estado de importaciones (CHAT-14 / AUR-77)', () => {
     vi.stubGlobal('fetch', api.fetch);
 
     renderAtRoute(ROUTES.NOTES);
-    await screen.findByText('op-syncnotes-g1-down-1');
+    await screen.findByRole('list', { name: CONVERSATION_COPY.IMPORT_LIST_HEADING });
+    expect(screen.queryByText('op-syncnotes-g1-down-1')).toBeNull();
 
     // Grupo 1 detenido (503) al actualizar estado.
     api.setNextImportRefreshFailure('g1-unavailable-503');
@@ -669,7 +676,8 @@ describe('NotesView — estado de importaciones (CHAT-14 / AUR-77)', () => {
 
     const importList = screen.getByRole('list', { name: CONVERSATION_COPY.IMPORT_LIST_HEADING });
     expect(within(importList).getAllByRole('listitem')).toHaveLength(1);
-    expect(within(importList).getByText('op-syncnotes-g1-down-1')).toBeTruthy();
+    expect(within(importList).getByText('apuntes-redes.pdf')).toBeTruthy();
+    expect(screen.queryByText('op-syncnotes-g1-down-1')).toBeNull();
     expect(within(importList).getByText(CONVERSATION_COPY.IMPORT_STATUS_PROCESSING)).toBeTruthy();
     expect(api.createImportPostCount).toBe(0);
 
@@ -689,7 +697,7 @@ describe('NotesView — estado de importaciones (CHAT-14 / AUR-77)', () => {
     await within(importList).findByText(CONVERSATION_COPY.IMPORT_STATUS_SUCCEEDED);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(within(importList).getAllByRole('listitem')).toHaveLength(1);
-    expect(within(importList).getByText('mat-syncnotes-recovered-1')).toBeTruthy();
+    expect(within(importList).queryByText('mat-syncnotes-recovered-1')).toBeNull();
     expect(api.createImportPostCount).toBe(0);
     expect(api.refreshImportGetCount).toBe(2);
   });

@@ -308,7 +308,10 @@ describe('WorkspaceLayout conversation isolation and persistence', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Conversación A' }));
     await screen.findByRole('heading', { name: 'Conversación A' });
     openNotes();
-    expect(await screen.findByText('op-syncnotes-1')).toBeTruthy();
+    const convAList = await screen.findByRole('list', {
+      name: CONVERSATION_COPY.IMPORT_LIST_HEADING,
+    });
+    expect(within(convAList).getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
   });
 
   it('should list the conversation created by the first import of a new account', async () => {
@@ -321,7 +324,10 @@ describe('WorkspaceLayout conversation isolation and persistence', () => {
     await screen.findByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL);
     await submitImportForm();
 
-    await screen.findByText('op-syncnotes-1');
+    const importList = await screen.findByRole('list', {
+      name: CONVERSATION_COPY.IMPORT_LIST_HEADING,
+    });
+    expect(within(importList).getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
     expect(fakeApi.createConversationPostCount).toBe(1);
     expect(
       screen.getAllByRole('button', { name: SIDEBAR_COPY.UNTITLED_CONVERSATION }),
