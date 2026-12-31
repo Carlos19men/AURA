@@ -249,11 +249,12 @@ export class AgentExecutionService {
           systemPrompt,
           maxOutputTokens: limits.maxOutputTokens,
           timeoutMs: remainingTimeoutMs,
-          ...(isLastStep ? {} : { tools: [...declaredTools] }),
+          ...(isLastStep ? { disableToolCalling: true } : { tools: [...declaredTools] }),
         });
 
         const toolCalls = generation.toolCalls ?? [];
-        if (toolCalls.length === 0) {
+        const hasTextFallbackOnLastStep = isLastStep && generation.text.trim().length > 0;
+        if (toolCalls.length === 0 || hasTextFallbackOnLastStep) {
           const finalText = documentReadFailureCode
             ? getDocumentReadFailureMessage(documentReadFailureCode)
             : generation.text;

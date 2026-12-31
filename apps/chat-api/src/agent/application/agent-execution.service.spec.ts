@@ -1233,4 +1233,106 @@ describe('AgentExecutionService', () => {
       },
     });
   });
+
+  it('should disable tool calling on the last step and use returned text with citations when toolCalls are still returned', async () => {
+    const userMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000090',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: 'Resume mis apuntes de cálculo',
+      sequence: 1,
+      createdAt: new Date('2026-12-30T22:00:00.000Z'),
+    };
+    const finalText = 'Resumen de cálculo basado en la página 1.';
+    const assistantMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000091',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: finalText,
+      sequence: 2,
+      createdAt: new Date('2026-12-30T22:00:01.000Z'),
+    };
+    generateResponseMock
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+            arguments: { question: 'Resume cálculo' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCNOTES_LISTAR_MATERIALES,
+            arguments: {},
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: finalText,
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCNOTES_LISTAR_MATERIALES,
+            arguments: {},
+          },
+        ],
+      });
+    g1ExecuteMock
+      .mockResolvedValueOnce({
+        operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+        service: DelegatedAudience.SYNCNOTES,
+        method: G1HttpMethod.POST,
+        resolvedPath: '/api/v1/syncnotes/consultas',
+        status: 200,
+        durationMs: 10,
+        data: {
+          answerStatus: NotesAnswerStatus.ANSWERED,
+          answer: 'Derivadas e integrales.',
+          citations: [
+            { materialId: 'mat-calc', title: 'Cálculo.pdf', locator: 'página 1', excerpt: 'Límites' },
+          ],
+          limitations: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        operationId: G1OperationId.SYNCNOTES_LISTAR_MATERIALES,
+        service: DelegatedAudience.SYNCNOTES,
+        method: G1HttpMethod.GET,
+        resolvedPath: '/api/v1/syncnotes/materials',
+        status: 200,
+        durationMs: 8,
+        data: { items: [] },
+      });
+    const persistAssistantMessage = vi.fn().mockResolvedValue(assistantMessage);
+
+    const result = await service.executeTurn({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      history: [userMessage],
+      persistAssistantMessage,
+    });
+
+    expect(generateResponseMock).toHaveBeenCalledTimes(3);
+    expect(generateResponseMock.mock.calls[2]?.[0].disableToolCalling).toBe(true);
+    expect(generateResponseMock.mock.calls[2]?.[0].tools).toBeUndefined();
+    expect(persistAssistantMessage).toHaveBeenCalledWith(finalText, {
+      answerStatus: NotesAnswerStatus.ANSWERED,
+      citations: [
+        expect.objectContaining({
+          materialId: 'mat-calc',
+          title: 'Cálculo.pdf',
+          locator: 'página 1',
+          excerpt: 'Límites',
+        }),
+      ],
+      limitations: [],
+    });
+    expect(result.run.status).toBe(AgentRunStatus.SUCCEEDED);
+  });
 });

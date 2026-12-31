@@ -237,13 +237,36 @@ export class ConversationsUseCase {
           input.conversationId,
           ownerId,
         );
-      const candidates = currentReferences.filter(
+      const currentCandidates = currentReferences.filter(
         (reference) =>
           reference.materialId !== null && reference.status !== NotesImportStatus.FAILED,
       );
-      const match = documentId
-        ? candidates.find((reference) => reference.documentId === documentId)
-        : candidates[0];
+      let match = documentId
+        ? currentCandidates.find((reference) => reference.documentId === documentId)
+        : currentCandidates[0];
+
+      if (!match) {
+        const conversations = await this.conversationsRepository.listConversationsByOwner(ownerId);
+        const otherIds = conversations
+          .map((item) => item.id)
+          .filter((id) => id !== input.conversationId);
+        const otherLists = await Promise.all(
+          otherIds.map((id) =>
+            this.conversationsRepository.listImportReferencesByConversation(id, ownerId),
+          ),
+        );
+        const otherCandidates = otherLists
+          .flat()
+          .filter(
+            (reference) =>
+              reference.materialId !== null && reference.status !== NotesImportStatus.FAILED,
+          )
+          .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime());
+        match = documentId
+          ? otherCandidates.find((reference) => reference.documentId === documentId)
+          : otherCandidates[0];
+      }
+
       if (!match || !match.materialId) {
         return null;
       }

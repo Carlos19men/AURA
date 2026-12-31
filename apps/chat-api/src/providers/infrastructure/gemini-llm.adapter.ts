@@ -63,6 +63,11 @@ interface GeminiGenerateRequest {
       parameters: Record<string, unknown>;
     }>;
   }>;
+  toolConfig?: {
+    functionCallingConfig: {
+      mode: 'NONE';
+    };
+  };
 }
 
 interface GeminiGenerateResponse {
@@ -300,7 +305,13 @@ export class GeminiLlmAdapter implements LlmProviderPort {
       };
     }
 
-    if (input.tools && input.tools.length > 0) {
+    if (input.disableToolCalling) {
+      requestBody.toolConfig = {
+        functionCallingConfig: {
+          mode: 'NONE',
+        },
+      };
+    } else if (input.tools && input.tools.length > 0) {
       requestBody.tools = mapDeclarations(input.tools);
     }
 
