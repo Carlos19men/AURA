@@ -9,12 +9,16 @@ import { PdfValidationService } from './application/pdf-validation.service.js';
 import { ACADEMIC_RESOURCE_REPOSITORY_PORT } from './application/ports/academic-resource-repository.port.js';
 import { ACTOR_CONTEXT_PORT } from './application/ports/actor-context.port.js';
 import { CONFIRMATION_VERIFIER_PORT } from './application/ports/confirmation-verifier.port.js';
-import { DOCUMENT_STORAGE_PORT } from './application/ports/document-storage.port.js';
+import {
+  DOCUMENT_STORAGE_PORT,
+  type DocumentStoragePort,
+} from './application/ports/document-storage.port.js';
 import { IMPORT_JOB_EXECUTOR_PORT } from './application/ports/import-job-executor.port.js';
 import { RESOURCE_CATALOG_REPOSITORY_PORT } from './application/ports/resource-catalog-repository.port.js';
 import { SCHEDULE_IMPORT_REPOSITORY_PORT } from './application/ports/schedule-import-repository.port.js';
 import { ResourceCatalogService } from './application/resource-catalog.service.js';
 import { SyncacademiaService } from './application/syncacademia.service.js';
+import { ChatDocumentStorageAdapter } from './infrastructure/adapters/chat-document-storage.adapter.js';
 import { LocalActorContextAdapter } from './infrastructure/adapters/local-actor-context.adapter.js';
 import { LocalConfirmationVerifierAdapter } from './infrastructure/adapters/local-confirmation-verifier.adapter.js';
 import { LocalDocumentStorageAdapter } from './infrastructure/adapters/local-document-storage.adapter.js';
@@ -49,6 +53,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     ActorContextGuard,
     PlatformDelegatedTokenVerifierService,
     LocalConfirmationVerifierAdapter,
+    ChatDocumentStorageAdapter,
     LocalDocumentStorageAdapter,
     LocalActorContextAdapter,
     PlatformActorContextAdapter,
@@ -58,7 +63,17 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     PrismaScheduleImportRepository,
     {
       provide: DOCUMENT_STORAGE_PORT,
-      useExisting: LocalDocumentStorageAdapter,
+      useFactory: (
+        tokenVerifier: PlatformDelegatedTokenVerifierService,
+        chatStorage: ChatDocumentStorageAdapter,
+        localStorage: LocalDocumentStorageAdapter,
+      ): DocumentStoragePort =>
+        tokenVerifier.isIntegratedMode() ? chatStorage : localStorage,
+      inject: [
+        PlatformDelegatedTokenVerifierService,
+        ChatDocumentStorageAdapter,
+        LocalDocumentStorageAdapter,
+      ],
     },
     {
       provide: ACTOR_CONTEXT_PORT,

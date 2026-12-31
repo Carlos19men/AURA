@@ -37,12 +37,14 @@ import {
   PDF_FILE_EXTENSION,
   SCANNED_PDF_OCR_WARNING,
   SCHEDULE_SOURCE_ORIGIN,
+  ScheduleStorageErrorCode,
   SYNCACADEMIA_MODULE_NAME,
   SYNCACADEMIA_OPERATIONS_BASE_PATH,
   SYNCACADEMIA_SERVICE_NAME_ENV,
   SyncacademiaErrorDetail,
   UNVERIFIED_SOURCE_WARNING,
 } from '../syncacademia.constants.js';
+import { ChatDocumentStorageError } from '../infrastructure/adapters/chat-document-storage.adapter.js';
 import { ImportOperationRunnerService } from './import-operation-runner.service.js';
 import type { OperationStatusResult } from './import-operation.types.js';
 import { mapOperationToStatusResult } from './operation-status.mapper.js';
@@ -155,6 +157,7 @@ export class SyncacademiaService {
       correlationId: actor.correlationId,
       requestId: context.requestId,
       documentId: document.descriptor.documentId,
+      ownerExternalId: actor.actorId,
       periodId: period.externalId,
       sourceVersion: INITIAL_SOURCE_VERSION,
       metadata: {
@@ -278,9 +281,15 @@ export class SyncacademiaService {
     actorId: string,
     requestId: string,
   ): Promise<ResolvedDocumentContext> {
-    const descriptor = await this.documentStorage.getDocumentDescriptor(
-      input.documentId,
-    );
+    let descriptor;
+    try {
+      descriptor = await this.documentStorage.getDocumentDescriptor(
+        input.documentId,
+        actorId,
+      );
+    } catch (error) {
+      this.rethrowStorageError(error);
+    }
     if (!descriptor) {
       throw new SyncacademiaProblemException({
         status: HttpStatus.NOT_FOUND,
@@ -305,9 +314,17 @@ export class SyncacademiaService {
       });
     }
 
-    const content = this.documentStorage.getDocumentContent
-      ? await this.documentStorage.getDocumentContent(input.documentId)
-      : null;
+    let content: Buffer | null = null;
+    if (this.documentStorage.getDocumentContent) {
+      try {
+        content = await this.documentStorage.getDocumentContent(
+          input.documentId,
+          actorId,
+        );
+      } catch (error) {
+        this.rethrowStorageError(error);
+      }
+    }
 
     const validated = this.pdfValidationService.validateSchedulePdf({
       descriptor,
@@ -319,6 +336,33 @@ export class SyncacademiaService {
       descriptor,
       ...validated,
     };
+  }
+
+  private rethrowStorageError(error: unknown): never {
+    if (error instanceof ChatDocumentStorageError) {
+      if (error.code === ScheduleStorageErrorCode.DOCUMENT_PURPOSE_DENIED) {
+        throw new SyncacademiaProblemException({
+          status: HttpStatus.FORBIDDEN,
+          code: ErrorCode.ACCESS_DENIED,
+          detail: SyncacademiaErrorDetail.DOCUMENT_PURPOSE_DENIED,
+        });
+      }
+      if (
+        error.code === ScheduleStorageErrorCode.DOCUMENT_CONTENT_UNAVAILABLE
+      ) {
+        throw new SyncacademiaProblemException({
+          status: HttpStatus.NOT_FOUND,
+          code: ErrorCode.RESOURCE_NOT_FOUND,
+          detail: SyncacademiaErrorDetail.DOCUMENT_NOT_FOUND,
+        });
+      }
+      throw new SyncacademiaProblemException({
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+        code: ErrorCode.DEPENDENCY_UNAVAILABLE,
+        detail: error.detail,
+      });
+    }
+    throw error;
   }
 
   private async resolveEligiblePeriod(
