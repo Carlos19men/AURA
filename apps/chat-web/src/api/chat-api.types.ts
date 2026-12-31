@@ -428,7 +428,7 @@ export const GoogleCalendarConnectionStatus = {
   UNAVAILABLE: 'unavailable',
   DISCONNECTED: 'disconnected',
   CONNECTED: 'connected',
-  RECONNECT_REQUIRED: 'reconnect_required',
+  RECONNECT_REQUIRED: 'needs_reconnection',
 } as const;
 
 export type GoogleCalendarConnectionStatus =
@@ -438,7 +438,7 @@ export type GoogleCalendarConnectionStatus =
 export interface GoogleCalendarStatusData {
   status: GoogleCalendarConnectionStatus;
   calendarId: string | null;
-  calendarName: string | null;
+  needsReconnection: boolean;
   lastSyncedAt: string | null;
   lastSyncError: string | null;
 }
@@ -446,9 +446,10 @@ export interface GoogleCalendarStatusData {
 /** Public result payload returned by POST /integrations/google-calendar/sync. */
 export interface GoogleCalendarSyncResultData {
   status: GoogleCalendarConnectionStatus;
-  createdEvents: number;
-  updatedEvents: number;
+  calendarId: string;
+  upsertedEvents: number;
   deletedEvents: number;
+  recreatedCalendar: boolean;
   syncedAt: string;
 }
 

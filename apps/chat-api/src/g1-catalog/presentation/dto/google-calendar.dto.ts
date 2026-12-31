@@ -9,6 +9,9 @@ export class GoogleCalendarStatusDataDto {
   @ApiPropertyOptional({ type: String, nullable: true })
   calendarId!: string | null;
 
+  @ApiProperty()
+  needsReconnection!: boolean;
+
   @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true })
   lastSyncedAt!: string | null;
 
@@ -30,17 +33,20 @@ export class GoogleCalendarSyncResultDataDto {
   @ApiProperty({ enum: [...GOOGLE_CALENDAR_CONNECTION_STATUSES] })
   status!: (typeof GOOGLE_CALENDAR_CONNECTION_STATUSES)[number];
 
-  @ApiPropertyOptional()
-  createdEvents?: number;
+  @ApiProperty()
+  calendarId!: string;
 
-  @ApiPropertyOptional()
-  updatedEvents?: number;
+  @ApiProperty()
+  upsertedEvents!: number;
 
-  @ApiPropertyOptional()
-  deletedEvents?: number;
+  @ApiProperty()
+  deletedEvents!: number;
 
-  @ApiPropertyOptional({ format: 'date-time' })
-  syncedAt?: string;
+  @ApiProperty()
+  recreatedCalendar!: boolean;
+
+  @ApiProperty({ format: 'date-time' })
+  syncedAt!: string;
 }
 
 /** Envelope returned by the Google Calendar sync route. */

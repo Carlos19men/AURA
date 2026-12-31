@@ -20,6 +20,7 @@ const HTTP_STATUS_SERVICE_UNAVAILABLE = 503;
 const OAUTH_RESULT_PARAM = 'googleCalendar';
 const OAUTH_RESULT_CONNECTED = 'connected';
 const OAUTH_RESULT_ERROR = 'error';
+const OAUTH_RESULT_UNAVAILABLE = 'unavailable';
 
 type ReturnBanner = { kind: 'success' | 'error'; message: string } | null;
 
@@ -30,6 +31,9 @@ function readInitialReturnBanner(): ReturnBanner {
   const value = new URLSearchParams(window.location.search).get(OAUTH_RESULT_PARAM);
   if (value === OAUTH_RESULT_CONNECTED) {
     return { kind: 'success', message: GOOGLE_CALENDAR_COPY.RETURN_SUCCESS_MESSAGE };
+  }
+  if (value === OAUTH_RESULT_UNAVAILABLE) {
+    return { kind: 'error', message: GOOGLE_CALENDAR_COPY.RETURN_UNAVAILABLE_MESSAGE };
   }
   if (value === OAUTH_RESULT_ERROR) {
     return { kind: 'error', message: GOOGLE_CALENDAR_COPY.RETURN_ERROR_MESSAGE };
@@ -102,14 +106,22 @@ export function GoogleCalendarConnectionCard({
 
     try {
       const response = await syncGoogleCalendar();
-      const { createdEvents, updatedEvents, deletedEvents, syncedAt, status } = response.data;
+      const { calendarId, upsertedEvents, deletedEvents, syncedAt, status } = response.data;
       setCalendarState((prev) =>
-        prev ? { ...prev, status, lastSyncedAt: syncedAt, lastSyncError: null } : prev,
+        prev
+          ? {
+              ...prev,
+              status,
+              calendarId,
+              needsReconnection: false,
+              lastSyncedAt: syncedAt,
+              lastSyncError: null,
+            }
+          : prev,
       );
       setSyncSummary(
         `${GOOGLE_CALENDAR_COPY.SYNC_SUCCESS_PREFIX} ` +
-          `${createdEvents} ${GOOGLE_CALENDAR_COPY.SYNC_SUCCESS_CREATED}, ` +
-          `${updatedEvents} ${GOOGLE_CALENDAR_COPY.SYNC_SUCCESS_UPDATED}, ` +
+          `${upsertedEvents} ${GOOGLE_CALENDAR_COPY.SYNC_SUCCESS_UPSERTED}, ` +
           `${deletedEvents} ${GOOGLE_CALENDAR_COPY.SYNC_SUCCESS_DELETED}.`,
       );
     } catch (error: unknown) {
@@ -203,12 +215,6 @@ export function GoogleCalendarConnectionCard({
           ) : null}
 
           <div className="canvas-meta">
-            {calendarState?.calendarName ? (
-              <span>
-                <strong>{GOOGLE_CALENDAR_COPY.CALENDAR_LABEL}:</strong>{' '}
-                {calendarState.calendarName}
-              </span>
-            ) : null}
             <span>
               <strong>{GOOGLE_CALENDAR_COPY.LAST_SYNC_LABEL}:</strong> {lastSyncLabel}
             </span>

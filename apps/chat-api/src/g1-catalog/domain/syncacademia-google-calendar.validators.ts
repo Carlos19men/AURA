@@ -9,7 +9,7 @@ import type {
   ValidatedG1HttpInput,
 } from './g1-operation.types.js';
 
-const ALLOWED_CONNECT_BODY_KEYS = ['code', 'redirectUri'] as const;
+const ALLOWED_CONNECT_BODY_KEYS = ['code', 'redirectUri', 'state'] as const;
 const FORBIDDEN_OUTPUT_SECRET_KEYS = ['token', 'accessToken', 'refreshToken', 'code'] as const;
 const ISO_DATE_TIME_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -79,6 +79,9 @@ function validateGoogleCalendarStatusData(
   if ('calendarId' in data && !isNullableString(data.calendarId)) {
     errors.push('output.data.calendarId must be a string or null.');
   }
+  if ('needsReconnection' in data && typeof data.needsReconnection !== 'boolean') {
+    errors.push('output.data.needsReconnection must be a boolean.');
+  }
   if ('lastSyncedAt' in data && data.lastSyncedAt !== null && !isValidIsoDateTime(data.lastSyncedAt)) {
     errors.push('output.data.lastSyncedAt must be an ISO-8601 date-time string or null.');
   }
@@ -130,11 +133,19 @@ export function validateGoogleCalendarConnectInput(
     errors.push('body.redirectUri must be a non-empty string when provided.');
   }
 
+  const rawState = input.body?.state;
+  if (typeof rawState !== 'string' || rawState.trim().length === 0) {
+    errors.push('body.state must be a non-empty string.');
+  }
+
   if (errors.length > 0) {
     return { ok: false, errors };
   }
 
-  const body: Record<string, unknown> = { code: (rawCode as string).trim() };
+  const body: Record<string, unknown> = {
+    code: (rawCode as string).trim(),
+    state: (rawState as string).trim(),
+  };
   if (typeof rawRedirectUri === 'string') {
     body.redirectUri = rawRedirectUri.trim();
   }
@@ -184,16 +195,19 @@ export function validateGoogleCalendarSyncOutput(
         `output.data.status must be one of: ${GOOGLE_CALENDAR_CONNECTION_STATUSES.join(', ')}.`,
       );
     }
-    if ('createdEvents' in data && !isNonNegativeInteger(data.createdEvents)) {
-      errors.push('output.data.createdEvents must be a non-negative integer.');
+    if (typeof data.calendarId !== 'string' || data.calendarId.trim().length === 0) {
+      errors.push('output.data.calendarId must be a non-empty string.');
     }
-    if ('updatedEvents' in data && !isNonNegativeInteger(data.updatedEvents)) {
-      errors.push('output.data.updatedEvents must be a non-negative integer.');
+    if (!isNonNegativeInteger(data.upsertedEvents)) {
+      errors.push('output.data.upsertedEvents must be a non-negative integer.');
     }
-    if ('deletedEvents' in data && !isNonNegativeInteger(data.deletedEvents)) {
+    if (!isNonNegativeInteger(data.deletedEvents)) {
       errors.push('output.data.deletedEvents must be a non-negative integer.');
     }
-    if ('syncedAt' in data && !isValidIsoDateTime(data.syncedAt)) {
+    if (typeof data.recreatedCalendar !== 'boolean') {
+      errors.push('output.data.recreatedCalendar must be a boolean.');
+    }
+    if (!isValidIsoDateTime(data.syncedAt)) {
       errors.push('output.data.syncedAt must be a valid ISO-8601 date-time string.');
     }
     rejectSecretKeys(data, errors);

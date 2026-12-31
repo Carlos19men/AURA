@@ -13,10 +13,6 @@ import {
   G1CatalogErrorCode,
   G1OperationId,
   GOOGLE_CALENDAR_DEFAULT_REDIRECT_URI,
-  GOOGLE_CALENDAR_OAUTH_ACCESS_TYPE,
-  GOOGLE_CALENDAR_OAUTH_AUTHORIZATION_URL,
-  GOOGLE_CALENDAR_OAUTH_PROMPT,
-  GOOGLE_CALENDAR_OAUTH_SCOPE,
   GOOGLE_CALENDAR_RESULT_CONNECTED,
   GOOGLE_CALENDAR_RESULT_ERROR,
   GOOGLE_CALENDAR_RESULT_QUERY_PARAM,
@@ -35,7 +31,9 @@ const STUDENT_USER: AuthenticatedUser = {
 
 const OTHER_USER_ID = '00000000-0000-4000-8000-000000000002';
 const WEB_URL = 'http://localhost:5173';
-const CLIENT_ID = 'test-gcal-client-id.apps.googleusercontent.com';
+const G1_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth?state=g1-state-123';
+const G1_STATE = 'g1-state-123';
+const G1_EXPIRES_AT = new Date(Date.now() + 300_000).toISOString();
 
 function createConfigMock(values: Record<string, string | undefined>): ConfigService {
   return {
@@ -64,90 +62,71 @@ function createResponseMock() {
 }
 
 describe('GoogleCalendarOAuthStateService', () => {
-  it('should return null when GOOGLE_CALENDAR_CLIENT_ID is not configured', () => {
+  it('should consume registered state only once for the matching user', () => {
     const service = new GoogleCalendarOAuthStateService(createConfigMock({}));
+    service.registerState(STUDENT_USER.userId, G1_STATE, G1_EXPIRES_AT);
 
-    expect(service.isConfigured()).toBe(false);
-    expect(service.startConsent(STUDENT_USER.userId)).toBeNull();
-  });
+    expect(service.consumeState(G1_STATE, G1_STATE, OTHER_USER_ID)).toBe(false);
 
-  it('should build consent URL with required scope and offline params when configured', () => {
-    const service = new GoogleCalendarOAuthStateService(
-      createConfigMock({
-        [EnvKey.GOOGLE_CALENDAR_CLIENT_ID]: CLIENT_ID,
-      }),
-    );
-
-    const consent = service.startConsent(STUDENT_USER.userId);
-
-    expect(consent).not.toBeNull();
-    const url = new URL(consent!.authorizationUrl);
-    expect(url.origin + url.pathname).toBe(GOOGLE_CALENDAR_OAUTH_AUTHORIZATION_URL);
-    expect(url.searchParams.get('client_id')).toBe(CLIENT_ID);
-    expect(url.searchParams.get('redirect_uri')).toBe(GOOGLE_CALENDAR_DEFAULT_REDIRECT_URI);
-    expect(url.searchParams.get('scope')).toBe(GOOGLE_CALENDAR_OAUTH_SCOPE);
-    expect(url.searchParams.get('access_type')).toBe(GOOGLE_CALENDAR_OAUTH_ACCESS_TYPE);
-    expect(url.searchParams.get('prompt')).toBe(GOOGLE_CALENDAR_OAUTH_PROMPT);
-    expect(url.searchParams.get('state')).toBe(consent!.state);
-  });
-
-  it('should consume state only once for the matching user', () => {
-    const service = new GoogleCalendarOAuthStateService(
-      createConfigMock({
-        [EnvKey.GOOGLE_CALENDAR_CLIENT_ID]: CLIENT_ID,
-      }),
-    );
-    const consent = service.startConsent(STUDENT_USER.userId)!;
-
-    expect(service.consumeState(consent.state, consent.state, OTHER_USER_ID)).toBe(false);
-    const secondConsent = service.startConsent(STUDENT_USER.userId)!;
-    expect(
-      service.consumeState(secondConsent.state, secondConsent.state, STUDENT_USER.userId),
-    ).toBe(true);
-    expect(
-      service.consumeState(secondConsent.state, secondConsent.state, STUDENT_USER.userId),
-    ).toBe(false);
+    service.registerState(STUDENT_USER.userId, G1_STATE, G1_EXPIRES_AT);
+    expect(service.consumeState(G1_STATE, G1_STATE, STUDENT_USER.userId)).toBe(true);
+    expect(service.consumeState(G1_STATE, G1_STATE, STUDENT_USER.userId)).toBe(false);
   });
 });
 
 describe('SyncacademiaGoogleCalendarController', () => {
-  it('should redirect to Google consent and set state cookie when configured', () => {
-    const config = createConfigMock({
-      [EnvKey.GOOGLE_CALENDAR_CLIENT_ID]: CLIENT_ID,
-      [EnvKey.CHAT_WEB_URL]: WEB_URL,
+  it('should call authorization operation, set state cookie, and redirect to returned url', async () => {
+    const config = createConfigMock({ [EnvKey.CHAT_WEB_URL]: WEB_URL });
+    const executor = createExecutorMock();
+    executor.execute.mockResolvedValueOnce({
+      data: {
+        data: {
+          authorizationUrl: G1_AUTH_URL,
+          state: G1_STATE,
+          expiresAt: G1_EXPIRES_AT,
+        },
+        meta: { requestId: 'req-auth' },
+      },
     });
     const stateService = new GoogleCalendarOAuthStateService(config);
     const controller = new SyncacademiaGoogleCalendarController(
-      createExecutorMock(),
+      executor,
       stateService,
       config,
     );
     const response = createResponseMock();
 
-    controller.startConsent(STUDENT_USER, response);
+    await controller.startConsent(STUDENT_USER, response);
 
+    expect(executor.execute).toHaveBeenCalledWith({
+      operationId: G1OperationId.SYNCACADEMIA_AUTORIZACION_GOOGLE_CALENDAR,
+      callerContext: G1CallerContext.PLATFORM_INTERNAL,
+      user: STUDENT_USER,
+      input: {},
+    });
     expect(response.cookie).toHaveBeenCalledWith(
       GOOGLE_CALENDAR_STATE_COOKIE_NAME,
-      expect.any(String),
+      G1_STATE,
       expect.objectContaining({ httpOnly: true }),
     );
-    expect(response.redirect).toHaveBeenCalledWith(
-      HttpStatus.FOUND,
-      expect.stringContaining(GOOGLE_CALENDAR_OAUTH_AUTHORIZATION_URL),
-    );
+    expect(response.redirect).toHaveBeenCalledWith(HttpStatus.FOUND, G1_AUTH_URL);
   });
 
-  it('should redirect to agenda unavailable flag when not configured', () => {
+  it('should redirect to agenda unavailable flag when authorization operation fails', async () => {
     const config = createConfigMock({ [EnvKey.CHAT_WEB_URL]: WEB_URL });
+    const executor = createExecutorMock();
+    executor.execute.mockRejectedValueOnce(
+      new G1CatalogError(G1CatalogErrorCode.G1_UPSTREAM_UNAVAILABLE),
+    );
     const stateService = new GoogleCalendarOAuthStateService(config);
     const controller = new SyncacademiaGoogleCalendarController(
-      createExecutorMock(),
+      executor,
       stateService,
       config,
     );
     const response = createResponseMock();
 
-    controller.startConsent(STUDENT_USER, response);
+    await controller.startConsent(STUDENT_USER, response);
 
     expect(response.redirect).toHaveBeenCalledWith(
       HttpStatus.FOUND,
@@ -158,22 +137,42 @@ describe('SyncacademiaGoogleCalendarController', () => {
   it('should call status, disconnect, and sync operations with platform internal context', async () => {
     const config = createConfigMock({ [EnvKey.CHAT_WEB_URL]: WEB_URL });
     const executor = createExecutorMock();
+    const syncedAt = new Date().toISOString();
     executor.execute
       .mockResolvedValueOnce({
         data: {
-          data: { status: 'disconnected', calendarId: null, lastSyncedAt: null, lastSyncError: null },
+          data: {
+            status: 'disconnected',
+            calendarId: null,
+            needsReconnection: false,
+            lastSyncedAt: null,
+            lastSyncError: null,
+          },
           meta: { requestId: 'req-status' },
         },
       })
       .mockResolvedValueOnce({
         data: {
-          data: { status: 'disconnected', calendarId: null, lastSyncedAt: null, lastSyncError: null },
+          data: {
+            status: 'disconnected',
+            calendarId: null,
+            needsReconnection: false,
+            lastSyncedAt: null,
+            lastSyncError: null,
+          },
           meta: { requestId: 'req-disconnect' },
         },
       })
       .mockResolvedValueOnce({
         data: {
-          data: { status: 'connected', createdEvents: 3, updatedEvents: 1, deletedEvents: 0 },
+          data: {
+            status: 'connected',
+            calendarId: 'cal-1',
+            upsertedEvents: 4,
+            deletedEvents: 1,
+            recreatedCalendar: false,
+            syncedAt,
+          },
           meta: { requestId: 'req-sync' },
         },
       });
@@ -188,8 +187,10 @@ describe('SyncacademiaGoogleCalendarController', () => {
     const synced = await controller.sync(STUDENT_USER);
 
     expect(status.data.status).toBe('disconnected');
+    expect(status.data.needsReconnection).toBe(false);
     expect(disconnected.data.status).toBe('disconnected');
-    expect(synced.data.createdEvents).toBe(3);
+    expect(synced.data.upsertedEvents).toBe(4);
+    expect(synced.data.deletedEvents).toBe(1);
     expect(executor.execute).toHaveBeenNthCalledWith(1, {
       operationId: G1OperationId.SYNCACADEMIA_ESTADO_GOOGLE_CALENDAR,
       callerContext: G1CallerContext.PLATFORM_INTERNAL,
@@ -227,24 +228,21 @@ describe('SyncacademiaGoogleCalendarController', () => {
 });
 
 describe('GoogleCalendarCallbackController', () => {
-  it('should forward code and redirect with connected flag when state is valid', async () => {
-    const config = createConfigMock({
-      [EnvKey.GOOGLE_CALENDAR_CLIENT_ID]: CLIENT_ID,
-      [EnvKey.CHAT_WEB_URL]: WEB_URL,
-    });
+  it('should forward code and state and redirect with connected flag when state is valid', async () => {
+    const config = createConfigMock({ [EnvKey.CHAT_WEB_URL]: WEB_URL });
     const stateService = new GoogleCalendarOAuthStateService(config);
-    const consent = stateService.startConsent(STUDENT_USER.userId)!;
+    stateService.registerState(STUDENT_USER.userId, G1_STATE, G1_EXPIRES_AT);
     const executor = createExecutorMock();
     executor.execute.mockResolvedValueOnce({ data: { data: { status: 'connected' }, meta: {} } });
     const controller = new GoogleCalendarCallbackController(executor, stateService, config);
     const response = createResponseMock();
     const request = {
-      headers: { cookie: `${GOOGLE_CALENDAR_STATE_COOKIE_NAME}=${consent.state}` },
+      headers: { cookie: `${GOOGLE_CALENDAR_STATE_COOKIE_NAME}=${G1_STATE}` },
     } as unknown as Request;
 
     await controller.handleCallback(
       STUDENT_USER,
-      { code: 'oauth-code-xyz', state: consent.state },
+      { code: 'oauth-code-xyz', state: G1_STATE },
       request,
       response,
     );
@@ -261,6 +259,7 @@ describe('GoogleCalendarCallbackController', () => {
         body: {
           code: 'oauth-code-xyz',
           redirectUri: GOOGLE_CALENDAR_DEFAULT_REDIRECT_URI,
+          state: G1_STATE,
         },
       },
     });
@@ -271,10 +270,7 @@ describe('GoogleCalendarCallbackController', () => {
   });
 
   it('should redirect with error flag without calling backend when state is invalid', async () => {
-    const config = createConfigMock({
-      [EnvKey.GOOGLE_CALENDAR_CLIENT_ID]: CLIENT_ID,
-      [EnvKey.CHAT_WEB_URL]: WEB_URL,
-    });
+    const config = createConfigMock({ [EnvKey.CHAT_WEB_URL]: WEB_URL });
     const stateService = new GoogleCalendarOAuthStateService(config);
     const executor = createExecutorMock();
     const controller = new GoogleCalendarCallbackController(executor, stateService, config);
@@ -296,23 +292,20 @@ describe('GoogleCalendarCallbackController', () => {
   });
 
   it('should redirect with error flag and not leak code when upstream fails', async () => {
-    const config = createConfigMock({
-      [EnvKey.GOOGLE_CALENDAR_CLIENT_ID]: CLIENT_ID,
-      [EnvKey.CHAT_WEB_URL]: WEB_URL,
-    });
+    const config = createConfigMock({ [EnvKey.CHAT_WEB_URL]: WEB_URL });
     const stateService = new GoogleCalendarOAuthStateService(config);
-    const consent = stateService.startConsent(STUDENT_USER.userId)!;
+    stateService.registerState(STUDENT_USER.userId, G1_STATE, G1_EXPIRES_AT);
     const executor = createExecutorMock();
     executor.execute.mockRejectedValueOnce(new Error('upstream failure'));
     const controller = new GoogleCalendarCallbackController(executor, stateService, config);
     const response = createResponseMock();
     const request = {
-      headers: { cookie: `${GOOGLE_CALENDAR_STATE_COOKIE_NAME}=${consent.state}` },
+      headers: { cookie: `${GOOGLE_CALENDAR_STATE_COOKIE_NAME}=${G1_STATE}` },
     } as unknown as Request;
 
     await controller.handleCallback(
       STUDENT_USER,
-      { code: 'secret-oauth-code', state: consent.state },
+      { code: 'secret-oauth-code', state: G1_STATE },
       request,
       response,
     );

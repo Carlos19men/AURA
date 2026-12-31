@@ -1,15 +1,9 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EnvKey } from '../../common/constants/app.constants.js';
 import {
   GOOGLE_CALENDAR_DEFAULT_REDIRECT_URI,
-  GOOGLE_CALENDAR_OAUTH_ACCESS_TYPE,
-  GOOGLE_CALENDAR_OAUTH_AUTHORIZATION_URL,
-  GOOGLE_CALENDAR_OAUTH_PROMPT,
-  GOOGLE_CALENDAR_OAUTH_RESPONSE_TYPE,
-  GOOGLE_CALENDAR_OAUTH_SCOPE,
-  GOOGLE_CALENDAR_STATE_BYTES,
   GOOGLE_CALENDAR_STATE_TTL_MS,
 } from '../g1-catalog.constants.js';
 
@@ -18,25 +12,16 @@ interface PendingOAuthState {
   expiresAt: number;
 }
 
-/** Result of initiating a separate Google Calendar OAuth consent request. */
-export interface GoogleCalendarConsentStart {
-  authorizationUrl: string;
-  state: string;
-}
-
 /**
- * Issues and consumes random single-use OAuth states bound to the authenticated session
+ * Tracks single-use OAuth states issued by grupo1-api and bound to the authenticated session
  * for the separate Google Calendar consent flow.
  */
 @Injectable()
 export class GoogleCalendarOAuthStateService {
   private readonly pendingStates = new Map<string, PendingOAuthState>();
-  private readonly clientId?: string;
   private readonly redirectUri: string;
 
   constructor(configService: ConfigService) {
-    const rawClientId = configService.get<string>(EnvKey.GOOGLE_CALENDAR_CLIENT_ID)?.trim();
-    this.clientId = rawClientId && rawClientId.length > 0 ? rawClientId : undefined;
     const rawRedirectUri = configService.get<string>(EnvKey.GOOGLE_CALENDAR_REDIRECT_URI)?.trim();
     this.redirectUri =
       rawRedirectUri && rawRedirectUri.length > 0
@@ -49,41 +34,18 @@ export class GoogleCalendarOAuthStateService {
     return this.redirectUri;
   }
 
-  /** Returns true when Google Calendar OAuth client configuration is present. */
-  isConfigured(): boolean {
-    return this.clientId !== undefined;
-  }
-
   /**
-   * Creates a random single-use state bound to `userId` and returns the Google consent URL.
-   * Returns `null` when GOOGLE_CALENDAR_CLIENT_ID is not configured.
+   * Registers a single-use state issued by grupo1-api bound to `userId`.
+   * Uses `expiresAt` when valid, otherwise falls back to the default TTL.
    */
-  startConsent(userId: string): GoogleCalendarConsentStart | null {
-    if (!this.clientId) {
-      return null;
-    }
-
+  registerState(userId: string, state: string, expiresAt?: string): void {
     this.pruneExpiredStates();
-    const state = randomBytes(GOOGLE_CALENDAR_STATE_BYTES).toString('base64url');
-    this.pendingStates.set(state, {
-      userId,
-      expiresAt: Date.now() + GOOGLE_CALENDAR_STATE_TTL_MS,
-    });
-
-    const params = new URLSearchParams({
-      client_id: this.clientId,
-      redirect_uri: this.redirectUri,
-      response_type: GOOGLE_CALENDAR_OAUTH_RESPONSE_TYPE,
-      scope: GOOGLE_CALENDAR_OAUTH_SCOPE,
-      access_type: GOOGLE_CALENDAR_OAUTH_ACCESS_TYPE,
-      prompt: GOOGLE_CALENDAR_OAUTH_PROMPT,
-      state,
-    });
-
-    return {
-      authorizationUrl: `${GOOGLE_CALENDAR_OAUTH_AUTHORIZATION_URL}?${params.toString()}`,
-      state,
-    };
+    const parsedExpiresAt = expiresAt ? Date.parse(expiresAt) : Number.NaN;
+    const expiryMs =
+      !Number.isNaN(parsedExpiresAt) && parsedExpiresAt > Date.now()
+        ? parsedExpiresAt
+        : Date.now() + GOOGLE_CALENDAR_STATE_TTL_MS;
+    this.pendingStates.set(state, { userId, expiresAt: expiryMs });
   }
 
   /**

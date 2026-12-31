@@ -24,7 +24,7 @@ function buildStatus(overrides: Partial<GoogleCalendarStatusData> = {}): GoogleC
   return {
     status: GoogleCalendarConnectionStatus.DISCONNECTED,
     calendarId: null,
-    calendarName: null,
+    needsReconnection: false,
     lastSyncedAt: null,
     lastSyncError: null,
     ...overrides,
@@ -82,7 +82,8 @@ describe('GoogleCalendarConnectionCard', () => {
           buildEnvelope(
             buildStatus({
               status: GoogleCalendarConnectionStatus.RECONNECT_REQUIRED,
-              calendarName: 'AURA UCAB',
+              needsReconnection: true,
+              calendarId: 'cal-1',
             }),
           ),
         ),
@@ -100,9 +101,10 @@ describe('GoogleCalendarConnectionCard', () => {
     const syncedAt = new Date().toISOString();
     const syncResult: GoogleCalendarSyncResultData = {
       status: GoogleCalendarConnectionStatus.CONNECTED,
-      createdEvents: 3,
-      updatedEvents: 1,
+      calendarId: 'cal-1',
+      upsertedEvents: 4,
       deletedEvents: 2,
+      recreatedCalendar: false,
       syncedAt,
     };
 
@@ -116,7 +118,7 @@ describe('GoogleCalendarConnectionCard', () => {
             buildEnvelope(
               buildStatus({
                 status: GoogleCalendarConnectionStatus.CONNECTED,
-                calendarName: 'AURA UCAB',
+                calendarId: 'cal-1',
               }),
             ),
           );
@@ -143,8 +145,7 @@ describe('GoogleCalendarConnectionCard', () => {
     );
     expect(screen.getByText(formatCaracasDateTime(syncedAt))).toBeTruthy();
     const summary = screen.getByText(new RegExp(GOOGLE_CALENDAR_COPY.SYNC_SUCCESS_PREFIX));
-    expect(summary.textContent).toContain(`3 ${GOOGLE_CALENDAR_COPY.SYNC_SUCCESS_CREATED}`);
-    expect(summary.textContent).toContain(`1 ${GOOGLE_CALENDAR_COPY.SYNC_SUCCESS_UPDATED}`);
+    expect(summary.textContent).toContain(`4 ${GOOGLE_CALENDAR_COPY.SYNC_SUCCESS_UPSERTED}`);
     expect(summary.textContent).toContain(`2 ${GOOGLE_CALENDAR_COPY.SYNC_SUCCESS_DELETED}`);
   });
 
@@ -161,7 +162,7 @@ describe('GoogleCalendarConnectionCard', () => {
             buildEnvelope(
               buildStatus({
                 status: GoogleCalendarConnectionStatus.CONNECTED,
-                calendarName: 'AURA UCAB',
+                calendarId: 'cal-1',
               }),
             ),
           );
@@ -219,6 +220,19 @@ describe('GoogleCalendarConnectionCard', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain(GOOGLE_CALENDAR_COPY.RETURN_ERROR_MESSAGE);
+  });
+
+  it('should display error banner when returning with unavailable query parameter', async () => {
+    window.history.replaceState({}, '', '/agenda?googleCalendar=unavailable');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(buildEnvelope(buildStatus()))),
+    );
+
+    render(<GoogleCalendarConnectionCard onSessionExpired={vi.fn()} />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(GOOGLE_CALENDAR_COPY.RETURN_UNAVAILABLE_MESSAGE);
   });
 
   it('should notify session expired when status endpoint returns 401', async () => {

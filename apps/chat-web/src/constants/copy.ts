@@ -450,8 +450,7 @@ export const GOOGLE_CALENDAR_COPY = {
   SYNC_BUTTON: 'Sincronizar',
   SYNC_BUSY: 'Sincronizando…',
   SYNC_SUCCESS_PREFIX: 'Sincronización completada:',
-  SYNC_SUCCESS_CREATED: 'creados',
-  SYNC_SUCCESS_UPDATED: 'actualizados',
+  SYNC_SUCCESS_UPSERTED: 'creados o actualizados',
   SYNC_SUCCESS_DELETED: 'eliminados',
   DISCONNECT_BUTTON: 'Desconectar',
   DISCONNECT_CONFIRM_TITLE: '¿Desconectar Google Calendar?',
@@ -463,6 +462,8 @@ export const GOOGLE_CALENDAR_COPY = {
   RETURN_SUCCESS_MESSAGE: 'Google Calendar se conectó correctamente.',
   RETURN_ERROR_MESSAGE:
     'No se pudo completar la conexión con Google Calendar. Intenta de nuevo.',
+  RETURN_UNAVAILABLE_MESSAGE:
+    'Google Calendar no está disponible en este momento. Intenta más tarde.',
   ERROR_UNAVAILABLE: 'Google Calendar no está disponible temporalmente. Intenta más tarde.',
   ERROR_GENERIC: 'No se pudo completar la operación con Google Calendar. Intenta de nuevo.',
   ERROR_LOAD_STATUS: 'No se pudo consultar el estado de conexión con Google Calendar.',

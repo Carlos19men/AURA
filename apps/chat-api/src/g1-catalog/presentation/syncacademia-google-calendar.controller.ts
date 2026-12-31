@@ -83,32 +83,41 @@ export class SyncacademiaGoogleCalendarController {
     this.agendaBaseUrl = `${chatWebBaseUrl}${CHAT_WEB_AGENDA_PATH}`;
   }
 
-  /** Initiates separate Google Calendar OAuth consent and redirects to Google. */
+  /** Initiates separate Google Calendar OAuth consent using grupo1-api and redirects to Google. */
   @Get(G1_SYNCACADEMIA_GOOGLE_CALENDAR_CONNECT_ROUTE)
   @ApiOperation({
     summary: 'Start Google Calendar OAuth consent',
     description:
-      'Redirects the authenticated student to Google consent with calendar.app.created scope only.',
+      'Requests the authorization URL and single-use state from Grupo 1 SyncAcademia and redirects to Google.',
   })
   @ApiFoundResponse({ description: 'Redirect to Google OAuth consent or agenda unavailable flag.' })
   @ApiUnauthorizedResponse({ type: G1ApiErrorResponseDto })
-  startConsent(
+  async startConsent(
     @CurrentUser() user: AuthenticatedUser,
     @Res() response: Response,
-  ): void {
-    const consent = this.oauthStateService.startConsent(user.userId);
-    if (!consent) {
-      const unavailableUrl = `${this.agendaBaseUrl}?${GOOGLE_CALENDAR_RESULT_QUERY_PARAM}=${GOOGLE_CALENDAR_RESULT_UNAVAILABLE}`;
+  ): Promise<void> {
+    const unavailableUrl = `${this.agendaBaseUrl}?${GOOGLE_CALENDAR_RESULT_QUERY_PARAM}=${GOOGLE_CALENDAR_RESULT_UNAVAILABLE}`;
+    try {
+      const execution = await this.g1CatalogExecutor.execute<{
+        data: { authorizationUrl: string; state: string; expiresAt: string };
+        meta: Record<string, unknown>;
+      }>({
+        operationId: G1OperationId.SYNCACADEMIA_AUTORIZACION_GOOGLE_CALENDAR,
+        callerContext: G1CallerContext.PLATFORM_INTERNAL,
+        user,
+        input: {},
+      });
+      const { authorizationUrl, state, expiresAt } = execution.data.data;
+      this.oauthStateService.registerState(user.userId, state, expiresAt);
+      response.cookie(
+        GOOGLE_CALENDAR_STATE_COOKIE_NAME,
+        state,
+        this.buildStateCookieOptions(),
+      );
+      response.redirect(HttpStatus.FOUND, authorizationUrl);
+    } catch {
       response.redirect(HttpStatus.FOUND, unavailableUrl);
-      return;
     }
-
-    response.cookie(
-      GOOGLE_CALENDAR_STATE_COOKIE_NAME,
-      consent.state,
-      this.buildStateCookieOptions(),
-    );
-    response.redirect(HttpStatus.FOUND, consent.authorizationUrl);
   }
 
   /** Returns the authenticated student's Google Calendar connection status. */

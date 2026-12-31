@@ -77,7 +77,8 @@ export class GoogleCalendarCallbackController {
       user.userId,
     );
     const trimmedCode = query.code?.trim();
-    if (!isStateValid || query.error || !trimmedCode) {
+    const trimmedState = query.state?.trim();
+    if (!isStateValid || query.error || !trimmedCode || !trimmedState) {
       response.redirect(HttpStatus.FOUND, this.buildAgendaRedirect(GOOGLE_CALENDAR_RESULT_ERROR));
       return;
     }
@@ -91,6 +92,7 @@ export class GoogleCalendarCallbackController {
           body: {
             code: trimmedCode,
             redirectUri: this.oauthStateService.getRedirectUri(),
+            state: trimmedState,
           },
         },
       });

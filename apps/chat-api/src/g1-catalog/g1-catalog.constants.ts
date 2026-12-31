@@ -268,22 +268,15 @@ export const GOOGLE_CALENDAR_CONNECTION_STATUSES = [
   'unavailable',
   'disconnected',
   'connected',
+  'needs_reconnection',
 ] as const;
 
 /** Google OAuth 2.0 constants for the separate Calendar consent flow. */
-export const GOOGLE_CALENDAR_OAUTH_AUTHORIZATION_URL =
-  'https://accounts.google.com/o/oauth2/v2/auth';
-export const GOOGLE_CALENDAR_OAUTH_SCOPE =
-  'https://www.googleapis.com/auth/calendar.app.created';
-export const GOOGLE_CALENDAR_OAUTH_RESPONSE_TYPE = 'code';
-export const GOOGLE_CALENDAR_OAUTH_ACCESS_TYPE = 'offline';
-export const GOOGLE_CALENDAR_OAUTH_PROMPT = 'consent';
 export const GOOGLE_CALENDAR_DEFAULT_REDIRECT_URI =
   'http://localhost:3001/calendar/google/callback';
 export const GOOGLE_CALENDAR_STATE_COOKIE_NAME = 'aura_gcal_oauth_state';
 export const GOOGLE_CALENDAR_STATE_COOKIE_PATH = '/calendar/google/callback';
 export const GOOGLE_CALENDAR_STATE_TTL_MS = 300_000;
-export const GOOGLE_CALENDAR_STATE_BYTES = 32;
 export const GOOGLE_CALENDAR_CODE_MAX_LENGTH = 2_048;
 
 /** Web agenda redirect constants for the Google Calendar OAuth callback. */
