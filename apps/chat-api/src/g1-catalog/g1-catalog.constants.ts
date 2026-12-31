@@ -281,6 +281,8 @@ export const GOOGLE_CALENDAR_CODE_MAX_LENGTH = 2_048;
 
 /** Web agenda redirect constants for the Google Calendar OAuth callback. */
 export const CHAT_WEB_AGENDA_PATH = '/agenda';
+export const GOOGLE_CALENDAR_OAUTH_AUTHORIZATION_URL =
+  'https://accounts.google.com/o/oauth2/v2/auth';
 export const GOOGLE_CALENDAR_RESULT_QUERY_PARAM = 'googleCalendar';
 export const GOOGLE_CALENDAR_RESULT_CONNECTED = 'connected';
 export const GOOGLE_CALENDAR_RESULT_ERROR = 'error';

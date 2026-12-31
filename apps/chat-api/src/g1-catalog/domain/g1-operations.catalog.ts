@@ -22,6 +22,7 @@ import {
 } from './syncacademia-canvas.validators.js';
 import {
   validateGoogleCalendarConnectInput,
+  validateGoogleCalendarAuthUrlOutput,
   validateGoogleCalendarEmptyInput,
   validateGoogleCalendarStatusOutput,
   validateGoogleCalendarSyncOutput,
@@ -364,8 +365,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       summary: 'Generate Google Calendar OAuth consent URL (never agent-exposed).',
       category: G1OperationCategory.INTERNAL_PLATFORM,
       agentExposed: false,
-      enabled: false,
-      implementationStatus: G1ImplementationStatus.PENDING_G1,
+      enabled: true,
+      implementationStatus: G1ImplementationStatus.IMPLEMENTED,
       effect: G1OperationEffect.QUERY,
       requiredScopes: [DelegatedScope.SYNCACADEMIA_WRITE],
       allowedRoles: USER_AND_ADMIN_ROLES,
@@ -374,6 +375,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       timeoutMs: 3_000,
       expectedSuccessStatus: 200,
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      validateInput: validateGoogleCalendarEmptyInput,
+      validateOutput: validateGoogleCalendarAuthUrlOutput,
     }),
 
     [G1OperationId.SYNCACADEMIA_ESTADO_GOOGLE_CALENDAR]: Object.freeze({

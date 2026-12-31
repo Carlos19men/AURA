@@ -80,6 +80,7 @@ describe('G1 closed operations catalog and validators', () => {
     expect(internalOps.map((op) => op.operationId).sort()).toEqual(
       [
         G1OperationId.SYNCACADEMIA_CONECTAR_CANVAS,
+        G1OperationId.SYNCACADEMIA_AUTORIZACION_GOOGLE_CALENDAR,
         G1OperationId.SYNCACADEMIA_CONECTAR_GOOGLE_CALENDAR,
         G1OperationId.SYNCACADEMIA_DESCONECTAR_CANVAS,
         G1OperationId.SYNCACADEMIA_DESCONECTAR_GOOGLE_CALENDAR,

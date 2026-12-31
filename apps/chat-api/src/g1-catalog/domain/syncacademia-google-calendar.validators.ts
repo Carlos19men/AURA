@@ -2,6 +2,7 @@ import {
   FORBIDDEN_INPUT_KEYS,
   GOOGLE_CALENDAR_CODE_MAX_LENGTH,
   GOOGLE_CALENDAR_CONNECTION_STATUSES,
+  GOOGLE_CALENDAR_OAUTH_AUTHORIZATION_URL,
 } from '../g1-catalog.constants.js';
 import type {
   G1OperationInput,
@@ -217,4 +218,24 @@ export function validateGoogleCalendarSyncOutput(
   }
 
   return errors.length > 0 ? { ok: false, errors } : { ok: true, value: payload };
+}
+
+/** Validates the consent URL envelope issued by Grupo 1. */
+export function validateGoogleCalendarAuthUrlOutput(
+  payload: unknown,
+): G1ValidationResult<Record<string, unknown>> {
+  if (!isPlainRecord(payload) || !isPlainRecord(payload.data) || !isPlainRecord(payload.meta)) {
+    return { ok: false, errors: ['output must contain data and meta objects.'] };
+  }
+  const { authorizationUrl, state, expiresAt } = payload.data;
+  const isValid =
+    typeof authorizationUrl === 'string' &&
+    authorizationUrl.startsWith(GOOGLE_CALENDAR_OAUTH_AUTHORIZATION_URL) &&
+    typeof state === 'string' &&
+    state.length > 0 &&
+    typeof expiresAt === 'string' &&
+    !Number.isNaN(Date.parse(expiresAt));
+  return isValid
+    ? { ok: true, value: payload }
+    : { ok: false, errors: ['output.data is not a valid Google consent request.'] };
 }

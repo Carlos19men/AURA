@@ -20,6 +20,12 @@ interface CanvasConnectionCardProps {
 
 const HTTP_STATUS_UNAUTHORIZED = 401;
 const HTTP_STATUS_SERVICE_UNAVAILABLE = 503;
+/** A 401 with this code comes from Canvas through Grupo 1, not from the AURA session. */
+const G1_UPSTREAM_ERROR_CODE = 'G1_UPSTREAM_ERROR';
+
+function isRejectedToken(error: unknown): boolean {
+  return error instanceof ChatApiError && error.code === G1_UPSTREAM_ERROR_CODE;
+}
 
 function mapCanvasError(error: unknown, isConnectAction: boolean): string {
   if (error instanceof ChatApiError) {
@@ -123,11 +129,11 @@ export function CanvasConnectionCard({ onSessionExpired, onSynced }: CanvasConne
       );
       onSynced();
     } catch (error: unknown) {
-      if (error instanceof ChatApiError && error.kind === ChatApiErrorKind.UNAUTHORIZED) {
+      if (error instanceof ChatApiError && error.kind === ChatApiErrorKind.UNAUTHORIZED && error.code !== G1_UPSTREAM_ERROR_CODE) {
         onSessionExpired();
         return;
       }
-      setErrorMessage(mapCanvasError(error, false));
+      setErrorMessage(mapCanvasError(error, isRejectedToken(error)));
     } finally {
       setIsBusy(false);
     }
