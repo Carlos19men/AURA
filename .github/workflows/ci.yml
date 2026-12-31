@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    branches: [api/grupo1, develop]
   push:
     branches: [develop, main]
 
@@ -19,17 +20,82 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:ci-only@127.0.0.1:5432/g1
       CHAT_DATABASE_URL: postgresql://postgres:ci-only@127.0.0.1:5432/chat
+      RUN_REAL_GEMINI_TEST: 'false'
+      GEMINI_API_KEY: ''
+      GOOGLE_CLIENT_ID: ''
+      GOOGLE_CLIENT_SECRET: ''
+      SYNCNOTES_CURSOR_SECRET: ci-only-syncnotes-cursor-secret
+      SYNCACADEMIA_CURSOR_SECRET: ci-only-syncacademia-cursor-secret
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm run check:workspace
-      - run: npx prisma generate && npx prisma migrate deploy && npx prisma db seed && npm run build && npm run lint && npm test && npm run test:e2e
+      - name: Install dependencies
+        run: npm ci
+      - name: Check workspace
+        run: npm run check:workspace
+      - name: Create PostgreSQL test databases
+        env:
+          PGPASSWORD: ci-only
+        run: |
+          for db in g1 chat; do
+            if ! psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '${db}'" | grep -q 1; then
+              psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE ${db};"
+            fi
+          done
+
+      - name: grupo1-api — Prisma generate
         working-directory: services/grupo1-api
-      - run: npx prisma generate && npx prisma migrate deploy && npm run build && npm run lint && npm test && npm run test:e2e && npm run test:db
+        run: npx prisma generate
+      - name: grupo1-api — Prisma migrate deploy
+        working-directory: services/grupo1-api
+        run: npx prisma migrate deploy
+      - name: grupo1-api — Prisma seed
+        working-directory: services/grupo1-api
+        run: npx prisma db seed
+      - name: grupo1-api — Build
+        working-directory: services/grupo1-api
+        run: npm run build
+      - name: grupo1-api — Lint
+        working-directory: services/grupo1-api
+        run: npm run lint
+      - name: grupo1-api — Unit tests
+        working-directory: services/grupo1-api
+        run: npm test
+      - name: grupo1-api — E2E tests
+        working-directory: services/grupo1-api
+        run: npm run test:e2e
+
+      - name: chat-api — Prisma generate
         working-directory: apps/chat-api
-      - run: npm run build && npm run lint && npm test
+        run: npx prisma generate
+      - name: chat-api — Prisma migrate deploy
+        working-directory: apps/chat-api
+        run: npx prisma migrate deploy
+      - name: chat-api — Build
+        working-directory: apps/chat-api
+        run: npm run build
+      - name: chat-api — Lint
+        working-directory: apps/chat-api
+        run: npm run lint
+      - name: chat-api — Unit tests
+        working-directory: apps/chat-api
+        run: npm test
+      - name: chat-api — E2E tests
+        working-directory: apps/chat-api
+        run: npm run test:e2e
+      - name: chat-api — DB tests
+        working-directory: apps/chat-api
+        run: npm run test:db
+
+      - name: chat-web — Build
         working-directory: apps/chat-web
+        run: npm run build
+      - name: chat-web — Lint
+        working-directory: apps/chat-web
+        run: npm run lint
+      - name: chat-web — Unit tests
+        working-directory: apps/chat-web
+        run: npm test
