@@ -98,10 +98,26 @@ export function isDeclaredOcrMarked(
   return extractionMode === PdfOcrStatusValue.EXTRACTION_MODE_OCR;
 }
 
+/** PostgreSQL rejects NUL in text columns and some real PDFs carry it in their strings. */
+export function stripNulCharacters<T>(value: T): T {
+  return JSON.parse(
+    JSON.stringify(value, (_key, item: unknown) =>
+      typeof item === 'string' ? item.replaceAll('\u0000', '') : item,
+    ),
+  ) as T;
+}
+
 /** Extracts structured pages, blocks, warnings, and metadata from raw PDF bytes. */
 export function extractPdfContent(
   input: Buffer | Uint8Array,
   options: PdfExtractionOptions = {},
+): RawPdfExtractionResult {
+  return stripNulCharacters(readPdfContent(input, options));
+}
+
+function readPdfContent(
+  input: Buffer | Uint8Array,
+  options: PdfExtractionOptions,
 ): RawPdfExtractionResult {
   const buffer = Buffer.isBuffer(input) ? input : Buffer.from(input);
   const documentId = options.documentId ?? null;
