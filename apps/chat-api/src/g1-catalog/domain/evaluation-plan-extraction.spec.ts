@@ -19,7 +19,7 @@ describe('normalizeExtractedEvaluationPlan', () => {
       ],
     });
 
-    const result = normalizeExtractedEvaluationPlan(raw, 'doc-1');
+    const result = normalizeExtractedEvaluationPlan(raw, 'doc-1', new Date('2026-03-01T00:00:00Z'));
 
     expect(result.documentId).toBe('doc-1');
     expect(result.courseName).toBe('Algorithms');
@@ -43,6 +43,7 @@ describe('normalizeExtractedEvaluationPlan', () => {
     const result = normalizeExtractedEvaluationPlan(
       JSON.stringify({ courseName: longText, evaluations: items }),
       'doc-2',
+      new Date('2026-05-01T00:00:00Z'),
     );
 
     expect(result.courseName.length).toBe(EVALUATION_PLAN_MAX_TEXT_LENGTH);
@@ -56,5 +57,21 @@ describe('normalizeExtractedEvaluationPlan', () => {
     const invalidResult = normalizeExtractedEvaluationPlan('not-json', 'doc-3');
     expect(invalidResult.evaluations).toEqual([]);
     expect(invalidResult.issues).toEqual([EvaluationPlanIssue.NO_EVALUATIONS_FOUND]);
+  });
+});
+
+describe('normalizeExtractedEvaluationPlan year resolution', () => {
+  it('should choose the nearest year when the plan omits or invents it', () => {
+    const raw = JSON.stringify({
+      courseName: 'Operations Research',
+      evaluations: [
+        { title: 'Exam 1', date: '10-26', time: null, weight: 50 },
+        { title: 'Exam 2', date: '2020-01-07', time: null, weight: 50 },
+      ],
+    });
+
+    const result = normalizeExtractedEvaluationPlan(raw, 'doc-3', new Date('2026-12-31T00:00:00Z'));
+
+    expect(result.evaluations.map((item) => item.date)).toEqual(['2026-10-26', '2027-01-07']);
   });
 });

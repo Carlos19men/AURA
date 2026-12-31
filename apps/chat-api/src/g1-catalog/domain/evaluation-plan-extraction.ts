@@ -3,6 +3,7 @@ import {
   EVALUATION_PLAN_MAX_ITEMS,
   EVALUATION_PLAN_MAX_TEXT_LENGTH,
   EVALUATION_PLAN_MAX_WEIGHT,
+  EVALUATION_PLAN_MAX_YEAR_DRIFT,
   EVALUATION_PLAN_MIN_WEIGHT,
   EVALUATION_PLAN_MS_PER_DAY,
   EVALUATION_PLAN_WEIGHT_TOLERANCE,
@@ -11,6 +12,7 @@ import {
 } from '../g1-catalog.constants.js';
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH_DAY_PATTERN = /^\d{2}-\d{2}$/;
 const TIME_HM_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Normalized evaluation item returned by the extraction endpoint before student confirmation. */
@@ -54,6 +56,31 @@ function parseIsoDateMs(value: unknown): { date: string; ms: number } | null {
     return null;
   }
   return { date: trimmed, ms: parsed.getTime() };
+}
+
+/** Picks the year that puts `monthDay` closest to `today`. */
+function nearestYearDate(monthDay: string, today: Date): { date: string; ms: number } | null {
+  const year = today.getUTCFullYear();
+  const candidates = [year - 1, year, year + 1]
+    .map((candidate) => parseIsoDateMs(`${candidate}-${monthDay}`))
+    .filter((entry) => entry !== null);
+  candidates.sort((a, b) => Math.abs(a.ms - today.getTime()) - Math.abs(b.ms - today.getTime()));
+  return candidates[0] ?? null;
+}
+
+function resolveDate(value: unknown, today: Date): { date: string; ms: number } | null {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (MONTH_DAY_PATTERN.test(text)) {
+    return nearestYearDate(text, today);
+  }
+  const parsed = parseIsoDateMs(text);
+  if (!parsed) {
+    return null;
+  }
+  const drift = Math.abs(Number(parsed.date.slice(0, 4)) - today.getUTCFullYear());
+  return drift > EVALUATION_PLAN_MAX_YEAR_DRIFT
+    ? nearestYearDate(parsed.date.slice(5), today)
+    : parsed;
 }
 
 function normalizeTime(value: unknown): string | null {
@@ -106,6 +133,7 @@ function computePlanIssues(evaluations: ExtractedEvaluationItem[]): EvaluationPl
 export function normalizeExtractedEvaluationPlan(
   rawJson: string,
   documentId: string,
+  today: Date = new Date(),
 ): ExtractedEvaluationPlan {
   let parsed: unknown;
   try {
@@ -137,7 +165,7 @@ export function normalizeExtractedEvaluationPlan(
     .filter(isPlainRecord)
     .map((item) => ({
       title: clampText(item.title),
-      dateEntry: parseIsoDateMs(item.date),
+      dateEntry: resolveDate(item.date, today),
       time: normalizeTime(item.time),
       weight: clampWeight(item.weight),
     }))
