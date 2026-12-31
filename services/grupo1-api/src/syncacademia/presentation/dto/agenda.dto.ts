@@ -175,6 +175,54 @@ export class AgendaClassOccurrenceDto {
   source!: AgendaSourceDto;
 }
 
+/** Evaluation DTO matching the OpenAPI Evaluation schema. */
+export class AgendaEvaluationDto {
+  @ApiProperty({
+    minLength: MIN_IDENTIFIER_LENGTH,
+    maxLength: MAX_IDENTIFIER_LENGTH,
+  })
+  evaluationId!: string;
+
+  @ApiProperty({
+    minLength: MIN_IDENTIFIER_LENGTH,
+    maxLength: MAX_IDENTIFIER_LENGTH,
+  })
+  subjectId!: string;
+
+  @ApiProperty({
+    minLength: MIN_IDENTIFIER_LENGTH,
+    maxLength: MAX_IDENTIFIER_LENGTH,
+  })
+  courseOfferingId!: string;
+
+  @ApiProperty({
+    minLength: MIN_IDENTIFIER_LENGTH,
+    maxLength: MAX_IDENTIFIER_LENGTH,
+  })
+  periodId!: string;
+
+  @ApiProperty()
+  title!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  dueAt!: string;
+
+  @ApiProperty()
+  kind!: string;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  weightPercent!: number | null;
+
+  @ApiProperty({ enum: ['scheduled', 'cancelled'] })
+  state!: 'scheduled' | 'cancelled';
+
+  @ApiProperty({ minimum: 1 })
+  version!: number;
+
+  @ApiProperty({ type: AgendaSourceDto })
+  source!: AgendaSourceDto;
+}
+
 /** Agenda data payload matching the OpenAPI Agenda schema. */
 export class AgendaDataDto {
   @ApiProperty({
@@ -191,12 +239,10 @@ export class AgendaDataDto {
   classes!: AgendaClassOccurrenceDto[];
 
   @ApiProperty({
-    type: 'array',
-    items: { type: 'object' },
-    example: [],
+    type: [AgendaEvaluationDto],
     description: AgendaSwaggerText.EVALUATIONS_DESCRIPTION,
   })
-  evaluations!: [];
+  evaluations!: AgendaEvaluationDto[];
 
   @ApiProperty({
     type: 'array',

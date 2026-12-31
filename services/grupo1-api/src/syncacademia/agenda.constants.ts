@@ -45,8 +45,9 @@ export const AgendaWarning = {
     'PERSONAL_SCHEDULE_SOURCE: Class occurrences come from the student-confirmed ' +
     'personal schedule and are not institutionally certified.',
   EVALUATIONS_NOT_INCLUDED:
-    'EVALUATIONS_NOT_INCLUDED: Shared evaluations and institutional academic dates ' +
-    'are not included in this agenda response.',
+    'EVALUATIONS_NOT_INCLUDED: Shared institutional evaluations and academic dates ' +
+    'are not included in this agenda response (only synced personal Canvas ' +
+    'assignments are included when connected).',
 } as const;
 
 /** Static error detail messages without interpolated personal data. */

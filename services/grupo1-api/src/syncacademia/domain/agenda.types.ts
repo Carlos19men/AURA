@@ -65,11 +65,26 @@ export interface AgendaClassOccurrence {
   source: AgendaSource;
 }
 
+/** Evaluation entry matching the OpenAPI Evaluation schema. */
+export interface AgendaEvaluation {
+  evaluationId: string;
+  subjectId: string;
+  courseOfferingId: string;
+  periodId: string;
+  title: string;
+  dueAt: string;
+  kind: string;
+  weightPercent: number | null;
+  state: 'scheduled' | 'cancelled';
+  version: number;
+  source: AgendaSource;
+}
+
 /** Agenda payload matching the OpenAPI Agenda schema. */
 export interface AgendaData {
   periodId: string;
   classes: AgendaClassOccurrence[];
-  evaluations: [];
+  evaluations: AgendaEvaluation[];
   academicDates: [];
 }
 

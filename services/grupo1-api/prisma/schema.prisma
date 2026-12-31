@@ -588,3 +588,42 @@ model ScheduleConfirmationIdempotencyKey {
   @@index([expiresAt])
   @@map("schedule_confirmation_idempotency_keys")
 }
+
+model CanvasConnection {
+  id              String             @id @default(uuid()) @db.Uuid
+  ownerExternalId String             @unique @map("owner_external_id")
+  encryptedToken  String             @map("encrypted_token")
+  canvasUserId    String             @map("canvas_user_id")
+  canvasUserName  String?            @map("canvas_user_name")
+  lastSyncedAt    DateTime?          @map("last_synced_at")
+  lastSyncError   String?            @map("last_sync_error")
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
+  assignments     CanvasAssignment[]
+
+  @@map("canvas_connections")
+}
+
+model CanvasAssignment {
+  id                 String           @id @default(uuid()) @db.Uuid
+  connectionId       String           @map("connection_id") @db.Uuid
+  ownerExternalId    String           @map("owner_external_id")
+  canvasCourseId     String           @map("canvas_course_id")
+  canvasCourseName   String           @map("canvas_course_name")
+  canvasAssignmentId String           @map("canvas_assignment_id")
+  title              String
+  dueAt              DateTime         @map("due_at")
+  pointsPossible     Float?           @map("points_possible")
+  htmlUrl            String?          @map("html_url")
+  submissionTypes    String[]         @default([]) @map("submission_types")
+  published          Boolean          @default(true)
+  syncedAt           DateTime         @default(now()) @map("synced_at")
+  createdAt          DateTime         @default(now()) @map("created_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+  connection         CanvasConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([ownerExternalId, canvasCourseId, canvasAssignmentId])
+  @@index([ownerExternalId, dueAt])
+  @@index([connectionId])
+  @@map("canvas_assignments")
+}

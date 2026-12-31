@@ -97,6 +97,51 @@
         }
       }
     },
+    "/api/v1/syncacademia/integraciones/canvas/estado": {
+      "get": {
+        "operationId": "syncacademia_estado_canvas",
+        "summary": "Consultar el estado de la conexión Canvas del estudiante.",
+        "description": "Devuelve el estado de conexión Canvas del usuario autenticado (unavailable, disconnected o connected) sin exponer nunca el token.",
+        "x-delivery-state": "proposed",
+        "x-effect": "query",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": ["syncacademia:read"],
+        "x-agent": {"exposed": false, "alias": "syncacademia_estado_canvas"},
+        "responses": {
+          "200": {"description": "Estado de conexión Canvas."}
+        }
+      }
+    },
+    "/api/v1/syncacademia/integraciones/canvas/conexion": {
+      "post": {
+        "operationId": "syncacademia_conectar_canvas",
+        "summary": "Conectar token personal de Canvas (Módulo 7).",
+        "description": "Valida el token contra GET /api/v1/users/self de Canvas, lo cifra con AES-256-GCM y lo almacena por usuario. Nunca devuelve ni registra el token.",
+        "x-delivery-state": "proposed",
+        "x-effect": "mutation",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": ["syncacademia:write"],
+        "x-agent": {"exposed": false, "alias": "syncacademia_conectar_canvas"},
+        "responses": {
+          "200": {"description": "Conexión Canvas establecida."},
+          "401": {"description": "Token inválido o rechazado por Canvas."},
+          "503": {"description": "Integración no disponible."}
+        }
+      },
+      "delete": {
+        "operationId": "syncacademia_desconectar_canvas",
+        "summary": "Desconectar Canvas y eliminar token y tareas importadas.",
+        "description": "Elimina el token cifrado y todas las tareas importadas de Canvas para el usuario autenticado.",
+        "x-delivery-state": "proposed",
+        "x-effect": "mutation",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": ["syncacademia:write"],
+        "x-agent": {"exposed": false, "alias": "syncacademia_desconectar_canvas"},
+        "responses": {
+          "200": {"description": "Conexión y tareas eliminadas."}
+        }
+      }
+    },
     "/api/v1/syncacademia/integraciones/canvas/sincronizacion": {
       "post": {
         "operationId": "syncacademia_sincronizar_canvas",

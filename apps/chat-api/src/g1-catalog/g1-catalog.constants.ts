@@ -10,6 +10,9 @@ export const G1OperationId = {
   SYNCACADEMIA_CONSULTAR_RECURSOS: 'syncacademia_consultar_recursos',
   SYNCACADEMIA_CONSULTAR_CATALOGO: 'syncacademia_consultar_catalogo',
   SYNCACADEMIA_MANTENER_REFERENCIA: 'syncacademia_mantener_referencia',
+  SYNCACADEMIA_ESTADO_CANVAS: 'syncacademia_estado_canvas',
+  SYNCACADEMIA_CONECTAR_CANVAS: 'syncacademia_conectar_canvas',
+  SYNCACADEMIA_DESCONECTAR_CANVAS: 'syncacademia_desconectar_canvas',
   SYNCACADEMIA_SINCRONIZAR_CANVAS: 'syncacademia_sincronizar_canvas',
 
   // SyncNotes (g1.syncnotes)

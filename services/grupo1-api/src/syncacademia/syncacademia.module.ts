@@ -6,6 +6,7 @@ import { AcademicCatalogService } from './application/academic-catalog.service.j
 import { AcademicReferencesService } from './application/academic-references.service.js';
 import { AcademicResourcesService } from './application/academic-resources.service.js';
 import { AgendaService } from './application/agenda.service.js';
+import { CanvasService } from './application/canvas.service.js';
 import { DigitalPdfExtractionService } from './application/digital-pdf-extraction.service.js';
 import { ImportDraftService } from './application/import-draft.service.js';
 import { ImportOperationRunnerService } from './application/import-operation-runner.service.js';
@@ -15,6 +16,8 @@ import { ACADEMIC_LOAD_REPOSITORY_PORT } from './application/ports/academic-load
 import { ACADEMIC_REFERENCE_REPOSITORY_PORT } from './application/ports/academic-reference-repository.port.js';
 import { ACADEMIC_RESOURCE_REPOSITORY_PORT } from './application/ports/academic-resource-repository.port.js';
 import { AGENDA_REPOSITORY_PORT } from './application/ports/agenda-repository.port.js';
+import { CANVAS_CLIENT_PORT } from './application/ports/canvas-client.port.js';
+import { CANVAS_REPOSITORY_PORT } from './application/ports/canvas-repository.port.js';
 import { ACTOR_CONTEXT_PORT } from './application/ports/actor-context.port.js';
 import { CONFIRMATION_VERIFIER_PORT } from './application/ports/confirmation-verifier.port.js';
 import {
@@ -28,6 +31,8 @@ import { ResourceCatalogService } from './application/resource-catalog.service.j
 import { ScheduleConfirmationService } from './application/schedule-confirmation.service.js';
 import { SyncacademiaService } from './application/syncacademia.service.js';
 import { ChatDocumentStorageAdapter } from './infrastructure/adapters/chat-document-storage.adapter.js';
+import { CanvasHttpClientAdapter } from './infrastructure/adapters/canvas-http-client.adapter.js';
+import { CanvasTokenCryptoService } from './infrastructure/crypto/canvas-token-crypto.service.js';
 import { LocalActorContextAdapter } from './infrastructure/adapters/local-actor-context.adapter.js';
 import { LocalConfirmationVerifierAdapter } from './infrastructure/adapters/local-confirmation-verifier.adapter.js';
 import { LocalDocumentStorageAdapter } from './infrastructure/adapters/local-document-storage.adapter.js';
@@ -40,11 +45,13 @@ import { PrismaAcademicLoadRepository } from './infrastructure/persistence/prism
 import { PrismaAcademicReferenceRepository } from './infrastructure/persistence/prisma-academic-reference.repository.js';
 import { PrismaAcademicResourceRepository } from './infrastructure/persistence/prisma-academic-resource.repository.js';
 import { PrismaAgendaRepository } from './infrastructure/persistence/prisma-agenda.repository.js';
+import { PrismaCanvasRepository } from './infrastructure/persistence/prisma-canvas.repository.js';
 import { PrismaResourceCatalogRepository } from './infrastructure/persistence/prisma-resource-catalog.repository.js';
 import { PrismaScheduleImportRepository } from './infrastructure/persistence/prisma-schedule-import.repository.js';
 import { AcademicCatalogController } from './presentation/academic-catalog.controller.js';
 import { AcademicResourcesController } from './presentation/academic-resources.controller.js';
 import { AgendaController } from './presentation/agenda.controller.js';
+import { CanvasController } from './presentation/canvas.controller.js';
 import { ActorContextGuard } from './presentation/guards/actor-context.guard.js';
 import { ResourceCatalogController } from './presentation/resource-catalog.controller.js';
 import { ScheduleConfirmationController } from './presentation/schedule-confirmation.controller.js';
@@ -60,6 +67,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     ResourceCatalogController,
     ScheduleConfirmationController,
     AgendaController,
+    CanvasController,
   ],
   providers: [
     PdfValidationConfig,
@@ -73,6 +81,8 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     ResourceCatalogService,
     ScheduleConfirmationService,
     AgendaService,
+    CanvasService,
+    CanvasTokenCryptoService,
     SyncacademiaService,
     ActorContextGuard,
     PlatformDelegatedTokenVerifierService,
@@ -84,10 +94,12 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     LocalActorContextAdapter,
     PlatformActorContextAdapter,
     LocalImportJobExecutorAdapter,
+    CanvasHttpClientAdapter,
     PrismaAcademicReferenceRepository,
     PrismaAcademicLoadRepository,
     PrismaAcademicResourceRepository,
     PrismaAgendaRepository,
+    PrismaCanvasRepository,
     PrismaAcademicCatalogRepository,
     PrismaResourceCatalogRepository,
     PrismaScheduleImportRepository,
@@ -98,6 +110,14 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     {
       provide: AGENDA_REPOSITORY_PORT,
       useExisting: PrismaAgendaRepository,
+    },
+    {
+      provide: CANVAS_CLIENT_PORT,
+      useExisting: CanvasHttpClientAdapter,
+    },
+    {
+      provide: CANVAS_REPOSITORY_PORT,
+      useExisting: PrismaCanvasRepository,
     },
     {
       provide: DOCUMENT_STORAGE_PORT,
@@ -158,6 +178,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     ResourceCatalogService,
     ScheduleConfirmationService,
     AgendaService,
+    CanvasService,
     SyncacademiaService,
     DOCUMENT_STORAGE_PORT,
     ACTOR_CONTEXT_PORT,
@@ -166,6 +187,8 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     ACADEMIC_REFERENCE_REPOSITORY_PORT,
     ACADEMIC_LOAD_REPOSITORY_PORT,
     AGENDA_REPOSITORY_PORT,
+    CANVAS_CLIENT_PORT,
+    CANVAS_REPOSITORY_PORT,
     ACADEMIC_RESOURCE_REPOSITORY_PORT,
     ACADEMIC_CATALOG_REPOSITORY_PORT,
     CONFIRMATION_VERIFIER_PORT,
