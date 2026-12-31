@@ -117,7 +117,7 @@ function mockFetchWithAgenda(
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     }
-    if (url.startsWith('/api/g1/syncacademia/integraciones/canvas/estado')) {
+    if (url.startsWith('/api/g1/syncacademia/integrations/canvas/status')) {
       return new Response(
         JSON.stringify({
           data: {
@@ -135,7 +135,7 @@ function mockFetchWithAgenda(
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     }
-    if (url.startsWith('/api/g1/syncacademia/integraciones/google-calendar/estado')) {
+    if (url.startsWith('/api/g1/syncacademia/integrations/google-calendar/status')) {
       return new Response(
         JSON.stringify({
           data: {

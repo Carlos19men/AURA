@@ -58,10 +58,10 @@ describe('CanvasConnectionCard', () => {
   it('should clear token field and show connected status when token is accepted', async () => {
     const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (url.endsWith('/integraciones/canvas/estado')) {
+      if (url.endsWith('/integrations/canvas/status')) {
         return jsonResponse(buildEnvelope(buildStatus()));
       }
-      if (url.endsWith('/integraciones/canvas/conexion') && init?.method === 'POST') {
+      if (url.endsWith('/integrations/canvas/connection') && init?.method === 'POST') {
         return jsonResponse(
           buildEnvelope(
             buildStatus({
@@ -93,10 +93,10 @@ describe('CanvasConnectionCard', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        if (url.endsWith('/integraciones/canvas/estado')) {
+        if (url.endsWith('/integrations/canvas/status')) {
           return jsonResponse(buildEnvelope(buildStatus()));
         }
-        if (url.endsWith('/integraciones/canvas/conexion') && init?.method === 'POST') {
+        if (url.endsWith('/integrations/canvas/connection') && init?.method === 'POST') {
           return jsonResponse({ message: 'Invalid token' }, 401);
         }
         return jsonResponse({}, 404);
@@ -130,7 +130,7 @@ describe('CanvasConnectionCard', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        if (url.endsWith('/integraciones/canvas/estado')) {
+        if (url.endsWith('/integrations/canvas/status')) {
           return jsonResponse(
             buildEnvelope(
               buildStatus({
@@ -141,7 +141,7 @@ describe('CanvasConnectionCard', () => {
             ),
           );
         }
-        if (url.endsWith('/integraciones/canvas/sincronizacion') && init?.method === 'POST') {
+        if (url.endsWith('/integrations/canvas/sync') && init?.method === 'POST') {
           return jsonResponse(buildEnvelope(syncResult));
         }
         return jsonResponse({}, 404);
@@ -165,7 +165,7 @@ describe('CanvasConnectionCard', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        if (url.endsWith('/integraciones/canvas/estado')) {
+        if (url.endsWith('/integrations/canvas/status')) {
           return jsonResponse(
             buildEnvelope(
               buildStatus({
@@ -176,7 +176,7 @@ describe('CanvasConnectionCard', () => {
             ),
           );
         }
-        if (url.endsWith('/integraciones/canvas/conexion') && init?.method === 'DELETE') {
+        if (url.endsWith('/integrations/canvas/connection') && init?.method === 'DELETE') {
           deleteCalled = true;
           return jsonResponse(buildEnvelope(buildStatus()));
         }
@@ -216,10 +216,10 @@ describe('CanvasConnectionCard', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        if (url.includes('/integraciones/canvas/estado')) {
+        if (url.includes('/integrations/canvas/status')) {
           return jsonResponse(buildEnvelope(buildStatus()));
         }
-        if (url.includes('/integraciones/google-calendar/estado')) {
+        if (url.includes('/integrations/google-calendar/status')) {
           return jsonResponse(
             buildEnvelope({
               status: 'disconnected',

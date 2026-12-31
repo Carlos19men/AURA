@@ -46,16 +46,16 @@ const NOTES_IMPORT_OPTIONS_PATH = '/g1/syncacademia/catalog';
 const AGENDA_PATH = '/g1/syncacademia/agenda';
 
 /** Endpoints managing the student's personal Canvas integration. */
-const CANVAS_STATUS_PATH = '/g1/syncacademia/integraciones/canvas/estado';
-const CANVAS_CONNECTION_PATH = '/g1/syncacademia/integraciones/canvas/conexion';
-const CANVAS_SYNC_PATH = '/g1/syncacademia/integraciones/canvas/sincronizacion';
+const CANVAS_STATUS_PATH = '/g1/syncacademia/integrations/canvas/status';
+const CANVAS_CONNECTION_PATH = '/g1/syncacademia/integrations/canvas/connection';
+const CANVAS_SYNC_PATH = '/g1/syncacademia/integrations/canvas/sync';
 
 /** Endpoints managing the student's Google Calendar integration. */
-const GOOGLE_CALENDAR_STATUS_PATH = '/g1/syncacademia/integraciones/google-calendar/estado';
-const GOOGLE_CALENDAR_CONNECTION_PATH = '/g1/syncacademia/integraciones/google-calendar/conexion';
-const GOOGLE_CALENDAR_SYNC_PATH = '/g1/syncacademia/integraciones/google-calendar/sincronizacion';
+const GOOGLE_CALENDAR_STATUS_PATH = '/g1/syncacademia/integrations/google-calendar/status';
+const GOOGLE_CALENDAR_CONNECTION_PATH = '/g1/syncacademia/integrations/google-calendar/connection';
+const GOOGLE_CALENDAR_SYNC_PATH = '/g1/syncacademia/integrations/google-calendar/sync';
 export const GOOGLE_CALENDAR_CONNECT_URL =
-  `${API_BASE_PATH}/g1/syncacademia/integraciones/google-calendar/conectar`;
+  `${API_BASE_PATH}/g1/syncacademia/integrations/google-calendar/connect`;
 
 /** Extended timeout for message sends to allow backend Gemini execution (default 20s) to settle. */
 const SEND_MESSAGE_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 30_000);

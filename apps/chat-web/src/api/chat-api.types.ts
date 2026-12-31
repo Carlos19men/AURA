@@ -396,7 +396,7 @@ export const CanvasConnectionStatus = {
 export type CanvasConnectionStatus =
   (typeof CanvasConnectionStatus)[keyof typeof CanvasConnectionStatus];
 
-/** Public status payload returned by GET /integraciones/canvas/estado. */
+/** Public status payload returned by GET /integrations/canvas/status. */
 export interface CanvasStatusData {
   status: CanvasConnectionStatus;
   canvasUserId: string | null;
@@ -405,7 +405,7 @@ export interface CanvasStatusData {
   lastSyncError: string | null;
 }
 
-/** Public result payload returned by POST /integraciones/canvas/sincronizacion. */
+/** Public result payload returned by POST /integrations/canvas/sync. */
 export interface CanvasSyncResultData {
   status: CanvasConnectionStatus;
   syncedCourses: number;
@@ -434,7 +434,7 @@ export const GoogleCalendarConnectionStatus = {
 export type GoogleCalendarConnectionStatus =
   (typeof GoogleCalendarConnectionStatus)[keyof typeof GoogleCalendarConnectionStatus];
 
-/** Public status payload returned by GET /integraciones/google-calendar/estado. */
+/** Public status payload returned by GET /integrations/google-calendar/status. */
 export interface GoogleCalendarStatusData {
   status: GoogleCalendarConnectionStatus;
   calendarId: string | null;
@@ -443,7 +443,7 @@ export interface GoogleCalendarStatusData {
   lastSyncError: string | null;
 }
 
-/** Public result payload returned by POST /integraciones/google-calendar/sincronizacion. */
+/** Public result payload returned by POST /integrations/google-calendar/sync. */
 export interface GoogleCalendarSyncResultData {
   status: GoogleCalendarConnectionStatus;
   createdEvents: number;

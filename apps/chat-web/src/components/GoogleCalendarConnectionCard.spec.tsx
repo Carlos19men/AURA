@@ -111,7 +111,7 @@ describe('GoogleCalendarConnectionCard', () => {
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url =
           typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        if (url.endsWith('/integraciones/google-calendar/estado')) {
+        if (url.endsWith('/integrations/google-calendar/status')) {
           return jsonResponse(
             buildEnvelope(
               buildStatus({
@@ -122,7 +122,7 @@ describe('GoogleCalendarConnectionCard', () => {
           );
         }
         if (
-          url.endsWith('/integraciones/google-calendar/sincronizacion') &&
+          url.endsWith('/integrations/google-calendar/sync') &&
           init?.method === 'POST'
         ) {
           return jsonResponse(buildEnvelope(syncResult));
@@ -156,7 +156,7 @@ describe('GoogleCalendarConnectionCard', () => {
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url =
           typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        if (url.endsWith('/integraciones/google-calendar/estado')) {
+        if (url.endsWith('/integrations/google-calendar/status')) {
           return jsonResponse(
             buildEnvelope(
               buildStatus({
@@ -167,7 +167,7 @@ describe('GoogleCalendarConnectionCard', () => {
           );
         }
         if (
-          url.endsWith('/integraciones/google-calendar/conexion') &&
+          url.endsWith('/integrations/google-calendar/connection') &&
           init?.method === 'DELETE'
         ) {
           deleteCalled = true;
