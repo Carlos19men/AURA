@@ -140,7 +140,7 @@ describe('G1CatalogExecutorService', () => {
 
     expect(allOps).toHaveLength(30);
     expect(agentTools).toHaveLength(9);
-    expect(internalOps).toHaveLength(6);
+    expect(internalOps).toHaveLength(10);
     expect(adminOps).toHaveLength(1);
 
     for (const tool of agentTools) {

@@ -243,6 +243,13 @@ export const G1_SYNCACADEMIA_CANVAS_STATUS_ROUTE = 'integrations/canvas/status';
 export const G1_SYNCACADEMIA_CANVAS_CONNECT_ROUTE = 'integrations/canvas/connection';
 export const G1_SYNCACADEMIA_CANVAS_DISCONNECT_ROUTE = 'integrations/canvas/connection';
 export const G1_SYNCACADEMIA_CANVAS_SYNC_ROUTE = 'integrations/canvas/sync';
+export const G1_SYNCACADEMIA_GOOGLE_CALENDAR_STATUS_ROUTE = 'integrations/google-calendar/status';
+export const G1_SYNCACADEMIA_GOOGLE_CALENDAR_CONNECT_ROUTE = 'integrations/google-calendar/connect';
+export const G1_SYNCACADEMIA_GOOGLE_CALENDAR_DISCONNECT_ROUTE =
+  'integrations/google-calendar/connection';
+export const G1_SYNCACADEMIA_GOOGLE_CALENDAR_SYNC_ROUTE = 'integrations/google-calendar/sync';
+export const GOOGLE_CALENDAR_CALLBACK_CONTROLLER_PATH = 'calendar/google';
+export const GOOGLE_CALENDAR_CALLBACK_ROUTE = 'callback';
 export const G1_SYNCACADEMIA_SWAGGER_TAG = 'G1 SyncAcademia';
 
 /** Allowed Canvas connection status values returned by SyncAcademia. */
@@ -255,6 +262,36 @@ export const CANVAS_CONNECTION_STATUSES = [
 /** Input bounds for student Canvas personal access token validation. */
 export const CANVAS_TOKEN_MIN_LENGTH = 1;
 export const CANVAS_TOKEN_MAX_LENGTH = 512;
+
+/** Allowed Google Calendar connection status values returned by SyncAcademia. */
+export const GOOGLE_CALENDAR_CONNECTION_STATUSES = [
+  'unavailable',
+  'disconnected',
+  'connected',
+] as const;
+
+/** Google OAuth 2.0 constants for the separate Calendar consent flow. */
+export const GOOGLE_CALENDAR_OAUTH_AUTHORIZATION_URL =
+  'https://accounts.google.com/o/oauth2/v2/auth';
+export const GOOGLE_CALENDAR_OAUTH_SCOPE =
+  'https://www.googleapis.com/auth/calendar.app.created';
+export const GOOGLE_CALENDAR_OAUTH_RESPONSE_TYPE = 'code';
+export const GOOGLE_CALENDAR_OAUTH_ACCESS_TYPE = 'offline';
+export const GOOGLE_CALENDAR_OAUTH_PROMPT = 'consent';
+export const GOOGLE_CALENDAR_DEFAULT_REDIRECT_URI =
+  'http://localhost:3001/calendar/google/callback';
+export const GOOGLE_CALENDAR_STATE_COOKIE_NAME = 'aura_gcal_oauth_state';
+export const GOOGLE_CALENDAR_STATE_COOKIE_PATH = '/calendar/google/callback';
+export const GOOGLE_CALENDAR_STATE_TTL_MS = 300_000;
+export const GOOGLE_CALENDAR_STATE_BYTES = 32;
+export const GOOGLE_CALENDAR_CODE_MAX_LENGTH = 2_048;
+
+/** Web agenda redirect constants for the Google Calendar OAuth callback. */
+export const CHAT_WEB_AGENDA_PATH = '/agenda';
+export const GOOGLE_CALENDAR_RESULT_QUERY_PARAM = 'googleCalendar';
+export const GOOGLE_CALENDAR_RESULT_CONNECTED = 'connected';
+export const GOOGLE_CALENDAR_RESULT_ERROR = 'error';
+export const GOOGLE_CALENDAR_RESULT_UNAVAILABLE = 'unavailable';
 
 /** Allowed values for SyncNotes material import and query requests (aligned with grupo1-api). */
 export const SYNCNOTES_ALLOWED_PURPOSES = [

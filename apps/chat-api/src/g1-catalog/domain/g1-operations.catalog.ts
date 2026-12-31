@@ -21,6 +21,12 @@ import {
   validateCanvasSyncOutput,
 } from './syncacademia-canvas.validators.js';
 import {
+  validateGoogleCalendarConnectInput,
+  validateGoogleCalendarEmptyInput,
+  validateGoogleCalendarStatusOutput,
+  validateGoogleCalendarSyncOutput,
+} from './syncacademia-google-calendar.validators.js';
+import {
   validateSyncacademiaCatalogInput,
   validateSyncacademiaCatalogOutput,
   validateSyncacademiaImportScheduleInput,
@@ -379,8 +385,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       summary: 'Retrieve student Google Calendar connection status (never agent-exposed).',
       category: G1OperationCategory.INTERNAL_PLATFORM,
       agentExposed: false,
-      enabled: false,
-      implementationStatus: G1ImplementationStatus.PENDING_G1,
+      enabled: true,
+      implementationStatus: G1ImplementationStatus.IMPLEMENTED,
       effect: G1OperationEffect.QUERY,
       requiredScopes: [DelegatedScope.SYNCACADEMIA_READ],
       allowedRoles: USER_AND_ADMIN_ROLES,
@@ -389,6 +395,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       timeoutMs: 3_000,
       expectedSuccessStatus: 200,
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      validateInput: validateGoogleCalendarEmptyInput,
+      validateOutput: validateGoogleCalendarStatusOutput,
     }),
 
     [G1OperationId.SYNCACADEMIA_CONECTAR_GOOGLE_CALENDAR]: Object.freeze({
@@ -400,8 +408,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       summary: 'Exchange Google Calendar OAuth code and connect (never agent-exposed).',
       category: G1OperationCategory.INTERNAL_PLATFORM,
       agentExposed: false,
-      enabled: false,
-      implementationStatus: G1ImplementationStatus.PENDING_G1,
+      enabled: true,
+      implementationStatus: G1ImplementationStatus.IMPLEMENTED,
       effect: G1OperationEffect.WRITE,
       requiredScopes: [DelegatedScope.SYNCACADEMIA_WRITE],
       allowedRoles: USER_AND_ADMIN_ROLES,
@@ -410,6 +418,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       timeoutMs: 8_000,
       expectedSuccessStatus: 200,
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      validateInput: validateGoogleCalendarConnectInput,
+      validateOutput: validateGoogleCalendarStatusOutput,
     }),
 
     [G1OperationId.SYNCACADEMIA_DESCONECTAR_GOOGLE_CALENDAR]: Object.freeze({
@@ -421,8 +431,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       summary: 'Revoke Google Calendar access and disconnect (never agent-exposed).',
       category: G1OperationCategory.INTERNAL_PLATFORM,
       agentExposed: false,
-      enabled: false,
-      implementationStatus: G1ImplementationStatus.PENDING_G1,
+      enabled: true,
+      implementationStatus: G1ImplementationStatus.IMPLEMENTED,
       effect: G1OperationEffect.WRITE,
       requiredScopes: [DelegatedScope.SYNCACADEMIA_WRITE],
       allowedRoles: USER_AND_ADMIN_ROLES,
@@ -431,6 +441,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       timeoutMs: 8_000,
       expectedSuccessStatus: 200,
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      validateInput: validateGoogleCalendarEmptyInput,
+      validateOutput: validateGoogleCalendarStatusOutput,
     }),
 
     [G1OperationId.SYNCACADEMIA_SINCRONIZAR_GOOGLE_CALENDAR]: Object.freeze({
@@ -442,8 +454,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       summary: 'Sync classes and Canvas deadlines to Google Calendar (never agent-exposed).',
       category: G1OperationCategory.INTERNAL_PLATFORM,
       agentExposed: false,
-      enabled: false,
-      implementationStatus: G1ImplementationStatus.PENDING_G1,
+      enabled: true,
+      implementationStatus: G1ImplementationStatus.IMPLEMENTED,
       effect: G1OperationEffect.WRITE,
       requiredScopes: [DelegatedScope.SYNCACADEMIA_WRITE],
       allowedRoles: USER_AND_ADMIN_ROLES,
@@ -452,6 +464,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       timeoutMs: 8_000,
       expectedSuccessStatus: 200,
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      validateInput: validateGoogleCalendarEmptyInput,
+      validateOutput: validateGoogleCalendarSyncOutput,
     }),
 
     // =========================================================================
