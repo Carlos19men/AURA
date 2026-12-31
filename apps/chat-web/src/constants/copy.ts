@@ -429,6 +429,45 @@ export const CANVAS_COPY = {
   ERROR_LOAD_STATUS: 'No se pudo consultar el estado de conexión con Canvas.',
 } as const;
 
+export const GOOGLE_CALENDAR_COPY = {
+  TITLE: 'Google Calendar',
+  DESCRIPTION:
+    'Escribe tus clases confirmadas y entregas de Canvas en un calendario creado por AURA.',
+  PRIVACY_NOTE:
+    'El permiso se solicita por separado del inicio de sesión y solo aplica al calendario creado por AURA.',
+  CONNECT_BUTTON: 'Conectar Google Calendar',
+  RECONNECT_BUTTON: 'Reconectar Google Calendar',
+  RECONNECT_NOTICE:
+    'Tu autorización con Google Calendar expiró o fue revocada. Reconecta tu cuenta para continuar sincronizando.',
+  CONNECTED_BADGE: 'Conectado',
+  DISCONNECTED_BADGE: 'Sin conectar',
+  UNAVAILABLE_BADGE: 'No disponible',
+  RECONNECT_BADGE: 'Reconexión requerida',
+  UNAVAILABLE_MESSAGE: 'La integración con Google Calendar no está disponible en este momento.',
+  CALENDAR_LABEL: 'Calendario',
+  LAST_SYNC_LABEL: 'Última sincronización',
+  NEVER_SYNCED: 'Sin sincronizaciones aún',
+  SYNC_BUTTON: 'Sincronizar',
+  SYNC_BUSY: 'Sincronizando…',
+  SYNC_SUCCESS_PREFIX: 'Sincronización completada:',
+  SYNC_SUCCESS_CREATED: 'creados',
+  SYNC_SUCCESS_UPDATED: 'actualizados',
+  SYNC_SUCCESS_DELETED: 'eliminados',
+  DISCONNECT_BUTTON: 'Desconectar',
+  DISCONNECT_CONFIRM_TITLE: '¿Desconectar Google Calendar?',
+  DISCONNECT_CONFIRM_MESSAGE:
+    'Se revocará la conexión y se eliminarán las credenciales cifradas guardadas en AURA.',
+  DISCONNECT_CONFIRM_BUTTON: 'Confirmar desconexión',
+  DISCONNECT_CANCEL_BUTTON: 'Cancelar',
+  DISCONNECT_BUSY: 'Desconectando…',
+  RETURN_SUCCESS_MESSAGE: 'Google Calendar se conectó correctamente.',
+  RETURN_ERROR_MESSAGE:
+    'No se pudo completar la conexión con Google Calendar. Intenta de nuevo.',
+  ERROR_UNAVAILABLE: 'Google Calendar no está disponible temporalmente. Intenta más tarde.',
+  ERROR_GENERIC: 'No se pudo completar la operación con Google Calendar. Intenta de nuevo.',
+  ERROR_LOAD_STATUS: 'No se pudo consultar el estado de conexión con Google Calendar.',
+} as const;
+
 export const CONVERSATION_HEADER_COPY = {
   SUBTITLE: 'Consulta y asesoría estudiantil · UCAB',
 } as const;

@@ -17,6 +17,9 @@ import type {
   CanvasEnvelope,
   CanvasStatusData,
   CanvasSyncResultData,
+  GoogleCalendarEnvelope,
+  GoogleCalendarStatusData,
+  GoogleCalendarSyncResultData,
   ConsultNotesInput,
   ConsultNotesResponse,
   ConversationDetail,
@@ -46,6 +49,13 @@ const AGENDA_PATH = '/g1/syncacademia/agenda';
 const CANVAS_STATUS_PATH = '/g1/syncacademia/integraciones/canvas/estado';
 const CANVAS_CONNECTION_PATH = '/g1/syncacademia/integraciones/canvas/conexion';
 const CANVAS_SYNC_PATH = '/g1/syncacademia/integraciones/canvas/sincronizacion';
+
+/** Endpoints managing the student's Google Calendar integration. */
+const GOOGLE_CALENDAR_STATUS_PATH = '/g1/syncacademia/integraciones/google-calendar/estado';
+const GOOGLE_CALENDAR_CONNECTION_PATH = '/g1/syncacademia/integraciones/google-calendar/conexion';
+const GOOGLE_CALENDAR_SYNC_PATH = '/g1/syncacademia/integraciones/google-calendar/sincronizacion';
+export const GOOGLE_CALENDAR_CONNECT_URL =
+  `${API_BASE_PATH}/g1/syncacademia/integraciones/google-calendar/conectar`;
 
 /** Extended timeout for message sends to allow backend Gemini execution (default 20s) to settle. */
 const SEND_MESSAGE_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 30_000);
@@ -677,6 +687,39 @@ export function syncCanvas(): Promise<CanvasEnvelope<CanvasSyncResultData>> {
   return request<CanvasEnvelope<CanvasSyncResultData>>(CANVAS_SYNC_PATH, {
     method: 'POST',
   });
+}
+
+/** Fetches the authenticated student's Google Calendar status without exposing tokens. */
+export function getGoogleCalendarStatus(): Promise<
+  GoogleCalendarEnvelope<GoogleCalendarStatusData>
+> {
+  return request<GoogleCalendarEnvelope<GoogleCalendarStatusData>>(GOOGLE_CALENDAR_STATUS_PATH, {
+    method: 'GET',
+  });
+}
+
+/** Disconnects Google Calendar and removes the stored encrypted OAuth credentials. */
+export function disconnectGoogleCalendar(): Promise<
+  GoogleCalendarEnvelope<GoogleCalendarStatusData>
+> {
+  return request<GoogleCalendarEnvelope<GoogleCalendarStatusData>>(
+    GOOGLE_CALENDAR_CONNECTION_PATH,
+    {
+      method: 'DELETE',
+    },
+  );
+}
+
+/** Triggers a manual synchronization of classes and Canvas deadlines to Google Calendar. */
+export function syncGoogleCalendar(): Promise<
+  GoogleCalendarEnvelope<GoogleCalendarSyncResultData>
+> {
+  return request<GoogleCalendarEnvelope<GoogleCalendarSyncResultData>>(
+    GOOGLE_CALENDAR_SYNC_PATH,
+    {
+      method: 'POST',
+    },
+  );
 }
 
 /**

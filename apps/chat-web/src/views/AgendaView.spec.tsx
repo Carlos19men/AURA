@@ -135,6 +135,24 @@ function mockFetchWithAgenda(
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     }
+    if (url.startsWith('/api/g1/syncacademia/integraciones/google-calendar/estado')) {
+      return new Response(
+        JSON.stringify({
+          data: {
+            status: 'disconnected',
+            calendarId: null,
+            calendarName: null,
+            lastSyncedAt: null,
+            lastSyncError: null,
+          },
+          meta: {
+            requestId: 'req-gcal-1',
+            generatedAt: new Date().toISOString(),
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
     if (url.startsWith('/api/g1/syncacademia/agenda')) {
       return handler(url);
     }

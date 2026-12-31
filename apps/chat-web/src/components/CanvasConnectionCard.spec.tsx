@@ -219,6 +219,17 @@ describe('CanvasConnectionCard', () => {
         if (url.includes('/integraciones/canvas/estado')) {
           return jsonResponse(buildEnvelope(buildStatus()));
         }
+        if (url.includes('/integraciones/google-calendar/estado')) {
+          return jsonResponse(
+            buildEnvelope({
+              status: 'disconnected',
+              calendarId: null,
+              calendarName: null,
+              lastSyncedAt: null,
+              lastSyncError: null,
+            }),
+          );
+        }
         if (url.includes('/syncacademia/catalog')) {
           return jsonResponse({
             data: {

@@ -423,6 +423,44 @@ export interface CanvasEnvelope<T> {
   };
 }
 
+/** Google Calendar connection status values returned by chat-api. */
+export const GoogleCalendarConnectionStatus = {
+  UNAVAILABLE: 'unavailable',
+  DISCONNECTED: 'disconnected',
+  CONNECTED: 'connected',
+  RECONNECT_REQUIRED: 'reconnect_required',
+} as const;
+
+export type GoogleCalendarConnectionStatus =
+  (typeof GoogleCalendarConnectionStatus)[keyof typeof GoogleCalendarConnectionStatus];
+
+/** Public status payload returned by GET /integraciones/google-calendar/estado. */
+export interface GoogleCalendarStatusData {
+  status: GoogleCalendarConnectionStatus;
+  calendarId: string | null;
+  calendarName: string | null;
+  lastSyncedAt: string | null;
+  lastSyncError: string | null;
+}
+
+/** Public result payload returned by POST /integraciones/google-calendar/sincronizacion. */
+export interface GoogleCalendarSyncResultData {
+  status: GoogleCalendarConnectionStatus;
+  createdEvents: number;
+  updatedEvents: number;
+  deletedEvents: number;
+  syncedAt: string;
+}
+
+/** Standard `{ data, meta }` envelope for Google Calendar endpoints. */
+export interface GoogleCalendarEnvelope<T> {
+  data: T;
+  meta: {
+    requestId: string;
+    generatedAt: string;
+  };
+}
+
 /** Evaluation or Canvas assignment occurrence returned by GET /g1/syncacademia/agenda. */
 export interface AgendaEvaluationItem {
   evaluationId?: string;
