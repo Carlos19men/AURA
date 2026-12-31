@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
 import { DelegatedIdentityService } from '../auth/application/delegated-identity.service.js';
+import { DocumentsModule } from '../documents/documents.module.js';
+import { ProvidersModule } from '../providers/providers.module.js';
+import { EvaluationPlanExtractionService } from './application/evaluation-plan-extraction.service.js';
 import { G1CatalogExecutorService } from './application/g1-catalog-executor.service.js';
 import { GoogleCalendarOAuthStateService } from './application/google-calendar-oauth-state.service.js';
 import { G1HttpAdapter } from './infrastructure/g1-http.adapter.js';
@@ -7,6 +10,7 @@ import { GoogleCalendarCallbackController } from './presentation/google-calendar
 import { SyncacademiaAgendaController } from './presentation/syncacademia-agenda.controller.js';
 import { SyncacademiaCanvasController } from './presentation/syncacademia-canvas.controller.js';
 import { SyncacademiaCatalogController } from './presentation/syncacademia-catalog.controller.js';
+import { SyncacademiaEvaluationPlansController } from './presentation/syncacademia-evaluation-plans.controller.js';
 import { SyncacademiaGoogleCalendarController } from './presentation/syncacademia-google-calendar.controller.js';
 import { SyncacademiaResourcesController } from './presentation/syncacademia-resources.controller.js';
 
@@ -17,16 +21,19 @@ import { SyncacademiaResourcesController } from './presentation/syncacademia-res
  * without modifying `AuthModule` or `ConversationsModule`.
  */
 @Module({
+  imports: [DocumentsModule, ProvidersModule],
   controllers: [
     SyncacademiaAgendaController,
     SyncacademiaCanvasController,
+    SyncacademiaCatalogController,
+    SyncacademiaEvaluationPlansController,
     SyncacademiaGoogleCalendarController,
     GoogleCalendarCallbackController,
     SyncacademiaResourcesController,
-    SyncacademiaCatalogController,
   ],
   providers: [
     DelegatedIdentityService,
+    EvaluationPlanExtractionService,
     G1HttpAdapter,
     G1CatalogExecutorService,
     GoogleCalendarOAuthStateService,

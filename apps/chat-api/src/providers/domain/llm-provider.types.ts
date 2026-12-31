@@ -35,10 +35,17 @@ export interface LlmToolResult {
   result: unknown;
 }
 
+/** Inline binary attachment (such as a PDF) sent directly to the LLM provider. */
+export interface LlmInlineData {
+  mimeType: string;
+  dataBase64: string;
+}
+
 /** Single chat turn or tool exchange passed to an LLM provider. */
 export interface LlmMessage {
   role: LlmRole;
   content: string;
+  inlineData?: LlmInlineData[];
   toolCalls?: LlmToolCall[];
   toolResult?: LlmToolResult;
 }
@@ -49,6 +56,9 @@ export interface LlmGenerateInput {
   systemPrompt?: string;
   maxOutputTokens?: number;
   timeoutMs?: number;
+  temperature?: number;
+  responseMimeType?: string;
+  responseSchema?: Record<string, unknown>;
   tools?: LlmToolDeclaration[];
   disableToolCalling?: boolean;
 }

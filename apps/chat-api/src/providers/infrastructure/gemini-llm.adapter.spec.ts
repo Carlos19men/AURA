@@ -420,6 +420,49 @@ describe('GeminiLlmAdapter', () => {
     });
   });
 
+  it('should forward inlineData, temperature, responseMimeType, and responseSchema', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '{"ok":true}' }] }, finishReason: 'STOP' }],
+          modelVersion: 'gemini-3.5-flash-lite',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    const adapter = new GeminiLlmAdapter(createConfig(), fetchMock);
+
+    await adapter.generateResponse({
+      messages: [
+        {
+          role: LlmRole.USER,
+          content: 'Extract',
+          inlineData: [{ mimeType: 'application/pdf', dataBase64: 'JVBERg==' }],
+        },
+      ],
+      temperature: 0,
+      responseMimeType: 'application/json',
+      responseSchema: { type: 'object', properties: { ok: { type: 'boolean' } } },
+      disableToolCalling: true,
+    });
+
+    const parsedBody = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string) as {
+      contents: Array<{ parts: unknown[] }>;
+      generationConfig: Record<string, unknown>;
+      toolConfig?: unknown;
+    };
+    expect(parsedBody.contents[0]?.parts).toEqual([
+      { text: 'Extract' },
+      { inlineData: { mimeType: 'application/pdf', data: 'JVBERg==' } },
+    ]);
+    expect(parsedBody.generationConfig).toMatchObject({
+      temperature: 0,
+      responseMimeType: 'application/json',
+      responseSchema: { type: 'OBJECT', properties: { ok: { type: 'BOOLEAN' } } },
+    });
+    expect(parsedBody.toolConfig).toEqual({ functionCallingConfig: { mode: 'NONE' } });
+  });
+
   it('should map empty candidate text to LLM_EMPTY_RESPONSE (502)', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify({ candidates: [{ content: { parts: [] } }] }), {

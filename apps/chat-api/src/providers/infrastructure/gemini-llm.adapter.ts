@@ -35,6 +35,10 @@ interface GeminiContentPart {
   text?: string;
   thought?: boolean;
   thoughtSignature?: string;
+  inlineData?: {
+    mimeType: string;
+    data: string;
+  };
   functionCall?: GeminiFunctionCall;
   functionResponse?: {
     id?: string;
@@ -55,6 +59,9 @@ interface GeminiGenerateRequest {
   };
   generationConfig?: {
     maxOutputTokens?: number;
+    temperature?: number;
+    responseMimeType?: string;
+    responseSchema?: Record<string, unknown>;
   };
   tools?: Array<{
     functionDeclarations: Array<{
@@ -196,9 +203,19 @@ function mapMessagesToGeminiContents(messages: LlmMessage[]): GeminiContent[] {
       continue;
     }
 
+    const userParts: GeminiContentPart[] = [];
     if (trimmed.length > 0) {
-      appendContent(contents, 'user', [{ text: trimmed }]);
+      userParts.push({ text: trimmed });
     }
+    for (const attachment of message.inlineData ?? []) {
+      userParts.push({
+        inlineData: {
+          mimeType: attachment.mimeType,
+          data: attachment.dataBase64,
+        },
+      });
+    }
+    appendContent(contents, 'user', userParts);
   }
 
   return contents;
@@ -296,6 +313,13 @@ export class GeminiLlmAdapter implements LlmProviderPort {
       contents,
       generationConfig: {
         maxOutputTokens,
+        ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
+        ...(input.responseMimeType !== undefined
+          ? { responseMimeType: input.responseMimeType }
+          : {}),
+        ...(input.responseSchema !== undefined
+          ? { responseSchema: toGeminiSchema(input.responseSchema) as Record<string, unknown> }
+          : {}),
       },
     };
 

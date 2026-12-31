@@ -11,6 +11,14 @@ import {
 } from '../g1-catalog.constants.js';
 import type { G1OperationDefinition } from './g1-operation.types.js';
 import {
+  validateConfirmEvaluationPlanInput,
+  validateDeleteEvaluationPlanInput,
+  validateDeleteEvaluationPlanOutput,
+  validateEvaluationPlanOutput,
+  validateListEvaluationPlansInput,
+  validateListEvaluationPlansOutput,
+} from './syncacademia-evaluation-plans.validators.js';
+import {
   validateSyncacademiaAgendaInput,
   validateSyncacademiaAgendaOutput,
 } from './syncacademia-agenda.validators.js';
@@ -99,7 +107,7 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       summary: 'Confirm and save a student evaluation plan.',
       category: G1OperationCategory.INTERNAL_PLATFORM,
       agentExposed: false,
-      enabled: false,
+      enabled: true,
       implementationStatus: G1ImplementationStatus.IMPLEMENTED,
       effect: G1OperationEffect.WRITE,
       requiredScopes: [DelegatedScope.SYNCACADEMIA_WRITE],
@@ -109,6 +117,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       timeoutMs: 5_000,
       expectedSuccessStatus: 200,
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      validateInput: validateConfirmEvaluationPlanInput,
+      validateOutput: validateEvaluationPlanOutput,
     }),
 
     [G1OperationId.SYNCACADEMIA_LISTAR_PLANES_EVALUACION]: Object.freeze({
@@ -120,7 +130,7 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       summary: 'List confirmed evaluation plans of the authenticated student.',
       category: G1OperationCategory.INTERNAL_PLATFORM,
       agentExposed: false,
-      enabled: false,
+      enabled: true,
       implementationStatus: G1ImplementationStatus.IMPLEMENTED,
       effect: G1OperationEffect.QUERY,
       requiredScopes: [DelegatedScope.SYNCACADEMIA_READ],
@@ -130,6 +140,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       timeoutMs: 5_000,
       expectedSuccessStatus: 200,
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      validateInput: validateListEvaluationPlansInput,
+      validateOutput: validateListEvaluationPlansOutput,
     }),
 
     [G1OperationId.SYNCACADEMIA_ELIMINAR_PLAN_EVALUACION]: Object.freeze({
@@ -141,7 +153,7 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       summary: 'Delete a confirmed evaluation plan.',
       category: G1OperationCategory.INTERNAL_PLATFORM,
       agentExposed: false,
-      enabled: false,
+      enabled: true,
       implementationStatus: G1ImplementationStatus.IMPLEMENTED,
       effect: G1OperationEffect.WRITE,
       requiredScopes: [DelegatedScope.SYNCACADEMIA_WRITE],
@@ -151,6 +163,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       timeoutMs: 5_000,
       expectedSuccessStatus: 200,
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      validateInput: validateDeleteEvaluationPlanInput,
+      validateOutput: validateDeleteEvaluationPlanOutput,
     }),
 
     [G1OperationId.SYNCACADEMIA_CONSULTAR_OPERACION]: Object.freeze({
