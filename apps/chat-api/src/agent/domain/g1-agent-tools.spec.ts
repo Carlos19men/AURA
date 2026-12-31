@@ -14,8 +14,15 @@ import {
 } from '../../g1-catalog/g1-catalog.constants.js';
 import { G1CatalogError } from '../../g1-catalog/domain/g1-operation.types.js';
 import {
+  ACADEMIC_SCHEDULE_IMPORT_PURPOSE,
+  AGENT_IMPORT_GUARD_ERROR_MESSAGES,
+  AgentImportGuardErrorCode,
+} from '../agent.constants.js';
+import {
   G1_AGENT_TOOL_DECLARATIONS,
   executeG1AgentTool,
+  getAgentToolDeclarations,
+  hasExplicitImportIntent,
   type G1AgentToolContext,
 } from './g1-agent-tools.js';
 
@@ -586,5 +593,85 @@ describe('executeG1AgentTool', () => {
     expect(readTool?.description).toContain('no reintentes');
     expect(consultTool?.description).toContain('syncnotes_listar_materiales');
     expect(consultTool?.description).toContain('no reintentes');
+  });
+
+  it('should detect explicit import intent when student uses accent-insensitive Spanish import verbs', () => {
+    expect(hasExplicitImportIntent('Importa este archivo a mis apuntes')).toBe(true);
+    expect(hasExplicitImportIntent('Incorpora el PDF de cálculo')).toBe(true);
+    expect(hasExplicitImportIntent('Agrega mis apuntes de física')).toBe(true);
+    expect(hasExplicitImportIntent('Añade este documento')).toBe(true);
+    expect(hasExplicitImportIntent('Anade el archivo')).toBe(true);
+    expect(hasExplicitImportIntent('Sube este PDF a SyncNotes')).toBe(true);
+    expect(hasExplicitImportIntent('Carga este archivo')).toBe(true);
+    expect(hasExplicitImportIntent('Guarda este documento en mis apuntes')).toBe(true);
+    expect(hasExplicitImportIntent('Resume mis apuntes')).toBe(false);
+    expect(hasExplicitImportIntent('¿Qué clases tengo el lunes?')).toBe(false);
+  });
+
+  it('should exclude syncnotes_incorporar_material from tool declarations when import is not allowed', () => {
+    const disallowed = getAgentToolDeclarations(false).map((tool) => tool.name);
+    const allowed = getAgentToolDeclarations(true).map((tool) => tool.name);
+
+    expect(disallowed).not.toContain(G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL);
+    expect(allowed).toContain(G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL);
+  });
+
+  it('should reject syncnotes_incorporar_material without calling G1 when allowImport is false', async () => {
+    const { context, execute, getDocumentMetadata } = createContext();
+    context.allowImport = false;
+
+    const result = await executeG1AgentTool(
+      {
+        name: G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
+        arguments: { documentId: 'doc-1', subjectId: 'INF-101', periodId: '2026-1' },
+      },
+      context,
+    );
+
+    expect(result.output).toEqual({
+      error: {
+        code: AgentImportGuardErrorCode.IMPORT_INTENT_REQUIRED,
+        message:
+          AGENT_IMPORT_GUARD_ERROR_MESSAGES[AgentImportGuardErrorCode.IMPORT_INTENT_REQUIRED],
+      },
+    });
+    expect(getDocumentMetadata).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('should reject importing a document with academic_schedule_import purpose before calling G1', async () => {
+    const { context, execute, getDocumentMetadata } = createContext();
+    context.allowImport = true;
+    getDocumentMetadata.mockResolvedValue({
+      documentId: 'doc-schedule-1',
+      fileName: 'horario.pdf',
+      mediaType: 'application/pdf',
+      extension: '.pdf',
+      sizeBytes: 1_024,
+      checksumSha256: 'c'.repeat(64),
+      purpose: ACADEMIC_SCHEDULE_IMPORT_PURPOSE,
+      createdAt: new Date('2026-12-27T15:00:00.000Z'),
+      expiresAt: new Date('2027-01-26T15:00:00.000Z'),
+    });
+
+    const result = await executeG1AgentTool(
+      {
+        name: G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
+        arguments: { documentId: 'doc-schedule-1', subjectId: 'INF-101', periodId: '2026-1' },
+      },
+      context,
+    );
+
+    expect(getDocumentMetadata).toHaveBeenCalledWith('doc-schedule-1', OWNER_USER.userId);
+    expect(result.output).toEqual({
+      error: {
+        code: AgentImportGuardErrorCode.SCHEDULE_DOCUMENT_NOT_NOTES,
+        message:
+          AGENT_IMPORT_GUARD_ERROR_MESSAGES[
+            AgentImportGuardErrorCode.SCHEDULE_DOCUMENT_NOT_NOTES
+          ],
+      },
+    });
+    expect(execute).not.toHaveBeenCalled();
   });
 });

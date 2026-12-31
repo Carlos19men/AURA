@@ -68,6 +68,40 @@ export const AGENT_DOCUMENT_READ_FAILURE_MESSAGES: Record<string, string> = {
     'No encontré una importación autorizada del documento seleccionado en esta conversación. No usaré fragmentos anteriores del historial como evidencia. Revisa que el documento esté importado en SyncNotes.',
 };
 
+/** Document purpose reserved for schedule imports that must never be saved as notes. */
+export const ACADEMIC_SCHEDULE_IMPORT_PURPOSE = 'academic_schedule_import';
+
+/** Accent-insensitive Spanish verb stems indicating explicit intent to import a file. */
+export const IMPORT_INTENT_VERB_STEMS = [
+  'import',
+  'incorpor',
+  'agreg',
+  'anad',
+  'subir',
+  'sube',
+  'suba',
+  'carg',
+  'guard',
+  'inclu',
+] as const;
+
+/** Tool-level error codes emitted by the import material server-side guard. */
+export const AgentImportGuardErrorCode = {
+  IMPORT_INTENT_REQUIRED: 'IMPORT_INTENT_REQUIRED',
+  SCHEDULE_DOCUMENT_NOT_NOTES: 'SCHEDULE_DOCUMENT_NOT_NOTES',
+} as const;
+
+export type AgentImportGuardErrorCode =
+  (typeof AgentImportGuardErrorCode)[keyof typeof AgentImportGuardErrorCode];
+
+/** Human-readable messages for import guard rejections. */
+export const AGENT_IMPORT_GUARD_ERROR_MESSAGES: Record<AgentImportGuardErrorCode, string> = {
+  [AgentImportGuardErrorCode.IMPORT_INTENT_REQUIRED]:
+    'Material import is only allowed when the student explicitly asks to import, incorporate, or add a file.',
+  [AgentImportGuardErrorCode.SCHEDULE_DOCUMENT_NOT_NOTES]:
+    'A schedule import document cannot be imported as notes.',
+};
+
 /** System instruction guiding AURA's conversational responses. */
 export const AURA_SYSTEM_PROMPT = [
   'You are AURA, the academic assistant for UCAB students. Answer clearly and concisely in the same language as the student. Do not invent institutional schedules, grades, or course documents that have not been provided in the conversation.',

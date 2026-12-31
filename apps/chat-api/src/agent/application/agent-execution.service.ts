@@ -8,7 +8,7 @@ import {
   DEFAULT_GEMINI_TIMEOUT_MS,
   EnvKey,
 } from '../../common/constants/app.constants.js';
-import { NotesAnswerStatus } from '../../conversations/conversations.constants.js';
+import { ChatMessageRole, NotesAnswerStatus } from '../../conversations/conversations.constants.js';
 import type { MessageCitation } from '../../conversations/domain/conversations.types.js';
 import { DocumentsUseCase } from '../../documents/application/documents.use-case.js';
 import type { PublicStoredDocument } from '../../documents/domain/documents.types.js';
@@ -40,8 +40,9 @@ import type {
 } from '../domain/agent.types.js';
 import { buildBoundedContext } from '../domain/context-window.policy.js';
 import {
-  G1_AGENT_TOOL_DECLARATIONS,
   executeG1AgentTool,
+  getAgentToolDeclarations,
+  hasExplicitImportIntent,
 } from '../domain/g1-agent-tools.js';
 import type { AgentRunsRepositoryPort } from './agent-runs.repository.port.js';
 
@@ -52,9 +53,20 @@ const DOCUMENT_READ_TOOL_NAMES = new Set<string>([
 const GENERIC_DOCUMENT_READ_FAILURE_MESSAGE =
   'No pude consultar el documento seleccionado. No usaré fragmentos anteriores del historial como evidencia.';
 
+function getCurrentStudentMessage(history: ExecuteAgentTurnInput['history']): string {
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const message = history[index];
+    if (message && message.role === ChatMessageRole.USER) {
+      return message.content;
+    }
+  }
+  return '';
+}
+
 function buildSystemPrompt(
   recentDocuments: PublicStoredDocument[],
   importedDocuments: AgentImportedDocument[],
+  allowImport: boolean,
 ): string {
   const guidance = [
     AURA_SYSTEM_PROMPT,
@@ -76,9 +88,12 @@ function buildSystemPrompt(
       purpose: document.purpose,
       createdAt: document.createdAt.toISOString(),
     }));
+    const importHint = allowImport
+      ? ' Para importar uno a SyncNotes usa syncnotes_incorporar_material con su documentId, subjectId y periodId; los metadatos del archivo se completan en el servidor.'
+      : '';
     sections.push(
       `Documentos privados recientes del estudiante (solo puedes usar estos documentId): ` +
-        `${JSON.stringify(documents)}. Para importar uno a SyncNotes usa syncnotes_incorporar_material con su documentId, subjectId y periodId; los metadatos del archivo se completan en el servidor.`,
+        `${JSON.stringify(documents)}.${importHint}`,
     );
   }
 
@@ -198,9 +213,12 @@ export class AgentExecutionService {
         maxMessages: limits.maxContextMessages,
         maxChars: limits.maxContextChars,
       });
+      const allowImport = hasExplicitImportIntent(getCurrentStudentMessage(input.history));
+      const declaredTools = getAgentToolDeclarations(allowImport);
       const systemPrompt = buildSystemPrompt(
         input.recentDocuments ?? [],
         input.importedDocuments ?? [],
+        allowImport,
       );
       const workingMessages: LlmMessage[] = [...boundedMessages];
       const stepDeadline = Date.now() + limits.timeoutMs;
@@ -231,7 +249,7 @@ export class AgentExecutionService {
           systemPrompt,
           maxOutputTokens: limits.maxOutputTokens,
           timeoutMs: remainingTimeoutMs,
-          ...(isLastStep ? {} : { tools: [...G1_AGENT_TOOL_DECLARATIONS] }),
+          ...(isLastStep ? {} : { tools: [...declaredTools] }),
         });
 
         const toolCalls = generation.toolCalls ?? [];
@@ -277,6 +295,7 @@ export class AgentExecutionService {
             ...(input.persistImportReference
               ? { persistImportReference: input.persistImportReference }
               : {}),
+            allowImport,
             deadlineMs: stepDeadline,
           });
           const durationMs = Math.max(0, Date.now() - toolStartedAt);
