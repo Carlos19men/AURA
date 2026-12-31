@@ -1335,4 +1335,214 @@ describe('AgentExecutionService', () => {
     });
     expect(result.run.status).toBe(AgentRunStatus.SUCCEEDED);
   });
+
+  it('should call syncacademia_consultar_agenda with active period and record the call when asked about Monday classes', async () => {
+    const userMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000060',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: 'Que clases tengo el lunes?',
+      sequence: 1,
+      createdAt: new Date('2026-12-30T15:00:00.000Z'),
+    };
+    const finalReply = 'El lunes tienes Computacion en la Nube de 08:00 a 10:00 en A-204.';
+    const assistantMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000061',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: finalReply,
+      sequence: 2,
+      createdAt: new Date('2026-12-30T15:00:01.000Z'),
+    };
+    generateResponseMock
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+            arguments: { from: '2027-01-04', to: '2027-01-04' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: finalReply,
+        model: 'gemini-3.5-flash-lite',
+      });
+    g1ExecuteMock
+      .mockResolvedValueOnce({
+        operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_CATALOGO,
+        service: DelegatedAudience.SYNCACADEMIA,
+        method: G1HttpMethod.GET,
+        resolvedPath: '/api/v1/syncacademia/catalogo',
+        status: 200,
+        durationMs: 5,
+        data: {
+          data: {
+            periods: [{ periodId: 'period-2026-1', name: '2026-1', status: 'ACTIVE' }],
+            subjects: [],
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+        service: DelegatedAudience.SYNCACADEMIA,
+        method: G1HttpMethod.GET,
+        resolvedPath: '/api/v1/syncacademia/agenda',
+        status: 200,
+        durationMs: 8,
+        data: {
+          data: {
+            periodId: 'period-2026-1',
+            classes: [
+              {
+                classId: 'cls-1',
+                subjectId: 'INF-101',
+                title: 'Computacion en la Nube',
+                startAt: '2027-01-04T08:00:00-04:00',
+                endAt: '2027-01-04T10:00:00-04:00',
+                room: 'A-204',
+              },
+            ],
+            evaluations: [],
+            academicDates: [],
+          },
+        },
+      });
+    const persistAssistantMessage = vi.fn().mockResolvedValue(assistantMessage);
+
+    const result = await service.executeTurn({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      history: [userMessage],
+      persistAssistantMessage,
+    });
+
+    const firstInput = generateResponseMock.mock.calls[0][0];
+    expect(firstInput.systemPrompt).toContain('America/Caracas');
+    expect((firstInput.tools ?? []).map((tool) => tool.name)).toContain(
+      G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+    );
+    expect(g1ExecuteMock).toHaveBeenNthCalledWith(2, {
+      operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+      callerContext: G1CallerContext.AGENT,
+      user: OWNER_USER,
+      input: {
+        query: {
+          periodId: 'period-2026-1',
+          from: '2027-01-04T00:00:00-04:00',
+          to: '2027-01-04T23:59:59-04:00',
+        },
+      },
+    });
+    expect(recordToolCallMock).toHaveBeenCalledWith({
+      agentRunId: RUN_ID,
+      toolName: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+      documentId: null,
+      materialId: null,
+      resultStatus: AgentToolResultStatus.SUCCEEDED,
+      errorCode: null,
+      durationMs: expect.any(Number),
+    });
+    expect(result.run.status).toBe(AgentRunStatus.SUCCEEDED);
+  });
+
+  it('should return no classes for another account when that account has no confirmed schedule', async () => {
+    const otherUser: AuthenticatedUser = {
+      userId: '00000000-0000-4000-8000-000000000099',
+      email: 'other@est.ucab.edu.ve',
+      displayName: 'Other Student',
+      role: ChatUserRole.USER,
+    };
+    const userMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000070',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: 'Que clases tengo el lunes?',
+      sequence: 1,
+      createdAt: new Date('2026-12-30T15:00:00.000Z'),
+    };
+    const finalReply = 'No tienes un horario confirmado registrado para el lunes.';
+    const assistantMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000071',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: finalReply,
+      sequence: 2,
+      createdAt: new Date('2026-12-30T15:00:01.000Z'),
+    };
+    generateResponseMock
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+            arguments: { from: '2027-01-04', to: '2027-01-04' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: finalReply,
+        model: 'gemini-3.5-flash-lite',
+      });
+    g1ExecuteMock
+      .mockResolvedValueOnce({
+        operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_CATALOGO,
+        service: DelegatedAudience.SYNCACADEMIA,
+        method: G1HttpMethod.GET,
+        resolvedPath: '/api/v1/syncacademia/catalogo',
+        status: 200,
+        durationMs: 5,
+        data: {
+          data: {
+            periods: [{ periodId: 'period-2026-1', name: '2026-1', status: 'ACTIVE' }],
+            subjects: [],
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+        service: DelegatedAudience.SYNCACADEMIA,
+        method: G1HttpMethod.GET,
+        resolvedPath: '/api/v1/syncacademia/agenda',
+        status: 200,
+        durationMs: 6,
+        data: {
+          data: {
+            periodId: 'period-2026-1',
+            classes: [],
+            evaluations: [],
+            academicDates: [],
+          },
+        },
+      });
+    const persistAssistantMessage = vi.fn().mockResolvedValue(assistantMessage);
+
+    await service.executeTurn({
+      conversationId: CONVERSATION_ID,
+      user: otherUser,
+      history: [userMessage],
+      persistAssistantMessage,
+    });
+
+    expect(g1ExecuteMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+        user: otherUser,
+      }),
+    );
+    const secondInput = generateResponseMock.mock.calls[1][0];
+    expect(secondInput.messages.at(-1)).toMatchObject({
+      role: LlmRole.TOOL,
+      toolResult: {
+        name: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+        result: {
+          hasConfirmedSchedule: false,
+          classes: [],
+        },
+      },
+    });
+  });
 });

@@ -13,7 +13,10 @@ import type { MessageCitation } from '../../conversations/domain/conversations.t
 import { DocumentsUseCase } from '../../documents/application/documents.use-case.js';
 import type { PublicStoredDocument } from '../../documents/domain/documents.types.js';
 import { G1CatalogExecutorService } from '../../g1-catalog/application/g1-catalog-executor.service.js';
-import { G1OperationId } from '../../g1-catalog/g1-catalog.constants.js';
+import {
+  G1OperationId,
+  SYNCACADEMIA_ACADEMIC_TIMEZONE,
+} from '../../g1-catalog/g1-catalog.constants.js';
 import type { LlmProviderPort } from '../../providers/application/llm-provider.port.js';
 import {
   LlmProviderError,
@@ -39,6 +42,7 @@ import type {
   ExecuteAgentTurnResult,
 } from '../domain/agent.types.js';
 import { buildBoundedContext } from '../domain/context-window.policy.js';
+import { getCaracasTodayDate } from '../domain/g1-agenda-tool.js';
 import {
   executeG1AgentTool,
   getAgentToolDeclarations,
@@ -68,8 +72,10 @@ function buildSystemPrompt(
   importedDocuments: AgentImportedDocument[],
   allowImport: boolean,
 ): string {
+  const todayCaracas = getCaracasTodayDate();
   const guidance = [
     AURA_SYSTEM_PROMPT,
+    `Fecha actual en zona ${SYNCACADEMIA_ACADEMIC_TIMEZONE}: ${todayCaracas}. Usa esta fecha para resolver referencias relativas como hoy, manana o el lunes al consultar syncacademia_consultar_agenda.`,
     'Usa las herramientas disponibles para consultar apuntes privados, materiales de SyncNotes y recursos academicos institucionales antes de responder sobre ellos.',
     'Para leer, resumir o repasar un documento importado usa syncnotes_consultar_material. No pidas ni proporciones materialId: el servidor resuelve la importacion autorizada. Si omites documentId, se usa el documento actual de la conversacion.',
     'Si la herramienta de lectura devuelve complete:false, indica que la lectura es parcial. Si devuelve error, no presentes fragmentos previos del historial como evidencia nueva ni inventes una causa; explica que no se pudo consultar.',
