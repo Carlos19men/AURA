@@ -14,6 +14,89 @@
     }
   ],
   "paths": {
+    "/api/v1/syncacademia/catalogo": {
+      "get": {
+        "operationId": "syncacademia_consultar_catalogo",
+        "summary": "Consultar períodos académicos y materias visibles del estudiante.",
+        "description": "Devuelve los períodos académicos y las materias propias del actor autenticado con identificadores estables compatibles con SyncNotes y nombres legibles.",
+        "x-delivery-state": "proposed",
+        "x-effect": "query",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": ["syncacademia:read"],
+        "x-agent": {
+          "exposed": true,
+          "alias": "syncacademia_consultar_catalogo"
+        },
+        "x-initial-timeout-ms": 3000,
+        "responses": {
+          "200": {
+            "description": "Catálogo académico visible para el actor autenticado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AcademicCatalog"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": ["data", "meta"]
+                },
+                "example": {
+                  "data": {
+                    "periods": [
+                      {
+                        "periodId": "period-2026-1",
+                        "name": "2026-1",
+                        "status": "ACTIVE"
+                      }
+                    ],
+                    "subjects": [
+                      {
+                        "subjectId": "subject-calculo-1",
+                        "name": "Cálculo I",
+                        "periodId": "period-2026-1"
+                      }
+                    ]
+                  },
+                  "meta": {
+                    "requestId": "req-example-01",
+                    "generatedAt": "2026-12-30T16:00:00-04:00",
+                    "completeness": "complete",
+                    "warnings": [],
+                    "missingFields": []
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_REQUIRED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ACCESS_DENIED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/syncacademia/integraciones/canvas/sincronizacion": {
       "post": {
         "operationId": "syncacademia_sincronizar_canvas",
@@ -3746,6 +3829,66 @@
             ]
           }
         ]
+      },
+      "AcademicCatalogPeriod": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "periodId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": ["PLANNED", "ACTIVE", "CLOSED", "ARCHIVED"]
+          }
+        },
+        "required": ["periodId", "name", "status"]
+      },
+      "AcademicCatalogSubject": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subjectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "periodId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": ["subjectId", "name", "periodId"]
+      },
+      "AcademicCatalog": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "periods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcademicCatalogPeriod"
+            }
+          },
+          "subjects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcademicCatalogSubject"
+            }
+          }
+        },
+        "required": ["periods", "subjects"]
       }
     }
   },

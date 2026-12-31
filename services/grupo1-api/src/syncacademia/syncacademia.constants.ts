@@ -22,6 +22,7 @@ export const SyncacademiaRoute = {
   OPERATIONS: 'operaciones',
   OPERATION_BY_ID: 'operaciones/:operationId',
   RESOURCES: 'recursos',
+  CATALOG: 'catalogo',
 } as const;
 
 /** Route parameter names used by SyncAcademia HTTP endpoints. */
@@ -541,6 +542,7 @@ export const SyncacademiaOperationId = {
   IMPORT_SCHEDULE: 'syncacademia_importar_horario',
   GET_OPERATION_STATUS: 'syncacademia_obtener_operacion',
   LIST_RESOURCES: 'syncacademia_consultar_recursos',
+  LIST_CATALOG: 'syncacademia_consultar_catalogo',
 } as const;
 
 /** English OpenAPI summaries and descriptions for SyncAcademia endpoints. */
@@ -647,6 +649,21 @@ export const SyncacademiaSwaggerText = {
     'Paginated institutional resources envelope with completeness and warnings.',
   LIST_RESOURCES_BAD_REQUEST_DESCRIPTION:
     'Invalid kind, campus, capability, limit, cursor, or disallowed query parameter.',
+  LIST_CATALOG_SUMMARY:
+    'List academic periods and subjects visible to the caller.',
+  LIST_CATALOG_DESCRIPTION:
+    'Returns the academic periods and the authenticated caller own subjects ' +
+    'with stable SyncNotes-compatible identifiers and human-readable names. ' +
+    'Requires valid delegated Bearer identity with syncacademia:read scope.',
+  LIST_CATALOG_OK_DESCRIPTION:
+    'Academic periods and caller subjects envelope.',
+  CATALOG_PERIOD_ID_DESCRIPTION:
+    'Stable academic period identifier accepted by SyncNotes imports.',
+  CATALOG_PERIOD_NAME_DESCRIPTION: 'Human-readable academic period name.',
+  CATALOG_PERIOD_STATUS_DESCRIPTION: 'Lifecycle status of the academic period.',
+  CATALOG_SUBJECT_ID_DESCRIPTION:
+    'Stable subject identifier accepted by SyncNotes imports.',
+  CATALOG_SUBJECT_NAME_DESCRIPTION: 'Human-readable subject name.',
 } as const;
 
 /** Reusable OpenAPI example values for SyncAcademia DTO properties. */

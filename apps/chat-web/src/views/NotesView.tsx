@@ -1,4 +1,7 @@
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { ChatApiError, ChatApiErrorKind, getNotesImportOptions } from '../api/chat-api-client';
+import type { AcademicOptionItem, SubjectOptionItem } from '../api/chat-api.types';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/LoadingState';
 import { MessageList } from '../components/MessageList';
@@ -19,6 +22,8 @@ export function NotesView() {
     setConsultDraft,
     importDocumentId,
     setImportDocumentId,
+    importDocumentName,
+    setImportDocumentName,
     importSubjectId,
     setImportSubjectId,
     importPeriodId,
@@ -33,6 +38,36 @@ export function NotesView() {
     handleUploadSessionExpired,
     handleDocumentUploaded,
   } = useWorkspace();
+
+  const [subjects, setSubjects] = useState<SubjectOptionItem[]>([]);
+  const [periods, setPeriods] = useState<AcademicOptionItem[]>([]);
+  const [isLoadingOptions, setIsLoadingOptions] = useState(false);
+  const [optionsError, setOptionsError] = useState<string | null>(null);
+
+  const loadImportOptions = useCallback(async (): Promise<void> => {
+    setIsLoadingOptions(true);
+    setOptionsError(null);
+    try {
+      const response = await getNotesImportOptions();
+      setSubjects(response.subjects);
+      setPeriods(response.periods);
+    } catch (error) {
+      if (error instanceof ChatApiError && error.kind === ChatApiErrorKind.UNAUTHORIZED) {
+        handleUploadSessionExpired();
+        return;
+      }
+      setOptionsError(CONVERSATION_COPY.IMPORT_OPTIONS_ERROR);
+    } finally {
+      setIsLoadingOptions(false);
+    }
+  }, [handleUploadSessionExpired]);
+
+  useEffect(() => {
+    if (!isReady) {
+      return;
+    }
+    void loadImportOptions();
+  }, [isReady, loadImportOptions]);
 
   const isSessionExpiredWithConsultDraft =
     effectiveSessionExpired && loadStatus !== LoadStatus.LOADING && consultDraft.length > 0;
@@ -74,11 +109,20 @@ export function NotesView() {
           />
           <NotesImportPanel
             documentId={importDocumentId}
+            documentName={importDocumentName}
             onDocumentIdChange={setImportDocumentId}
+            onDocumentNameChange={setImportDocumentName}
             subjectId={importSubjectId}
             onSubjectIdChange={setImportSubjectId}
             periodId={importPeriodId}
             onPeriodIdChange={setImportPeriodId}
+            subjects={subjects}
+            periods={periods}
+            isLoadingOptions={isLoadingOptions}
+            optionsError={optionsError}
+            onRetryOptions={() => {
+              void loadImportOptions();
+            }}
             purpose={importPurpose}
             onPurposeChange={setImportPurpose}
             imports={conversation.imports}

@@ -48,6 +48,22 @@ export const DOCUMENT_UPLOAD_FIELD_NAME = 'file';
 /** Maximum allowed length for a sanitized uploaded filename. */
 export const DOCUMENT_FILENAME_MAX_LENGTH = 255;
 
+/** Default number of documents returned per paginated list request. */
+export const DEFAULT_DOCUMENT_LIST_LIMIT = 20;
+
+/** Minimum allowed page size for listing private documents. */
+export const MIN_DOCUMENT_LIST_LIMIT = 1;
+
+/** Maximum allowed page size for listing private documents. */
+export const MAX_DOCUMENT_LIST_LIMIT = 50;
+
+/** Lifecycle status exposed in public private document responses. */
+export const DocumentStatus = {
+  AVAILABLE: 'available',
+} as const;
+
+export type DocumentStatus = (typeof DocumentStatus)[keyof typeof DocumentStatus];
+
 /** Milliseconds per calendar day used to compute document expiration timestamps. */
 export const MILLISECONDS_PER_DAY = 86_400_000;
 
@@ -117,6 +133,7 @@ export const DocumentErrorCode = {
   DOCUMENT_REQUIRED: 'DOCUMENT_REQUIRED',
   DOCUMENT_EMPTY: 'DOCUMENT_EMPTY',
   DOCUMENT_INVALID_ID: 'DOCUMENT_INVALID_ID',
+  DOCUMENT_INVALID_CURSOR: 'DOCUMENT_INVALID_CURSOR',
   DOCUMENT_INVALID_FILENAME: 'DOCUMENT_INVALID_FILENAME',
   DOCUMENT_INVALID_PURPOSE: 'DOCUMENT_INVALID_PURPOSE',
   DOCUMENT_VALIDATION_ERROR: 'DOCUMENT_VALIDATION_ERROR',
@@ -140,6 +157,7 @@ export const DOCUMENT_ERROR_MESSAGES: Record<DocumentErrorCode, string> = {
   [DocumentErrorCode.DOCUMENT_REQUIRED]: 'A file must be uploaded in the "file" multipart field.',
   [DocumentErrorCode.DOCUMENT_EMPTY]: 'Uploaded file must not be empty.',
   [DocumentErrorCode.DOCUMENT_INVALID_ID]: 'Document ID must be a valid UUID.',
+  [DocumentErrorCode.DOCUMENT_INVALID_CURSOR]: 'Pagination cursor is invalid.',
   [DocumentErrorCode.DOCUMENT_INVALID_FILENAME]:
     'Uploaded filename is invalid or contains disallowed path or control characters.',
   [DocumentErrorCode.DOCUMENT_INVALID_PURPOSE]: `Document purpose must be one of: ${ALLOWED_DOCUMENT_PURPOSES.join(', ')}.`,

@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service.js';
-import type { DocumentsRepositoryPort } from '../../application/documents.repository.port.js';
+import type {
+  DocumentsRepositoryPort,
+  ListActiveDocumentsInput,
+} from '../../application/documents.repository.port.js';
 import type {
   CreateStoredDocumentInput,
   StoredDocumentRecord,
@@ -53,6 +56,32 @@ export class PrismaDocumentsRepository implements DocumentsRepositoryPort {
       },
       orderBy: { createdAt: 'desc' },
       take: limit,
+    });
+  }
+
+  async listActiveByOwnerPaginated(
+    input: ListActiveDocumentsInput,
+  ): Promise<StoredDocumentRecord[]> {
+    const cursorFilter = input.cursor
+      ? {
+          OR: [
+            { createdAt: { lt: input.cursor.createdAt } },
+            {
+              createdAt: input.cursor.createdAt,
+              id: { lt: input.cursor.id },
+            },
+          ],
+        }
+      : {};
+
+    return this.prisma.storedDocument.findMany({
+      where: {
+        ownerId: input.ownerId,
+        expiresAt: { gt: input.now },
+        ...cursorFilter,
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: input.limit + 1,
     });
   }
 

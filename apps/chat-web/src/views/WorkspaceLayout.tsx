@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { logout } from '../api/chat-api-client';
 import { DocumentPurpose, NOTES_IMPORT_PURPOSES } from '../api/chat-api.types';
@@ -31,6 +31,7 @@ export function WorkspaceLayout() {
   const [draftsByConversation, setDraftsByConversation] = useState<Record<string, string>>({});
   const [consultDraft, setConsultDraft] = useState('');
   const [importDocumentId, setImportDocumentId] = useState('');
+  const [importDocumentName, setImportDocumentName] = useState('');
   const [importSubjectId, setImportSubjectId] = useState('');
   const [importPeriodId, setImportPeriodId] = useState('');
   const [importPurpose, setImportPurpose] = useState<NotesImportPurpose>(DocumentPurpose.STUDY);
@@ -99,6 +100,7 @@ export function WorkspaceLayout() {
     setDraftsByConversation({});
     setConsultDraft('');
     setImportDocumentId('');
+    setImportDocumentName('');
     setImportSubjectId('');
     setImportPeriodId('');
     setImportPurpose(DocumentPurpose.STUDY);
@@ -106,12 +108,13 @@ export function WorkspaceLayout() {
     retryLoad();
   };
 
-  const handleUploadSessionExpired = (): void => {
+  const handleUploadSessionExpired = useCallback((): void => {
     setUploadSessionExpired(true);
-  };
+  }, []);
 
   const handleDocumentUploaded = (storedDocument: StoredDocument): void => {
     setImportDocumentId(storedDocument.documentId);
+    setImportDocumentName(storedDocument.fileName);
     if (isNotesImportPurpose(storedDocument.purpose)) {
       setImportPurpose(storedDocument.purpose);
     }
@@ -196,6 +199,8 @@ export function WorkspaceLayout() {
         setConsultDraft,
         importDocumentId,
         setImportDocumentId,
+        importDocumentName,
+        setImportDocumentName,
         importSubjectId,
         setImportSubjectId,
         importPeriodId,

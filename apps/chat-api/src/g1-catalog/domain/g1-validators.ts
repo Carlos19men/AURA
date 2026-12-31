@@ -1118,3 +1118,57 @@ export function validateSyncnotesGetMaterialContentOutput(
     }
   });
 }
+
+/** Validates input for syncacademia_consultar_catalogo (GET /api/v1/syncacademia/catalogo). */
+export function validateSyncacademiaCatalogInput(
+  input: G1OperationInput,
+): G1ValidationResult<ValidatedG1HttpInput> {
+  const errors: string[] = [
+    ...collectDisallowedKeys(input.pathParams, [], 'pathParams'),
+    ...collectDisallowedKeys(input.query, [], 'query'),
+    ...collectDisallowedKeys(input.body, [], 'body'),
+  ];
+  if (errors.length > 0) {
+    return { ok: false, errors };
+  }
+  return {
+    ok: true,
+    value: {
+      pathParams: {},
+      query: {},
+    },
+  };
+}
+
+/** Validates output for syncacademia_consultar_catalogo (200 OK envelope). */
+export function validateSyncacademiaCatalogOutput(
+  payload: unknown,
+): G1ValidationResult<Record<string, unknown>> {
+  const root = requireObjectPayload(payload);
+  if (!root.ok) {
+    return root;
+  }
+  const errors: string[] = [];
+  const data = root.value.data;
+  const meta = root.value.meta;
+
+  if (!isPlainRecord(data)) {
+    errors.push('output.data must be an object.');
+  } else {
+    if (!Array.isArray(data.periods)) {
+      errors.push('output.data.periods must be an array.');
+    }
+    if (!Array.isArray(data.subjects)) {
+      errors.push('output.data.subjects must be an array.');
+    }
+  }
+
+  if (!isPlainRecord(meta)) {
+    errors.push('output.meta must be an object.');
+  } else {
+    requireNonEmptyString(meta, 'requestId', errors);
+    requireNonEmptyString(meta, 'generatedAt', errors);
+  }
+
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: root.value };
+}

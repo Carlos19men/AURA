@@ -4,6 +4,8 @@ import {
   LOCAL_TIME_PATTERN,
   MAX_DAY_OF_WEEK,
   MIN_DAY_OF_WEEK,
+  MS_PER_DAY,
+  REVIEW_STALE_DAYS,
   ResourceCatalogErrorDetail,
 } from '../resource-catalog.constants.js';
 import { ACADEMIC_TIMEZONE } from '../syncacademia.constants.js';
@@ -28,9 +30,21 @@ export type PolicyValidationResult =
   | { valid: true }
   | { valid: false; detail: string };
 
+const CARACAS_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: ACADEMIC_TIMEZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
 /** Formats a Date instance to an ISO calendar date string (YYYY-MM-DD) in UTC. */
 export function toIsoDateString(date: Date): string {
   return date.toISOString().slice(0, 10);
+}
+
+/** Formats a Date instance to an ISO calendar date string (YYYY-MM-DD) in America/Caracas. */
+export function toCaracasIsoDateString(date: Date): string {
+  return CARACAS_DATE_FORMATTER.format(date);
 }
 
 /** Checks whether a string is a real YYYY-MM-DD calendar date. */
@@ -146,7 +160,10 @@ export function validateKnownExceptions(
   return { valid: true };
 }
 
-/** Returns true when a resource's `validUntil` date is strictly before the reference date. */
+/**
+ * Returns true when a resource's `validUntil` date is strictly before
+ * the reference calendar date in America/Caracas.
+ */
 export function isResourceExpired(
   validUntil: string | null,
   referenceDate: Date = new Date(),
@@ -155,7 +172,30 @@ export function isResourceExpired(
     return false;
   }
 
-  return validUntil < toIsoDateString(referenceDate);
+  return validUntil < toCaracasIsoDateString(referenceDate);
+}
+
+/**
+ * Returns true when a resource's `reviewedAt` timestamp is more than
+ * REVIEW_STALE_DAYS (30) calendar days before the reference date in America/Caracas.
+ */
+export function isResourceReviewStale(
+  reviewedAt: string | Date,
+  referenceDate: Date = new Date(),
+): boolean {
+  const reviewedDate =
+    reviewedAt instanceof Date ? reviewedAt : new Date(reviewedAt);
+  if (Number.isNaN(reviewedDate.getTime())) {
+    return false;
+  }
+
+  const reviewedDay = toCaracasIsoDateString(reviewedDate);
+  const referenceDay = toCaracasIsoDateString(referenceDate);
+  const reviewedUtcMs = Date.parse(`${reviewedDay}T00:00:00.000Z`);
+  const referenceUtcMs = Date.parse(`${referenceDay}T00:00:00.000Z`);
+  const elapsedDays = Math.floor((referenceUtcMs - reviewedUtcMs) / MS_PER_DAY);
+
+  return elapsedDays > REVIEW_STALE_DAYS;
 }
 
 function canonicalizeValue(value: unknown): unknown {

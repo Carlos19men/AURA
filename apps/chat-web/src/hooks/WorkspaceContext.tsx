@@ -11,6 +11,8 @@ export interface WorkspaceContextValue {
   setConsultDraft: (next: string) => void;
   importDocumentId: string;
   setImportDocumentId: (next: string) => void;
+  importDocumentName: string;
+  setImportDocumentName: (next: string) => void;
   importSubjectId: string;
   setImportSubjectId: (next: string) => void;
   importPeriodId: string;

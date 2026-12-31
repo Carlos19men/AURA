@@ -95,6 +95,16 @@ describe('resource-catalog.policy', () => {
     expect(isResourceExpired(null, referenceDate)).toBe(false);
   });
 
+  it('should evaluate resource expiry using America/Caracas calendar date', () => {
+    // 2026-12-27T02:00:00Z is 2026-12-26 22:00 in America/Caracas (UTC-4)
+    const lateEveningCaracas = new Date('2026-12-27T02:00:00.000Z');
+    // 2026-12-27T04:00:00Z is 2026-12-27 00:00 in America/Caracas (UTC-4)
+    const midnightNextDayCaracas = new Date('2026-12-27T04:00:00.000Z');
+
+    expect(isResourceExpired('2026-12-26', lateEveningCaracas)).toBe(false);
+    expect(isResourceExpired('2026-12-26', midnightNextDayCaracas)).toBe(true);
+  });
+
   it('should validate known exception intervals when startAt precedes endAt', () => {
     expect(
       validateKnownExceptions([

@@ -1,3 +1,4 @@
+import { getResourceFreshness } from '../utils/resource-freshness';
 import { useCallback, useEffect, useState } from 'react';
 import { queryAcademicResources } from '../api/chat-api-client';
 import type { ResourceItem } from '../api/chat-api.types';
@@ -107,6 +108,7 @@ export function CampusPanel({ enabled }: CampusPanelProps) {
         <ul className="campus-panel-list">
           {items.map((item) => {
             const subtitle = formatResourceSubtitle(item);
+            const { isExpired, isStale } = getResourceFreshness(item.source);
             return (
               <li key={item.resourceId} className="campus-panel-row">
                 <span className="campus-panel-icon" aria-hidden="true">
@@ -116,6 +118,12 @@ export function CampusPanel({ enabled }: CampusPanelProps) {
                   <strong className="campus-panel-row-name">{item.name}</strong>
                   {subtitle.length > 0 && (
                     <span className="campus-panel-row-meta">{subtitle}</span>
+                  )}
+                  {isExpired && (
+                    <span className="resource-flag">{CAMPUS_PANEL_COPY.WARNING_EXPIRED_REFERENCE}</span>
+                  )}
+                  {!isExpired && isStale && (
+                    <span className="resource-flag">{CAMPUS_PANEL_COPY.WARNING_STALE_REVIEW}</span>
                   )}
                 </div>
               </li>

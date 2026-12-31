@@ -630,7 +630,7 @@ describe('ConversationView', () => {
     const { container } = renderConversation();
     await screen.findByText('Buenas tardes AURA');
     expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
-    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL)).toBeNull();
 
     goToMaterialsSection();
 
@@ -659,9 +659,10 @@ describe('ConversationView', () => {
     fireEvent.click(uploadButton);
 
     await screen.findByText('550e8400-e29b-41d4-a716-446655440001');
-    expect(screen.getByText(CONVERSATION_COPY.UPLOAD_SUCCESS_TITLE)).toBeTruthy();
-    expect(screen.getByText('horario-ucab.pdf')).toBeTruthy();
-    expect(screen.getByText(`${pdfFile.size} B`)).toBeTruthy();
+    const uploadResult = container.querySelector('.document-upload-result') as HTMLElement;
+    expect(within(uploadResult).getByText(CONVERSATION_COPY.UPLOAD_SUCCESS_TITLE)).toBeTruthy();
+    expect(within(uploadResult).getByText('horario-ucab.pdf')).toBeTruthy();
+    expect(within(uploadResult).getByText(`${pdfFile.size} B`)).toBeTruthy();
     expect(container.querySelectorAll('.document-upload-result a')).toHaveLength(0);
     expect(api.uploadDocumentPostCount).toBe(1);
     expect(api.uploadedDocuments[0]?.purpose).toBe('academic_schedule_import');
@@ -740,7 +741,8 @@ describe('ConversationView', () => {
       name: CONVERSATION_COPY.UPLOAD_BUTTON_BUSY,
     }) as HTMLButtonElement;
     expect(busyButton.disabled).toBe(true);
-    expect(screen.getByRole('status').textContent).toBe(CONVERSATION_COPY.UPLOADING);
+    const uploadSection = form.closest('section')!;
+    expect(within(uploadSection).getByRole('status').textContent).toBe(CONVERSATION_COPY.UPLOADING);
 
     fireEvent.click(busyButton);
     fireEvent.submit(form);
@@ -798,7 +800,7 @@ describe('ConversationView', () => {
 
     expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
     expect(screen.queryByRole('button', { name: CONVERSATION_COPY.UPLOAD_BUTTON })).toBeNull();
-    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL)).toBeNull();
     expect(screen.queryByLabelText(CONVERSATION_COPY.RESOURCES_KIND_LABEL)).toBeNull();
   });
 
@@ -809,7 +811,7 @@ describe('ConversationView', () => {
     const { container } = renderConversation();
     await screen.findByText('Buenas tardes AURA');
     expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
-    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL)).toBeNull();
 
     goToMaterialsSection();
 
@@ -829,24 +831,25 @@ describe('ConversationView', () => {
 
     await screen.findByText('550e8400-e29b-41d4-a716-446655440001');
 
-    // 2. Switch to Notes section; documentId is automatically prefilled in NotesImportPanel
+    // 2. Switch to Notes section; uploaded file name is automatically shown in NotesImportPanel
     goToNotesSection();
-    const docIdInput = screen.getByLabelText(
-      CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL,
-    ) as HTMLInputElement;
-    const subjectInput = screen.getByLabelText(
+    const subjectInput = (await screen.findByLabelText(
       CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL,
-    ) as HTMLInputElement;
+    )) as HTMLSelectElement;
     const periodInput = screen.getByLabelText(
       CONVERSATION_COPY.IMPORT_PERIOD_ID_LABEL,
-    ) as HTMLInputElement;
-    const importButton = screen.getByRole('button', {
+    ) as HTMLSelectElement;
+    const importForm = subjectInput.closest('form')!;
+    const importButton = within(importForm).getByRole('button', {
       name: CONVERSATION_COPY.IMPORT_BUTTON,
     }) as HTMLButtonElement;
 
-    expect(docIdInput.value).toBe('550e8400-e29b-41d4-a716-446655440001');
+    expect(within(importForm).getByText('apuntes-nube.pdf')).toBeTruthy();
     expect(importButton.disabled).toBe(true);
 
+    await waitFor(() => {
+      expect(subjectInput.disabled).toBe(false);
+    });
     fireEvent.change(subjectInput, { target: { value: 'INF-101' } });
     fireEvent.change(periodInput, { target: { value: '2026-1' } });
     expect(importButton.disabled).toBe(false);
@@ -907,24 +910,29 @@ describe('ConversationView', () => {
     vi.stubGlobal('fetch', api.fetch);
 
     renderConversation(ROUTES.NOTES);
-    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
+    const fileInput = (await screen.findByLabelText(
+      CONVERSATION_COPY.UPLOAD_FILE_LABEL,
+    )) as HTMLInputElement;
+    const pdfFile = new File(['%PDF-1.7\napuntes error'], 'apuntes-error.pdf', {
+      type: 'application/pdf',
+    });
+    fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.UPLOAD_BUTTON }));
+    await screen.findByText('550e8400-e29b-41d4-a716-446655440001');
 
-    const docIdInput = screen.getByLabelText(
-      CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL,
-    ) as HTMLInputElement;
     const subjectInput = screen.getByLabelText(
       CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL,
-    ) as HTMLInputElement;
+    ) as HTMLSelectElement;
     const periodInput = screen.getByLabelText(
       CONVERSATION_COPY.IMPORT_PERIOD_ID_LABEL,
-    ) as HTMLInputElement;
-    const form = docIdInput.closest('form')!;
+    ) as HTMLSelectElement;
+    const form = subjectInput.closest('form')!;
     const importButton = within(form).getByRole('button', {
       name: CONVERSATION_COPY.IMPORT_BUTTON,
     }) as HTMLButtonElement;
 
-    fireEvent.change(docIdInput, {
-      target: { value: '550e8400-e29b-41d4-a716-446655440099' },
+    await waitFor(() => {
+      expect(subjectInput.disabled).toBe(false);
     });
     fireEvent.change(subjectInput, { target: { value: 'INF-202' } });
     fireEvent.change(periodInput, { target: { value: '2026-2' } });
@@ -935,7 +943,7 @@ describe('ConversationView', () => {
     const notFoundAlert = await screen.findByRole('alert');
     expect(notFoundAlert.textContent).toContain(CONVERSATION_COPY.IMPORT_DOCUMENT_NOT_FOUND);
     // All fields must be preserved on error
-    expect(docIdInput.value).toBe('550e8400-e29b-41d4-a716-446655440099');
+    expect(within(form).getByText('apuntes-error.pdf')).toBeTruthy();
     expect(subjectInput.value).toBe('INF-202');
     expect(periodInput.value).toBe('2026-2');
 
@@ -996,7 +1004,7 @@ describe('ConversationView', () => {
     expect(alert.textContent).toContain(CONVERSATION_COPY.SESSION_EXPIRED);
     expect(screen.queryByText('op-user-a-only')).toBeNull();
     expect(screen.queryByText('privado-usuario-a.pdf')).toBeNull();
-    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL)).toBeNull();
 
     // Switching to session B must never show user A's imports
     api.replaceConversations([SECOND_USER_CONVERSATION]);
@@ -1029,20 +1037,28 @@ describe('ConversationView', () => {
     vi.stubGlobal('fetch', api.fetch);
 
     renderConversation(ROUTES.NOTES);
-    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
+    const fileInput = (await screen.findByLabelText(
+      CONVERSATION_COPY.UPLOAD_FILE_LABEL,
+    )) as HTMLInputElement;
+    const pdfFile = new File(['%PDF-1.7\nprimer apunte'], 'primer-apunte.pdf', {
+      type: 'application/pdf',
+    });
+    fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.UPLOAD_BUTTON }));
+    await screen.findByText('550e8400-e29b-41d4-a716-446655440001');
 
-    const docIdInput = screen.getByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
-    fireEvent.change(docIdInput, {
-      target: { value: '550e8400-e29b-41d4-a716-446655440001' },
+    const subjectSelect = screen.getByLabelText(
+      CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL,
+    ) as HTMLSelectElement;
+    await waitFor(() => {
+      expect(subjectSelect.disabled).toBe(false);
     });
-    fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL), {
-      target: { value: 'INF-101' },
-    });
+    fireEvent.change(subjectSelect, { target: { value: 'INF-101' } });
     fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.IMPORT_PERIOD_ID_LABEL), {
       target: { value: '2026-1' },
     });
     fireEvent.click(
-      within(docIdInput.closest('form')!).getByRole('button', {
+      within(subjectSelect.closest('form')!).getByRole('button', {
         name: CONVERSATION_COPY.IMPORT_BUTTON,
       }),
     );
@@ -1065,7 +1081,7 @@ describe('AcademicResourcesPanel in isolation', () => {
 
     const { container } = renderResources();
     expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
-    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL)).toBeNull();
 
     const kindSelect = screen.getByLabelText(
       CONVERSATION_COPY.RESOURCES_KIND_LABEL,

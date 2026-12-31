@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { DelegatedIdentityService } from '../auth/application/delegated-identity.service.js';
 import { G1CatalogExecutorService } from './application/g1-catalog-executor.service.js';
 import { G1HttpAdapter } from './infrastructure/g1-http.adapter.js';
+import { SyncacademiaCatalogController } from './presentation/syncacademia-catalog.controller.js';
 import { SyncacademiaResourcesController } from './presentation/syncacademia-resources.controller.js';
 
 /**
@@ -11,7 +12,7 @@ import { SyncacademiaResourcesController } from './presentation/syncacademia-res
  * without modifying `AuthModule` or `ConversationsModule`.
  */
 @Module({
-  controllers: [SyncacademiaResourcesController],
+  controllers: [SyncacademiaResourcesController, SyncacademiaCatalogController],
   providers: [DelegatedIdentityService, G1HttpAdapter, G1CatalogExecutorService],
   exports: [G1HttpAdapter, G1CatalogExecutorService],
 })
