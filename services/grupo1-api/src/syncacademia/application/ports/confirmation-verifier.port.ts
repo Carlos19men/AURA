@@ -8,6 +8,7 @@ export interface VerifyConfirmationParams {
   confirmationId: string;
   actorId: string;
   operationId: string;
+  resourceId?: string;
 }
 
 /** Result returned by the confirmation verification adapter. */
