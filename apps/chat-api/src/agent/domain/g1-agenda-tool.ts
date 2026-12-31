@@ -27,9 +27,10 @@ export const AGENDA_NO_CLASSES_IN_RANGE_MESSAGE =
   'El estudiante tiene un horario confirmado, pero no hay clases en el rango consultado ' +
   '(por ejemplo, fuera del periodo academico). No digas que le falta el horario.';
 
-/** Message explaining that evaluations returned by the agenda are Canvas due dates. */
+/** Message explaining that evaluations returned by the agenda are personal Canvas deadlines and plan evaluations. */
 export const AGENDA_CANVAS_DUE_DATES_MESSAGE =
-  'El campo evaluations contiene fechas de entrega de tareas sincronizadas desde Canvas.';
+  'El campo evaluations contiene las entregas de Canvas y las evaluaciones de los planes de clase ' +
+  'que el estudiante confirmo, con su ponderacion en el titulo si la tiene.';
 /** Message returned when the academic catalog has no active period. */
 export const AGENDA_NO_ACTIVE_PERIOD_MESSAGE =
   'No se encontro un periodo academico activo para consultar la agenda del estudiante. ' +

@@ -37,7 +37,7 @@ describe('normalizeExtractedEvaluationPlan', () => {
       title: `Eval ${index + 1}`,
       date: '2026-05-01',
       time: null,
-      weight: index === 0 ? 150 : index === 1 ? -10 : 0,
+      weight: index === 0 ? 150 : 1,
     }));
 
     const result = normalizeExtractedEvaluationPlan(
@@ -49,8 +49,8 @@ describe('normalizeExtractedEvaluationPlan', () => {
     expect(result.courseName.length).toBe(EVALUATION_PLAN_MAX_TEXT_LENGTH);
     expect(result.evaluations.length).toBe(EVALUATION_PLAN_MAX_ITEMS);
     expect(result.evaluations[0].weight).toBe(100);
-    expect(result.evaluations[1].weight).toBe(0);
-    expect(result.issues).toEqual([]);
+    expect(result.evaluations[1].weight).toBe(1);
+    expect(result.issues).toEqual([EvaluationPlanIssue.WEIGHT_TOTAL_NOT_100]);
   });
 
   it('should return NO_EVALUATIONS_FOUND when JSON is invalid or empty', () => {
@@ -66,12 +66,18 @@ describe('normalizeExtractedEvaluationPlan year resolution', () => {
       courseName: 'Operations Research',
       evaluations: [
         { title: 'Exam 1', date: '10-26', time: null, weight: 50 },
-        { title: 'Exam 2', date: '2020-01-07', time: null, weight: 50 },
+        { title: 'Exam 2', date: '2020-01-07', time: null, weight: 40 },
+        { title: 'Project', date: '23-10-2026', time: null, weight: 10 },
+        { title: 'Diagnostic', date: '18-09-2026', time: null, weight: 0 },
       ],
     });
 
     const result = normalizeExtractedEvaluationPlan(raw, 'doc-3', new Date('2026-12-31T00:00:00Z'));
 
-    expect(result.evaluations.map((item) => item.date)).toEqual(['2026-10-26', '2027-01-07']);
+    expect(result.evaluations.map((item) => item.date)).toEqual([
+      '2026-10-26',
+      '2027-01-07',
+      '2026-10-23',
+    ]);
   });
 });

@@ -13,6 +13,8 @@ import {
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_DAY_PATTERN = /^\d{2}-\d{2}$/;
+/** Plans write dates day first, and the model sometimes copies them as written. */
+const DAY_FIRST_PATTERN = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/;
 const TIME_HM_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Normalized evaluation item returned by the extraction endpoint before student confirmation. */
@@ -69,7 +71,12 @@ function nearestYearDate(monthDay: string, today: Date): { date: string; ms: num
 }
 
 function resolveDate(value: unknown, today: Date): { date: string; ms: number } | null {
-  const text = typeof value === 'string' ? value.trim() : '';
+  const raw = typeof value === 'string' ? value.trim() : '';
+  const text = raw.replace(
+    DAY_FIRST_PATTERN,
+    (_match, day: string, month: string, year: string) =>
+      `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`,
+  );
   if (MONTH_DAY_PATTERN.test(text)) {
     return nearestYearDate(text, today);
   }
@@ -171,12 +178,16 @@ export function normalizeExtractedEvaluationPlan(
     }))
     .filter((item) => item.title.length > 0);
 
-  const validTimestamps = parsedItems
+  // Ungraded activities are dropped, unless the plan states no weights at all.
+  const weighted = parsedItems.filter((item) => item.weight !== null && item.weight > 0);
+  const graded = weighted.length > 0 ? weighted : parsedItems;
+
+  const validTimestamps = graded
     .map((item) => item.dateEntry?.ms)
     .filter((ms): ms is number => ms !== undefined);
   const medianMs = computeMedianMs(validTimestamps);
 
-  const evaluations: ExtractedEvaluationItem[] = parsedItems.map((item) => {
+  const evaluations: ExtractedEvaluationItem[] = graded.map((item) => {
     const issues: EvaluationPlanItemIssue[] = [];
     if (!item.dateEntry) {
       issues.push(EvaluationPlanItemIssue.MISSING_DATE);
