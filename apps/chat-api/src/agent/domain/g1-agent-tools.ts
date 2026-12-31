@@ -44,6 +44,7 @@ import type {
   AgentImportReferenceInput,
   ResolvedImportedDocument,
 } from './agent.types.js';
+import { executeConsultAgenda } from './g1-agenda-tool.js';
 
 const DIACRITICS_REGEX = /[\u0300-\u036f]/g;
 const IMPORT_INTENT_PATTERN = new RegExp(`\\b(?:${IMPORT_INTENT_VERB_STEMS.join('|')})`, 'i');
@@ -80,6 +81,24 @@ const OPERATION_SUMMARY_KEYS = [
 
 /** Tools exposed to the model: only enabled, non-destructive G1 agent operations. */
 export const G1_AGENT_TOOL_DECLARATIONS: readonly LlmToolDeclaration[] = [
+  {
+    name: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+    description:
+      'Consulta las clases personales confirmadas, evaluaciones y fechas academicas del estudiante en zona America/Caracas. El servidor resuelve usuario, periodo activo y zona horaria; no envies userId ni periodId. Indica from y to en formato YYYY-MM-DD (rango maximo 31 dias). Si hasConfirmedSchedule es false o classes esta vacio, di claramente que no hay horario confirmado registrado y no inventes clases.',
+    parameters: {
+      type: 'object',
+      properties: {
+        from: {
+          type: 'string',
+          description: 'Fecha inicial inclusive en formato YYYY-MM-DD (America/Caracas).',
+        },
+        to: {
+          type: 'string',
+          description: 'Fecha final inclusive en formato YYYY-MM-DD (America/Caracas).',
+        },
+      },
+    },
+  },
   {
     name: G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
     description:
@@ -799,6 +818,11 @@ export async function executeG1AgentTool(
   const audit: G1AgentToolAudit = { documentId: null, materialId: null };
   try {
     switch (call.name) {
+      case G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA:
+        return {
+          output: await executeConsultAgenda(call, context, executeOperation),
+          audit,
+        };
       case G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS:
         return {
           output: await executeOperation(

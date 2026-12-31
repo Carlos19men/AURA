@@ -355,6 +355,48 @@ export interface ResourceQueryResponse {
   meta: ResourceQueryMeta;
 }
 
+/** Delivery modality values for confirmed academic classes. */
+export const ClassModality = {
+  IN_PERSON: 'in_person',
+  ONLINE: 'online',
+  HYBRID: 'hybrid',
+  UNKNOWN: 'unknown',
+} as const;
+
+export type ClassModality = (typeof ClassModality)[keyof typeof ClassModality];
+
+/** Confirmed class occurrence returned by GET /g1/syncacademia/agenda. */
+export interface AgendaClassOccurrence {
+  classId: string;
+  subjectId: string;
+  courseOfferingId: string | null;
+  title: string;
+  startAt: string;
+  endAt: string;
+  room: string | null;
+  teacher: string | null;
+  modality: ClassModality;
+  source: ResourceSource;
+}
+
+/** Query parameters accepted by GET /g1/syncacademia/agenda. */
+export interface AgendaQueryInput {
+  periodId: string;
+  from: string;
+  to: string;
+}
+
+/** `{ data, meta }` envelope returned by GET /g1/syncacademia/agenda. */
+export interface AgendaQueryResponse {
+  data: {
+    periodId: string;
+    classes: AgendaClassOccurrence[];
+    evaluations: unknown[];
+    academicDates: unknown[];
+  };
+  meta: ResourceQueryMeta;
+}
+
 /** Public session summary returned by GET /auth/session. */
 export interface SessionSummary {
   userId: string;

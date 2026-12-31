@@ -298,6 +298,7 @@ export const SIDEBAR_COPY = {
   ADD_NOTES_BUTTON: 'Mis apuntes',
   NEW_MATERIAL_BUTTON: 'Subir archivo',
   RESOURCES_BUTTON: 'Recursos',
+  AGENDA_BUTTON: 'Mi agenda',
   HISTORY_HEADING: 'Historial de chats',
   HISTORY_NAV_LABEL: 'Historial de conversaciones',
   HISTORY_EMPTY: 'Aún no tienes conversaciones.',
@@ -355,6 +356,37 @@ export const RESOURCES_PAGE_COPY = {
   SUBTITLE:
     'Consulta laboratorios, bibliotecas y salas de estudio con su fuente, vigencia y advertencias.',
   BACK_TO_CHAT: 'Volver al chat',
+} as const;
+
+export const AGENDA_PAGE_COPY = {
+  TITLE: 'Mi agenda semanal',
+  SUBTITLE: 'Clases confirmadas en horario de Caracas (VET, UTC-4).',
+  BACK_TO_CHAT: 'Volver al chat',
+  PERIOD_LABEL: 'Período académico',
+  PREV_WEEK_BUTTON: 'Semana anterior',
+  CURRENT_WEEK_BUTTON: 'Semana actual',
+  NEXT_WEEK_BUTTON: 'Semana siguiente',
+  WEEK_RANGE_LABEL: 'Rango semanal',
+  TIME_ZONE_NOTICE: 'Horario mostrado en America/Caracas (UTC-4).',
+  LOADING: 'Cargando tu agenda semanal…',
+  EMPTY_WEEK_TITLE: 'Sin clases esta semana',
+  EMPTY_WEEK_MESSAGE:
+    'No tienes clases programadas para la semana seleccionada en este período.',
+  NO_SCHEDULE_TITLE: 'Sin horario confirmado',
+  NO_SCHEDULE_MESSAGE:
+    'Aún no tienes un horario confirmado para este período. Cuando lo confirmes, verás tus clases aquí.',
+  NO_PERIODS_MESSAGE: 'No hay períodos académicos disponibles por ahora.',
+  ERROR_FORBIDDEN: 'No tienes permiso para consultar la agenda académica.',
+  ERROR_UNAVAILABLE:
+    'El servicio de agenda no está disponible temporalmente. Intenta de nuevo más tarde.',
+  ERROR_GENERIC: 'No se pudo cargar tu agenda semanal. Verifica tu conexión e intenta de nuevo.',
+  ROOM_LABEL: 'Aula',
+  TEACHER_LABEL: 'Docente',
+  MODALITY_IN_PERSON: 'Presencial',
+  MODALITY_ONLINE: 'Virtual',
+  MODALITY_HYBRID: 'Híbrida',
+  MODALITY_UNKNOWN: 'Por definir',
+  DAY_LIST_LABEL: 'Clases confirmadas de la semana',
 } as const;
 
 export const CONVERSATION_HEADER_COPY = {

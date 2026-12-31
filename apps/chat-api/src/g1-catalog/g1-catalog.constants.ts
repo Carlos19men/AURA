@@ -216,10 +216,19 @@ export const SYNCACADEMIA_ALLOWED_VALIDATION_SCOPES = [
   'institutional_document',
 ] as const;
 export const SYNCACADEMIA_ALLOWED_COMPLETENESS = ['complete', 'partial'] as const;
+export const SYNCACADEMIA_ALLOWED_MODALITIES = [
+  'in_person',
+  'online',
+  'hybrid',
+  'unknown',
+] as const;
+export const SYNCACADEMIA_ALLOWED_EVALUATION_STATES = ['scheduled', 'cancelled'] as const;
 export const SYNCACADEMIA_ACADEMIC_TIMEZONE = 'America/Caracas';
+export const SYNCACADEMIA_AGENDA_MAX_DAYS = 31;
 
 /** Route and Swagger constants for the authenticated G1 SyncAcademia controller in chat-api. */
 export const G1_SYNCACADEMIA_ROUTE_PREFIX = 'g1/syncacademia';
+export const G1_SYNCACADEMIA_AGENDA_ROUTE = 'agenda';
 export const G1_SYNCACADEMIA_RESOURCES_ROUTE = 'resources';
 export const G1_SYNCACADEMIA_CATALOG_ROUTE = 'catalog';
 export const G1_SYNCACADEMIA_SWAGGER_TAG = 'G1 SyncAcademia';

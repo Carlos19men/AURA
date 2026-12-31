@@ -267,6 +267,22 @@ export function ChatSidebar({
           </RailIcon>
         </button>
 
+        <button
+          type="button"
+          className={
+            activeRoute === ROUTES.AGENDA ? 'rail-button rail-button-active' : 'rail-button'
+          }
+          aria-label={SIDEBAR_COPY.AGENDA_BUTTON}
+          title={SIDEBAR_COPY.AGENDA_BUTTON}
+          aria-current={activeRoute === ROUTES.AGENDA ? 'page' : undefined}
+          onClick={() => onNavigate?.(ROUTES.AGENDA)}
+        >
+          <RailIcon>
+            <rect x="3" y="5" width="18" height="16" rx="2" />
+            <path d="M16 3v4M8 3v4M3 10h18" />
+          </RailIcon>
+        </button>
+
         {session && accountName ? (
           <div
             className="rail-end"
