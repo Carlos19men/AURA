@@ -65,6 +65,7 @@ describe('G1 closed operations catalog and validators', () => {
 
     expect(agentTools.map((op) => op.operationId).sort()).toEqual(
       [
+        G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
         G1OperationId.SYNCACADEMIA_CONSULTAR_CATALOGO,
         G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
         G1OperationId.SYNCACADEMIA_IMPORTAR_HORARIO,
