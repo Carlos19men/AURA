@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ChatMessageRole } from '../api/chat-api.types';
 import type { ConversationMessage } from '../api/chat-api.types';
 import { MessageList } from './MessageList';
+import { CONVERSATION_COPY } from '../constants/copy';
 
 const TIMESTAMP = '2026-12-30T00:00:00.000Z';
 const SAFE_URL = 'https://example.com/docs';
@@ -95,5 +96,25 @@ describe('MessageList', () => {
     render(<MessageList messages={messages} />);
 
     expect(screen.getByText(/Aportado por: Ana Gomez/)).not.toBeNull();
+  });
+});
+
+describe('MessageList citations', () => {
+  it('should show one card per document with the number of fragments', () => {
+    const citation = (fragmentId: string) => ({ materialId: 'm1', fragmentId, title: 'Informe' });
+    render(
+      <MessageList
+        messages={[
+          {
+            id: 'a1',
+            role: 'ASSISTANT',
+            content: 'Respuesta',
+            citations: [citation('f1'), citation('f2'), citation('f3')],
+          } as never,
+        ]}
+      />,
+    );
+    expect(screen.getAllByText('Informe')).toHaveLength(1);
+    expect(screen.getByText(`3 ${CONVERSATION_COPY.CITATION_FRAGMENTS}`)).toBeTruthy();
   });
 });

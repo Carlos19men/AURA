@@ -114,6 +114,7 @@ export const CONVERSATION_COPY = {
   LIMITATIONS_HEADING: 'Limitaciones',
   ANSWER_STATUS_ANSWERED: 'Respuesta basada en tus apuntes',
   ANSWER_STATUS_INSUFFICIENT: 'Sin evidencia suficiente en tus apuntes',
+  CITATION_FRAGMENTS: 'fragmentos consultados',
   CITATION_LOCATOR_LABEL: 'Ubicación',
   CITATION_SUBJECT_LABEL: 'Materia',
   CITATION_PERIOD_LABEL: 'Período',

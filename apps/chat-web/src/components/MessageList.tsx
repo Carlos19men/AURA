@@ -46,6 +46,20 @@ function getCitationKey(citation: MessageCitation, index: number): string {
   return `${citation.materialId}-${citation.fragmentId ?? citation.blockId ?? index}`;
 }
 
+/** One card per document: reading a whole document yields one citation per paragraph. */
+function groupByMaterial(citations: MessageCitation[]) {
+  const groups = new Map<string, { citation: MessageCitation; count: number }>();
+  for (const citation of citations) {
+    const group = groups.get(citation.materialId);
+    if (group) {
+      group.count += 1;
+    } else {
+      groups.set(citation.materialId, { citation, count: 1 });
+    }
+  }
+  return [...groups.values()];
+}
+
 /** Props for the {@link MessageList} component. */
 export interface MessageListProps {
   messages: ConversationMessage[];
@@ -104,7 +118,7 @@ export function MessageList({ messages }: MessageListProps) {
                 >
                   <h3 className="visually-hidden">{CONVERSATION_COPY.CITATIONS_HEADING}</h3>
                   <div className="source-chips">
-                    {citations.map((citation, index) => {
+                    {groupByMaterial(citations).map(({ citation, count }, index) => {
                       const metadata = formatCitationMetadata(citation);
                       const label = citation.title || citation.materialId;
 
@@ -131,6 +145,11 @@ export function MessageList({ messages }: MessageListProps) {
                           </span>
                           {metadata.length > 0 ? (
                             <p className="citation-meta">{metadata.join(' · ')}</p>
+                          ) : null}
+                          {count > 1 ? (
+                            <p className="citation-meta">
+                              {count} {CONVERSATION_COPY.CITATION_FRAGMENTS}
+                            </p>
                           ) : null}
                           {citation.excerpt ? (
                             <blockquote className="citation-excerpt">{citation.excerpt}</blockquote>
