@@ -46,9 +46,19 @@ const WEEKDAY_LABEL_BY_ISO: Record<number, string> = {
   7: 'Domingo',
 };
 
-function formatWeeklyWindow(window: ResourceWeeklyWindow): string {
-  const dayLabel = WEEKDAY_LABEL_BY_ISO[window.dayOfWeek] ?? `Día ${window.dayOfWeek}`;
-  return `${dayLabel}: ${window.startLocalTime}–${window.endLocalTime} (${window.timeZone})`;
+/** One line per weekday and time zone: a lab has several free slots a day. */
+function formatWeeklyWindows(windows: ResourceWeeklyWindow[]): string[] {
+  const slotsByDay = new Map<string, string[]>();
+  for (const window of windows) {
+    const dayLabel = WEEKDAY_LABEL_BY_ISO[window.dayOfWeek] ?? `Día ${window.dayOfWeek}`;
+    const key = `${dayLabel}|${window.timeZone}`;
+    const slots = slotsByDay.get(key) ?? [];
+    slotsByDay.set(key, [...slots, `${window.startLocalTime}–${window.endLocalTime}`]);
+  }
+  return [...slotsByDay].map(([key, slots]) => {
+    const [dayLabel, timeZone] = key.split('|');
+    return `${dayLabel}: ${slots.join(', ')} (${timeZone})`;
+  });
 }
 
 function formatValidityRange(validFrom: string, validUntil: string | null): string {
@@ -386,12 +396,9 @@ export function AcademicResourcesPanel({
                         {CONVERSATION_COPY.RESOURCES_WINDOWS_EMPTY}
                       </p>
                     ) : (
-                      item.weeklyWindows.map((window, index) => (
-                        <p
-                          key={`${item.resourceId}-window-${window.dayOfWeek}-${window.startLocalTime}-${index}`}
-                          className="resource-detail-text"
-                        >
-                          {formatWeeklyWindow(window)}
+                      formatWeeklyWindows(item.weeklyWindows).map((line) => (
+                        <p key={`${item.resourceId}-${line}`} className="resource-detail-text">
+                          {line}
                         </p>
                       ))
                     )}
