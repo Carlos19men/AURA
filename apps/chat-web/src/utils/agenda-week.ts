@@ -79,7 +79,7 @@ export function getCaracasWeekRange(anchorDate: Date = new Date(), weekOffset = 
 
   return {
     from: `${mondayDateKey}T00:00:00${CARACAS_UTC_OFFSET}`,
-    to: `${sundayDateKey}T23:59:59${CARACAS_UTC_OFFSET}`,
+    to: `${sundayDateKey}T23:59:59.999${CARACAS_UTC_OFFSET}`,
     mondayDateKey,
     sundayDateKey,
     label: `${formatShortDate(mondayDateKey)} – ${formatShortDate(sundayDateKey)}`,

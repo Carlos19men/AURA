@@ -11,7 +11,8 @@ import type { G1AgentToolContext } from './g1-agent-tools.js';
 
 const CARACAS_UTC_OFFSET = '-04:00';
 const DAY_START_TIME = '00:00:00';
-const DAY_END_TIME = '23:59:59';
+/** Past the last second: the agenda window excludes its end and deadlines fall at 23:59:59. */
+const DAY_END_TIME = '23:59:59.999';
 const MS_PER_DAY = 24 * 60 * 60 * 1_000;
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const ACTIVE_PERIOD_STATUS = 'ACTIVE';
