@@ -43,6 +43,8 @@ services:
       AURA_DELEGATED_TOKEN_SECRET: ${AURA_DELEGATED_TOKEN_SECRET:?Define AURA_DELEGATED_TOKEN_SECRET in the root .env}
       AURA_DELEGATED_TOKEN_ISSUER: aura.chat-api
       CHAT_API_INTERNAL_URL: http://chat-api:3001
+      # Opcional: sin clave, SyncNotes busca solo por palabras.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       SYNCACADEMIA_CURSOR_SECRET: ${SYNCACADEMIA_CURSOR_SECRET:?Define SYNCACADEMIA_CURSOR_SECRET in the root .env}
       CANVAS_BASE_URL: ${CANVAS_BASE_URL:-https://modulo7.ucab.edu.ve}
       CANVAS_TOKEN_ENCRYPTION_KEY: ${CANVAS_TOKEN_ENCRYPTION_KEY:-}

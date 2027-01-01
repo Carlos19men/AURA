@@ -18,6 +18,7 @@ Las migraciones y el seed corren solos al iniciar cada API.
 |---|---|
 | `CHAT_WEB_URL` | `https://<dominio>` |
 | `CHAT_WEB_ALLOWED_HOST` | `<dominio>` (sin `https://`) |
+| `GEMINI_API_KEY` en el `.env` raíz | Búsqueda por significado en SyncNotes; sin ella busca solo por palabras |
 | `GOOGLE_REDIRECT_URI`, `GOOGLE_CALENDAR_REDIRECT_URI` | URL pública de `chat-api`, registrada en Google Cloud |
 | `POSTGRES_PASSWORD`, `CHAT_DB_PASSWORD` y los secretos | Valores nuevos; nunca los de ejemplo |
 
