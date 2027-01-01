@@ -290,6 +290,23 @@ export class SyncnotesRepository {
     });
   }
 
+  /** Persists embedding vectors for a batch of content blocks. */
+  async updateContentBlockEmbeddings(
+    updates: readonly { id: string; embedding: number[] }[],
+  ): Promise<void> {
+    if (updates.length === 0) {
+      return;
+    }
+    await this.prisma.$transaction(
+      updates.map((update) =>
+        this.prisma.contentBlock.update({
+          where: { id: update.id },
+          data: { embedding: update.embedding },
+        }),
+      ),
+    );
+  }
+
   /** Loads version numbers and block counts for retirement concurrency checks. */
   findVersionSummariesForRetirement(materialId: string) {
     return this.prisma.materialVersion.findMany({

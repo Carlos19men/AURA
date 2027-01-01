@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { MaterialVersionStatus, Prisma } from '@prisma/client';
 import { SyncnotesErrorCode } from '../syncnotes.constants.js';
 import {
@@ -37,6 +37,7 @@ import {
 } from '../domain/material-list.utils.js';
 import { rethrowSyncnotesDependencyError } from '../presentation/syncnotes-problem-details.js';
 import { SyncnotesRepository } from '../infrastructure/persistence/syncnotes.repository.js';
+import { SyncnotesSemanticSearchService } from './syncnotes-semantic-search.service.js';
 import {
   buildMaterialContentResponse,
   buildMaterialDetailResponse,
@@ -54,6 +55,8 @@ export class SyncnotesQueryService {
   constructor(
     private readonly repository: SyncnotesRepository,
     private readonly access: MaterialAccessService,
+    @Optional()
+    private readonly semanticSearch?: SyncnotesSemanticSearchService,
   ) {}
 
   async listMaterials(
@@ -315,11 +318,20 @@ export class SyncnotesQueryService {
       rethrowConsultationDependencyError(error);
     }
 
+    const semanticScores =
+      materials.length > 0 && this.semanticSearch
+        ? await this.semanticSearch.computeSemanticScores(
+            validated.question,
+            materials,
+          )
+        : undefined;
+
     return evaluateExtractiveConsultation({
       question: validated.question,
       appliedFilters,
       materials,
       maxCitations: validated.maxCitations,
+      semanticScores,
     });
   }
 

@@ -5,6 +5,12 @@ export const MAX_REPORTED_MISSING_TERMS = 8;
 export const MAX_REPORTED_TERM_LENGTH = 40;
 export const MAX_REPORTED_UNAVAILABLE_MATERIALS = 5;
 
+/** Minimum cosine similarity required for a block to qualify as a semantic candidate. */
+export const SEMANTIC_MIN_SIMILARITY = 0.65;
+
+/** Rank smoothing constant used in reciprocal rank fusion: 1 / (RRF_RANK_CONSTANT + rank). */
+export const RRF_RANK_CONSTANT = 60;
+
 /** Stable, machine-readable error codes raised by consultation domain logic. */
 export const ConsultationErrorCode = {
   INVALID_CONSULTATION_INPUT: 'INVALID_CONSULTATION_INPUT',

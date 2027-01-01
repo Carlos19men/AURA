@@ -5,8 +5,10 @@ import { SyncnotesController } from './presentation/syncnotes.controller.js';
 import { SyncnotesService } from './application/syncnotes.service.js';
 import { SyncnotesImportService } from './application/syncnotes-import.service.js';
 import { SyncnotesQueryService } from './application/syncnotes-query.service.js';
+import { SyncnotesSemanticSearchService } from './application/syncnotes-semantic-search.service.js';
 import { SyncnotesRetirementService } from './application/syncnotes-retirement.service.js';
 import { SyncnotesRepository } from './infrastructure/persistence/syncnotes.repository.js';
+import { GeminiEmbeddingsClient } from './infrastructure/gemini-embeddings.client.js';
 import { PrismaService } from './infrastructure/prisma.service.js';
 import {
   SYNCNOTES_IMPORT_JOB_EXECUTOR,
@@ -44,6 +46,8 @@ import {
     SyncnotesRetirementService,
     SyncnotesImportService,
     SyncnotesQueryService,
+    GeminiEmbeddingsClient,
+    SyncnotesSemanticSearchService,
     SyncnotesService,
     PrismaService,
     {
@@ -97,6 +101,8 @@ import {
     SyncnotesRetirementService,
     SyncnotesImportService,
     SyncnotesQueryService,
+    GeminiEmbeddingsClient,
+    SyncnotesSemanticSearchService,
     SyncnotesService,
     PrismaService,
     SYNCNOTES_CLOCK,

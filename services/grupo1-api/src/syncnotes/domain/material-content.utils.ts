@@ -56,6 +56,7 @@ export interface ContentBlockRecordLike {
   ordinal: number;
   blockType: ContentBlockType;
   text: string;
+  embedding?: number[];
   sourceLocator: Prisma.JsonValue;
   createdAt: Date;
 }
