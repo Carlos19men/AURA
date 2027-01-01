@@ -22,6 +22,9 @@ export const AGENDA_NO_SCHEDULE_MESSAGE =
   'No hay un horario de clases confirmado registrado para este estudiante en el rango consultado. ' +
   'Indicalo claramente y no inventes clases, horas ni aulas.';
 
+const UTC_INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+const CARACAS_OFFSET_MS = -4 * 60 * 60 * 1000;
+
 /** Message returned when the schedule exists but the requested range has no classes. */
 export const AGENDA_NO_CLASSES_IN_RANGE_MESSAGE =
   'El estudiante tiene un horario confirmado, pero no hay clases en el rango consultado ' +
@@ -122,6 +125,22 @@ function extractActivePeriodId(catalogPayload: Record<string, unknown>): string 
   return null;
 }
 
+/**
+ * Rewrites UTC instants with the Caracas offset so the model reads the local day.
+ * Venezuela has no daylight saving, so the offset is fixed.
+ */
+export function toCaracasTimestamps(value: unknown): unknown {
+  return JSON.parse(
+    JSON.stringify(value, (_key, item: unknown) => {
+      if (typeof item !== 'string' || !UTC_INSTANT_PATTERN.test(item)) {
+        return item;
+      }
+      const local = new Date(Date.parse(item) + CARACAS_OFFSET_MS).toISOString().slice(0, 19);
+      return `${local}${CARACAS_UTC_OFFSET}`;
+    }),
+  ) as unknown;
+}
+
 function buildAgendaOutput(
   periodId: string,
   range: { from: string; to: string },
@@ -154,8 +173,8 @@ function buildAgendaOutput(
     periodId,
     timeZone: SYNCACADEMIA_ACADEMIC_TIMEZONE,
     range,
-    classes,
-    evaluations,
+    classes: toCaracasTimestamps(classes),
+    evaluations: toCaracasTimestamps(evaluations),
     academicDates,
     ...(meta ? { meta } : {}),
   };
