@@ -81,7 +81,7 @@ describe('SyncnotesLinksService', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(
-        new Response('# Study Notes\n\nContent here.', {
+        new Response(`# Study Notes\n\n${'Content here. '.repeat(100)}`, {
           status: 200,
           headers: { 'content-type': 'text/markdown; charset=utf-8' },
         }),

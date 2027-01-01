@@ -36,6 +36,7 @@ export const SyncnotesLinkErrorCode = {
   LINK_NOTION_TOKEN_REQUIRED: 'LINK_NOTION_TOKEN_REQUIRED',
   LINK_NOT_SHARED: 'LINK_NOT_SHARED',
   LINK_TOO_LARGE: 'LINK_TOO_LARGE',
+  LINK_TOO_SHORT: 'LINK_TOO_SHORT',
   LINK_UPSTREAM_TIMEOUT: 'LINK_UPSTREAM_TIMEOUT',
   LINK_UPSTREAM_ERROR: 'LINK_UPSTREAM_ERROR',
 } as const;
@@ -51,6 +52,7 @@ export const SYNCNOTES_LINK_ERROR_MESSAGES: Record<SyncnotesLinkErrorCode, strin
     'A Notion integration token is required to import a Notion page.',
   [SyncnotesLinkErrorCode.LINK_NOT_SHARED]:
     'The document is not shared for reading or is not accessible with the provided credentials.',
+  [SyncnotesLinkErrorCode.LINK_TOO_SHORT]: 'The linked document has less than 1 KB of text.',
   [SyncnotesLinkErrorCode.LINK_TOO_LARGE]:
     'The linked document exceeds the maximum allowed size.',
   [SyncnotesLinkErrorCode.LINK_UPSTREAM_TIMEOUT]:
@@ -65,6 +67,7 @@ export const SYNCNOTES_LINK_ERROR_HTTP_STATUS: Record<SyncnotesLinkErrorCode, nu
   [SyncnotesLinkErrorCode.LINK_NOTION_TOKEN_REQUIRED]: HttpStatus.BAD_REQUEST,
   [SyncnotesLinkErrorCode.LINK_NOT_SHARED]: HttpStatus.UNPROCESSABLE_ENTITY,
   [SyncnotesLinkErrorCode.LINK_TOO_LARGE]: HttpStatus.PAYLOAD_TOO_LARGE,
+  [SyncnotesLinkErrorCode.LINK_TOO_SHORT]: HttpStatus.UNPROCESSABLE_ENTITY,
   [SyncnotesLinkErrorCode.LINK_UPSTREAM_TIMEOUT]: HttpStatus.GATEWAY_TIMEOUT,
   [SyncnotesLinkErrorCode.LINK_UPSTREAM_ERROR]: HttpStatus.BAD_GATEWAY,
 };

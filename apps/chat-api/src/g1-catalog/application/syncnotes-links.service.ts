@@ -19,6 +19,7 @@ import {
   SyncnotesLinkErrorCode,
   SyncnotesLinkProvider,
 } from '../domain/syncnotes-link.constants.js';
+import { G1ValidationBounds } from '../g1-catalog.constants.js';
 import {
   buildLinkDocumentFileName,
   isAllowedGoogleRedirectHost,
@@ -61,6 +62,9 @@ export class SyncnotesLinksService {
     const buffer = Buffer.from(fetched.markdown, 'utf8');
     if (buffer.length === 0) {
       throw new SyncnotesLinkError(SyncnotesLinkErrorCode.LINK_NOT_SHARED);
+    }
+    if (buffer.length < G1ValidationBounds.MIN_FILE_SIZE_BYTES) {
+      throw new SyncnotesLinkError(SyncnotesLinkErrorCode.LINK_TOO_SHORT);
     }
     if (buffer.length > LINK_MAX_RESPONSE_BYTES) {
       throw new SyncnotesLinkError(SyncnotesLinkErrorCode.LINK_TOO_LARGE);

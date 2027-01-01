@@ -19,6 +19,7 @@ const LINK_COPY = {
   ERROR_NOT_SHARED:
     'El documento no está compartido para lectura o la integración de Notion no tiene acceso.',
   ERROR_TOO_LARGE: 'El documento excede el tamaño máximo permitido.',
+  ERROR_TOO_SHORT: 'El documento es demasiado corto: debe tener al menos 1 KB de texto.',
   ERROR_TIMEOUT: 'La descarga del documento tardó demasiado. Intenta de nuevo.',
   ERROR_GENERIC: 'No se pudo registrar el enlace. Verifica la URL e intenta de nuevo.',
 } as const;
@@ -28,6 +29,7 @@ const ERROR_BY_CODE: Record<string, string> = {
   LINK_NOTION_TOKEN_REQUIRED: LINK_COPY.ERROR_TOKEN_REQUIRED,
   LINK_NOT_SHARED: LINK_COPY.ERROR_NOT_SHARED,
   LINK_TOO_LARGE: LINK_COPY.ERROR_TOO_LARGE,
+  LINK_TOO_SHORT: LINK_COPY.ERROR_TOO_SHORT,
   LINK_UPSTREAM_TIMEOUT: LINK_COPY.ERROR_TIMEOUT,
 };
 
