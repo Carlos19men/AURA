@@ -63,6 +63,40 @@ export interface SyncnotesMaterialListResponse {
   items: SyncnotesMaterialItem[];
 }
 
+/** Source material attributed inside a generated study guide. */
+export interface StudyGuideSource {
+  materialId: string;
+  title: string;
+  contributorName: string | null;
+}
+
+/** Request payload for POST /g1/syncnotes/study-guides. */
+export interface GenerateStudyGuideInput {
+  materialIds: string[];
+  title?: string;
+}
+
+/** Response returned by POST /g1/syncnotes/study-guides. */
+export interface GenerateStudyGuideResponse {
+  documentId: string;
+  fileName: string;
+  markdown: string;
+  truncated: boolean;
+  sources: StudyGuideSource[];
+}
+
+/** Request payload for POST /g1/syncnotes/study-guides/publish-notion. */
+export interface PublishStudyGuideNotionInput {
+  documentId: string;
+  parentPageUrl: string;
+  notionToken: string;
+}
+
+/** Response returned by POST /g1/syncnotes/study-guides/publish-notion. */
+export interface PublishStudyGuideNotionResponse {
+  pageUrl: string;
+}
+
 /** Summary representation of a private conversation. */
 export interface ConversationSummary {
   id: string;

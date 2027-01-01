@@ -558,3 +558,39 @@ export const CAMPUS_PANEL_COPY = {
   WARNING_EXPIRED_REFERENCE: 'Vencido: confirma en el sitio',
   WARNING_STALE_REVIEW: 'Revisión pendiente',
 } as const;
+
+export const STUDY_GUIDE_COPY = {
+  TITLE: 'Guía de estudio',
+  DESCRIPTION:
+    'Selecciona entre 1 y 8 apuntes (tuyos o compartidos contigo) para generar una guía consolidada en Markdown.',
+  LOADING: 'Cargando apuntes disponibles…',
+  EMPTY: 'No tienes apuntes disponibles todavía.',
+  LOAD_ERROR: 'No se pudieron cargar los apuntes disponibles.',
+  RETRY: 'Volver a intentar',
+  OWNED_BADGE: 'Mío',
+  SHARED_BADGE: 'Compartido',
+  CONTRIBUTED_BY: 'Aportado por',
+  TITLE_LABEL: 'Título (opcional)',
+  TITLE_PLACEHOLDER: 'Ej. Guía parcial 1',
+  GENERATE_BUTTON: 'Generar guía',
+  GENERATE_BUSY: 'Generando guía…',
+  GENERATE_ERROR: 'No se pudo generar la guía de estudio. Intenta de nuevo.',
+  SELECT_MIN_ERROR: 'Selecciona al menos un apunte para generar la guía.',
+  SELECT_MAX_ERROR: 'Puedes seleccionar hasta 8 apuntes por guía.',
+  TRUNCATED_NOTICE:
+    'Parte del contenido de los apuntes fue recortado para respetar el límite de generación.',
+  DOWNLOAD_BUTTON: 'Descargar .md',
+  NOTION_HEADING: 'Publicar en Notion',
+  NOTION_EXPLANATION:
+    'Crea una página hija en tu espacio de Notion usando la API oficial. Tu token se usa una sola vez, no se guarda ni se registra.',
+  NOTION_URL_LABEL: 'URL de la página padre en Notion',
+  NOTION_URL_PLACEHOLDER: 'https://www.notion.so/...',
+  NOTION_TOKEN_LABEL: 'Token de integración de Notion',
+  NOTION_TOKEN_PLACEHOLDER: 'ntn_...',
+  NOTION_PUBLISH_BUTTON: 'Publicar en Notion',
+  NOTION_PUBLISH_BUSY: 'Publicando…',
+  NOTION_VALIDATION_ERROR: 'Ingresa la URL de la página padre y tu token de Notion.',
+  NOTION_PUBLISH_ERROR: 'No se pudo publicar la guía en Notion. Verifica el enlace y el token.',
+  NOTION_SUCCESS_PREFIX: 'Guía publicada en Notion:',
+  NOTION_OPEN_LINK: 'Abrir página en Notion',
+} as const;

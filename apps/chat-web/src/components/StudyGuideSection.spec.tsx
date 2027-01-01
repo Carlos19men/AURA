@@ -1,0 +1,83 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  generateStudyGuide,
+  listSyncnotesMaterials,
+  publishStudyGuideToNotion,
+} from '../api/chat-api-client';
+import { STUDY_GUIDE_COPY } from '../constants/copy';
+import { StudyGuideSection } from './StudyGuideSection';
+
+vi.mock('../api/chat-api-client', () => ({
+  listSyncnotesMaterials: vi.fn(),
+  generateStudyGuide: vi.fn(),
+  publishStudyGuideToNotion: vi.fn(),
+}));
+
+describe('StudyGuideSection', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('should generate and render a study guide when materials are selected', async () => {
+    vi.mocked(listSyncnotesMaterials).mockResolvedValueOnce({
+      items: [
+        { materialId: 'mat-1', title: 'Apunte 1', ownedByMe: true, contributorName: 'Yo' },
+        { materialId: 'mat-2', title: 'Apunte 2', ownedByMe: false, contributorName: 'Ana' },
+      ],
+    });
+    vi.mocked(generateStudyGuide).mockResolvedValueOnce({
+      documentId: 'doc-1',
+      fileName: 'Guia.md',
+      markdown: '# Guia consolidada\n\nContenido de prueba.',
+      truncated: true,
+      sources: [{ materialId: 'mat-1', title: 'Apunte 1', contributorName: 'Yo' }],
+    });
+
+    render(<StudyGuideSection />);
+
+    const checkbox = await screen.findByRole('checkbox', { name: /Apunte 1/i });
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole('button', { name: STUDY_GUIDE_COPY.GENERATE_BUTTON }));
+
+    expect(await screen.findByText('Guia consolidada')).toBeTruthy();
+    expect(screen.getByText(STUDY_GUIDE_COPY.TRUNCATED_NOTICE)).toBeTruthy();
+    expect(generateStudyGuide).toHaveBeenCalledWith({ materialIds: ['mat-1'] });
+  });
+
+  it('should publish the generated guide to Notion when URL and token are provided', async () => {
+    vi.mocked(listSyncnotesMaterials).mockResolvedValueOnce({
+      items: [{ materialId: 'mat-1', title: 'Apunte 1', ownedByMe: true }],
+    });
+    vi.mocked(generateStudyGuide).mockResolvedValueOnce({
+      documentId: 'doc-1',
+      fileName: 'Guia.md',
+      markdown: '# Guia',
+      truncated: false,
+      sources: [],
+    });
+    vi.mocked(publishStudyGuideToNotion).mockResolvedValueOnce({
+      pageUrl: 'https://www.notion.so/child-page-123',
+    });
+
+    render(<StudyGuideSection />);
+
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Apunte 1/i }));
+    fireEvent.click(screen.getByRole('button', { name: STUDY_GUIDE_COPY.GENERATE_BUTTON }));
+
+    const urlInput = await screen.findByLabelText(STUDY_GUIDE_COPY.NOTION_URL_LABEL);
+    const tokenInput = screen.getByLabelText(STUDY_GUIDE_COPY.NOTION_TOKEN_LABEL);
+    fireEvent.change(urlInput, { target: { value: 'https://www.notion.so/Parent-0123456789abcdef0123456789abcdef' } });
+    fireEvent.change(tokenInput, { target: { value: 'secret-token' } });
+    fireEvent.click(screen.getByRole('button', { name: STUDY_GUIDE_COPY.NOTION_PUBLISH_BUTTON }));
+
+    await waitFor(() => {
+      expect(publishStudyGuideToNotion).toHaveBeenCalledWith({
+        documentId: 'doc-1',
+        parentPageUrl: 'https://www.notion.so/Parent-0123456789abcdef0123456789abcdef',
+        notionToken: 'secret-token',
+      });
+    });
+    expect(await screen.findByRole('link', { name: STUDY_GUIDE_COPY.NOTION_OPEN_LINK })).toBeTruthy();
+  });
+});

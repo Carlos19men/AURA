@@ -36,6 +36,10 @@ import type {
   ListDocumentsInput,
   MaterialShareListResponse,
   SyncnotesMaterialListResponse,
+  GenerateStudyGuideInput,
+  GenerateStudyGuideResponse,
+  PublishStudyGuideNotionInput,
+  PublishStudyGuideNotionResponse,
   NotesImportInput,
   NotesImportOptionsResponse,
   ResourceItem,
@@ -1006,4 +1010,26 @@ export function revokeMaterialShare(materialId: string, userId: string): Promise
 /** Builds the authenticated same-origin URL to open a material's original uploaded file. */
 export function getMaterialOriginalUrl(materialId: string): string {
   return `${API_BASE_PATH}/g1/syncnotes/materials/${encodeURIComponent(materialId)}/original`;
+}
+
+/** Generates a consolidated Spanish Markdown study guide from selected SyncNotes materials. */
+export function generateStudyGuide(
+  input: GenerateStudyGuideInput,
+): Promise<GenerateStudyGuideResponse> {
+  return request<GenerateStudyGuideResponse>('/g1/syncnotes/study-guides', {
+    method: 'POST',
+    body: input,
+    timeoutMs: EXTRACT_EVALUATION_PLAN_TIMEOUT_MS,
+  });
+}
+
+/** Publishes an owned Markdown study guide document to Notion via the official API. */
+export function publishStudyGuideToNotion(
+  input: PublishStudyGuideNotionInput,
+): Promise<PublishStudyGuideNotionResponse> {
+  return request<PublishStudyGuideNotionResponse>('/g1/syncnotes/study-guides/publish-notion', {
+    method: 'POST',
+    body: input,
+    timeoutMs: REQUEST_TIMEOUT_MS,
+  });
 }
