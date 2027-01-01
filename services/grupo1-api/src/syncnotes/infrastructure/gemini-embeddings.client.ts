@@ -3,10 +3,10 @@ import { Injectable } from '@nestjs/common';
 /** Google Gemini batch embedding endpoint used for SyncNotes semantic indexing. */
 export const GEMINI_EMBEDDING_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/models/' +
-  'gemini-embedding-001:batchEmbedContents';
+  'gemini-embedding-2:batchEmbedContents';
 
 /** Gemini embedding model identifier sent in batchEmbedContents requests. */
-export const GEMINI_EMBEDDING_MODEL = 'models/gemini-embedding-001';
+export const GEMINI_EMBEDDING_MODEL = 'models/gemini-embedding-2';
 
 /** Output embedding vector dimensionality requested from Gemini. */
 export const GEMINI_EMBEDDING_DIMENSIONS = 768;
@@ -22,6 +22,12 @@ export const GEMINI_API_KEY_HEADER = 'x-goog-api-key';
 
 /** Environment variable name holding the Gemini API key. */
 export const GEMINI_API_KEY_ENV = 'GEMINI_API_KEY';
+
+/**
+ * gemini-embedding-2 ignores the taskType field: the task goes inside the text.
+ * Documents arrive already formatted as "title: ... | text: ...".
+ */
+export const GEMINI_QUERY_PREFIX = 'task: search result | query: ';
 
 /** Supported Gemini embedding task types. */
 export const GeminiEmbeddingTaskType = {
@@ -72,9 +78,15 @@ export class GeminiEmbeddingsClient {
       requests: texts.map((text) => ({
         model: GEMINI_EMBEDDING_MODEL,
         content: {
-          parts: [{ text }],
+          parts: [
+            {
+              text:
+                taskType === GeminiEmbeddingTaskType.RETRIEVAL_QUERY
+                  ? `${GEMINI_QUERY_PREFIX}${text}`
+                  : text,
+            },
+          ],
         },
-        taskType,
         outputDimensionality: GEMINI_EMBEDDING_DIMENSIONS,
       })),
     };
@@ -90,7 +102,9 @@ export class GeminiEmbeddingsClient {
     });
 
     if (!response.ok) {
-      throw new Error(`Gemini embedding request failed with status ${response.status}`);
+      throw new Error(
+        `Gemini embedding request failed with status ${response.status}`,
+      );
     }
 
     const payload = (await response.json()) as GeminiBatchEmbedResponse;
@@ -111,16 +125,25 @@ function extractEmbeddingVectors(
   payload: GeminiBatchEmbedResponse,
   expectedCount: number,
 ): number[][] {
-  if (!Array.isArray(payload.embeddings) || payload.embeddings.length !== expectedCount) {
-    throw new Error('Gemini embedding response count did not match request count');
+  if (
+    !Array.isArray(payload.embeddings) ||
+    payload.embeddings.length !== expectedCount
+  ) {
+    throw new Error(
+      'Gemini embedding response count did not match request count',
+    );
   }
 
   return payload.embeddings.map((item) => {
     if (
       !Array.isArray(item?.values) ||
-      !item.values.every((value) => typeof value === 'number' && Number.isFinite(value))
+      !item.values.every(
+        (value) => typeof value === 'number' && Number.isFinite(value),
+      )
     ) {
-      throw new Error('Gemini embedding response contained invalid vector values');
+      throw new Error(
+        'Gemini embedding response contained invalid vector values',
+      );
     }
     return item.values as number[];
   });

@@ -60,13 +60,11 @@ describe('GeminiEmbeddingsClient', () => {
         {
           model: GEMINI_EMBEDDING_MODEL,
           content: { parts: [{ text: 'Title: block one' }] },
-          taskType: GeminiEmbeddingTaskType.RETRIEVAL_DOCUMENT,
           outputDimensionality: GEMINI_EMBEDDING_DIMENSIONS,
         },
         {
           model: GEMINI_EMBEDDING_MODEL,
           content: { parts: [{ text: 'Title: block two' }] },
-          taskType: GeminiEmbeddingTaskType.RETRIEVAL_DOCUMENT,
           outputDimensionality: GEMINI_EMBEDDING_DIMENSIONS,
         },
       ],
