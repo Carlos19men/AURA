@@ -146,6 +146,48 @@ describe('GoogleCalendarService', () => {
     });
   });
 
+  it('should write only changed events when syncing again', async () => {
+    // Arrange
+    const { repository, client, crypto } = createMocks();
+    const service = new GoogleCalendarService(repository, client, crypto);
+    const dueAt = new Date(Date.now() + 2 * 86_400_000);
+    const deadline = (canvasAssignmentId: string, title: string) => ({
+      canvasCourseId: '1',
+      canvasAssignmentId,
+      canvasCourseName: 'Cloud',
+      title,
+      dueAt,
+      htmlUrl: null,
+    });
+    const connection = makeConnection(crypto, { calendarId: 'cal-1' });
+    vi.mocked(repository.findConnectionByOwner).mockResolvedValue(connection);
+    vi.mocked(client.refreshAccessToken).mockResolvedValue('acc-1');
+    vi.mocked(repository.findActiveConfirmedClasses).mockResolvedValue([]);
+    vi.mocked(repository.findPlanEvaluations).mockResolvedValue([]);
+    vi.mocked(repository.findNonTeachingDates).mockResolvedValue([]);
+    vi.mocked(repository.findCanvasDeadlines).mockResolvedValue([
+      deadline('1', 'HW 1'),
+      deadline('2', 'HW 2'),
+      deadline('3', 'HW 3'),
+    ]);
+    await service.sync('student-1', 'req-first');
+    const written = vi.mocked(repository.recordSyncSuccess).mock.calls[0][0].syncedEventIds;
+    connection.syncedEventIds = written;
+    vi.mocked(client.upsertEvent).mockClear();
+    vi.mocked(repository.findCanvasDeadlines).mockResolvedValue([
+      deadline('1', 'HW 1'),
+      deadline('2', 'HW 2'),
+      deadline('3', 'HW 3 moved'),
+    ]);
+
+    // Act
+    await service.sync('student-1', 'req-second');
+
+    // Assert: the probe event plus the one that changed; nothing is deleted
+    expect(client.upsertEvent).toHaveBeenCalledTimes(2);
+    expect(client.deleteEvent).not.toHaveBeenCalled();
+  });
+
   it('should create aura calendar once and upsert events idempotently when syncing', async () => {
     // Arrange
     const { repository, client, crypto } = createMocks();

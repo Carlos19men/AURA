@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   buildAuthorizationUrl,
@@ -37,6 +37,14 @@ import {
 interface StoredOAuthState {
   ownerExternalId: string;
   expiresAt: number;
+}
+
+const SYNC_ENTRY_SEPARATOR = '@';
+
+/** What was written for an event: its id plus a fingerprint of its content. */
+function toSyncEntry(event: GoogleCalendarEventInput): string {
+  const hash = createHash('sha1').update(JSON.stringify(event)).digest('hex');
+  return `${event.id}${SYNC_ENTRY_SEPARATOR}${hash}`;
 }
 
 /**
@@ -359,20 +367,27 @@ export class GoogleCalendarService {
     accessToken: string,
     calendarId: string,
     events: GoogleCalendarEventInput[],
-    previousIds: string[],
+    previousEntries: string[],
   ): Promise<number> {
     const desiredIds = new Set(events.map((event) => event.id));
-    // Small batches keep a full term inside the request timeout without hitting Google quotas.
+    const written = new Set(previousEntries);
+    // Only changes are written. The first event always is, so a deleted calendar is noticed.
+    // ponytail: an event edited by hand in Google is not restored until it changes here.
+    const pending = events.filter(
+      (event, index) => index === 0 || !written.has(toSyncEntry(event)),
+    );
     const size = GoogleCalendarDefaults.PUSH_CONCURRENCY;
-    for (let start = 0; start < events.length; start += size) {
+    for (let start = 0; start < pending.length; start += size) {
       await Promise.all(
-        events
+        pending
           .slice(start, start + size)
           .map((event) => this.client.upsertEvent(accessToken, calendarId, event)),
       );
     }
 
-    const removedIds = previousIds.filter((id) => !desiredIds.has(id));
+    const removedIds = previousEntries
+      .map((entry) => entry.split(SYNC_ENTRY_SEPARATOR)[0])
+      .filter((id) => !desiredIds.has(id));
     for (const eventId of removedIds) {
       await this.client.deleteEvent(accessToken, calendarId, eventId);
     }
@@ -388,7 +403,7 @@ export class GoogleCalendarService {
     requestId: string,
   ): Promise<GoogleCalendarEnvelope<GoogleCalendarSyncResultData>> {
     const syncedAt = new Date();
-    const syncedEventIds = events.map((event) => event.id);
+    const syncedEventIds = events.map(toSyncEntry);
     await this.repository.recordSyncSuccess({
       ownerExternalId,
       calendarId,

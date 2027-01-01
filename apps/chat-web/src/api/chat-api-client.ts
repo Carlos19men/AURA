@@ -66,6 +66,9 @@ export const GOOGLE_CALENDAR_CONNECT_URL =
 /** Extended timeout for message sends to allow backend Gemini execution (default 20s) to settle. */
 const SEND_MESSAGE_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 30_000);
 
+/** A first sync writes every item to Canvas or Google, far beyond the default timeout. */
+const SYNC_TIMEOUT_MS = 95_000;
+
 /** Extended timeout for private document multipart uploads. */
 const UPLOAD_DOCUMENT_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 30_000);
 
@@ -699,6 +702,7 @@ export function disconnectCanvas(): Promise<CanvasEnvelope<CanvasStatusData>> {
 export function syncCanvas(): Promise<CanvasEnvelope<CanvasSyncResultData>> {
   return request<CanvasEnvelope<CanvasSyncResultData>>(CANVAS_SYNC_PATH, {
     method: 'POST',
+    timeoutMs: SYNC_TIMEOUT_MS,
   });
 }
 
@@ -731,6 +735,7 @@ export function syncGoogleCalendar(): Promise<
     GOOGLE_CALENDAR_SYNC_PATH,
     {
       method: 'POST',
+      timeoutMs: SYNC_TIMEOUT_MS,
     },
   );
 }
