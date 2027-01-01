@@ -35,6 +35,17 @@ export interface G1HttpAdapterSendParams {
   correlationId?: string;
 }
 
+/** Parameters required by G1HttpAdapter.sendMultipart() for forwarding a file upload. */
+export interface G1HttpAdapterMultipartParams {
+  service: DelegatedAudience;
+  scopes: readonly import('../../auth/domain/delegated-token.types.js').DelegatedScope[];
+  path: string;
+  user: AuthenticatedUser;
+  fieldName: string;
+  file: { originalname: string; mimetype: string; buffer: Buffer };
+  timeoutMs?: number;
+}
+
 function interpolatePath(template: string, pathParams: Record<string, string>): string {
   return template.replace(/:([A-Za-z0-9_]+)/g, (_match, key: string) => {
     const value = pathParams[key];
@@ -219,5 +230,82 @@ export class G1HttpAdapter {
       body: parsedBody,
       durationMs,
     };
+  }
+
+  /** Forwards a multipart file upload to a configured G1 endpoint with a delegated Bearer token. */
+  async sendMultipart(params: G1HttpAdapterMultipartParams): Promise<G1HttpAdapterResponse> {
+    const baseUrl = this.resolveServiceBaseUrl(params.service);
+    const normalizedBasePath = baseUrl.pathname.replace(/\/+$/, '');
+    const targetUrl = new URL(`${normalizedBasePath}${params.path}`, baseUrl.origin);
+    if (targetUrl.origin !== baseUrl.origin) {
+      throw new G1CatalogError(G1CatalogErrorCode.G1_OPERATION_NOT_ALLOWED, {
+        details: { path: params.path },
+      });
+    }
+
+    const authHeaders = this.delegatedIdentityService.buildAuthorizedHeaders(params.user, {
+      audience: params.service,
+      scopes: [...params.scopes],
+    });
+    const formData = new FormData();
+    const blob = new Blob([new Uint8Array(params.file.buffer)], {
+      type: params.file.mimetype || 'application/octet-stream',
+    });
+    formData.append(params.fieldName, blob, params.file.originalname);
+
+    const configuredCeiling =
+      this.configService.get<number>(EnvKey.G1_HTTP_TIMEOUT_MS) ?? DEFAULT_G1_HTTP_TIMEOUT_MS;
+    const effectiveTimeoutMs = Math.min(params.timeoutMs ?? configuredCeiling, configuredCeiling);
+
+    const startedAt = Date.now();
+    let response: Response;
+    try {
+      response = await fetch(targetUrl, {
+        method: G1HttpMethod.POST,
+        headers: {
+          ...authHeaders,
+          [G1HttpHeader.ACCEPT]: 'application/json, application/problem+json',
+        },
+        body: formData,
+        signal: AbortSignal.timeout(effectiveTimeoutMs),
+      });
+    } catch (error) {
+      const durationMs = Date.now() - startedAt;
+      const isTimeout =
+        error instanceof Error &&
+        (error.name === 'TimeoutError' || error.name === 'AbortError');
+      throw new G1CatalogError(
+        isTimeout
+          ? G1CatalogErrorCode.G1_UPSTREAM_TIMEOUT
+          : G1CatalogErrorCode.G1_UPSTREAM_UNAVAILABLE,
+        { details: { path: params.path, service: params.service, durationMs } },
+      );
+    }
+
+    const durationMs = Date.now() - startedAt;
+    const rawText = await response.text();
+    let parsedBody: unknown = null;
+    if (rawText.trim().length > 0) {
+      try {
+        parsedBody = JSON.parse(rawText);
+      } catch {
+        parsedBody = { rawText };
+      }
+    }
+
+    if (!response.ok) {
+      const upstream = extractUpstreamErrorMetadata(parsedBody);
+      throw new G1CatalogError(G1CatalogErrorCode.G1_UPSTREAM_ERROR, {
+        httpStatus: response.status,
+        details: {
+          path: params.path,
+          service: params.service,
+          upstreamStatus: response.status,
+          ...upstream,
+        },
+      });
+    }
+
+    return { status: response.status, resolvedPath: params.path, body: parsedBody, durationMs };
   }
 }

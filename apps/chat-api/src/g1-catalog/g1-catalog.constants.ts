@@ -10,6 +10,7 @@ export const G1OperationId = {
   SYNCACADEMIA_CONSULTAR_RECURSOS: 'syncacademia_consultar_recursos',
   SYNCACADEMIA_CONSULTAR_CATALOGO: 'syncacademia_consultar_catalogo',
   SYNCACADEMIA_MANTENER_REFERENCIA: 'syncacademia_mantener_referencia',
+  SYNCACADEMIA_UPLOAD_LABORATORY_AVAILABILITY: 'syncacademia_upload_laboratory_availability',
   SYNCACADEMIA_ESTADO_CANVAS: 'syncacademia_estado_canvas',
   SYNCACADEMIA_CONECTAR_CANVAS: 'syncacademia_conectar_canvas',
   SYNCACADEMIA_DESCONECTAR_CANVAS: 'syncacademia_desconectar_canvas',
@@ -241,6 +242,11 @@ export const SYNCACADEMIA_AGENDA_MAX_DAYS = 31;
 export const G1_SYNCACADEMIA_ROUTE_PREFIX = 'g1/syncacademia';
 export const G1_SYNCACADEMIA_AGENDA_ROUTE = 'agenda';
 export const G1_SYNCACADEMIA_RESOURCES_ROUTE = 'resources';
+export const G1_SYNCACADEMIA_LAB_AVAILABILITY_ROUTE = 'laboratory-availability';
+export const G1_LAB_AVAILABILITY_MAX_FILE_BYTES = 2 * 1024 * 1024;
+export const G1_LAB_AVAILABILITY_FIELD_NAME = 'file';
+export const G1_SYNCACADEMIA_LAB_AVAILABILITY_UPSTREAM_PATH =
+  '/api/v1/syncacademia/laboratory-availability';
 export const G1_SYNCACADEMIA_CATALOG_ROUTE = 'catalog';
 export const G1_SYNCACADEMIA_CANVAS_STATUS_ROUTE = 'integrations/canvas/status';
 export const G1_SYNCACADEMIA_CANVAS_CONNECT_ROUTE = 'integrations/canvas/connection';

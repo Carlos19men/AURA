@@ -11,6 +11,7 @@ export interface AuthenticatedUser {
 /** Public session summary returned by GET /auth/session. */
 export interface SessionSummary {
   userId: string;
+  role: ChatUserRole;
   email: string;
   displayName: string | null;
 }

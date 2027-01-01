@@ -281,6 +281,7 @@ describe('Session lifecycle (e2e)', () => {
     expect(sessionResponse.status).toBe(HttpStatus.OK);
     expect(sessionResponse.body).toEqual({
       userId: TEST_USER_ID,
+      role: 'USER',
       email: TEST_EMAIL,
       displayName: TEST_DISPLAY_NAME,
     });

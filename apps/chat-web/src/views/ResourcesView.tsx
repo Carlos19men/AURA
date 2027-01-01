@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { AcademicResourcesPanel } from '../components/AcademicResourcesPanel';
 import { ErrorState } from '../components/ErrorState';
+import { LaboratoryAvailabilityUploadCard } from '../components/LaboratoryAvailabilityUploadCard';
 import { LoadingState } from '../components/LoadingState';
 import { SessionExpiredState } from '../components/SessionExpiredState';
 import { APP_COPY, CONVERSATION_COPY, RESOURCES_PAGE_COPY } from '../constants/copy';
@@ -12,6 +13,7 @@ import { useWorkspace } from '../hooks/WorkspaceContext';
 export function ResourcesView() {
   const {
     conversation,
+    session,
     effectiveSessionExpired,
     isReady,
     isUploadBlocked,
@@ -43,10 +45,13 @@ export function ResourcesView() {
       ) : null}
 
       {isReady ? (
-        <AcademicResourcesPanel
-          onSessionExpired={handleUploadSessionExpired}
-          isBlocked={isUploadBlocked}
-        />
+        <>
+          {session?.role === 'ADMIN' ? <LaboratoryAvailabilityUploadCard /> : null}
+          <AcademicResourcesPanel
+            onSessionExpired={handleUploadSessionExpired}
+            isBlocked={isUploadBlocked}
+          />
+        </>
       ) : null}
 
       <div className="actions">

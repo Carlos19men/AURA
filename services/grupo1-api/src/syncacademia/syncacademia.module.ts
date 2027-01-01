@@ -9,6 +9,7 @@ import { AgendaService } from './application/agenda.service.js';
 import { CanvasService } from './application/canvas.service.js';
 import { EvaluationPlanService } from './application/evaluation-plan.service.js';
 import { GoogleCalendarService } from './application/google-calendar.service.js';
+import { LaboratoryAvailabilityService } from './application/laboratory-availability.service.js';
 import { DigitalPdfExtractionService } from './application/digital-pdf-extraction.service.js';
 import { ImportDraftService } from './application/import-draft.service.js';
 import { ImportOperationRunnerService } from './application/import-operation-runner.service.js';
@@ -30,6 +31,7 @@ import {
   type DocumentStoragePort,
 } from './application/ports/document-storage.port.js';
 import { IMPORT_JOB_EXECUTOR_PORT } from './application/ports/import-job-executor.port.js';
+import { LABORATORY_AVAILABILITY_REPOSITORY_PORT } from './application/ports/laboratory-availability-repository.port.js';
 import { RESOURCE_CATALOG_REPOSITORY_PORT } from './application/ports/resource-catalog-repository.port.js';
 import { SCHEDULE_IMPORT_REPOSITORY_PORT } from './application/ports/schedule-import-repository.port.js';
 import { ResourceCatalogService } from './application/resource-catalog.service.js';
@@ -55,6 +57,7 @@ import { PrismaAgendaRepository } from './infrastructure/persistence/prisma-agen
 import { PrismaCanvasRepository } from './infrastructure/persistence/prisma-canvas.repository.js';
 import { PrismaEvaluationPlanRepository } from './infrastructure/persistence/prisma-evaluation-plan.repository.js';
 import { PrismaGoogleCalendarRepository } from './infrastructure/persistence/prisma-google-calendar.repository.js';
+import { PrismaLaboratoryAvailabilityRepository } from './infrastructure/persistence/prisma-laboratory-availability.repository.js';
 import { PrismaResourceCatalogRepository } from './infrastructure/persistence/prisma-resource-catalog.repository.js';
 import { PrismaScheduleImportRepository } from './infrastructure/persistence/prisma-schedule-import.repository.js';
 import { AcademicCatalogController } from './presentation/academic-catalog.controller.js';
@@ -63,6 +66,7 @@ import { AgendaController } from './presentation/agenda.controller.js';
 import { CanvasController } from './presentation/canvas.controller.js';
 import { EvaluationPlanController } from './presentation/evaluation-plan.controller.js';
 import { GoogleCalendarController } from './presentation/google-calendar.controller.js';
+import { LaboratoryAvailabilityController } from './presentation/laboratory-availability.controller.js';
 import { ActorContextGuard } from './presentation/guards/actor-context.guard.js';
 import { ResourceCatalogController } from './presentation/resource-catalog.controller.js';
 import { ScheduleConfirmationController } from './presentation/schedule-confirmation.controller.js';
@@ -81,6 +85,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     CanvasController,
     EvaluationPlanController,
     GoogleCalendarController,
+    LaboratoryAvailabilityController,
   ],
   providers: [
     PdfValidationConfig,
@@ -99,6 +104,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     EvaluationPlanService,
     GoogleCalendarService,
     GoogleCalendarTokenCryptoService,
+    LaboratoryAvailabilityService,
     SyncacademiaService,
     ActorContextGuard,
     PlatformDelegatedTokenVerifierService,
@@ -119,6 +125,7 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     PrismaCanvasRepository,
     PrismaEvaluationPlanRepository,
     PrismaGoogleCalendarRepository,
+    PrismaLaboratoryAvailabilityRepository,
     PrismaAcademicCatalogRepository,
     PrismaResourceCatalogRepository,
     PrismaScheduleImportRepository,
@@ -149,6 +156,10 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     {
       provide: GOOGLE_CALENDAR_REPOSITORY_PORT,
       useExisting: PrismaGoogleCalendarRepository,
+    },
+    {
+      provide: LABORATORY_AVAILABILITY_REPOSITORY_PORT,
+      useExisting: PrismaLaboratoryAvailabilityRepository,
     },
     {
       provide: DOCUMENT_STORAGE_PORT,

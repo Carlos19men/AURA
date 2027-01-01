@@ -14,6 +14,62 @@
     }
   ],
   "paths": {
+    "/api/v1/syncacademia/laboratory-availability": {
+      "post": {
+        "operationId": "syncacademia_upload_laboratory_availability",
+        "summary": "Upload occupied laboratory slots from an XLSX spreadsheet.",
+        "description": "Admin-only endpoint (syncacademia:admin) accepting multipart field 'file' (.xlsx, max 2 MB, max 2000 rows). Rejects the whole file with row numbers if any row is invalid. Upserts each laboratory+sede resource with computed free slots (07:00-21:00) for lunes..sabado and dated exceptions in knownExceptions.",
+        "x-delivery-state": "proposed",
+        "x-effect": "mutation",
+        "x-confirmation-policy": "not_required",
+        "x-permissions": ["syncacademia:admin"],
+        "x-agent": {
+          "exposed": false,
+          "alias": "syncacademia_upload_laboratory_availability"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["file"],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "XLSX workbook with headers: laboratorio, sede, dia, desde, hasta, motivo, fecha (optional)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Laboratory availability processed and updated."
+          },
+          "400": {
+            "description": "BAD_REQUEST"
+          },
+          "401": {
+            "description": "AUTHENTICATION_REQUIRED"
+          },
+          "403": {
+            "description": "ACCESS_DENIED"
+          },
+          "413": {
+            "description": "FILE_TOO_LARGE"
+          },
+          "415": {
+            "description": "UNSUPPORTED_FORMAT"
+          },
+          "422": {
+            "description": "INVALID_OR_INSUFFICIENT_INPUT"
+          }
+        }
+      }
+    },
     "/api/v1/syncacademia/catalogo": {
       "get": {
         "operationId": "syncacademia_consultar_catalogo",

@@ -12,6 +12,7 @@ import { SyncacademiaCanvasController } from './presentation/syncacademia-canvas
 import { SyncacademiaCatalogController } from './presentation/syncacademia-catalog.controller.js';
 import { SyncacademiaEvaluationPlansController } from './presentation/syncacademia-evaluation-plans.controller.js';
 import { SyncacademiaGoogleCalendarController } from './presentation/syncacademia-google-calendar.controller.js';
+import { SyncacademiaLaboratoryAvailabilityController } from './presentation/syncacademia-laboratory-availability.controller.js';
 import { SyncacademiaResourcesController } from './presentation/syncacademia-resources.controller.js';
 
 /**
@@ -29,6 +30,7 @@ import { SyncacademiaResourcesController } from './presentation/syncacademia-res
     SyncacademiaEvaluationPlansController,
     SyncacademiaGoogleCalendarController,
     GoogleCalendarCallbackController,
+    SyncacademiaLaboratoryAvailabilityController,
     SyncacademiaResourcesController,
   ],
   providers: [

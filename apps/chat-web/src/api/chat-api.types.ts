@@ -585,8 +585,26 @@ export interface DeleteEvaluationPlanData {
 /** Public session summary returned by GET /auth/session. */
 export interface SessionSummary {
   userId: string;
+  role?: 'USER' | 'ADMIN';
   email: string;
   displayName: string | null;
+}
+
+/** Result summary returned by POST /g1/syncacademia/laboratory-availability. */
+export interface LaboratoryAvailabilityUploadResponse {
+  data: {
+    processedRows: number;
+    updatedLaboratories: number;
+    freeWindowsCount: number;
+    exceptionsCount: number;
+    laboratories: Array<{
+      name: string;
+      campus: string;
+      freeWindowCount: number;
+      exceptionCount: number;
+    }>;
+  };
+  meta: Record<string, unknown>;
 }
 
 /** Standardized error payload returned by chat-api. */

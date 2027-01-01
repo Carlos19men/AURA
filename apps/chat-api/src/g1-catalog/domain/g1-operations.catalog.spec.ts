@@ -98,6 +98,7 @@ describe('G1 closed operations catalog and validators', () => {
 
     expect(adminOps.map((op) => op.operationId)).toEqual([
       G1OperationId.SYNCACADEMIA_MANTENER_REFERENCIA,
+      G1OperationId.SYNCACADEMIA_UPLOAD_LABORATORY_AVAILABILITY,
     ]);
 
     for (const tool of agentTools) {

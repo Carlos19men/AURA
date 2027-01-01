@@ -410,6 +410,27 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
     }),
 
+    [G1OperationId.SYNCACADEMIA_UPLOAD_LABORATORY_AVAILABILITY]: Object.freeze({
+      operationId: G1OperationId.SYNCACADEMIA_UPLOAD_LABORATORY_AVAILABILITY,
+      service: DelegatedAudience.SYNCACADEMIA,
+      method: G1HttpMethod.POST,
+      contractPath: '/api/v1/syncacademia/laboratory-availability',
+      realPath: '/api/v1/syncacademia/laboratory-availability',
+      summary: 'Upload occupied laboratory slots XLSX (ADMIN only; never agent-exposed).',
+      category: G1OperationCategory.ADMIN,
+      agentExposed: false,
+      enabled: false,
+      implementationStatus: G1ImplementationStatus.IMPLEMENTED,
+      effect: G1OperationEffect.WRITE,
+      requiredScopes: [DelegatedScope.SYNCACADEMIA_ADMIN],
+      allowedRoles: ADMIN_ONLY_ROLES,
+      confirmationPolicy: G1ConfirmationPolicy.NOT_REQUIRED,
+      idempotencyPolicy: G1IdempotencyPolicy.NOT_APPLICABLE,
+      timeoutMs: 10_000,
+      expectedSuccessStatus: 200,
+      errorStatuses: STANDARD_G1_ERROR_STATUSES,
+    }),
+
     [G1OperationId.SYNCACADEMIA_SINCRONIZAR_CANVAS]: Object.freeze({
       operationId: G1OperationId.SYNCACADEMIA_SINCRONIZAR_CANVAS,
       service: DelegatedAudience.SYNCACADEMIA,
