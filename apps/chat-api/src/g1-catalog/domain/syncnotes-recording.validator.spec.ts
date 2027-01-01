@@ -9,6 +9,7 @@ import {
   combineNotesWithTranscript,
   hasValidAudioMagicBytes,
   validateRecordingExtension,
+  parseRecordingVocabulary,
 } from './syncnotes-recording.validator.js';
 
 describe('syncnotes-recording.validator', () => {
@@ -47,5 +48,16 @@ describe('syncnotes-recording.validator', () => {
     expect(combineNotesWithTranscript('## Resumen ejecutivo\nOk', 'Hola clase')).toBe(
       '## Resumen ejecutivo\nOk\n\n## Transcripción\n\nHola clase\n',
     );
+  });
+});
+
+describe('parseRecordingVocabulary', () => {
+  it('splits, deduplicates and bounds the terms', () => {
+    const long = 'x'.repeat(61);
+    expect(parseRecordingVocabulary(` AVL, Dijkstra;AVL\n${long}, `)).toEqual(['AVL', 'Dijkstra']);
+    const many = Array.from({ length: 150 }, (_, i) => `t${i}`).join(',');
+    expect(parseRecordingVocabulary(many)).toHaveLength(100);
+    expect(parseRecordingVocabulary(undefined)).toEqual([]);
+    expect(parseRecordingVocabulary(['a'])).toEqual([]);
   });
 });

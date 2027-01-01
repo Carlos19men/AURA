@@ -9,6 +9,15 @@ export const G1_SYNCNOTES_RECORDING_DETAIL_ROUTE = ':recordingId';
 /** Multipart form field name expected for uploaded audio recordings. */
 export const RECORDING_UPLOAD_FIELD_NAME = 'file';
 
+/** Optional multipart text field with the subject name and its terms. */
+export const RECORDING_VOCABULARY_FIELD_NAME = 'vocabulary';
+
+/** More terms than this dilute transcription accuracy. */
+export const RECORDING_MAX_VOCABULARY_TERMS = 100;
+
+/** Longer entries are sentences, not terms. */
+export const RECORDING_MAX_VOCABULARY_TERM_LENGTH = 60;
+
 /** Maximum allowed recording size in bytes (200 MB). */
 export const RECORDING_MAX_FILE_BYTES = 200 * 1024 * 1024;
 

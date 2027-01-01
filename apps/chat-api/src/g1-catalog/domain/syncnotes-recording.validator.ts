@@ -1,5 +1,7 @@
 import {
   AllowedRecordingExtension,
+  RECORDING_MAX_VOCABULARY_TERMS,
+  RECORDING_MAX_VOCABULARY_TERM_LENGTH,
   RECORDING_MIME_BY_EXTENSION,
   RecordingErrorCode,
   SyncnotesRecordingError,
@@ -97,4 +99,16 @@ export function combineNotesWithTranscript(notes: string, transcript: string): s
   const cleanedNotes = notes.trim();
   const cleanedTranscript = transcript.trim();
   return `${cleanedNotes}\n\n${TRANSCRIPT_SECTION_HEADING}\n\n${cleanedTranscript}\n`;
+}
+
+/** Splits the student's free text into unique, bounded vocabulary terms. */
+export function parseRecordingVocabulary(raw: unknown): string[] {
+  if (typeof raw !== 'string') {
+    return [];
+  }
+  const terms = raw
+    .split(/[,;\n\r]+/)
+    .map((term) => term.replace(/\s+/g, ' ').trim())
+    .filter((term) => term.length > 0 && term.length <= RECORDING_MAX_VOCABULARY_TERM_LENGTH);
+  return [...new Set(terms)].slice(0, RECORDING_MAX_VOCABULARY_TERMS);
 }

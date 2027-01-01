@@ -1,6 +1,7 @@
 import { open, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import {
+  Body,
   Controller,
   Get,
   HttpCode,
@@ -26,11 +27,13 @@ import {
   RECORDING_MAGIC_HEADER_BYTES,
   RECORDING_MAX_FILE_BYTES,
   RECORDING_UPLOAD_FIELD_NAME,
+  RECORDING_VOCABULARY_FIELD_NAME,
   RecordingErrorCode,
   SyncnotesRecordingError,
 } from '../domain/syncnotes-recording.constants.js';
 import {
   hasValidAudioMagicBytes,
+  parseRecordingVocabulary,
   validateRecordingExtension,
 } from '../domain/syncnotes-recording.validator.js';
 import { G1_SYNCNOTES_SWAGGER_TAG } from '../g1-catalog.constants.js';
@@ -70,6 +73,8 @@ export class SyncnotesRecordingsController {
       limits: {
         fileSize: RECORDING_MAX_FILE_BYTES,
         files: 1,
+        fields: 1,
+        fieldSize: 8 * 1024,
       },
     }),
   )
@@ -77,6 +82,7 @@ export class SyncnotesRecordingsController {
   async uploadRecording(
     @UploadedFile() file: DiskUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
+    @Body(RECORDING_VOCABULARY_FIELD_NAME) vocabulary?: string,
   ): Promise<{ recordingId: string }> {
     if (!file) {
       throw new HttpException(
@@ -105,6 +111,7 @@ export class SyncnotesRecordingsController {
         originalName: file.originalname,
         mimeType,
         sizeBytes: file.size,
+        vocabulary: parseRecordingVocabulary(vocabulary),
       });
     } catch (error) {
       await unlink(file.path).catch(() => undefined);
