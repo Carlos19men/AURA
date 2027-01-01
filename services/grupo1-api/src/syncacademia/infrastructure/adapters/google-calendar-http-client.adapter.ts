@@ -21,6 +21,11 @@ function googleReason(bodyText: string): string {
   return match?.[1] ?? 'unknown';
 }
 
+/** Google reports short-term throttling as 429, or as 403 with a rate limit reason. */
+function isRateLimited(status: number, bodyText: string): boolean {
+  return status === 429 || /ratelimitexceeded/i.test(googleReason(bodyText));
+}
+
 /**
  * Outbound Google OAuth2 and Calendar v3 HTTP client using native fetch.
  * Talks exclusively to Google host constants with strict request timeouts.
@@ -188,6 +193,7 @@ export class GoogleCalendarHttpClientAdapter
     url: string,
     init: RequestInit,
     inspectOAuthError = false,
+    attempt = 0,
   ): Promise<Response> {
     const timeoutMs = this.resolveTimeoutMs();
     const controller = new AbortController();
@@ -211,6 +217,12 @@ export class GoogleCalendarHttpClientAdapter
       this.logger.warn(
         `Google request rejected: status=${response.status} reason=${googleReason(bodyText)}`,
       );
+
+      const delayMs = GoogleCalendarDefaults.RATE_LIMIT_BACKOFF_MS[attempt];
+      if (delayMs !== undefined && isRateLimited(response.status, bodyText)) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        return this.fetchWithTimeout(url, init, inspectOAuthError, attempt + 1);
+      }
 
       if (inspectOAuthError && (response.status === 400 || response.status === 401)) {
         if (bodyText.includes(GoogleCalendarDefaults.INVALID_GRANT_ERROR)) {
