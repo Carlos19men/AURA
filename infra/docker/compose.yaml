@@ -97,6 +97,7 @@ services:
     restart: unless-stopped
     environment:
       VITE_CHAT_API_URL: http://chat-api:3001
+      CHAT_WEB_ALLOWED_HOST: ${CHAT_WEB_ALLOWED_HOST:-}
     ports:
       - "127.0.0.1:${CHAT_WEB_PORT:-5173}:5173"
     depends_on:
