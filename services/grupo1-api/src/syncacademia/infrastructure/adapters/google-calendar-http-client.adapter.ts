@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import {
   GoogleCalendarClientError,
   GoogleCalendarClientErrorKind,
@@ -15,6 +15,12 @@ import {
   GoogleCalendarHosts,
 } from '../../google-calendar.constants.js';
 
+/** Extracts Google's machine-readable reason from an error body, without echoing it. */
+function googleReason(bodyText: string): string {
+  const match = /"(?:reason|error)"\s*:\s*"([A-Za-z0-9_]{1,80})"/.exec(bodyText);
+  return match?.[1] ?? 'unknown';
+}
+
 /**
  * Outbound Google OAuth2 and Calendar v3 HTTP client using native fetch.
  * Talks exclusively to Google host constants with strict request timeouts.
@@ -24,6 +30,8 @@ import {
 export class GoogleCalendarHttpClientAdapter
   implements GoogleCalendarClientPort
 {
+  private readonly logger = new Logger(GoogleCalendarHttpClientAdapter.name);
+
   async exchangeCode(
     code: string,
     redirectUri: string,
@@ -198,8 +206,13 @@ export class GoogleCalendarHttpClientAdapter
         );
       }
 
+      const bodyText = await response.text();
+      // Google's reason names the misconfiguration and carries no credentials.
+      this.logger.warn(
+        `Google request rejected: status=${response.status} reason=${googleReason(bodyText)}`,
+      );
+
       if (inspectOAuthError && (response.status === 400 || response.status === 401)) {
-        const bodyText = await response.text();
         if (bodyText.includes(GoogleCalendarDefaults.INVALID_GRANT_ERROR)) {
           throw new GoogleCalendarClientError(
             GoogleCalendarClientErrorKind.INVALID_GRANT,
