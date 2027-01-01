@@ -76,6 +76,46 @@ function createSut() {
 }
 
 describe('SyncnotesMaterialsController', () => {
+  it('should list owned and shared materials via Grupo 1 when GET materials is called', async () => {
+    const { controller, g1CatalogExecutor } = createSut();
+    const expected = {
+      data: {
+        items: [
+          {
+            materialId: MATERIAL_ID,
+            title: 'Shared Notes',
+            contributorName: 'Owner Name',
+            ownedByMe: false,
+          },
+        ],
+      },
+    };
+    vi.mocked(g1CatalogExecutor.execute).mockResolvedValueOnce({ data: expected } as never);
+
+    const result = await controller.listMaterials(peerUser);
+
+    expect(g1CatalogExecutor.execute).toHaveBeenCalledWith({
+      operationId: G1OperationId.SYNCNOTES_LISTAR_MATERIALES,
+      callerContext: G1CallerContext.AGENT,
+      user: peerUser,
+      input: {},
+    });
+    expect(result).toEqual(expected);
+  });
+
+  it('should map G1CatalogError to HttpException when listing materials fails', async () => {
+    const { controller, g1CatalogExecutor } = createSut();
+    vi.mocked(g1CatalogExecutor.execute).mockRejectedValueOnce(
+      new G1CatalogError(G1CatalogErrorCode.G1_UPSTREAM_UNAVAILABLE, {
+        httpStatus: HttpStatus.SERVICE_UNAVAILABLE,
+      }),
+    );
+
+    await expect(controller.listMaterials(peerUser)).rejects.toMatchObject({
+      status: HttpStatus.SERVICE_UNAVAILABLE,
+    });
+  });
+
   it('should return 404 with SHARE_RECIPIENT_NOT_FOUND when email is not an AURA user', async () => {
     const { controller, prisma, g1CatalogExecutor } = createSut();
     vi.mocked(prisma.user.findFirst).mockResolvedValueOnce(null);

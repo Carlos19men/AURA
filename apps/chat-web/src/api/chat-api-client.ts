@@ -35,6 +35,7 @@ import type {
   ImportReference,
   ListDocumentsInput,
   MaterialShareListResponse,
+  SyncnotesMaterialListResponse,
   NotesImportInput,
   NotesImportOptionsResponse,
   ResourceItem,
@@ -956,6 +957,13 @@ export function deleteEvaluationPlan(
       method: 'DELETE',
     },
   );
+}
+
+/** Lists owned and shared SyncNotes study materials visible to the authenticated student. */
+export function listSyncnotesMaterials(): Promise<SyncnotesMaterialListResponse> {
+  return request<SyncnotesMaterialListResponse>('/g1/syncnotes/materials', {
+    method: 'GET',
+  });
 }
 
 /** Lists classmates who currently have VIEWER access to an owned SyncNotes material. */

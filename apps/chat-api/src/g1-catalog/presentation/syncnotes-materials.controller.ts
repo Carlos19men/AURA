@@ -106,6 +106,29 @@ export class SyncnotesMaterialsController {
     private readonly prisma: PrismaService,
   ) {}
 
+  /** Lists owned and shared SyncNotes materials visible to the authenticated student. */
+  @Get()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'List owned and shared SyncNotes materials' })
+  async listMaterials(
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<Record<string, unknown>> {
+    try {
+      const execution = await this.g1CatalogExecutor.execute<Record<string, unknown>>({
+        operationId: G1OperationId.SYNCNOTES_LISTAR_MATERIALES,
+        callerContext: G1CallerContext.AGENT,
+        user,
+        input: {},
+      });
+      return execution.data;
+    } catch (error) {
+      if (error instanceof G1CatalogError) {
+        throw mapG1CatalogErrorToHttpException(error);
+      }
+      throw error;
+    }
+  }
+
   /** Lists classmates who currently have VIEWER access to an owned SyncNotes material. */
   @Get(G1_SYNCNOTES_SHARES_ROUTE)
   @HttpCode(HttpStatus.OK)

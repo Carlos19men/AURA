@@ -394,10 +394,10 @@ export const SYNCNOTES_ALLOWED_SORT_FIELDS = ['updatedAt', 'createdAt', 'title']
 export const SYNCNOTES_ALLOWED_SORT_ORDERS = ['asc', 'desc'] as const;
 
 /** Route and Swagger constants for SyncNotes material sharing and original streaming. */
-export const G1_SYNCNOTES_MATERIALS_ROUTE_PREFIX = 'g1/syncnotes/materials/:materialId';
-export const G1_SYNCNOTES_SHARES_ROUTE = 'shares';
-export const G1_SYNCNOTES_SHARE_BY_USER_ROUTE = 'shares/:userId';
-export const G1_SYNCNOTES_ORIGINAL_ROUTE = 'original';
+export const G1_SYNCNOTES_MATERIALS_ROUTE_PREFIX = 'g1/syncnotes/materials';
+export const G1_SYNCNOTES_SHARES_ROUTE = ':materialId/shares';
+export const G1_SYNCNOTES_SHARE_BY_USER_ROUTE = ':materialId/shares/:userId';
+export const G1_SYNCNOTES_ORIGINAL_ROUTE = ':materialId/original';
 export const G1_SYNCNOTES_SWAGGER_TAG = 'G1 SyncNotes';
 
 /** Machine-readable error codes emitted by SyncNotes material share endpoints. */

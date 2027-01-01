@@ -126,6 +126,11 @@ export const CONVERSATION_COPY = {
   SHARE_CONTRIBUTED_BY: 'Aportado por',
   SHARE_ERROR_GENERIC: 'No se pudo actualizar el acceso. Intenta de nuevo.',
   SHARE_ERROR_USER_NOT_FOUND: 'No se encontró ningún usuario AURA con ese correo.',
+  SHARED_SECTION_TITLE: 'Compartidos conmigo',
+  SHARED_LIST_EMPTY: 'Aún no te han compartido apuntes.',
+  SHARED_LIST_ERROR: 'No se pudieron cargar los apuntes compartidos.',
+  SHARED_LIST_LOADING: 'Cargando apuntes compartidos…',
+  SHARED_LIST_RETRY: 'Volver a intentar',
   UPLOAD_SECTION_TITLE: 'Subir archivo privado',
   UPLOAD_SECTION_DESCRIPTION:
     'Guarda un archivo privado en PDF o Excel (.xlsx) para usarlo en tus consultas. No se generan enlaces públicos.',

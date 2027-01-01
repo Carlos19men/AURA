@@ -50,6 +50,21 @@ export interface MaterialShareListResponse {
   };
 }
 
+/** Summary representation of an owned or shared SyncNotes study material. */
+export interface SyncnotesMaterialItem {
+  materialId: string;
+  title: string;
+  contributorName?: string | null;
+  ownedByMe?: boolean;
+}
+
+/** Response envelope returned by GET /g1/syncnotes/materials. */
+export interface SyncnotesMaterialListResponse {
+  data: {
+    items: SyncnotesMaterialItem[];
+  };
+}
+
 /** Summary representation of a private conversation. */
 export interface ConversationSummary {
   id: string;

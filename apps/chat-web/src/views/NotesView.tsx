@@ -9,6 +9,7 @@ import { NotesConsultationForm } from '../components/NotesConsultationForm';
 import { NotesImportPanel } from '../components/NotesImportPanel';
 import { PrivateDocumentUpload } from '../components/PrivateDocumentUpload';
 import { SessionExpiredState } from '../components/SessionExpiredState';
+import { SharedMaterialsSection } from '../components/SharedMaterialsSection';
 import { APP_COPY, CONVERSATION_COPY, NOTES_PAGE_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
 import { LoadStatus } from '../hooks/useConversation';
@@ -135,6 +136,8 @@ export function NotesView() {
           />
         </>
       ) : null}
+
+      <SharedMaterialsSection />
 
       {showConsultationForm ? (
         <>
