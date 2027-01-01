@@ -596,3 +596,26 @@ export const STUDY_GUIDE_COPY = {
   NOTION_SUCCESS_PREFIX: 'Guía publicada en Notion:',
   NOTION_OPEN_LINK: 'Abrir página en Notion',
 } as const;
+
+export const RECORDING_COPY = {
+  TITLE: 'Apuntes desde audio',
+  DESCRIPTION:
+    'Sube una grabación de clase (MP3, M4A o WAV, hasta 200 MB) para transcribirla y generar apuntes estructurados.',
+  FILE_LABEL: 'Grabación de clase (MP3, M4A o WAV)',
+  SUBMIT_BUTTON: 'Transcribir',
+  SUBMIT_BUSY: 'Subiendo y transcribiendo…',
+  PROGRESS_UPLOADING: 'Subiendo grabación de audio…',
+  PROGRESS_PROCESSING: 'Transcribiendo y estructurando tus apuntes… Esto puede tardar varios minutos.',
+  TRUNCATED_NOTICE:
+    'La transcripción alcanzó el límite máximo de longitud y fue truncada.',
+  DOWNLOAD_BUTTON: 'Descargar .md',
+  USE_IN_SYNCNOTES_BUTTON: 'Usar en SyncNotes',
+  SELECTED_SUCCESS: 'Apuntes seleccionados en el panel de importación de SyncNotes.',
+  ERROR_NO_FILE: 'Selecciona una grabación de audio antes de transcribir.',
+  ERROR_UNSUPPORTED: 'Solo se permiten grabaciones MP3 (.mp3), M4A (.m4a) o WAV (.wav).',
+  ERROR_SIGNATURE: 'El archivo no parece ser una grabación de audio válida.',
+  ERROR_TOO_LARGE: 'La grabación supera el límite máximo de 200 MB.',
+  ERROR_IN_PROGRESS: 'Ya tienes una transcripción de audio en curso. Espera a que termine.',
+  ERROR_NOT_CONFIGURED: 'El servicio de transcripción no está configurado en el servidor.',
+  ERROR_GENERIC: 'No se pudo transcribir la grabación. Intenta de nuevo.',
+} as const;

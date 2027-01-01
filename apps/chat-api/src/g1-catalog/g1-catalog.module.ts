@@ -15,10 +15,13 @@ import { SyncacademiaGoogleCalendarController } from './presentation/syncacademi
 import { SyncacademiaLaboratoryAvailabilityController } from './presentation/syncacademia-laboratory-availability.controller.js';
 import { SyncacademiaResourcesController } from './presentation/syncacademia-resources.controller.js';
 import { SyncnotesLinksService } from './application/syncnotes-links.service.js';
+import { SyncnotesRecordingsService } from './application/syncnotes-recordings.service.js';
 import { StudyGuidesService } from './application/study-guides.service.js';
+import { GeminiFilesClient } from './infrastructure/gemini-files.client.js';
 import { StudyGuidesController } from './presentation/study-guides.controller.js';
 import { SyncnotesLinksController } from './presentation/syncnotes-links.controller.js';
 import { SyncnotesMaterialsController } from './presentation/syncnotes-materials.controller.js';
+import { SyncnotesRecordingsController } from './presentation/syncnotes-recordings.controller.js';
 
 /**
  * NestJS module providing the closed Grupo 1 operations catalog and HTTP adapter.
@@ -40,15 +43,18 @@ import { SyncnotesMaterialsController } from './presentation/syncnotes-materials
     StudyGuidesController,
     SyncnotesLinksController,
     SyncnotesMaterialsController,
+    SyncnotesRecordingsController,
   ],
   providers: [
     DelegatedIdentityService,
     EvaluationPlanExtractionService,
     G1HttpAdapter,
     G1CatalogExecutorService,
+    GeminiFilesClient,
     GoogleCalendarOAuthStateService,
     StudyGuidesService,
     SyncnotesLinksService,
+    SyncnotesRecordingsService,
   ],
   exports: [G1HttpAdapter, G1CatalogExecutorService],
 })

@@ -5,6 +5,7 @@ import type { AcademicOptionItem, SubjectOptionItem } from '../api/chat-api.type
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/LoadingState';
 import { MessageList } from '../components/MessageList';
+import { NotesAudioRecordingSection } from '../components/NotesAudioRecordingSection';
 import { NotesConsultationForm } from '../components/NotesConsultationForm';
 import { NotesImportPanel } from '../components/NotesImportPanel';
 import { NotesLinkImportForm } from '../components/NotesLinkImportForm';
@@ -111,6 +112,13 @@ export function NotesView() {
             isBlocked={isUploadBlocked}
           />
           <NotesLinkImportForm
+            onRegistered={({ documentId, fileName }) => {
+              setImportDocumentId(documentId);
+              setImportDocumentName(fileName);
+            }}
+            isBlocked={isUploadBlocked}
+          />
+          <NotesAudioRecordingSection
             onRegistered={({ documentId, fileName }) => {
               setImportDocumentId(documentId);
               setImportDocumentName(fileName);
