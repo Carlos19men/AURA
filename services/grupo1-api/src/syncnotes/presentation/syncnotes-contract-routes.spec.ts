@@ -18,9 +18,11 @@ import {
 import { PlatformDelegatedTokenVerifierService } from '../../common/auth/platform-delegated-token-verifier.service.js';
 import { CONFIRMATION_VERIFIER_PORT } from '../../common/confirmation/confirmation-verifier.port.js';
 import { MaterialAccessService } from '../application/material-access.service.js';
+import { MaterialPermissionsService } from '../application/material-permissions.service.js';
 import { SyncnotesService } from '../application/syncnotes.service.js';
 import { SyncnotesImportWorker } from '../infrastructure/import-worker.service.js';
 import { MaterialAccessRepository } from '../infrastructure/persistence/material-access.repository.js';
+import { MaterialPermissionsRepository } from '../infrastructure/persistence/material-permissions.repository.js';
 import { PrismaService as SyncnotesPrismaService } from '../infrastructure/prisma.service.js';
 import { SyncnotesController } from './syncnotes.controller.js';
 
@@ -228,6 +230,8 @@ describe('CHAT-10 — SyncNotes Spanish contract routes vs English controller ro
         },
         MaterialAccessRepository,
         MaterialAccessService,
+        MaterialPermissionsRepository,
+        MaterialPermissionsService,
         {
           provide: CONFIRMATION_VERIFIER_PORT,
           useValue: {

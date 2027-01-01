@@ -45,9 +45,11 @@ import { PdfValidationConfig } from '../../syncacademia/infrastructure/config/pd
 import { ActorContextGuard } from '../../syncacademia/presentation/guards/actor-context.guard.js';
 import { SyncacademiaController } from '../../syncacademia/presentation/syncacademia.controller.js';
 import { MaterialAccessService } from '../../syncnotes/application/material-access.service.js';
+import { MaterialPermissionsService } from '../../syncnotes/application/material-permissions.service.js';
 import { SyncnotesService } from '../../syncnotes/application/syncnotes.service.js';
 import { SyncnotesImportWorker } from '../../syncnotes/infrastructure/import-worker.service.js';
 import { MaterialAccessRepository } from '../../syncnotes/infrastructure/persistence/material-access.repository.js';
+import { MaterialPermissionsRepository } from '../../syncnotes/infrastructure/persistence/material-permissions.repository.js';
 import { PrismaService as SyncnotesPrismaService } from '../../syncnotes/infrastructure/prisma.service.js';
 import { SyncnotesController } from '../../syncnotes/presentation/syncnotes.controller.js';
 import {
@@ -300,6 +302,8 @@ describe('CHAT-09 — Delegated Identity Integrated Mode (SyncAcademia + SyncNot
         { provide: SyncnotesImportWorker, useValue: { enqueue: () => undefined } },
         MaterialAccessRepository,
         MaterialAccessService,
+        MaterialPermissionsRepository,
+        MaterialPermissionsService,
         SyncnotesService,
       ],
     }).compile();

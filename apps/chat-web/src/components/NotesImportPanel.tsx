@@ -10,6 +10,7 @@ import type {
 import { CONVERSATION_COPY } from '../constants/copy';
 import { ErrorState } from './ErrorState';
 import { LoadingState } from './LoadingState';
+import { MaterialShareControl } from './MaterialShareControl';
 
 /** Interval in milliseconds between automatic status polls for pending imports. */
 export const IMPORT_STATUS_POLL_INTERVAL_MS = 3_000;
@@ -430,6 +431,9 @@ export function NotesImportPanel({
                         ? CONVERSATION_COPY.IMPORT_REFRESH_BUTTON_BUSY
                         : CONVERSATION_COPY.IMPORT_REFRESH_BUTTON}
                     </button>
+                    {item.status === NotesImportStatus.SUCCEEDED && item.materialId ? (
+                      <MaterialShareControl materialId={item.materialId} />
+                    ) : null}
                   </div>
                 </li>
               );

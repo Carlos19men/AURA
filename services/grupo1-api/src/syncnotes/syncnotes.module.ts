@@ -23,6 +23,8 @@ import { ContentNormalizationService } from './application/content-normalization
 import { NormalizationRepository } from './infrastructure/persistence/normalization.repository.js';
 import { MaterialAccessService } from './application/material-access.service.js';
 import { MaterialAccessRepository } from './infrastructure/persistence/material-access.repository.js';
+import { MaterialPermissionsService } from './application/material-permissions.service.js';
+import { MaterialPermissionsRepository } from './infrastructure/persistence/material-permissions.repository.js';
 import { SYNCNOTES_ACTOR_IDENTITY_RESOLVER } from './domain/material-access.types.js';
 import { SYNCNOTES_CLOCK, SYSTEM_SYNCNOTES_CLOCK } from './infrastructure/syncnotes.config.js';
 import { SyncnotesProblemDetailsFilter } from './presentation/syncnotes-problem-details.js';
@@ -66,6 +68,8 @@ import {
     PlatformDelegatedTokenVerifierService,
     MaterialAccessRepository,
     MaterialAccessService,
+    MaterialPermissionsRepository,
+    MaterialPermissionsService,
     {
       provide: SYNCNOTES_IMPORT_JOB_EXECUTOR,
       useExisting: SyncnotesImportPipelineExecutor,
@@ -103,6 +107,8 @@ import {
     PlatformDelegatedTokenVerifierService,
     MaterialAccessRepository,
     MaterialAccessService,
+    MaterialPermissionsRepository,
+    MaterialPermissionsService,
     SyncnotesImportPipelineExecutor,
     SyncnotesImportWorker,
     PdfExtractionService,

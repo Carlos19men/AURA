@@ -75,4 +75,25 @@ describe('MessageList', () => {
     expect(contentElement?.textContent).toBe(userText);
     expect(container.querySelector('strong')).toBeNull();
   });
+
+  it('should render contributor name when citation includes contributorName', () => {
+    const messages: ConversationMessage[] = [
+      buildMessage({
+        id: 'msg-cited',
+        role: ChatMessageRole.ASSISTANT,
+        content: 'Respuesta basada en apuntes.',
+        citations: [
+          {
+            materialId: 'mat-1',
+            title: 'Guía de cálculo',
+            contributorName: 'Ana Gomez',
+          },
+        ],
+      }),
+    ];
+
+    render(<MessageList messages={messages} />);
+
+    expect(screen.getByText(/Aportado por: Ana Gomez/)).not.toBeNull();
+  });
 });

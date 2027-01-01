@@ -50,6 +50,7 @@ export function buildConsultationCitation(
     ownerId: candidate.material.owner.id,
     ownerExternalId: candidate.material.owner.externalId,
     ownerDisplayName: candidate.material.owner.displayName,
+    contributorName: candidate.material.owner.displayName ?? null,
     authorId: candidate.material.owner.externalId,
     title: candidate.material.title,
     subjectId: candidate.material.subjectId,

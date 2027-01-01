@@ -35,6 +35,9 @@ function formatCitationMetadata(citation: MessageCitation): string[] {
   if (citation.documentId) {
     metadata.push(`${CONVERSATION_COPY.CITATION_DOCUMENT_LABEL}: ${citation.documentId}`);
   }
+  if (citation.contributorName) {
+    metadata.push(`${CONVERSATION_COPY.CITATION_CONTRIBUTOR_LABEL}: ${citation.contributorName}`);
+  }
 
   return metadata;
 }

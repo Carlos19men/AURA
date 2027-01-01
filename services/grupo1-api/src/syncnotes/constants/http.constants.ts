@@ -13,6 +13,9 @@ export const SyncnotesRoute = {
   MATERIAL_BY_ID: 'materials/:materialId',
   MATERIAL_CONTENT: 'materials/:materialId/content',
   MATERIAL_IMPORT: 'materials/import',
+  MATERIAL_PERMISSIONS: 'materials/:materialId/permissions',
+  MATERIAL_PERMISSION_BY_GRANTEE:
+    'materials/:materialId/permissions/:granteeId',
   CONSULTATIONS: 'consultas',
   OPERATION_BY_ID: 'operations/:operationId',
 } as const;
@@ -41,6 +44,7 @@ export const SyncnotesHeader = {
 /** HTTP query and route parameter names exposed by SyncNotes endpoints. */
 export const SyncnotesParam = {
   MATERIAL_ID: 'materialId',
+  GRANTEE_ID: 'granteeId',
   OPERATION_ID: 'operationId',
   OWNER_ID: 'ownerId',
   SUBJECT_ID: 'subjectId',

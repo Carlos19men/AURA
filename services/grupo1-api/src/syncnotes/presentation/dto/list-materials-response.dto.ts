@@ -88,6 +88,21 @@ export class MaterialListItemDto {
   ownerExternalId!: string;
 
   @ApiProperty({
+    type: String,
+    nullable: true,
+    example: SyncnotesSwaggerExample.OWNER_DISPLAY_NAME,
+    description: 'Display name of the contributing owner, or null.',
+  })
+  contributorName!: string | null;
+
+  @ApiProperty({
+    type: Boolean,
+    example: true,
+    description: 'Whether the requesting student owns this material.',
+  })
+  ownedByMe!: boolean;
+
+  @ApiProperty({
     example: SyncnotesSwaggerExample.SUBJECT_ID,
     description: 'Identifier of the subject associated with the material.',
   })

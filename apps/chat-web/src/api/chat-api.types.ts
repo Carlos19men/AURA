@@ -32,7 +32,22 @@ export interface MessageCitation {
   locator?: string;
   excerpt?: string;
   documentId?: string | null;
+  contributorName?: string | null;
   url?: string;
+}
+
+/** Classmate granted VIEWER access to a study material. */
+export interface MaterialShareItem {
+  granteeId: string;
+  granteeName: string | null;
+  grantedAt: string;
+}
+
+/** Response envelope returned by GET /g1/syncnotes/materials/:materialId/shares. */
+export interface MaterialShareListResponse {
+  data: {
+    items: MaterialShareItem[];
+  };
 }
 
 /** Summary representation of a private conversation. */

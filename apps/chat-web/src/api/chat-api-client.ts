@@ -34,6 +34,7 @@ import type {
   ExtractedEvaluationPlan,
   ImportReference,
   ListDocumentsInput,
+  MaterialShareListResponse,
   NotesImportInput,
   NotesImportOptionsResponse,
   ResourceItem,
@@ -955,4 +956,36 @@ export function deleteEvaluationPlan(
       method: 'DELETE',
     },
   );
+}
+
+/** Lists classmates who currently have VIEWER access to an owned SyncNotes material. */
+export function listMaterialShares(materialId: string): Promise<MaterialShareListResponse> {
+  return request<MaterialShareListResponse>(
+    `/g1/syncnotes/materials/${encodeURIComponent(materialId)}/shares`,
+    { method: 'GET' },
+  );
+}
+
+/** Grants VIEWER access on an owned SyncNotes material to a classmate by email. */
+export function shareMaterial(materialId: string, email: string): Promise<unknown> {
+  return request<unknown>(
+    `/g1/syncnotes/materials/${encodeURIComponent(materialId)}/shares`,
+    {
+      method: 'POST',
+      body: { email },
+    },
+  );
+}
+
+/** Revokes a classmate's VIEWER access from an owned SyncNotes material. */
+export function revokeMaterialShare(materialId: string, userId: string): Promise<unknown> {
+  return request<unknown>(
+    `/g1/syncnotes/materials/${encodeURIComponent(materialId)}/shares/${encodeURIComponent(userId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+/** Builds the authenticated same-origin URL to open a material's original uploaded file. */
+export function getMaterialOriginalUrl(materialId: string): string {
+  return `${API_BASE_PATH}/g1/syncnotes/materials/${encodeURIComponent(materialId)}/original`;
 }

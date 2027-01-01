@@ -68,6 +68,7 @@ export const SyncnotesErrorCode = {
   EXPECTED_VERSION_REQUIRED: 'EXPECTED_VERSION_REQUIRED',
   INVALID_EXPECTED_VERSION: 'INVALID_EXPECTED_VERSION',
   IDEMPOTENCY_KEY_REQUIRED: 'IDEMPOTENCY_KEY_REQUIRED',
+  CANNOT_SHARE_WITH_SELF: 'CANNOT_SHARE_WITH_SELF',
 } as const;
 
 /** Default human-readable English error messages for SyncNotes HTTP responses. */
@@ -241,6 +242,7 @@ export const SyncnotesErrorMessage = {
   EXPECTED_VERSION_MIN: 'expectedVersion must be a positive integer (>= 1)',
   IDEMPOTENCY_KEY_REQUIRED:
     'Idempotency-Key header is required for write operations',
+  CANNOT_SHARE_WITH_SELF: 'A material cannot be shared with its own owner',
 } as const;
 
 /** Typed builders for SyncNotes error messages with interpolated values. */

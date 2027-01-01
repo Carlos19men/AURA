@@ -99,6 +99,14 @@ export class ConsultationCitationDto {
   ownerDisplayName!: string | null;
 
   @ApiProperty({
+    type: String,
+    nullable: true,
+    example: SyncnotesSwaggerExample.OWNER_DISPLAY_NAME,
+    description: 'Display name of the contributing owner, or null.',
+  })
+  contributorName!: string | null;
+
+  @ApiProperty({
     example: SyncnotesSwaggerExample.OWNER_EXTERNAL_ID,
     description: 'Attributed author identifier (owner externalId).',
   })

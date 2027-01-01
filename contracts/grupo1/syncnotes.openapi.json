@@ -5147,6 +5147,19 @@
           "ownerExternalId": {
             "type": "string"
           },
+          "contributorName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ownedByMe": {
+            "type": "boolean"
+          },
           "subjectId": {
             "type": "string",
             "minLength": 1,
@@ -5231,6 +5244,8 @@
           "materialId",
           "ownerId",
           "ownerExternalId",
+          "contributorName",
+          "ownedByMe",
           "subjectId",
           "periodId",
           "title",
@@ -5293,6 +5308,16 @@
             "type": "string"
           },
           "ownerDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contributorName": {
             "anyOf": [
               {
                 "type": "string"
@@ -5424,6 +5449,7 @@
           "ownerId",
           "ownerExternalId",
           "ownerDisplayName",
+          "contributorName",
           "subjectId",
           "periodId",
           "title",
@@ -5461,6 +5487,16 @@
             "type": "string"
           },
           "ownerDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contributorName": {
             "anyOf": [
               {
                 "type": "string"
@@ -5579,6 +5615,7 @@
           "ownerId",
           "ownerExternalId",
           "ownerDisplayName",
+          "contributorName",
           "subjectId",
           "periodId",
           "title",
@@ -5690,6 +5727,16 @@
               }
             ]
           },
+          "contributorName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "authorId": {
             "type": "string"
           },
@@ -5779,6 +5826,7 @@
           "ownerId",
           "ownerExternalId",
           "ownerDisplayName",
+          "contributorName",
           "authorId",
           "title",
           "subjectId",
