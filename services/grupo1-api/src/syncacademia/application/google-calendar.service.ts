@@ -361,10 +361,15 @@ export class GoogleCalendarService {
     events: GoogleCalendarEventInput[],
     previousIds: string[],
   ): Promise<number> {
-    const desiredIds = new Set<string>();
-    for (const event of events) {
-      desiredIds.add(event.id);
-      await this.client.upsertEvent(accessToken, calendarId, event);
+    const desiredIds = new Set(events.map((event) => event.id));
+    // Small batches keep a full term inside the request timeout without hitting Google quotas.
+    const size = GoogleCalendarDefaults.PUSH_CONCURRENCY;
+    for (let start = 0; start < events.length; start += size) {
+      await Promise.all(
+        events
+          .slice(start, start + size)
+          .map((event) => this.client.upsertEvent(accessToken, calendarId, event)),
+      );
     }
 
     const removedIds = previousIds.filter((id) => !desiredIds.has(id));

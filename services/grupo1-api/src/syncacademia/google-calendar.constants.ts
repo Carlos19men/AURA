@@ -31,6 +31,7 @@ export const GoogleCalendarDefaults = {
   AUTH_TAG_BYTES: 16,
   PAYLOAD_SEPARATOR: ':',
   DEFAULT_TIMEOUT_MS: 8000,
+  PUSH_CONCURRENCY: 5,
   CALENDAR_SUMMARY: 'AURA',
   CALENDAR_DESCRIPTION:
     'Calendario sincronizado automáticamente por AURA (clases y entregas).',
