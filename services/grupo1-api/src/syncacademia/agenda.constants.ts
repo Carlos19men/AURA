@@ -15,6 +15,14 @@ export const AgendaLimits = {
   MAX_QUERY_TIMESTAMP_LENGTH: 64,
 } as const;
 
+/** Daily window bounds (in minutes from midnight, America/Caracas) for free windows. */
+export const AgendaFreeWindowBounds = {
+  DAY_START_MINUTES: 7 * 60,
+  DAY_END_MINUTES: 21 * 60,
+  MIN_GAP_MINUTES: 30,
+  MINUTES_PER_HOUR: 60,
+} as const;
+
 /** Fixed UTC offset for America/Caracas (no daylight saving time). */
 export const CARACAS_UTC_OFFSET = '-04:00';
 

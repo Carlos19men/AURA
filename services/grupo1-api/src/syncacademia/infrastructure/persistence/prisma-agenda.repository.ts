@@ -7,6 +7,7 @@ import { UUID_V1_TO_V5_PATTERN } from '../../../common/constants/http.constants.
 import { PrismaService } from '../../../prisma/prisma.service.js';
 import type { AgendaRepositoryPort } from '../../application/ports/agenda-repository.port.js';
 import type {
+  PersistedAcademicDateReference,
   PersistedActiveAcademicLoad,
   PersistedAgendaPeriod,
 } from '../../domain/agenda.types.js';
@@ -121,5 +122,34 @@ export class PrismaAgendaRepository implements AgendaRepositoryPort {
         modality: PRISMA_MODALITY_TO_DOMAIN[entry.modality],
       })),
     };
+  }
+
+  async findAcademicDatesOverlapping(
+    from: Date,
+    to: Date,
+  ): Promise<PersistedAcademicDateReference[]> {
+    return this.prisma.academicDateReference.findMany({
+      where: {
+        startAt: { lt: to },
+        endAt: { gt: from },
+      },
+      orderBy: [{ startAt: 'asc' }, { externalId: 'asc' }],
+      select: {
+        externalId: true,
+        title: true,
+        startAt: true,
+        endAt: true,
+        campus: true,
+        nonTeaching: true,
+        sourceExternalId: true,
+        sourceTitle: true,
+        sourceDocumentId: true,
+        sourceVersion: true,
+        validationScope: true,
+        reviewedAt: true,
+        validFrom: true,
+        validUntil: true,
+      },
+    });
   }
 }

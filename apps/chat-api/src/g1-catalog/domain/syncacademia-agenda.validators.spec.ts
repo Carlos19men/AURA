@@ -206,5 +206,34 @@ describe('syncacademia-agenda.validators', () => {
       const result = validateSyncacademiaAgendaOutput(payload);
       expect(result.ok).toBe(false);
     });
+
+    it('should accept valid freeWindows and reject malformed freeWindows', () => {
+      const validPayload = {
+        data: {
+          periodId: 'period-2026-1',
+          classes: [],
+          evaluations: [],
+          academicDates: [],
+          freeWindows: [{ date: '2026-12-08', start: '07:00', end: '10:00' }],
+        },
+        meta: {
+          requestId: 'req-004',
+          generatedAt: '2026-12-06T10:00:00-04:00',
+          completeness: 'complete',
+          warnings: [],
+          missingFields: [],
+        },
+      };
+      const invalidPayload = {
+        ...validPayload,
+        data: {
+          ...validPayload.data,
+          freeWindows: [{ date: 'bad-date', start: '7:00', end: '10:00' }],
+        },
+      };
+
+      expect(validateSyncacademiaAgendaOutput(validPayload).ok).toBe(true);
+      expect(validateSyncacademiaAgendaOutput(invalidPayload).ok).toBe(false);
+    });
   });
 });

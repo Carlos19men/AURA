@@ -82,14 +82,19 @@ function createRepositoryMock() {
     vi.fn<AgendaRepositoryPort['findAcademicPeriodByIdentifier']>();
   const findActiveAcademicLoad =
     vi.fn<AgendaRepositoryPort['findActiveAcademicLoad']>();
+  const findAcademicDatesOverlapping =
+    vi.fn<AgendaRepositoryPort['findAcademicDatesOverlapping']>();
+  findAcademicDatesOverlapping.mockResolvedValue([]);
   const repository: AgendaRepositoryPort = {
     findAcademicPeriodByIdentifier,
     findActiveAcademicLoad,
+    findAcademicDatesOverlapping,
   };
   return {
     repository,
     findAcademicPeriodByIdentifier,
     findActiveAcademicLoad,
+    findAcademicDatesOverlapping,
   };
 }
 
@@ -185,11 +190,68 @@ describe('AgendaService', () => {
 
     // Assert
     expect(response.data.classes).toEqual([]);
+    expect(response.data.freeWindows).toEqual([]);
     expect(response.meta.completeness).toBe(ResponseCompleteness.PARTIAL);
     expect(response.meta.missingFields).toEqual([AgendaMissingField.CLASSES]);
     expect(response.meta.warnings).toContain(
       AgendaWarning.NO_CONFIRMED_SCHEDULE,
     );
+  });
+
+  it('should exclude classes on non-teaching dates and return academicDates and freeWindows', async () => {
+    // Arrange
+    const {
+      repository,
+      findAcademicPeriodByIdentifier,
+      findActiveAcademicLoad,
+      findAcademicDatesOverlapping,
+    } = createRepositoryMock();
+    findAcademicPeriodByIdentifier.mockResolvedValue(PERIOD_FIXTURE);
+    findActiveAcademicLoad.mockResolvedValue(ACTIVE_LOAD_FIXTURE);
+    findAcademicDatesOverlapping.mockResolvedValue([
+      {
+        externalId: 'holiday-2026-01-12',
+        title: 'Feriado',
+        startAt: new Date('2026-01-12T04:00:00.000Z'),
+        endAt: new Date('2026-01-13T03:59:59.000Z'),
+        campus: 'Guayana',
+        nonTeaching: true,
+        sourceExternalId: 'src-cal',
+        sourceTitle: 'Calendario UCAB',
+        sourceDocumentId: null,
+        sourceVersion: 1,
+        validationScope: 'project_review',
+        reviewedAt: new Date('2026-01-01T00:00:00.000Z'),
+        validFrom: new Date('2026-01-01T00:00:00.000Z'),
+        validUntil: null,
+      },
+    ]);
+    const service = new AgendaService(repository);
+
+    // Act
+    const response = await service.getAgenda({
+      query: {
+        periodId: 'period-2026-1',
+        from: '2026-01-12T00:00:00-04:00',
+        to: '2026-01-15T00:00:00-04:00',
+      },
+      actorExternalId: 'fixture-student-001',
+      requestId: 'req-agenda-07',
+    });
+
+    // Assert
+    expect(response.data.classes).toHaveLength(1);
+    expect(response.data.classes[0]?.startAt).toBe('2026-01-14T10:00:00-04:00');
+    expect(response.data.academicDates).toHaveLength(1);
+    expect(response.data.academicDates[0]?.academicDateId).toBe(
+      'holiday-2026-01-12',
+    );
+    expect(response.data.freeWindows).toEqual([
+      { date: '2026-01-12', start: '07:00', end: '21:00' },
+      { date: '2026-01-13', start: '07:00', end: '21:00' },
+      { date: '2026-01-14', start: '07:00', end: '10:00' },
+      { date: '2026-01-14', start: '12:00', end: '21:00' },
+    ]);
   });
 
   it('should throw 404 when the requested academic period does not exist', async () => {

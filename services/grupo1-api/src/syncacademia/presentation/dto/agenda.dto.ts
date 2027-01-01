@@ -223,6 +223,45 @@ export class AgendaEvaluationDto {
   source!: AgendaSourceDto;
 }
 
+/** Academic date reference DTO matching the OpenAPI AcademicDate schema. */
+export class AgendaAcademicDateDto {
+  @ApiProperty({
+    minLength: MIN_IDENTIFIER_LENGTH,
+    maxLength: MAX_IDENTIFIER_LENGTH,
+  })
+  academicDateId!: string;
+
+  @ApiProperty()
+  title!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  startAt!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  endAt!: string;
+
+  @ApiProperty()
+  campus!: string;
+
+  @ApiProperty()
+  nonTeaching!: boolean;
+
+  @ApiProperty({ type: AgendaSourceDto })
+  source!: AgendaSourceDto;
+}
+
+/** Free window DTO matching the OpenAPI FreeWindow schema. */
+export class AgendaFreeWindowDto {
+  @ApiProperty({ format: 'date' })
+  date!: string;
+
+  @ApiProperty({ pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' })
+  start!: string;
+
+  @ApiProperty({ pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' })
+  end!: string;
+}
+
 /** Agenda data payload matching the OpenAPI Agenda schema. */
 export class AgendaDataDto {
   @ApiProperty({
@@ -245,12 +284,15 @@ export class AgendaDataDto {
   evaluations!: AgendaEvaluationDto[];
 
   @ApiProperty({
-    type: 'array',
-    items: { type: 'object' },
-    example: [],
+    type: [AgendaAcademicDateDto],
     description: AgendaSwaggerText.ACADEMIC_DATES_DESCRIPTION,
   })
-  academicDates!: [];
+  academicDates!: AgendaAcademicDateDto[];
+
+  @ApiProperty({
+    type: [AgendaFreeWindowDto],
+  })
+  freeWindows!: AgendaFreeWindowDto[];
 }
 
 /** Standard `{ data, meta }` envelope returned by GET /api/v1/syncacademia/agenda. */

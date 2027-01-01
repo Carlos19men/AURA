@@ -17,6 +17,8 @@ import type {
   ValidatedAgendaInterval,
 } from './agenda.types.js';
 import { isArbitraryUrlOrUnsafeReference } from './document-reference.js';
+import { isDateInNonTeachingRanges } from './google-calendar.policy.js';
+import type { NonTeachingDateRange } from './google-calendar.types.js';
 import {
   toCaracasIsoDateString,
   toIsoDateString,
@@ -33,6 +35,7 @@ export interface ProjectConfirmedClassesParams {
   period: PersistedAgendaPeriod;
   load: PersistedActiveAcademicLoad;
   interval: ValidatedAgendaInterval;
+  nonTeachingDates?: readonly NonTeachingDateRange[];
 }
 
 /** Result of projecting confirmed weekly classes into concrete occurrences. */
@@ -191,16 +194,27 @@ function collectClassOccurrences(params: {
   effectiveStart: string;
   effectiveEnd: string;
   interval: ValidatedAgendaInterval;
+  nonTeachingDates: readonly NonTeachingDateRange[];
   source: AgendaSource;
   collected: SortableOccurrence[];
 }): boolean {
-  const { entry, effectiveStart, effectiveEnd, interval, source, collected } =
-    params;
+  const {
+    entry,
+    effectiveStart,
+    effectiveEnd,
+    interval,
+    nonTeachingDates,
+    source,
+    collected,
+  } = params;
   let cursor = effectiveStart;
 
   while (cursor <= effectiveEnd) {
     const isoDay = toIsoWeekday(cursor);
-    if (isoDay === entry.dayOfWeek) {
+    if (
+      isoDay === entry.dayOfWeek &&
+      !isDateInNonTeachingRanges(cursor, nonTeachingDates)
+    ) {
       const startAt = `${cursor}T${entry.startLocalTime}:00${CARACAS_UTC_OFFSET}`;
       const endAt = `${cursor}T${entry.endLocalTime}:00${CARACAS_UTC_OFFSET}`;
       const startMs = Date.parse(startAt);
@@ -243,7 +257,7 @@ function collectClassOccurrences(params: {
 export function projectConfirmedClassesToOccurrences(
   params: ProjectConfirmedClassesParams,
 ): AgendaProjectionResult {
-  const { period, load, interval } = params;
+  const { period, load, interval, nonTeachingDates = [] } = params;
   const periodStartsOn = toIsoDateString(period.startsAt);
   const periodEndsOn = toIsoDateString(period.endsAt);
 
@@ -272,6 +286,7 @@ export function projectConfirmedClassesToOccurrences(
       effectiveStart,
       effectiveEnd,
       interval,
+      nonTeachingDates,
       source,
       collected,
     });

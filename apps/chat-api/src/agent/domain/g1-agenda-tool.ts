@@ -35,6 +35,12 @@ export const AGENDA_NO_CLASSES_IN_RANGE_MESSAGE =
 export const AGENDA_CANVAS_DUE_DATES_MESSAGE =
   'El campo evaluations contiene las entregas de Canvas y las evaluaciones de los planes de clase ' +
   'que el estudiante confirmo, con su ponderacion en el titulo si la tiene.';
+
+/** Message explaining academicDates and freeWindows fields in the agenda payload. */
+export const AGENDA_CONTEXT_FIELDS_MESSAGE =
+  'El campo academicDates lista las fechas academicas (incluidos dias no lectivos y feriados) ' +
+  'que se solapan con el rango; freeWindows muestra los bloques libres de al menos 30 minutos ' +
+  'entre las 07:00 y las 21:00 (America/Caracas).';
 /** Message returned when the academic catalog has no active period. */
 export const AGENDA_NO_ACTIVE_PERIOD_MESSAGE =
   'No se encontro un periodo academico activo para consultar la agenda del estudiante. ' +
@@ -151,6 +157,7 @@ function buildAgendaOutput(
   const classes = Array.isArray(data.classes) ? data.classes : [];
   const evaluations = Array.isArray(data.evaluations) ? data.evaluations : [];
   const academicDates = Array.isArray(data.academicDates) ? data.academicDates : [];
+  const freeWindows = Array.isArray(data.freeWindows) ? data.freeWindows : [];
   const meta = isPlainRecord(raw.meta) ? raw.meta : undefined;
   // Grupo 1 lists `classes` as missing only when there is no confirmed schedule.
   const missing = Array.isArray(meta?.missingFields) ? meta.missingFields : [];
@@ -158,15 +165,17 @@ function buildAgendaOutput(
   const baseMessage = hasConfirmedSchedule
     ? AGENDA_NO_CLASSES_IN_RANGE_MESSAGE
     : AGENDA_NO_SCHEDULE_MESSAGE;
-  const hasEvaluations = evaluations.length > 0;
-  let message: string | undefined;
-  if (classes.length === 0 && hasEvaluations) {
-    message = `${baseMessage} ${AGENDA_CANVAS_DUE_DATES_MESSAGE}`;
-  } else if (classes.length === 0) {
-    message = baseMessage;
-  } else if (hasEvaluations) {
-    message = AGENDA_CANVAS_DUE_DATES_MESSAGE;
+  const messageParts: string[] = [];
+  if (classes.length === 0) {
+    messageParts.push(baseMessage);
   }
+  if (evaluations.length > 0) {
+    messageParts.push(AGENDA_CANVAS_DUE_DATES_MESSAGE);
+  }
+  if (academicDates.length > 0 || freeWindows.length > 0) {
+    messageParts.push(AGENDA_CONTEXT_FIELDS_MESSAGE);
+  }
+  const message = messageParts.length > 0 ? messageParts.join(' ') : undefined;
 
   return {
     hasConfirmedSchedule,
@@ -177,6 +186,7 @@ function buildAgendaOutput(
     classes: toCaracasTimestamps(classes),
     evaluations: toCaracasTimestamps(evaluations),
     academicDates,
+    freeWindows,
     ...(meta ? { meta } : {}),
   };
 }
@@ -211,6 +221,7 @@ export async function executeConsultAgenda(
       classes: [],
       evaluations: [],
       academicDates: [],
+      freeWindows: [],
     };
   }
 

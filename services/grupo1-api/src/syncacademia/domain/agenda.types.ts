@@ -80,12 +80,49 @@ export interface AgendaEvaluation {
   source: AgendaSource;
 }
 
+/** Persisted AcademicDateReference row overlapping the agenda interval. */
+export interface PersistedAcademicDateReference {
+  externalId: string;
+  title: string;
+  startAt: Date;
+  endAt: Date;
+  campus: string;
+  nonTeaching: boolean;
+  sourceExternalId: string;
+  sourceTitle: string;
+  sourceDocumentId: string | null;
+  sourceVersion: number;
+  validationScope: string;
+  reviewedAt: Date;
+  validFrom: Date;
+  validUntil: Date | null;
+}
+
+/** Academic date entry matching the OpenAPI AcademicDate schema. */
+export interface AgendaAcademicDate {
+  academicDateId: string;
+  title: string;
+  startAt: string;
+  endAt: string;
+  campus: string;
+  nonTeaching: boolean;
+  source: AgendaSource;
+}
+
+/** Free time window in America/Caracas not occupied by class occurrences. */
+export interface AgendaFreeWindow {
+  date: string;
+  start: string;
+  end: string;
+}
+
 /** Agenda payload matching the OpenAPI Agenda schema. */
 export interface AgendaData {
   periodId: string;
   classes: AgendaClassOccurrence[];
   evaluations: AgendaEvaluation[];
-  academicDates: [];
+  academicDates: AgendaAcademicDate[];
+  freeWindows: AgendaFreeWindow[];
 }
 
 /** Standard `{ data, meta }` envelope returned by GET /api/v1/syncacademia/agenda. */

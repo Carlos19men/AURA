@@ -108,6 +108,7 @@ describe('Canvas integration flow (e2e with fake Canvas)', () => {
         endsAt: new Date('2026-06-30T23:59:59Z'),
       }),
       findActiveAcademicLoad: async () => null,
+      findAcademicDatesOverlapping: async () => [],
     };
 
     const crypto = new CanvasTokenCryptoService();

@@ -95,6 +95,18 @@ function findFirstOccurrence(startsOn: Date, targetIsoWeekday: number): Date {
   return new Date(startsOn.getTime() + deltaDays * MS_PER_DAY);
 }
 
+/** Checks whether a YYYY-MM-DD key falls within any non-teaching date range. */
+export function isDateInNonTeachingRanges(
+  dateKey: string,
+  nonTeachingDates: readonly NonTeachingDateRange[],
+): boolean {
+  return nonTeachingDates.some((range) => {
+    const startKey = formatDateOnly(range.startAt);
+    const endKey = formatDateOnly(range.endAt);
+    return dateKey >= startKey && dateKey <= endKey;
+  });
+}
+
 function collectExDates(
   firstOccurrence: Date,
   effectiveEnd: Date,
@@ -113,12 +125,7 @@ function collectExDates(
   ) {
     const current = new Date(cursor);
     const currentKey = formatDateOnly(current);
-    const isNonTeaching = nonTeachingDates.some((range) => {
-      const startKey = formatDateOnly(range.startAt);
-      const endKey = formatDateOnly(range.endAt);
-      return currentKey >= startKey && currentKey <= endKey;
-    });
-    if (isNonTeaching) {
+    if (isDateInNonTeachingRanges(currentKey, nonTeachingDates)) {
       excluded.push(formatCompactLocalDateTime(current, time));
     }
   }

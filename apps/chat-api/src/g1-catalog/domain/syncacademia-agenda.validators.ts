@@ -207,6 +207,26 @@ function validateAcademicDate(item: unknown, index: number, errors: string[]): v
   validateSource(item.source, `${prefix}.source`, errors);
 }
 
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const LOCAL_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function validateFreeWindow(item: unknown, index: number, errors: string[]): void {
+  const prefix = `output.data.freeWindows[${index}]`;
+  if (!isPlainRecord(item)) {
+    errors.push(`${prefix} must be an object.`);
+    return;
+  }
+  if (typeof item.date !== 'string' || !ISO_DATE_PATTERN.test(item.date)) {
+    errors.push(`${prefix}.date must be a YYYY-MM-DD string.`);
+  }
+  if (typeof item.start !== 'string' || !LOCAL_TIME_PATTERN.test(item.start)) {
+    errors.push(`${prefix}.start must be an HH:mm string.`);
+  }
+  if (typeof item.end !== 'string' || !LOCAL_TIME_PATTERN.test(item.end)) {
+    errors.push(`${prefix}.end must be an HH:mm string.`);
+  }
+}
+
 /** Validates input for syncacademia_consultar_agenda (GET /api/v1/syncacademia/agenda). */
 export function validateSyncacademiaAgendaInput(
   input: G1OperationInput,
@@ -291,6 +311,13 @@ export function validateSyncacademiaAgendaOutput(
       errors.push('output.data.academicDates must be an array.');
     } else {
       data.academicDates.forEach((item, index) => validateAcademicDate(item, index, errors));
+    }
+    if (data.freeWindows !== undefined) {
+      if (!Array.isArray(data.freeWindows)) {
+        errors.push('output.data.freeWindows must be an array.');
+      } else {
+        data.freeWindows.forEach((item, index) => validateFreeWindow(item, index, errors));
+      }
     }
   }
 

@@ -10,6 +10,7 @@ import {
 } from '../../g1-catalog/g1-catalog.constants.js';
 import {
   AGENDA_CANVAS_DUE_DATES_MESSAGE,
+  AGENDA_CONTEXT_FIELDS_MESSAGE,
   AGENDA_INVALID_DATE_MESSAGE,
   AGENDA_INVALID_RANGE_MESSAGE,
   AGENDA_NO_ACTIVE_PERIOD_MESSAGE,
@@ -320,6 +321,43 @@ describe('g1-agenda-tool', () => {
       hasConfirmedSchedule: true,
       message: AGENDA_CANVAS_DUE_DATES_MESSAGE,
       evaluations: [evaluation],
+    });
+  });
+
+  it('should forward academicDates and freeWindows and explain them when present', async () => {
+    const today = getCaracasTodayDate();
+    const academicDates = [{ academicDateId: 'holiday-1', title: 'Feriado', nonTeaching: true }];
+    const freeWindows = [{ date: today, start: '07:00', end: '21:00' }];
+    const executeOp = vi.fn<ExecuteG1OperationFn>();
+    executeOp
+      .mockResolvedValueOnce({
+        data: { periods: [{ periodId: 'period-active', status: 'ACTIVE' }] },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          periodId: 'period-active',
+          classes: [],
+          evaluations: [],
+          academicDates,
+          freeWindows,
+        },
+        meta: { completeness: 'complete', missingFields: [] },
+      });
+
+    const result = await executeConsultAgenda(
+      {
+        name: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+        arguments: { from: today, to: today },
+      },
+      createToolContext(),
+      executeOp,
+    );
+
+    expect(result).toMatchObject({
+      hasConfirmedSchedule: true,
+      message: `${AGENDA_NO_CLASSES_IN_RANGE_MESSAGE} ${AGENDA_CONTEXT_FIELDS_MESSAGE}`,
+      academicDates,
+      freeWindows,
     });
   });
 });

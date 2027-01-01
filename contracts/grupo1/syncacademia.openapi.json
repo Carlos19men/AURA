@@ -3762,6 +3762,29 @@
           "source"
         ]
       },
+      "FreeWindow": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "start": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+          },
+          "end": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+          }
+        },
+        "required": [
+          "date",
+          "start",
+          "end"
+        ]
+      },
       "Agenda": {
         "type": "object",
         "additionalProperties": false,
@@ -3787,6 +3810,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AcademicDate"
+            }
+          },
+          "freeWindows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FreeWindow"
             }
           }
         },

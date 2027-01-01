@@ -1,4 +1,5 @@
 import type {
+  PersistedAcademicDateReference,
   PersistedActiveAcademicLoad,
   PersistedAgendaPeriod,
 } from '../../domain/agenda.types.js';
@@ -16,4 +17,9 @@ export interface AgendaRepositoryPort {
     ownerExternalId: string,
     periodId: string,
   ): Promise<PersistedActiveAcademicLoad | null>;
+
+  findAcademicDatesOverlapping(
+    from: Date,
+    to: Date,
+  ): Promise<PersistedAcademicDateReference[]>;
 }

@@ -6,13 +6,16 @@ import {
   AgendaWarning,
 } from '../agenda.constants.js';
 import { CanvasDefaults } from '../canvas.constants.js';
+import { computeAgendaFreeWindows } from '../domain/agenda-free-windows.policy.js';
 import {
   projectConfirmedClassesToOccurrences,
   validateAgendaInterval,
 } from '../domain/agenda-projection.policy.js';
 import type {
+  AgendaAcademicDate,
   AgendaEvaluation,
   AgendaResponse,
+  PersistedAcademicDateReference,
 } from '../domain/agenda.types.js';
 import {
   buildCanvasCourseOfferingId,
@@ -98,21 +101,32 @@ export class AgendaService {
       });
     }
 
-    const [canvasEvaluations, planEvaluations] = await Promise.all([
-      this.loadCanvasEvaluations(
-        params.actorExternalId,
-        period.externalId,
-        intervalResult.interval.fromDate,
-        intervalResult.interval.toDate,
-      ),
-      this.loadPlanEvaluations(
-        params.actorExternalId,
-        period.externalId,
-        intervalResult.interval.fromDate,
-        intervalResult.interval.toDate,
-      ),
-    ]);
+    const [canvasEvaluations, planEvaluations, academicDateRefs] =
+      await Promise.all([
+        this.loadCanvasEvaluations(
+          params.actorExternalId,
+          period.externalId,
+          intervalResult.interval.fromDate,
+          intervalResult.interval.toDate,
+        ),
+        this.loadPlanEvaluations(
+          params.actorExternalId,
+          period.externalId,
+          intervalResult.interval.fromDate,
+          intervalResult.interval.toDate,
+        ),
+        this.repository.findAcademicDatesOverlapping(
+          intervalResult.interval.fromDate,
+          intervalResult.interval.toDate,
+        ),
+      ]);
     const evaluations = [...canvasEvaluations, ...planEvaluations];
+    const academicDates = academicDateRefs.map((item) =>
+      this.mapAcademicDate(item),
+    );
+    const nonTeachingDates = academicDateRefs
+      .filter((item) => item.nonTeaching)
+      .map((item) => ({ startAt: item.startAt, endAt: item.endAt }));
 
     const activeLoad = await this.repository.findActiveAcademicLoad(
       params.actorExternalId,
@@ -124,7 +138,8 @@ export class AgendaService {
           periodId: period.externalId,
           classes: [],
           evaluations,
-          academicDates: [],
+          academicDates,
+          freeWindows: [],
         },
         meta: {
           requestId: params.requestId,
@@ -143,17 +158,24 @@ export class AgendaService {
       period,
       load: activeLoad,
       interval: intervalResult.interval,
+      nonTeachingDates,
     });
     if (!projection.ok) {
       this.throwUnprocessable(projection.detail);
     }
+
+    const freeWindows = computeAgendaFreeWindows(
+      intervalResult.interval,
+      projection.occurrences,
+    );
 
     return {
       data: {
         periodId: period.externalId,
         classes: projection.occurrences,
         evaluations,
-        academicDates: [],
+        academicDates,
+        freeWindows,
       },
       meta: {
         requestId: params.requestId,
@@ -262,6 +284,31 @@ export class AgendaService {
     }
 
     return result;
+  }
+
+  private mapAcademicDate(
+    item: PersistedAcademicDateReference,
+  ): AgendaAcademicDate {
+    return {
+      academicDateId: item.externalId,
+      title: item.title,
+      startAt: item.startAt.toISOString(),
+      endAt: item.endAt.toISOString(),
+      campus: item.campus,
+      nonTeaching: item.nonTeaching,
+      source: {
+        sourceId: item.sourceExternalId,
+        title: item.sourceTitle,
+        documentId: item.sourceDocumentId,
+        version: item.sourceVersion,
+        reviewedAt: item.reviewedAt.toISOString(),
+        validFrom: item.validFrom.toISOString().slice(0, 10),
+        validUntil: item.validUntil
+          ? item.validUntil.toISOString().slice(0, 10)
+          : null,
+        validationScope: item.validationScope as ResourceValidationScope,
+      },
+    };
   }
 
   private throwUnprocessable(detail: string): never {
