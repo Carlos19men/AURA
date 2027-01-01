@@ -22,6 +22,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const MEDIA_TYPES = {
   [SyncnotesFormat.PDF]: 'application/pdf',
   [SyncnotesFormat.XLSX]: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  [SyncnotesFormat.MD]: 'text/markdown',
 } as const;
 
 /** Reads only owned, persisted study documents through the authenticated chat-api transfer. */
@@ -37,9 +38,16 @@ export class ChatDocumentReader implements PdfDocumentReader, XlsxDocumentReader
     return { content: await this.read(request, SyncnotesFormat.XLSX) };
   }
 
+  async readMarkdown(request: PdfDocumentReadRequest): Promise<PdfDocumentPayload> {
+    return { content: await this.read(request, SyncnotesFormat.MD) };
+  }
+
   private async read(
     request: PdfDocumentReadRequest,
-    format: typeof SyncnotesFormat.PDF | typeof SyncnotesFormat.XLSX,
+    format:
+      | typeof SyncnotesFormat.PDF
+      | typeof SyncnotesFormat.XLSX
+      | typeof SyncnotesFormat.MD,
   ): Promise<Buffer> {
     if (!UUID_PATTERN.test(request.documentId) || !UUID_PATTERN.test(request.ownerId)) {
       throw new Error('Invalid document reference or owner.');

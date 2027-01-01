@@ -1,5 +1,8 @@
 import { MimeType } from '../../common/constants/http.constants.js';
-import { SYNCNOTES_XLSX_MIME_TYPE } from './http.constants.js';
+import {
+  SYNCNOTES_MARKDOWN_MIME_TYPE,
+  SYNCNOTES_XLSX_MIME_TYPE,
+} from './http.constants.js';
 
 /** Canonical operation name literals used in idempotency payloads. */
 export const SyncnotesOperationName = {
@@ -79,6 +82,7 @@ export const LEGACY_XLS_MEDIA_TYPES: ReadonlySet<string> = new Set([
 export const SyncnotesFormat = {
   PDF: 'pdf',
   XLSX: 'xlsx',
+  MD: 'md',
   XLS: 'xls',
   XLSM: 'xlsm',
 } as const;
@@ -87,6 +91,7 @@ export const SyncnotesFormat = {
 export const SyncnotesExtension = {
   PDF: '.pdf',
   XLSX: '.xlsx',
+  MD: '.md',
   XLS: '.xls',
   XLSM: '.xlsm',
 } as const;
@@ -150,13 +155,14 @@ export const SYNCNOTES_IMPORT_PURPOSES = [
 export const SYNCNOTES_ALLOWED_MEDIA_TYPES = [
   MimeType.APPLICATION_PDF,
   SYNCNOTES_XLSX_MIME_TYPE,
+  SYNCNOTES_MARKDOWN_MIME_TYPE,
 ] as const;
 
 /** Allowed file extensions for material import requests. */
-export const SYNCNOTES_ALLOWED_EXTENSIONS = ['.pdf', '.xlsx'] as const;
+export const SYNCNOTES_ALLOWED_EXTENSIONS = ['.pdf', '.xlsx', '.md'] as const;
 
 /** Supported source formats for listing filters. */
-export const SYNCNOTES_MATERIAL_FORMATS = ['pdf', 'xlsx'] as const;
+export const SYNCNOTES_MATERIAL_FORMATS = ['pdf', 'xlsx', 'md'] as const;
 export type SyncnotesMaterialFormat =
   (typeof SYNCNOTES_MATERIAL_FORMATS)[number];
 

@@ -118,15 +118,15 @@ function createDocumentIdPipe(): ParseUUIDPipe {
 export class DocumentsController {
   constructor(private readonly documentsUseCase: DocumentsUseCase) {}
 
-  /** Uploads and validates a private PDF or XLSX document owned by the authenticated session user. */
+  /** Uploads and validates a private PDF, XLSX, or Markdown document owned by the authenticated session user. */
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @UseInterceptors(FileInterceptor(DOCUMENT_UPLOAD_FIELD_NAME))
   @UsePipes(createDocumentsValidationPipe())
   @ApiOperation({
-    summary: 'Upload a private PDF or XLSX document',
+    summary: 'Upload a private PDF, XLSX, or Markdown document',
     description:
-      'Accepts a multipart upload in field "file" (PDF or XLSX only), validates size, filename safety, MIME/extension coherence, and binary magic bytes, stores bytes + sidecar atomically under a server-generated UUID, and returns sanitized metadata without storage keys or public URLs.',
+      'Accepts a multipart upload in field "file" (PDF, XLSX, or Markdown), validates size, filename safety, MIME/extension coherence, and binary magic bytes when applicable, stores bytes + sidecar atomically under a server-generated UUID, and returns sanitized metadata without storage keys or public URLs.',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody({ type: UploadDocumentMultipartDto })
@@ -253,6 +253,7 @@ export class DocumentsController {
   @ApiProduces(
     'application/pdf',
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'text/markdown',
   )
   @ApiOkResponse({
     description: 'Authorized binary document content.',

@@ -40,6 +40,8 @@ export const SyncnotesErrorCode = {
   PDF_EXTRACTION_FAILED: 'PDF_EXTRACTION_FAILED',
   XLSX_DOCUMENT_UNAVAILABLE: 'XLSX_DOCUMENT_UNAVAILABLE',
   XLSX_EXTRACTION_FAILED: 'XLSX_EXTRACTION_FAILED',
+  MARKDOWN_DOCUMENT_UNAVAILABLE: 'MARKDOWN_DOCUMENT_UNAVAILABLE',
+  MARKDOWN_EXTRACTION_FAILED: 'MARKDOWN_EXTRACTION_FAILED',
   SOURCE_VERSION_PROCESSING: 'SOURCE_VERSION_PROCESSING',
   SOURCE_VERSION_NOT_FOUND: 'SOURCE_VERSION_NOT_FOUND',
   NORMALIZATION_UNSUPPORTED_SOURCE: 'NORMALIZATION_UNSUPPORTED_SOURCE',
@@ -89,7 +91,7 @@ export const SyncnotesErrorMessage = {
     'An unexpected internal error occurred while processing the request',
   CONFLICTING_ACTOR_IDENTIFIERS: 'Conflicting actor identifiers provided',
   UNHANDLED_EXCEPTION: 'Unhandled SyncNotes exception',
-  UNSUPPORTED_PDF_XLSX: 'Only PDF and XLSX documents are supported',
+  UNSUPPORTED_PDF_XLSX: 'Only PDF, XLSX, and Markdown documents are supported',
   ASYNC_IMPORT_FAILED: 'Asynchronous import processing failed',
   IMPORT_INTERRUPTED_BY_RESTART:
     'Operation was interrupted by a service restart and can be retried',
@@ -155,6 +157,9 @@ export const SyncnotesErrorMessage = {
     'Authorized XLSX content could not be read from document storage',
   XLSX_EXTRACTION_FAILED: 'XLSX content extraction failed',
   XLSX_PERSIST_FAILED: 'Unexpected error while persisting XLSX extraction',
+  MARKDOWN_DOCUMENT_UNAVAILABLE:
+    'No Markdown document reader was provided',
+  MARKDOWN_EXTRACTION_FAILED: 'Markdown content extraction failed',
   SOURCE_VERSION_PROCESSING:
     'Source extraction version is still processing and cannot be normalized ' +
     'yet',

@@ -101,4 +101,36 @@ describe('LocalDocumentStorageAdapter', () => {
     await adapter.delete(STORAGE_KEY);
     expect(existsSync(path.join(defaultDir, STORAGE_KEY))).toBe(false);
   });
+
+  it('should write, read, and delete a markdown storage key when extension is .md', async () => {
+    const configService = {
+      get: (key: string) => (key === EnvKey.CHAT_DOCUMENT_STORAGE_DIR ? defaultDir : undefined),
+    } as unknown as ConfigService;
+
+    const adapter = new LocalDocumentStorageAdapter(configService);
+    const mdKey = `${DOC_ID}.md`;
+    const mdPayload = Buffer.from('# Study Notes\n\n$$\nE = mc^2\n$$\n', 'utf8');
+
+    await adapter.write({
+      storageKey: mdKey,
+      buffer: mdPayload,
+      sidecar: {
+        ownerId: '00000000-0000-4000-8000-000000000001',
+        documentId: DOC_ID,
+        purpose: DocumentPurpose.STUDY,
+        mediaType: AllowedDocumentMediaType.MARKDOWN,
+        extension: AllowedDocumentExtension.MD,
+        checksumSha256: 'c'.repeat(64),
+        expiresAt: '2027-01-27T00:00:00.000Z',
+      },
+    });
+
+    expect(existsSync(path.join(defaultDir, mdKey))).toBe(true);
+    const readBack = await adapter.read(mdKey);
+    expect(readBack).not.toBeNull();
+    expect(readBack!.toString('utf8')).toBe(mdPayload.toString('utf8'));
+
+    await adapter.delete(mdKey);
+    expect(existsSync(path.join(defaultDir, mdKey))).toBe(false);
+  });
 });

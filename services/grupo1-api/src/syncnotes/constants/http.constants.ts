@@ -68,6 +68,7 @@ export const SyncnotesParam = {
 /** MIME types accepted by SyncNotes import requests. */
 export const SYNCNOTES_XLSX_MIME_TYPE =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const SYNCNOTES_MARKDOWN_MIME_TYPE = 'text/markdown';
 
 /** Content-Type header value for RFC 9457 Problem Details responses. */
 export const PROBLEM_DETAILS_CONTENT_TYPE =
