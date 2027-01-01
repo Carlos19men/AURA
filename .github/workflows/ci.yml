@@ -99,3 +99,17 @@ jobs:
       - name: chat-web — Unit tests
         working-directory: apps/chat-web
         run: npm test
+
+  images:
+    runs-on: ubuntu-latest
+    needs: validate
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build container images
+        env:
+          AURA_DELEGATED_TOKEN_SECRET: ci-only
+          SYNCACADEMIA_CURSOR_SECRET: ci-only
+          SYNCNOTES_CURSOR_SECRET: ci-only
+        run: |
+          touch apps/chat-api/.env
+          docker compose -f infra/docker/compose.yaml build
