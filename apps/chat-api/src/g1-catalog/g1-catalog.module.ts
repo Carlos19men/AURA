@@ -14,6 +14,8 @@ import { SyncacademiaEvaluationPlansController } from './presentation/syncacadem
 import { SyncacademiaGoogleCalendarController } from './presentation/syncacademia-google-calendar.controller.js';
 import { SyncacademiaLaboratoryAvailabilityController } from './presentation/syncacademia-laboratory-availability.controller.js';
 import { SyncacademiaResourcesController } from './presentation/syncacademia-resources.controller.js';
+import { SyncnotesLinksService } from './application/syncnotes-links.service.js';
+import { SyncnotesLinksController } from './presentation/syncnotes-links.controller.js';
 import { SyncnotesMaterialsController } from './presentation/syncnotes-materials.controller.js';
 
 /**
@@ -33,6 +35,7 @@ import { SyncnotesMaterialsController } from './presentation/syncnotes-materials
     GoogleCalendarCallbackController,
     SyncacademiaLaboratoryAvailabilityController,
     SyncacademiaResourcesController,
+    SyncnotesLinksController,
     SyncnotesMaterialsController,
   ],
   providers: [
@@ -41,6 +44,7 @@ import { SyncnotesMaterialsController } from './presentation/syncnotes-materials
     G1HttpAdapter,
     G1CatalogExecutorService,
     GoogleCalendarOAuthStateService,
+    SyncnotesLinksService,
   ],
   exports: [G1HttpAdapter, G1CatalogExecutorService],
 })

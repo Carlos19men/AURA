@@ -384,9 +384,10 @@ export const SYNCNOTES_ALLOWED_PURPOSES = [
 export const SYNCNOTES_ALLOWED_MEDIA_TYPES = [
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/markdown',
 ] as const;
-export const SYNCNOTES_ALLOWED_EXTENSIONS = ['.pdf', '.xlsx'] as const;
-export const SYNCNOTES_ALLOWED_FORMATS = ['pdf', 'xlsx'] as const;
+export const SYNCNOTES_ALLOWED_EXTENSIONS = ['.pdf', '.xlsx', '.md'] as const;
+export const SYNCNOTES_ALLOWED_FORMATS = ['pdf', 'xlsx', 'md'] as const;
 export const SYNCNOTES_ALLOWED_SOURCE_TYPES = ['UPLOAD', 'EXTERNAL_REFERENCE'] as const;
 export const SYNCNOTES_ALLOWED_ACCESS_ROLES = ['owner', 'viewer'] as const;
 export const SYNCNOTES_ALLOWED_VERSION_STATUSES = ['processing', 'ready', 'failed'] as const;

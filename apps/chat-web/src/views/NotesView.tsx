@@ -7,6 +7,7 @@ import { LoadingState } from '../components/LoadingState';
 import { MessageList } from '../components/MessageList';
 import { NotesConsultationForm } from '../components/NotesConsultationForm';
 import { NotesImportPanel } from '../components/NotesImportPanel';
+import { NotesLinkImportForm } from '../components/NotesLinkImportForm';
 import { PrivateDocumentUpload } from '../components/PrivateDocumentUpload';
 import { SessionExpiredState } from '../components/SessionExpiredState';
 import { SharedMaterialsSection } from '../components/SharedMaterialsSection';
@@ -106,6 +107,13 @@ export function NotesView() {
           <PrivateDocumentUpload
             onSessionExpired={handleUploadSessionExpired}
             onUploaded={handleDocumentUploaded}
+            isBlocked={isUploadBlocked}
+          />
+          <NotesLinkImportForm
+            onRegistered={({ documentId, fileName }) => {
+              setImportDocumentId(documentId);
+              setImportDocumentName(fileName);
+            }}
             isBlocked={isUploadBlocked}
           />
           <NotesImportPanel

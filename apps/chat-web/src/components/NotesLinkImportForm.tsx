@@ -1,0 +1,144 @@
+import { useState, type FormEvent } from 'react';
+
+const LINKS_ENDPOINT = '/api/g1/syncnotes/links';
+
+const LINK_COPY = {
+  TITLE: 'Importar desde enlace',
+  DESCRIPTION: 'Registra un documento compartido de Google Docs o una página de Notion.',
+  URL_LABEL: 'Enlace del documento',
+  URL_PLACEHOLDER: 'https://docs.google.com/document/d/... o https://www.notion.so/...',
+  TOKEN_LABEL: 'Token de integración de Notion',
+  TOKEN_HELP:
+    'Crea una integración interna en Notion (Configuración > Integraciones), copia su token secreto y comparte la página con esa integración usando "Conectar con".',
+  TOKEN_PLACEHOLDER: 'ntn_...',
+  SUBMIT: 'Registrar enlace',
+  SUBMITTING: 'Registrando...',
+  SUCCESS: 'Enlace registrado y seleccionado para importar.',
+  ERROR_INVALID_URL: 'Solo se permiten enlaces HTTPS válidos de Google Docs o Notion.',
+  ERROR_TOKEN_REQUIRED: 'Ingresa el token de tu integración de Notion para importar esta página.',
+  ERROR_NOT_SHARED:
+    'El documento no está compartido para lectura o la integración de Notion no tiene acceso.',
+  ERROR_TOO_LARGE: 'El documento excede el tamaño máximo permitido.',
+  ERROR_TIMEOUT: 'La descarga del documento tardó demasiado. Intenta de nuevo.',
+  ERROR_GENERIC: 'No se pudo registrar el enlace. Verifica la URL e intenta de nuevo.',
+} as const;
+
+const ERROR_BY_CODE: Record<string, string> = {
+  LINK_INVALID_URL: LINK_COPY.ERROR_INVALID_URL,
+  LINK_NOTION_TOKEN_REQUIRED: LINK_COPY.ERROR_TOKEN_REQUIRED,
+  LINK_NOT_SHARED: LINK_COPY.ERROR_NOT_SHARED,
+  LINK_TOO_LARGE: LINK_COPY.ERROR_TOO_LARGE,
+  LINK_UPSTREAM_TIMEOUT: LINK_COPY.ERROR_TIMEOUT,
+};
+
+function isNotionUrl(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl.trim()).hostname.toLowerCase();
+    return host === 'www.notion.so' || host.endsWith('.notion.site');
+  } catch {
+    return false;
+  }
+}
+
+export interface NotesLinkImportFormProps {
+  onRegistered: (document: { documentId: string; fileName: string }) => void;
+  isBlocked?: boolean;
+}
+
+/** Form for registering a shared Google Doc or Notion page as private Markdown study material. */
+export function NotesLinkImportForm({ onRegistered, isBlocked = false }: NotesLinkImportFormProps) {
+  const [url, setUrl] = useState('');
+  const [notionToken, setNotionToken] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  const showNotionToken = isNotionUrl(url);
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault();
+    setErrorMessage(null);
+    setSuccessMessage(null);
+
+    if (showNotionToken && notionToken.trim().length === 0) {
+      setErrorMessage(LINK_COPY.ERROR_TOKEN_REQUIRED);
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const payload = showNotionToken
+        ? { url: url.trim(), notionToken: notionToken.trim() }
+        : { url: url.trim() };
+      const response = await fetch(LINKS_ENDPOINT, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const body = (await response.json().catch(() => ({}))) as {
+        code?: string;
+        documentId?: string;
+        fileName?: string;
+      };
+
+      if (!response.ok) {
+        const message =
+          (typeof body.code === 'string' && ERROR_BY_CODE[body.code]) || LINK_COPY.ERROR_GENERIC;
+        setErrorMessage(message);
+        return;
+      }
+
+      if (typeof body.documentId === 'string' && typeof body.fileName === 'string') {
+        onRegistered({ documentId: body.documentId, fileName: body.fileName });
+        setSuccessMessage(LINK_COPY.SUCCESS);
+        setNotionToken('');
+      }
+    } catch {
+      setErrorMessage(LINK_COPY.ERROR_GENERIC);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <section className="notes-link-import" aria-label={LINK_COPY.TITLE}>
+      <h2>{LINK_COPY.TITLE}</h2>
+      <p>{LINK_COPY.DESCRIPTION}</p>
+      <form onSubmit={(event) => void handleSubmit(event)}>
+        <label htmlFor="notes-link-url">{LINK_COPY.URL_LABEL}</label>
+        <input
+          id="notes-link-url"
+          type="url"
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+          placeholder={LINK_COPY.URL_PLACEHOLDER}
+          disabled={isBlocked || isSubmitting}
+          required
+        />
+        {showNotionToken ? (
+          <div>
+            <label htmlFor="notes-link-notion-token">{LINK_COPY.TOKEN_LABEL}</label>
+            <p>{LINK_COPY.TOKEN_HELP}</p>
+            <input
+              id="notes-link-notion-token"
+              type="password"
+              value={notionToken}
+              onChange={(event) => setNotionToken(event.target.value)}
+              placeholder={LINK_COPY.TOKEN_PLACEHOLDER}
+              disabled={isBlocked || isSubmitting}
+              autoComplete="off"
+              required
+            />
+          </div>
+        ) : null}
+        <button type="submit" disabled={isBlocked || isSubmitting || url.trim().length === 0}>
+          {isSubmitting ? LINK_COPY.SUBMITTING : LINK_COPY.SUBMIT}
+        </button>
+      </form>
+      {errorMessage ? <p role="alert">{errorMessage}</p> : null}
+      {successMessage ? <p role="status">{successMessage}</p> : null}
+    </section>
+  );
+}

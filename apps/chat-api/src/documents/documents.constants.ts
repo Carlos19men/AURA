@@ -94,6 +94,7 @@ export const ALLOWED_DOCUMENT_PURPOSES: readonly DocumentPurpose[] = Object.valu
 export const AllowedDocumentMediaType = {
   PDF: 'application/pdf',
   XLSX: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  MARKDOWN: 'text/markdown',
 } as const;
 
 export type AllowedDocumentMediaType =
@@ -103,6 +104,7 @@ export type AllowedDocumentMediaType =
 export const AllowedDocumentExtension = {
   PDF: '.pdf',
   XLSX: '.xlsx',
+  MD: '.md',
 } as const;
 
 export type AllowedDocumentExtension =
@@ -125,6 +127,12 @@ export const DOCUMENT_FORMAT_SPECS: ReadonlyArray<{
     extension: AllowedDocumentExtension.XLSX,
     // ZIP local file header PK\x03\x04
     signature: [0x50, 0x4b, 0x03, 0x04],
+  },
+  {
+    mediaType: AllowedDocumentMediaType.MARKDOWN,
+    extension: AllowedDocumentExtension.MD,
+    // Plain UTF-8 Markdown has no fixed magic bytes.
+    signature: [],
   },
 ];
 
@@ -165,7 +173,7 @@ export const DOCUMENT_ERROR_MESSAGES: Record<DocumentErrorCode, string> = {
   [DocumentErrorCode.DOCUMENT_TOO_LARGE]:
     'Uploaded file exceeds the maximum allowed document size.',
   [DocumentErrorCode.DOCUMENT_UNSUPPORTED_MEDIA_TYPE]:
-    'Only PDF (.pdf) and Excel (.xlsx) documents are supported.',
+    'Only PDF (.pdf), Excel (.xlsx), and Markdown (.md) documents are supported.',
   [DocumentErrorCode.DOCUMENT_SIGNATURE_MISMATCH]:
     'Uploaded file content signature or MIME type does not match its declared extension.',
   [DocumentErrorCode.DOCUMENT_NOT_FOUND]: 'Document was not found.',

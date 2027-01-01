@@ -49,7 +49,11 @@ export class SyncnotesImportPipelineExecutor
       : null;
     const format = metadata?.format;
 
-    if (format !== 'pdf' && format !== 'xlsx') {
+    if (format !== 'pdf' && format !== 'xlsx' && format !== 'md') {
+      return;
+    }
+
+    if (format === 'md') {
       return;
     }
 
