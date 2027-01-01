@@ -14,6 +14,7 @@ import { SyncacademiaEvaluationPlansController } from './presentation/syncacadem
 import { SyncacademiaGoogleCalendarController } from './presentation/syncacademia-google-calendar.controller.js';
 import { SyncacademiaLaboratoryAvailabilityController } from './presentation/syncacademia-laboratory-availability.controller.js';
 import { SyncacademiaResourcesController } from './presentation/syncacademia-resources.controller.js';
+import { SyncnotesMaterialsController } from './presentation/syncnotes-materials.controller.js';
 
 /**
  * NestJS module providing the closed Grupo 1 operations catalog and HTTP adapter.
@@ -32,6 +33,7 @@ import { SyncacademiaResourcesController } from './presentation/syncacademia-res
     GoogleCalendarCallbackController,
     SyncacademiaLaboratoryAvailabilityController,
     SyncacademiaResourcesController,
+    SyncnotesMaterialsController,
   ],
   providers: [
     DelegatedIdentityService,

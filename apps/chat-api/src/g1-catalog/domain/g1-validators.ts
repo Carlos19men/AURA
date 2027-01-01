@@ -870,6 +870,30 @@ export function validateSyncnotesListMaterialsInput(
   return errors.length > 0 ? { ok: false, errors } : { ok: true, value: { pathParams: {}, query } };
 }
 
+function validateOptionalNullableString(
+  obj: Record<string, unknown>,
+  field: string,
+  errors: string[],
+  prefix = 'output',
+): void {
+  const value = obj[field];
+  if (value !== undefined && value !== null && typeof value !== 'string') {
+    errors.push(`${prefix}.${field} must be a string, null, or undefined.`);
+  }
+}
+
+function validateOptionalBoolean(
+  obj: Record<string, unknown>,
+  field: string,
+  errors: string[],
+  prefix = 'output',
+): void {
+  const value = obj[field];
+  if (value !== undefined && typeof value !== 'boolean') {
+    errors.push(`${prefix}.${field} must be a boolean or undefined.`);
+  }
+}
+
 /** Validates output for syncnotes_listar_materiales ({ data, meta } envelope). */
 export function validateSyncnotesListMaterialsOutput(
   payload: unknown,
@@ -877,6 +901,13 @@ export function validateSyncnotesListMaterialsOutput(
   return validateSyncnotesEnvelope(payload, (data, errors) => {
     if (!Array.isArray(data.items)) {
       errors.push('output.items must be an array.');
+    } else {
+      data.items.forEach((item, index) => {
+        if (isPlainRecord(item)) {
+          validateOptionalNullableString(item, 'contributorName', errors, `output.items[${index}]`);
+          validateOptionalBoolean(item, 'ownedByMe', errors, `output.items[${index}]`);
+        }
+      });
     }
     if (typeof data.hasMore !== 'boolean') {
       errors.push('output.hasMore must be a boolean.');
@@ -911,6 +942,8 @@ export function validateSyncnotesGetMaterialOutput(
     requireNonEmptyString(data, 'subjectId', errors);
     requireNonEmptyString(data, 'title', errors);
     requireNonEmptyString(data, 'status', errors);
+    validateOptionalNullableString(data, 'contributorName', errors);
+    validateOptionalBoolean(data, 'ownedByMe', errors);
   });
 }
 
@@ -1116,6 +1149,8 @@ export function validateSyncnotesGetMaterialContentOutput(
     if (typeof data.blockCount !== 'number') {
       errors.push('output.blockCount must be a number.');
     }
+    validateOptionalNullableString(data, 'contributorName', errors);
+    validateOptionalBoolean(data, 'ownedByMe', errors);
   });
 }
 

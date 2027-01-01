@@ -138,9 +138,9 @@ describe('G1CatalogExecutorService', () => {
     const internalOps = executor.listInternalOperations();
     const adminOps = executor.listAdminOperations();
 
-    expect(allOps).toHaveLength(34);
+    expect(allOps).toHaveLength(37);
     expect(agentTools).toHaveLength(9);
-    expect(internalOps).toHaveLength(14);
+    expect(internalOps).toHaveLength(17);
     expect(adminOps).toHaveLength(2);
 
     for (const tool of agentTools) {

@@ -37,6 +37,9 @@ export const G1OperationId = {
   SYNCNOTES_TRANSCRIBIR_AUDIO: 'syncnotes_transcribir_audio',
   SYNCNOTES_CONSULTAR_PRODUCTO: 'syncnotes_consultar_producto',
   SYNCNOTES_PUBLICAR_PRODUCTO: 'syncnotes_publicar_producto',
+  SYNCNOTES_LISTAR_PERMISOS_MATERIAL: 'syncnotes_listar_permisos_material',
+  SYNCNOTES_OTORGAR_PERMISO_MATERIAL: 'syncnotes_otorgar_permiso_material',
+  SYNCNOTES_REVOCAR_PERMISO_MATERIAL: 'syncnotes_revocar_permiso_material',
 } as const;
 
 export type G1OperationId = (typeof G1OperationId)[keyof typeof G1OperationId];
@@ -389,3 +392,30 @@ export const SYNCNOTES_ALLOWED_ACCESS_ROLES = ['owner', 'viewer'] as const;
 export const SYNCNOTES_ALLOWED_VERSION_STATUSES = ['processing', 'ready', 'failed'] as const;
 export const SYNCNOTES_ALLOWED_SORT_FIELDS = ['updatedAt', 'createdAt', 'title'] as const;
 export const SYNCNOTES_ALLOWED_SORT_ORDERS = ['asc', 'desc'] as const;
+
+/** Route and Swagger constants for SyncNotes material sharing and original streaming. */
+export const G1_SYNCNOTES_MATERIALS_ROUTE_PREFIX = 'g1/syncnotes/materials/:materialId';
+export const G1_SYNCNOTES_SHARES_ROUTE = 'shares';
+export const G1_SYNCNOTES_SHARE_BY_USER_ROUTE = 'shares/:userId';
+export const G1_SYNCNOTES_ORIGINAL_ROUTE = 'original';
+export const G1_SYNCNOTES_SWAGGER_TAG = 'G1 SyncNotes';
+
+/** Machine-readable error codes emitted by SyncNotes material share endpoints. */
+export const SyncnotesShareErrorCode = {
+  SHARE_RECIPIENT_NOT_FOUND: 'SHARE_RECIPIENT_NOT_FOUND',
+  INVALID_SHARE_EMAIL: 'INVALID_SHARE_EMAIL',
+  ORIGINAL_DOCUMENT_UNAVAILABLE: 'ORIGINAL_DOCUMENT_UNAVAILABLE',
+} as const;
+
+export type SyncnotesShareErrorCode =
+  (typeof SyncnotesShareErrorCode)[keyof typeof SyncnotesShareErrorCode];
+
+/** Human-readable error messages for SyncNotes material share errors. */
+export const SYNCNOTES_SHARE_ERROR_MESSAGES: Record<SyncnotesShareErrorCode, string> = {
+  [SyncnotesShareErrorCode.SHARE_RECIPIENT_NOT_FOUND]:
+    'No AURA user exists with the provided email address.',
+  [SyncnotesShareErrorCode.INVALID_SHARE_EMAIL]:
+    'A valid email address is required to share a material.',
+  [SyncnotesShareErrorCode.ORIGINAL_DOCUMENT_UNAVAILABLE]:
+    'The original document reference for this material is unavailable.',
+};

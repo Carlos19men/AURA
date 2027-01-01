@@ -49,7 +49,16 @@ describe('G1 closed operations catalog and validators', () => {
   it('should register every operationId declared in SyncAcademia and SyncNotes OpenAPI contracts', () => {
     const syncacademiaIds = readContractOperationIds('contracts/grupo1/syncacademia.openapi.json');
     const syncnotesIds = readContractOperationIds('contracts/grupo1/syncnotes.openapi.json');
-    const allContractIds = [...syncacademiaIds, ...syncnotesIds].sort();
+    const syncnotesPermissionIds = [
+      G1OperationId.SYNCNOTES_LISTAR_PERMISOS_MATERIAL,
+      G1OperationId.SYNCNOTES_OTORGAR_PERMISO_MATERIAL,
+      G1OperationId.SYNCNOTES_REVOCAR_PERMISO_MATERIAL,
+    ];
+    const allContractIds = [
+      ...syncacademiaIds,
+      ...syncnotesIds,
+      ...syncnotesPermissionIds,
+    ].sort();
 
     const catalogIds = listAllG1Operations()
       .map((op) => op.operationId)
@@ -93,6 +102,9 @@ describe('G1 closed operations catalog and validators', () => {
         G1OperationId.SYNCACADEMIA_SINCRONIZAR_GOOGLE_CALENDAR,
         G1OperationId.SYNCNOTES_CONSULTAR_CONTENIDO,
         G1OperationId.SYNCNOTES_CONSULTAR_OPERACION,
+        G1OperationId.SYNCNOTES_LISTAR_PERMISOS_MATERIAL,
+        G1OperationId.SYNCNOTES_OTORGAR_PERMISO_MATERIAL,
+        G1OperationId.SYNCNOTES_REVOCAR_PERMISO_MATERIAL,
       ].sort(),
     );
 

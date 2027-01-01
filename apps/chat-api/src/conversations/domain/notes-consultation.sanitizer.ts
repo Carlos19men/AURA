@@ -96,6 +96,13 @@ export function sanitizeCitation(raw: unknown): MessageCitation | null {
     documentId = readOptionalTrimmedString(raw.documentId);
   }
 
+  let contributorName: string | null | undefined;
+  if (raw.contributorName === null) {
+    contributorName = null;
+  } else {
+    contributorName = readOptionalTrimmedString(raw.contributorName);
+  }
+
   const rawUrl = readOptionalTrimmedString(raw.url);
   const url = rawUrl && isSafeCitationUrl(rawUrl) ? rawUrl : undefined;
 
@@ -111,6 +118,7 @@ export function sanitizeCitation(raw: unknown): MessageCitation | null {
     ...(locator !== undefined ? { locator } : {}),
     ...(excerpt !== undefined ? { excerpt } : {}),
     ...(documentId !== undefined ? { documentId } : {}),
+    ...(contributorName !== undefined ? { contributorName } : {}),
     ...(url !== undefined ? { url } : {}),
   };
 }

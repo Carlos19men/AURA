@@ -46,6 +46,7 @@ export interface MessageCitation {
   locator?: string;
   excerpt?: string;
   documentId?: string | null;
+  contributorName?: string | null;
   url?: string;
 }
 

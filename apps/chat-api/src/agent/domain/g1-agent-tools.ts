@@ -556,6 +556,8 @@ function buildContentToolResult(
   const title = readOptionalString(raw.title) ?? document.documentName;
   const subjectId = readOptionalString(raw.subjectId);
   const periodId = readOptionalString(raw.periodId);
+  const contributorName =
+    raw.contributorName === null ? null : readOptionalString(raw.contributorName);
   const rawBlocks = Array.isArray(raw.blocks) ? raw.blocks : [];
   const parsedBlocks = rawBlocks
     .filter(isPlainRecord)
@@ -614,6 +616,7 @@ function buildContentToolResult(
       ...(locator ? { locator } : {}),
       excerpt: truncateText(includedText, CITATION_EXCERPT_MAX_CHARS),
       documentId: document.documentId,
+      ...(contributorName !== undefined ? { contributorName } : {}),
     });
     if (citation) {
       citations.push(citation);
@@ -642,6 +645,7 @@ function buildContentToolResult(
         status: document.status,
         ...(subjectId ? { subjectId } : {}),
         ...(periodId ? { periodId } : {}),
+        ...(contributorName !== undefined ? { contributorName } : {}),
         totalBlocks,
       },
       content: {
