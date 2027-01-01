@@ -8,6 +8,7 @@ import {
   isHtmlBody,
   notionBlocksToMarkdown,
   parseSyncnotesLinkUrl,
+  stripEmbeddedImages,
   type NotionBlock,
 } from './syncnotes-link.parser.js';
 
@@ -120,5 +121,18 @@ describe('syncnotes-link.parser', () => {
       expect(md).toContain('```python\nprint(1)\n```');
       expect(md).toContain('$$\nE = mc^2\n$$');
     });
+  });
+});
+
+describe('Google Docs tab links', () => {
+  it('should keep only a well formed tab id', () => {
+    const base = 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOp/edit';
+    expect(parseSyncnotesLinkUrl(`${base}?tab=t.5zy23hruq9l1`).tabId).toBe('t.5zy23hruq9l1');
+    expect(parseSyncnotesLinkUrl(`${base}?tab=t.a%26format%3Dpdf`).tabId).toBeUndefined();
+  });
+
+  it('should drop the images inlined in the export', () => {
+    const markdown = '# Tema\n\n![][image1]\n\nTexto\n\n[image1]: <data:image/png;base64,AAAA>\n';
+    expect(stripEmbeddedImages(markdown)).toBe('# Tema\n\n\n\nTexto');
   });
 });

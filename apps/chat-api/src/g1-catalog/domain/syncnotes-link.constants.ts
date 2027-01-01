@@ -53,10 +53,8 @@ export const SYNCNOTES_LINK_ERROR_MESSAGES: Record<SyncnotesLinkErrorCode, strin
   [SyncnotesLinkErrorCode.LINK_NOT_SHARED]:
     'The document is not shared for reading or is not accessible with the provided credentials.',
   [SyncnotesLinkErrorCode.LINK_TOO_SHORT]: 'The linked document has less than 1 KB of text.',
-  [SyncnotesLinkErrorCode.LINK_TOO_LARGE]:
-    'The linked document exceeds the maximum allowed size.',
-  [SyncnotesLinkErrorCode.LINK_UPSTREAM_TIMEOUT]:
-    'Fetching the linked document timed out.',
+  [SyncnotesLinkErrorCode.LINK_TOO_LARGE]: 'The linked document exceeds the maximum allowed size.',
+  [SyncnotesLinkErrorCode.LINK_UPSTREAM_TIMEOUT]: 'Fetching the linked document timed out.',
   [SyncnotesLinkErrorCode.LINK_UPSTREAM_ERROR]:
     'Could not retrieve the linked document from the provider.',
 };

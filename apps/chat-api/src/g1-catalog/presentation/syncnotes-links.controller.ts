@@ -40,10 +40,7 @@ export class SyncnotesLinksController {
       });
     } catch (error) {
       if (error instanceof SyncnotesLinkError) {
-        throw new HttpException(
-          { code: error.code, message: error.message },
-          error.httpStatus,
-        );
+        throw new HttpException({ code: error.code, message: error.message }, error.httpStatus);
       }
       throw error;
     }

@@ -10,12 +10,18 @@ import {
 } from './syncnotes-link.constants.js';
 
 const GOOGLE_DOC_PATH_PATTERN = /^\/document\/d\/([A-Za-z0-9_-]{10,128})(?:\/|$)/;
-const NOTION_HEX_ID_PATTERN = /([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+const NOTION_HEX_ID_PATTERN =
+  /([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+const GOOGLE_TAB_ID_PATTERN = /^t\.[a-z0-9]{1,64}$/;
+const EMBEDDED_IMAGE_PATTERN = /^\[[^\]\n]+\]: <data:[^>\n]*>[ \t]*$|!\[[^\]\n]*\]\[[^\]\n]*\]/gm;
+const COMBINING_MARKS_PATTERN = /\p{M}+/gu;
 const SAFE_FILENAME_CHARS_PATTERN = /[^a-zA-Z0-9._-]+/g;
 
 export interface ParsedSyncnotesLink {
   provider: SyncnotesLinkProvider;
   id: string;
+  /** Google Docs tab the link points to; only that tab is imported. */
+  tabId?: string;
 }
 
 export interface NotionRichTextItem {
@@ -67,12 +73,18 @@ export function parseSyncnotesLinkUrl(rawUrl: unknown): ParsedSyncnotesLink {
     if (!match) {
       throw new SyncnotesLinkError(SyncnotesLinkErrorCode.LINK_INVALID_URL);
     }
-    return { provider: SyncnotesLinkProvider.GOOGLE_DOCS, id: match[1] };
+    const tabId = parsed.searchParams.get('tab') ?? '';
+    return {
+      provider: SyncnotesLinkProvider.GOOGLE_DOCS,
+      id: match[1],
+      ...(GOOGLE_TAB_ID_PATTERN.test(tabId) ? { tabId } : {}),
+    };
   }
 
   const isNotionHost =
     hostname === NOTION_WWW_HOST ||
-    (hostname.endsWith(NOTION_SITE_HOST_SUFFIX) && hostname.length > NOTION_SITE_HOST_SUFFIX.length);
+    (hostname.endsWith(NOTION_SITE_HOST_SUFFIX) &&
+      hostname.length > NOTION_SITE_HOST_SUFFIX.length);
   if (isNotionHost) {
     const trimmedPath = parsed.pathname.replace(/\/+$/, '');
     const lastSegment = trimmedPath.split('/').pop() ?? '';
@@ -194,15 +206,21 @@ export function notionBlocksToMarkdown(blocks: readonly NotionBlock[], depth = 0
   return lines.join('\n\n');
 }
 
+/** Removes the base64 images Google Docs inlines in its Markdown export. */
+export function stripEmbeddedImages(markdown: string): string {
+  return markdown.replace(EMBEDDED_IMAGE_PATTERN, '').trim();
+}
+
 /** Builds a safe `.md` filename for a linked document. */
 export function buildLinkDocumentFileName(
   title: string | null,
   provider: SyncnotesLinkProvider,
   id: string,
 ): string {
-  const rawBase =
-    title && title.trim().length > 0 ? title.trim() : `${provider}-${id.slice(0, 8)}`;
+  const rawBase = title && title.trim().length > 0 ? title.trim() : `${provider}-${id.slice(0, 8)}`;
   const sanitized = rawBase
+    .normalize('NFD')
+    .replace(COMBINING_MARKS_PATTERN, '')
     .replace(SAFE_FILENAME_CHARS_PATTERN, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, LINK_MAX_TITLE_LENGTH);

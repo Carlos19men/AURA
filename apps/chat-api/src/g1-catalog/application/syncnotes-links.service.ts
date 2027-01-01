@@ -1,10 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../auth/domain/session.types.js';
 import { DocumentsUseCase } from '../../documents/application/documents.use-case.js';
-import {
-  AllowedDocumentMediaType,
-  DocumentPurpose,
-} from '../../documents/documents.constants.js';
+import { AllowedDocumentMediaType, DocumentPurpose } from '../../documents/documents.constants.js';
 import {
   GOOGLE_DOCS_HOST,
   LINK_FETCH_TIMEOUT_MS,
@@ -26,6 +23,7 @@ import {
   isHtmlBody,
   notionBlocksToMarkdown,
   parseSyncnotesLinkUrl,
+  stripEmbeddedImages,
   type NotionBlock,
 } from '../domain/syncnotes-link.parser.js';
 
@@ -55,10 +53,11 @@ export class SyncnotesLinksService {
     const parsed = parseSyncnotesLinkUrl(input.url);
     const fetched =
       parsed.provider === SyncnotesLinkProvider.GOOGLE_DOCS
-        ? await this.fetchGoogleDocMarkdown(parsed.id)
+        ? await this.fetchGoogleDocMarkdown(parsed.id, parsed.tabId)
         : await this.fetchNotionPageMarkdown(parsed.id, input.notionToken);
 
-    const fileName = buildLinkDocumentFileName(fetched.title, parsed.provider, parsed.id);
+    const firstLine = fetched.markdown.split('\n').find((line) => line.trim().length > 0) ?? null;
+    const fileName = buildLinkDocumentFileName(firstLine, parsed.provider, parsed.id);
     const buffer = Buffer.from(fetched.markdown, 'utf8');
     if (buffer.length === 0) {
       throw new SyncnotesLinkError(SyncnotesLinkErrorCode.LINK_NOT_SHARED);
@@ -100,8 +99,9 @@ export class SyncnotesLinksService {
 
   private async fetchGoogleDocMarkdown(
     docId: string,
-  ): Promise<{ title: string | null; markdown: string }> {
-    let currentUrl = `https://${GOOGLE_DOCS_HOST}/document/d/${encodeURIComponent(docId)}/export?format=md`;
+    tabId?: string,
+  ): Promise<{ markdown: string }> {
+    let currentUrl = `https://${GOOGLE_DOCS_HOST}/document/d/${encodeURIComponent(docId)}/export?format=md${tabId ? `&tab=${tabId}` : ''}`;
     for (let hop = 0; hop <= LINK_MAX_REDIRECT_HOPS; hop += 1) {
       const response = await this.fetchWithTimeout(currentUrl, {
         method: 'GET',
@@ -141,7 +141,7 @@ export class SyncnotesLinksService {
       if (isHtmlBody(contentType, markdown)) {
         throw new SyncnotesLinkError(SyncnotesLinkErrorCode.LINK_NOT_SHARED);
       }
-      return { title: null, markdown };
+      return { markdown: stripEmbeddedImages(markdown) };
     }
     throw new SyncnotesLinkError(SyncnotesLinkErrorCode.LINK_NOT_SHARED);
   }
@@ -149,7 +149,7 @@ export class SyncnotesLinksService {
   private async fetchNotionPageMarkdown(
     pageId: string,
     rawToken: unknown,
-  ): Promise<{ title: string | null; markdown: string }> {
+  ): Promise<{ markdown: string }> {
     const token = typeof rawToken === 'string' ? rawToken.trim() : '';
     if (token.length === 0) {
       throw new SyncnotesLinkError(SyncnotesLinkErrorCode.LINK_NOTION_TOKEN_REQUIRED);
@@ -175,7 +175,7 @@ export class SyncnotesLinksService {
 
     const blocks = await this.fetchNotionBlocksRecursive(pageId, headers, 0);
     const markdown = notionBlocksToMarkdown(blocks);
-    return { title: null, markdown };
+    return { markdown };
   }
 
   private async fetchNotionBlocksRecursive(
