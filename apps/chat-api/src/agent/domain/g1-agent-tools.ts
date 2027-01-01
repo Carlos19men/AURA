@@ -157,12 +157,12 @@ export const G1_AGENT_TOOL_DECLARATIONS: readonly LlmToolDeclaration[] = [
   {
     name: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
     description:
-      'Responde una pregunta academica de forma extractiva usando solo los apuntes autorizados del estudiante y devuelve citas verificables. No uses materialId; el servidor resuelve el documento actual o el documentId indicado. Si no conoces un documentId valido, omite documentId o usa allDocuments:true o syncnotes_listar_materiales primero; no reintentes con la misma referencia invalida.',
+      'Responde una pregunta academica de forma extractiva usando solo los apuntes autorizados del estudiante y devuelve citas verificables. No uses materialId; el servidor resuelve el documento actual o el documentId indicado. Si no conoces un documentId valido, omite documentId o usa allDocuments:true o syncnotes_listar_materiales primero; no reintentes con la misma referencia invalida. Los filtros opcionales excluyen los apuntes sin esa etiqueta: usalos solo si el estudiante pide explicitamente restringir por docente, corte, NRC o fechas; nunca para el tema ni el nombre de la materia, que van en question.',
     parameters: {
       type: 'object',
       properties: {
         question: { type: 'string', description: 'Pregunta academica del estudiante.' },
-        subjectId: { type: 'string', description: 'Filtro opcional por materia.' },
+        subjectId: { type: 'string', description: 'subjectId exacto devuelto por syncnotes_listar_materiales. No lo inventes a partir del nombre de la materia.' },
         periodId: { type: 'string', description: 'Filtro opcional por periodo academico.' },
         documentId: {
           type: 'string',
@@ -179,10 +179,6 @@ export const G1_AGENT_TOOL_DECLARATIONS: readonly LlmToolDeclaration[] = [
           description: 'Filtro opcional por docente (contiene, sin distinguir mayusculas).',
         },
         termCut: { type: 'integer', minimum: 1, maximum: 4, description: 'Filtro opcional por corte (1-4).' },
-        topic: {
-          type: 'string',
-          description: 'Filtro opcional por tema (contiene, sin distinguir mayusculas).',
-        },
         createdFrom: {
           type: 'string',
           description: 'Fecha ISO inicial inclusive para filtrar por creacion del material.',
