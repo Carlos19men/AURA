@@ -54,7 +54,7 @@ export const MIN_DELEGATED_TOKEN_SECRET_LENGTH = 32;
 
 /** Defaults and bounds for configured Grupo 1 HTTP adapter destinations. */
 export const DEFAULT_G1_API_BASE_URL = 'http://localhost:3000';
-export const DEFAULT_G1_HTTP_TIMEOUT_MS = 5_000;
+export const DEFAULT_G1_HTTP_TIMEOUT_MS = 30_000;
 export const MIN_G1_HTTP_TIMEOUT_MS = 500;
 export const MAX_G1_HTTP_TIMEOUT_MS = 30_000;
 
