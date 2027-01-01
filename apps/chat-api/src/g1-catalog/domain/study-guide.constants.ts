@@ -93,6 +93,7 @@ export const StudyGuideErrorCode = {
   STUDY_GUIDE_NOTION_INVALID_PARENT_URL: 'STUDY_GUIDE_NOTION_INVALID_PARENT_URL',
   STUDY_GUIDE_NOTION_UPSTREAM_TIMEOUT: 'STUDY_GUIDE_NOTION_UPSTREAM_TIMEOUT',
   STUDY_GUIDE_NOTION_UPSTREAM_ERROR: 'STUDY_GUIDE_NOTION_UPSTREAM_ERROR',
+  STUDY_GUIDE_NOTION_UNAUTHORIZED: 'STUDY_GUIDE_NOTION_UNAUTHORIZED',
 } as const;
 
 export type StudyGuideErrorCode =
@@ -118,6 +119,8 @@ export const STUDY_GUIDE_ERROR_MESSAGES: Record<StudyGuideErrorCode, string> = {
     'Publishing the study guide to Notion timed out.',
   [StudyGuideErrorCode.STUDY_GUIDE_NOTION_UPSTREAM_ERROR]:
     'Could not publish the study guide to Notion.',
+  [StudyGuideErrorCode.STUDY_GUIDE_NOTION_UNAUTHORIZED]:
+    'The Notion token is invalid or the parent page is not shared with the integration.',
 };
 
 /** Default HTTP status codes mapped to each study guide error code. */
@@ -131,6 +134,7 @@ export const STUDY_GUIDE_ERROR_HTTP_STATUS: Record<StudyGuideErrorCode, number> 
   [StudyGuideErrorCode.STUDY_GUIDE_NOTION_INVALID_PARENT_URL]: HttpStatus.BAD_REQUEST,
   [StudyGuideErrorCode.STUDY_GUIDE_NOTION_UPSTREAM_TIMEOUT]: HttpStatus.GATEWAY_TIMEOUT,
   [StudyGuideErrorCode.STUDY_GUIDE_NOTION_UPSTREAM_ERROR]: HttpStatus.BAD_GATEWAY,
+  [StudyGuideErrorCode.STUDY_GUIDE_NOTION_UNAUTHORIZED]: HttpStatus.UNPROCESSABLE_ENTITY,
 };
 
 /** Domain error raised during study guide generation or Notion publishing. */

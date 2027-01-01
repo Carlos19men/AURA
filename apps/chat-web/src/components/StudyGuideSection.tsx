@@ -121,8 +121,12 @@ export function StudyGuideSection() {
       });
       setPublishedUrl(result.pageUrl);
       setNotionToken('');
-    } catch {
-      setPublishError(STUDY_GUIDE_COPY.NOTION_PUBLISH_ERROR);
+    } catch (error) {
+      setPublishError(
+        (error as { code?: string }).code === 'STUDY_GUIDE_NOTION_UNAUTHORIZED'
+          ? STUDY_GUIDE_COPY.NOTION_UNAUTHORIZED_ERROR
+          : STUDY_GUIDE_COPY.NOTION_PUBLISH_ERROR,
+      );
     } finally {
       setIsPublishing(false);
     }

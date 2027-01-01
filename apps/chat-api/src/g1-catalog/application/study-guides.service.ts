@@ -1,3 +1,4 @@
+import { MAX_GEMINI_MAX_OUTPUT_TOKENS } from '../../common/constants/app.constants.js';
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../auth/domain/session.types.js';
 import { DocumentsUseCase } from '../../documents/application/documents.use-case.js';
@@ -280,6 +281,8 @@ export class StudyGuidesService {
         systemPrompt: STUDY_GUIDE_SYSTEM_PROMPT,
         messages: [{ role: LlmRole.USER, content: userPrompt }],
         disableToolCalling: true,
+        // The chat default (1024) cuts the guide before the quiz.
+        maxOutputTokens: MAX_GEMINI_MAX_OUTPUT_TOKENS,
         temperature: STUDY_GUIDE_TEMPERATURE,
       });
       return result.text;
@@ -331,6 +334,9 @@ export class StudyGuidesService {
         redirect: 'manual',
         signal: controller.signal,
       });
+      if ([401, 403, 404].includes(response.status)) {
+        throw new StudyGuideError(StudyGuideErrorCode.STUDY_GUIDE_NOTION_UNAUTHORIZED);
+      }
       if (!response.ok) {
         throw new StudyGuideError(StudyGuideErrorCode.STUDY_GUIDE_NOTION_UPSTREAM_ERROR);
       }

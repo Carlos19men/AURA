@@ -590,6 +590,8 @@ export const STUDY_GUIDE_COPY = {
   NOTION_PUBLISH_BUTTON: 'Publicar en Notion',
   NOTION_PUBLISH_BUSY: 'Publicando…',
   NOTION_VALIDATION_ERROR: 'Ingresa la URL de la página padre y tu token de Notion.',
+  NOTION_UNAUTHORIZED_ERROR:
+    'Notion rechazó el acceso: revisa el token y que la página esté compartida con la integración.',
   NOTION_PUBLISH_ERROR: 'No se pudo publicar la guía en Notion. Verifica el enlace y el token.',
   NOTION_SUCCESS_PREFIX: 'Guía publicada en Notion:',
   NOTION_OPEN_LINK: 'Abrir página en Notion',
