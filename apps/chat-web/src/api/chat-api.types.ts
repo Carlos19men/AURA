@@ -475,13 +475,31 @@ export interface AgendaEvaluationItem {
   source?: Partial<ResourceSource>;
 }
 
+/** Free time window in America/Caracas local time returned by GET /g1/syncacademia/agenda. */
+export interface AgendaFreeWindow {
+  date: string;
+  start: string;
+  end: string;
+}
+
+/** Institutional academic date returned by GET /g1/syncacademia/agenda. */
+export interface AgendaAcademicDate {
+  academicDateId: string;
+  title: string;
+  startAt: string;
+  endAt: string;
+  campus: string | null;
+  nonTeaching: boolean;
+}
+
 /** `{ data, meta }` envelope returned by GET /g1/syncacademia/agenda. */
 export interface AgendaQueryResponse {
   data: {
     periodId: string;
     classes: AgendaClassOccurrence[];
     evaluations: AgendaEvaluationItem[];
-    academicDates: unknown[];
+    academicDates: AgendaAcademicDate[];
+    freeWindows?: AgendaFreeWindow[];
   };
   meta: ResourceQueryMeta;
 }

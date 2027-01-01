@@ -8,12 +8,15 @@ import {
 import { ClassModality } from '../api/chat-api.types';
 import type {
   AcademicOptionItem,
+  AgendaAcademicDate,
   AgendaClassOccurrence,
   AgendaEvaluationItem,
+  AgendaFreeWindow,
 } from '../api/chat-api.types';
 import { AGENDA_PAGE_COPY } from '../constants/copy';
 import {
   formatCaracasTime,
+  formatFreeWindows,
   getCaracasWeekRange,
   groupClassesByCaracasDay,
   hasNoConfirmedSchedule,
@@ -115,14 +118,16 @@ export function WeeklyAgendaPanel({ onSessionExpired }: WeeklyAgendaPanelProps) 
   const [weekOffset, setWeekOffset] = useState(0);
   const [classes, setClasses] = useState<AgendaClassOccurrence[]>([]);
   const [evaluations, setEvaluations] = useState<AgendaEvaluationItem[]>([]);
+  const [freeWindows, setFreeWindows] = useState<AgendaFreeWindow[]>([]);
+  const [academicDates, setAcademicDates] = useState<AgendaAcademicDate[]>([]);
   const [status, setStatus] = useState<AgendaStatus>('loading');
   const [errorMessage, setErrorMessage] = useState<string>(AGENDA_PAGE_COPY.ERROR_GENERIC);
   const [reloadToken, setReloadToken] = useState(0);
 
   const weekRange = useMemo(() => getCaracasWeekRange(new Date(), weekOffset), [weekOffset]);
   const dayGroups = useMemo(
-    () => groupClassesByCaracasDay(classes, evaluations),
-    [classes, evaluations],
+    () => groupClassesByCaracasDay(classes, evaluations, freeWindows, academicDates),
+    [classes, evaluations, freeWindows, academicDates],
   );
 
   useEffect(() => {
@@ -178,20 +183,37 @@ export function WeeklyAgendaPanel({ onSessionExpired }: WeeklyAgendaPanelProps) 
         const nextEvaluations = Array.isArray(response.data.evaluations)
           ? response.data.evaluations
           : [];
+        const nextFreeWindows = Array.isArray(response.data.freeWindows)
+          ? response.data.freeWindows
+          : [];
+        const nextAcademicDates = Array.isArray(response.data.academicDates)
+          ? response.data.academicDates
+          : [];
+        const hasNonTeachingDates = nextAcademicDates.some((item) => item.nonTeaching);
         if (hasNoConfirmedSchedule(response.meta)) {
           setClasses([]);
           setEvaluations(nextEvaluations);
+          setFreeWindows([]);
+          setAcademicDates(nextAcademicDates);
           setStatus('no_confirmed_schedule');
           return;
         }
-        if (response.data.classes.length === 0 && nextEvaluations.length === 0) {
+        if (
+          response.data.classes.length === 0 &&
+          nextEvaluations.length === 0 &&
+          !hasNonTeachingDates
+        ) {
           setClasses([]);
           setEvaluations([]);
+          setFreeWindows([]);
+          setAcademicDates([]);
           setStatus('empty_week');
           return;
         }
         setClasses(response.data.classes);
         setEvaluations(nextEvaluations);
+        setFreeWindows(nextFreeWindows);
+        setAcademicDates(nextAcademicDates);
         setStatus('ready');
       })
       .catch((error: unknown) => {
@@ -204,6 +226,8 @@ export function WeeklyAgendaPanel({ onSessionExpired }: WeeklyAgendaPanelProps) 
         }
         setClasses([]);
         setEvaluations([]);
+        setFreeWindows([]);
+        setAcademicDates([]);
         setErrorMessage(mapAgendaErrorMessage(error));
         setStatus('error');
       });
@@ -301,17 +325,29 @@ export function WeeklyAgendaPanel({ onSessionExpired }: WeeklyAgendaPanelProps) 
           {dayGroups.map((group) => (
             <section key={group.dateKey} className="agenda-day-group">
               <h2 className="agenda-day-heading">{group.heading}</h2>
-              <ul className="agenda-class-list">
-                {group.classes.map((item) => (
-                  <ClassItemCard key={item.classId} item={item} />
-                ))}
-                {group.evaluations.map((evaluation, index) => (
-                  <EvaluationItemCard
-                    key={evaluation.evaluationId ?? `${group.dateKey}-eval-${index}`}
-                    item={evaluation}
-                  />
-                ))}
-              </ul>
+              {group.nonTeachingDates.map((item) => (
+                <p key={item.academicDateId} className="agenda-timezone-notice">
+                  {`${AGENDA_PAGE_COPY.NON_TEACHING_DAY_PREFIX} ${item.title}`}
+                </p>
+              ))}
+              {classes.length > 0 && group.freeWindows.length > 0 ? (
+                <p className="agenda-timezone-notice">
+                  {`${AGENDA_PAGE_COPY.FREE_WINDOWS_PREFIX} ${formatFreeWindows(group.freeWindows)}`}
+                </p>
+              ) : null}
+              {group.classes.length > 0 || group.evaluations.length > 0 ? (
+                <ul className="agenda-class-list">
+                  {group.classes.map((item) => (
+                    <ClassItemCard key={item.classId} item={item} />
+                  ))}
+                  {group.evaluations.map((evaluation, index) => (
+                    <EvaluationItemCard
+                      key={evaluation.evaluationId ?? `${group.dateKey}-eval-${index}`}
+                      item={evaluation}
+                    />
+                  ))}
+                </ul>
+              ) : null}
             </section>
           ))}
         </div>

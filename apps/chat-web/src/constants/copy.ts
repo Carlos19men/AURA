@@ -392,6 +392,8 @@ export const AGENDA_PAGE_COPY = {
   ASSIGNMENT_DUE_PREFIX: 'Entrega:',
   ASSIGNMENT_POINTS_SUFFIX: 'pts',
   ASSIGNMENT_FALLBACK_TITLE: 'Actividad evaluada',
+  FREE_WINDOWS_PREFIX: 'Libre:',
+  NON_TEACHING_DAY_PREFIX: 'Sin clases:',
 } as const;
 
 export const CANVAS_COPY = {

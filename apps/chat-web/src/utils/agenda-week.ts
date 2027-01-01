@@ -1,4 +1,9 @@
-import type { AgendaClassOccurrence, AgendaEvaluationItem } from '../api/chat-api.types';
+import type {
+  AgendaAcademicDate,
+  AgendaClassOccurrence,
+  AgendaEvaluationItem,
+  AgendaFreeWindow,
+} from '../api/chat-api.types';
 
 /** IANA timezone mandated for SyncAcademia schedules. */
 export const CARACAS_TIME_ZONE = 'America/Caracas';
@@ -26,12 +31,14 @@ export interface CaracasWeekRange {
   label: string;
 }
 
-/** Group of confirmed classes and due evaluations occurring on the same Caracas calendar date. */
+/** Group of confirmed classes, evaluations, and day notices for one Caracas calendar date. */
 export interface AgendaDayGroup {
   dateKey: string;
   heading: string;
   classes: AgendaClassOccurrence[];
   evaluations: AgendaEvaluationItem[];
+  freeWindows: AgendaFreeWindow[];
+  nonTeachingDates: AgendaAcademicDate[];
 }
 
 function getDatePartsInCaracas(date: Date): { year: number; month: number; day: number } {
@@ -140,10 +147,43 @@ export function formatCaracasDateTime(isoDateTime: string): string {
   }).format(parsed);
 }
 
-/** Sorts confirmed classes and due evaluations chronologically by Caracas calendar date. */
+/** Formats free windows as comma-separated HH:mm-HH:mm ranges. */
+export function formatFreeWindows(windows: readonly AgendaFreeWindow[]): string {
+  return windows.map((window) => `${window.start}-${window.end}`).join(', ');
+}
+
+function createEmptyDayBucket() {
+  return {
+    classes: [] as AgendaClassOccurrence[],
+    evaluations: [] as AgendaEvaluationItem[],
+    freeWindows: [] as AgendaFreeWindow[],
+    nonTeachingDates: [] as AgendaAcademicDate[],
+  };
+}
+
+function addNonTeachingDateToGroups(
+  groups: Map<string, ReturnType<typeof createEmptyDayBucket>>,
+  item: AgendaAcademicDate,
+): void {
+  const startKey = getCaracasDateKey(item.startAt);
+  const endKey = getCaracasDateKey(item.endAt);
+  const [startYear, startMonth, startDay] = startKey.split('-').map(Number);
+  const [endYear, endMonth, endDay] = endKey.split('-').map(Number);
+  const endMs = Date.UTC(endYear, endMonth - 1, endDay);
+  for (let ms = Date.UTC(startYear, startMonth - 1, startDay); ms <= endMs; ms += MILLIS_PER_DAY) {
+    const key = formatDateKey(ms);
+    const bucket = groups.get(key) ?? createEmptyDayBucket();
+    bucket.nonTeachingDates.push(item);
+    groups.set(key, bucket);
+  }
+}
+
+/** Sorts confirmed classes, evaluations, free windows, and non-teaching dates by Caracas date. */
 export function groupClassesByCaracasDay(
   classes: readonly AgendaClassOccurrence[],
   evaluations: readonly AgendaEvaluationItem[] = [],
+  freeWindows: readonly AgendaFreeWindow[] = [],
+  academicDates: readonly AgendaAcademicDate[] = [],
 ): AgendaDayGroup[] {
   const sortedClasses = [...classes].sort((a, b) => {
     const startDiff = Date.parse(a.startAt) - Date.parse(b.startAt);
@@ -157,10 +197,10 @@ export function groupClassesByCaracasDay(
     return a.title.localeCompare(b.title);
   });
 
-  const groups = new Map<string, { classes: AgendaClassOccurrence[]; evaluations: AgendaEvaluationItem[] }>();
+  const groups = new Map<string, ReturnType<typeof createEmptyDayBucket>>();
   for (const item of sortedClasses) {
     const key = getCaracasDateKey(item.startAt);
-    const bucket = groups.get(key) ?? { classes: [], evaluations: [] };
+    const bucket = groups.get(key) ?? createEmptyDayBucket();
     bucket.classes.push(item);
     groups.set(key, bucket);
   }
@@ -171,9 +211,24 @@ export function groupClassesByCaracasDay(
 
   for (const evaluation of sortedEvaluations) {
     const key = getCaracasDateKey(evaluation.dueAt ?? '');
-    const bucket = groups.get(key) ?? { classes: [], evaluations: [] };
+    const bucket = groups.get(key) ?? createEmptyDayBucket();
     bucket.evaluations.push(evaluation);
     groups.set(key, bucket);
+  }
+
+  for (const dateItem of academicDates) {
+    if (dateItem.nonTeaching) {
+      addNonTeachingDateToGroups(groups, dateItem);
+    }
+  }
+
+  if (classes.length > 0) {
+    const sortedWindows = [...freeWindows].sort((a, b) => a.start.localeCompare(b.start));
+    for (const window of sortedWindows) {
+      const bucket = groups.get(window.date) ?? createEmptyDayBucket();
+      bucket.freeWindows.push(window);
+      groups.set(window.date, bucket);
+    }
   }
 
   return Array.from(groups.entries())
@@ -183,6 +238,8 @@ export function groupClassesByCaracasDay(
       heading: formatCaracasDayHeading(dateKey),
       classes: items.classes,
       evaluations: items.evaluations,
+      freeWindows: items.freeWindows,
+      nonTeachingDates: items.nonTeachingDates,
     }));
 }
 
