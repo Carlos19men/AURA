@@ -7,7 +7,7 @@ export const G1_SYNCNOTES_STUDY_GUIDE_PUBLISH_NOTION_ROUTE = 'publish-notion';
 /** Validation and generation bounds for study guides. */
 export const STUDY_GUIDE_MIN_MATERIALS = 1;
 export const STUDY_GUIDE_MAX_MATERIALS = 8;
-export const STUDY_GUIDE_MAX_TOTAL_CHARS = 48_000;
+export const STUDY_GUIDE_MAX_TOTAL_CHARS = 200_000;
 export const STUDY_GUIDE_MAX_TITLE_LENGTH = 120;
 export const STUDY_GUIDE_TEMPERATURE = 0.2;
 export const STUDY_GUIDE_DEFAULT_TITLE = 'Guia de estudio';

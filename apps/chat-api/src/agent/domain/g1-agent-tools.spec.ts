@@ -339,9 +339,9 @@ describe('executeG1AgentTool', () => {
         title: 'Tesis',
         blockCount: 3,
         blocks: [
-          { blockId: 'b1', ordinal: 0, text: 'a'.repeat(20_000) },
-          { blockId: 'b2', ordinal: 1, text: 'b'.repeat(20_000) },
-          { blockId: 'b3', ordinal: 2, text: 'c'.repeat(20_000) },
+          { blockId: 'b1', ordinal: 0, text: 'a'.repeat(120_000) },
+          { blockId: 'b2', ordinal: 1, text: 'b'.repeat(120_000) },
+          { blockId: 'b3', ordinal: 2, text: 'c'.repeat(120_000) },
         ],
       },
     });
@@ -356,8 +356,8 @@ describe('executeG1AgentTool', () => {
       content: { complete: false, partial: true, includedBlocks: 2, omittedBlocks: 1 },
     });
     expect(result.output.blocks).toEqual([
-      { ordinal: 0, text: 'a'.repeat(20_000), truncated: false },
-      { ordinal: 1, text: 'b'.repeat(10_000), truncated: true },
+      { ordinal: 0, text: 'a'.repeat(120_000), truncated: false },
+      { ordinal: 1, text: 'b'.repeat(80_000), truncated: true },
     ]);
     expect(result.consultation?.limitations).toEqual([
       'Se recuperó una lectura parcial del documento (2 de 3 bloques).',
