@@ -2,18 +2,20 @@ import { Injectable, Logger } from '@nestjs/common';
 import { MaterialStatus, MaterialVersionStatus } from '@prisma/client';
 import type { ConsultationCandidateMaterial } from '../domain/consultation/consultation.types.js';
 import {
-  GEMINI_EMBEDDING_MAX_BATCH_SIZE,
   GeminiEmbeddingsClient,
   GeminiEmbeddingTaskType,
 } from '../infrastructure/gemini-embeddings.client.js';
+import { asPlainRecord } from '../domain/consultation/consultation-text.js';
 import { SyncnotesRepository } from '../infrastructure/persistence/syncnotes.repository.js';
 
 /** Maximum number of newly indexed content blocks per consultation request. */
 export const MAX_NEW_EMBEDDINGS_PER_REQUEST = 2000;
+/** Half the free tier's per-minute quota, so one batch never exhausts it. */
+const INDEX_BATCH_SIZE = 50;
 
 interface EligibleSemanticBlock {
   id: string;
-  materialTitle: string;
+  context: string;
   text: string;
   embedding: number[];
 }
@@ -49,28 +51,8 @@ export class SyncnotesSemanticSearchService {
       return new Map();
     }
 
-    const vectorsByBlockId = new Map<string, number[]>();
-    const blocksToIndex: EligibleSemanticBlock[] = [];
-
-    for (const block of blocks) {
-      if (block.embedding.length > 0) {
-        vectorsByBlockId.set(block.id, block.embedding);
-      } else {
-        blocksToIndex.push(block);
-      }
-    }
-
+    // The question goes first: if indexing exhausts the quota, indexed blocks still serve.
     const warningState = { emitted: false };
-    await this.indexMissingBlocks(
-      blocksToIndex.slice(0, MAX_NEW_EMBEDDINGS_PER_REQUEST),
-      vectorsByBlockId,
-      warningState,
-    );
-
-    if (vectorsByBlockId.size === 0) {
-      return new Map();
-    }
-
     let queryVector: number[];
     try {
       const [embedded] = await this.embeddingsClient.embedBatch(
@@ -89,6 +71,23 @@ export class SyncnotesSemanticSearchService {
       return new Map();
     }
 
+    const vectorsByBlockId = new Map<string, number[]>();
+    const blocksToIndex: EligibleSemanticBlock[] = [];
+
+    for (const block of blocks) {
+      if (block.embedding.length > 0) {
+        vectorsByBlockId.set(block.id, block.embedding);
+      } else {
+        blocksToIndex.push(block);
+      }
+    }
+
+    await this.indexMissingBlocks(
+      blocksToIndex.slice(0, MAX_NEW_EMBEDDINGS_PER_REQUEST),
+      vectorsByBlockId,
+      warningState,
+    );
+
     const scores = new Map<string, number>();
     for (const [blockId, vector] of vectorsByBlockId) {
       scores.set(blockId, cosineSimilarity(queryVector, vector));
@@ -104,13 +103,15 @@ export class SyncnotesSemanticSearchService {
     for (
       let offset = 0;
       offset < blocksToIndex.length;
-      offset += GEMINI_EMBEDDING_MAX_BATCH_SIZE
+      offset += INDEX_BATCH_SIZE
     ) {
       const batch = blocksToIndex.slice(
         offset,
-        offset + GEMINI_EMBEDDING_MAX_BATCH_SIZE,
+        offset + INDEX_BATCH_SIZE,
       );
-      const texts = batch.map((block) => `${block.materialTitle}: ${block.text}`);
+      const texts = batch.map(
+        (block) => `title: ${block.context} | text: ${block.text}`,
+      );
 
       try {
         const vectors = await this.embeddingsClient.embedBatch(
@@ -161,13 +162,21 @@ function collectEligibleBlocks(
     if (!latestReady) {
       continue;
     }
-    for (const block of latestReady.blocks) {
+    // Without a heading path (PDF), the section is the last heading seen.
+    let lastHeading: string | undefined;
+    for (const block of [...latestReady.blocks].sort(
+      (a, b) => a.ordinal - b.ordinal,
+    )) {
       if (block.text.trim().length === 0) {
         continue;
       }
+      const locator = asPlainRecord(block.sourceLocator);
+      if (locator?.kind === 'heading') {
+        lastHeading = block.text.trim();
+      }
       result.push({
         id: block.id,
-        materialTitle: material.title,
+        context: buildBlockContext(material.title, locator, lastHeading),
         text: block.text,
         embedding: block.embedding ?? [],
       });
@@ -175,6 +184,19 @@ function collectEligibleBlocks(
   }
 
   return result;
+}
+
+/** Document name plus section path, so a short block keeps its topic. */
+function buildBlockContext(
+  title: string,
+  locator: Record<string, unknown> | null,
+  lastHeading: string | undefined,
+): string {
+  const name = title.replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ');
+  const path = Array.isArray(locator?.headingPath)
+    ? locator.headingPath.filter((part) => typeof part === 'string')
+    : [lastHeading ?? ''];
+  return [...new Set([name, ...path])].filter(Boolean).join(' > ');
 }
 
 /** Computes cosine similarity between two equal-length numeric vectors. */

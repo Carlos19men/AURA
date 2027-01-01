@@ -70,8 +70,8 @@ describe('SyncnotesSemanticSearchService', () => {
   it('should skip already indexed blocks and persist new embeddings when unindexed blocks exist', async () => {
     const embedBatch = vi
       .fn()
-      .mockResolvedValueOnce([[0, 1]])
-      .mockResolvedValueOnce([[1, 0]]);
+      .mockResolvedValueOnce([[1, 0]])
+      .mockResolvedValueOnce([[0, 1]]);
     const client = {
       isConfigured: vi.fn().mockReturnValue(true),
       embedBatch,
@@ -82,17 +82,19 @@ describe('SyncnotesSemanticSearchService', () => {
     } as unknown as SyncnotesRepository;
     const service = new SyncnotesSemanticSearchService(client, repository);
 
-    const scores = await service.computeSemanticScores('question', [makeMaterial()]);
+    const scores = await service.computeSemanticScores('question', [
+      makeMaterial(),
+    ]);
 
     expect(embedBatch).toHaveBeenNthCalledWith(
       1,
-      ['Algebra: Needs lazy embedding'],
-      GeminiEmbeddingTaskType.RETRIEVAL_DOCUMENT,
+      ['question'],
+      GeminiEmbeddingTaskType.RETRIEVAL_QUERY,
     );
     expect(embedBatch).toHaveBeenNthCalledWith(
       2,
-      ['question'],
-      GeminiEmbeddingTaskType.RETRIEVAL_QUERY,
+      ['title: Algebra | text: Needs lazy embedding'],
+      GeminiEmbeddingTaskType.RETRIEVAL_DOCUMENT,
     );
     expect(updateContentBlockEmbeddings).toHaveBeenCalledTimes(1);
     expect(updateContentBlockEmbeddings).toHaveBeenCalledWith([
@@ -113,7 +115,9 @@ describe('SyncnotesSemanticSearchService', () => {
     } as unknown as SyncnotesRepository;
     const service = new SyncnotesSemanticSearchService(client, repository);
 
-    const scores = await service.computeSemanticScores('question', [makeMaterial()]);
+    const scores = await service.computeSemanticScores('question', [
+      makeMaterial(),
+    ]);
 
     expect(scores.size).toBe(0);
     expect(updateContentBlockEmbeddings).not.toHaveBeenCalled();
