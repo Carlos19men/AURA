@@ -6,7 +6,9 @@ import { SharedMaterialsSection } from './SharedMaterialsSection';
 
 vi.mock('../api/chat-api-client', () => ({
   listSyncnotesMaterials: vi.fn(),
-  getMaterialOriginalUrl: vi.fn((materialId: string) => `/api/g1/syncnotes/materials/${materialId}/original`),
+  getMaterialOriginalUrl: vi.fn(
+    (materialId: string) => `/api/g1/syncnotes/materials/${materialId}/original`,
+  ),
 }));
 
 describe('SharedMaterialsSection', () => {
@@ -16,22 +18,20 @@ describe('SharedMaterialsSection', () => {
 
   it('should render only shared materials with contributor and original link when loaded', async () => {
     vi.mocked(listSyncnotesMaterials).mockResolvedValueOnce({
-      data: {
-        items: [
-          {
-            materialId: 'mat-owned',
-            title: 'My Own Note',
-            contributorName: 'Me',
-            ownedByMe: true,
-          },
-          {
-            materialId: 'mat-shared',
-            title: 'Shared Class Notes',
-            contributorName: 'Ana Pérez',
-            ownedByMe: false,
-          },
-        ],
-      },
+      items: [
+        {
+          materialId: 'mat-owned',
+          title: 'My Own Note',
+          contributorName: 'Me',
+          ownedByMe: true,
+        },
+        {
+          materialId: 'mat-shared',
+          title: 'Shared Class Notes',
+          contributorName: 'Ana Pérez',
+          ownedByMe: false,
+        },
+      ],
     });
 
     render(<SharedMaterialsSection />);
@@ -47,16 +47,14 @@ describe('SharedMaterialsSection', () => {
 
   it('should render empty state when no materials are shared with the student', async () => {
     vi.mocked(listSyncnotesMaterials).mockResolvedValueOnce({
-      data: {
-        items: [
-          {
-            materialId: 'mat-owned',
-            title: 'My Own Note',
-            contributorName: 'Me',
-            ownedByMe: true,
-          },
-        ],
-      },
+      items: [
+        {
+          materialId: 'mat-owned',
+          title: 'My Own Note',
+          contributorName: 'Me',
+          ownedByMe: true,
+        },
+      ],
     });
 
     render(<SharedMaterialsSection />);

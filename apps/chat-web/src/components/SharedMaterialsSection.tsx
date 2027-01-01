@@ -19,7 +19,7 @@ export function SharedMaterialsSection() {
     setError(null);
     try {
       const response = await listSyncnotesMaterials();
-      const shared = response.data.items.filter((item) => item.ownedByMe === false);
+      const shared = response.items.filter((item) => item.ownedByMe === false);
       setItems(shared);
     } catch {
       setError(CONVERSATION_COPY.SHARED_LIST_ERROR);

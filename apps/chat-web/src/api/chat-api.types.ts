@@ -60,9 +60,7 @@ export interface SyncnotesMaterialItem {
 
 /** Response envelope returned by GET /g1/syncnotes/materials. */
 export interface SyncnotesMaterialListResponse {
-  data: {
-    items: SyncnotesMaterialItem[];
-  };
+  items: SyncnotesMaterialItem[];
 }
 
 /** Summary representation of a private conversation. */
