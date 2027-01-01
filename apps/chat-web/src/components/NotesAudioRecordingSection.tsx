@@ -34,6 +34,7 @@ export function NotesAudioRecordingSection({
   isBlocked = false,
 }: NotesAudioRecordingSectionProps) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [vocabulary, setVocabulary] = useState('');
   const [isBusy, setIsBusy] = useState(false);
   const [progressMessage, setProgressMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -137,6 +138,7 @@ export function NotesAudioRecordingSection({
 
     try {
       const formData = new FormData();
+      formData.append('vocabulary', vocabulary);
       formData.append('file', selectedFile);
       const response = await fetch(RECORDINGS_ENDPOINT, {
         method: 'POST',
@@ -203,6 +205,21 @@ export function NotesAudioRecordingSection({
             type="file"
             accept={ACCEPTED_AUDIO_EXTENSIONS}
             onChange={handleFileChange}
+            disabled={isBlocked || isBusy}
+          />
+        </div>
+        <div className="document-upload-field">
+          <label className="message-form-label" htmlFor="notes-audio-recording-vocabulary">
+            {RECORDING_COPY.VOCABULARY_LABEL}
+          </label>
+          <input
+            className="document-upload-select"
+            id="notes-audio-recording-vocabulary"
+            type="text"
+            maxLength={2000}
+            placeholder={RECORDING_COPY.VOCABULARY_PLACEHOLDER}
+            value={vocabulary}
+            onChange={(event) => setVocabulary(event.target.value)}
             disabled={isBlocked || isBusy}
           />
         </div>

@@ -598,6 +598,8 @@ export const STUDY_GUIDE_COPY = {
 } as const;
 
 export const RECORDING_COPY = {
+  VOCABULARY_LABEL: 'Materia y términos clave (opcional)',
+  VOCABULARY_PLACEHOLDER: 'Estructuras de datos, Dijkstra, árbol AVL',
   TITLE: 'Apuntes desde audio',
   DESCRIPTION:
     'Sube una grabación de clase (MP3, M4A o WAV, hasta 200 MB) para transcribirla y generar apuntes estructurados.',
