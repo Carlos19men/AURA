@@ -29,13 +29,14 @@ import {
   scoreCandidateBlock,
 } from './consultation-scoring.js';
 import {
-  RRF_RANK_CONSTANT,
   SEMANTIC_MIN_SIMILARITY,
+  SEMANTIC_SCORE_BAND,
 } from './consultation.constants.js';
 import {
   buildContiguousPhrases,
   extractLiteralExpressions,
   extractMeaningfulTerms,
+  normalizeConsultationText,
 } from './consultation-text.js';
 
 interface EligibleEntry {
@@ -47,7 +48,6 @@ interface EligibleEntry {
 interface RankedHybridCandidate {
   candidate: ScoredCandidate;
   isSemanticOnly: boolean;
-  rrfScore: number;
 }
 
 /** Evaluates an extractive consultation across authorized candidate materials. */
@@ -134,7 +134,8 @@ export function evaluateExtractiveConsultation(params: {
   }
 
   const queryTerms = extractMeaningfulTerms(question);
-  const hasSemanticScores = semanticScores !== undefined && semanticScores.size > 0;
+  const hasSemanticScores =
+    semanticScores !== undefined && semanticScores.size > 0;
   if (queryTerms.length === 0 && !hasSemanticScores) {
     const limitations = [
       'La pregunta no contiene términos informativos suficientes para identificar evidencia verificable en los materiales autorizados. Especifique conceptos, fórmulas o temas concretos.',
@@ -190,15 +191,18 @@ export function evaluateExtractiveConsultation(params: {
     }
     selected = lexicalScored.slice(0, maxCitations);
   } else {
-    const fused = fuseLexicalAndSemanticCandidates(
+    const fused = rankHybridCandidates(
       eligibleEntries,
       lexicalScored,
       semanticScores,
+      literalExpressions,
     );
     if (fused.length === 0) {
       const limitations = [
         'Los fragmentos autorizados consultados no contienen evidencia suficiente para responder la pregunta sin inventar información.',
-        ...(queryTerms.length > 0 ? [buildMissingTermsLimitation(queryTerms)] : []),
+        ...(queryTerms.length > 0
+          ? [buildMissingTermsLimitation(queryTerms)]
+          : []),
       ];
       if (unavailableSourcesLimitation) {
         limitations.push(unavailableSourcesLimitation);
@@ -255,79 +259,47 @@ export function evaluateExtractiveConsultation(params: {
   };
 }
 
-function fuseLexicalAndSemanticCandidates(
+/**
+ * Meaning ranks. Word matching only adds exact formulas or cell ranges (first) and
+ * blocks that could not be indexed (last).
+ */
+function rankHybridCandidates(
   eligibleEntries: readonly EligibleEntry[],
   lexicalScored: readonly ScoredCandidate[],
   semanticScores: ReadonlyMap<string, number>,
+  literalExpressions: readonly string[],
 ): RankedHybridCandidate[] {
-  const fusedByBlockId = new Map<string, RankedHybridCandidate>();
-  const lexicalIds = new Set<string>();
-
-  for (let index = 0; index < lexicalScored.length; index += 1) {
-    const candidate = lexicalScored[index]!;
-    const rank = index + 1;
-    lexicalIds.add(candidate.block.id);
-    fusedByBlockId.set(candidate.block.id, {
-      candidate,
-      isSemanticOnly: false,
-      rrfScore: 1 / (RRF_RANK_CONSTANT + rank),
-    });
-  }
-
-  const semanticEntries = eligibleEntries
+  const semantic: ScoredCandidate[] = eligibleEntries
     .map((entry) => ({
-      entry,
-      similarity: semanticScores.get(entry.block.id),
+      ...entry,
+      score: semanticScores.get(entry.block.id) ?? -1,
+      blockMatches: 0,
+      coverage: 0,
+      matchedTerms: new Set<string>(),
     }))
-    .filter(
-      (item): item is { entry: EligibleEntry; similarity: number } =>
-        item.similarity !== undefined && item.similarity >= SEMANTIC_MIN_SIMILARITY,
-    )
-    .sort((a, b) => {
-      if (b.similarity !== a.similarity) {
-        return b.similarity - a.similarity;
-      }
-      const materialOrder = a.entry.material.id.localeCompare(b.entry.material.id);
-      if (materialOrder !== 0) {
-        return materialOrder;
-      }
-      if (b.entry.version.versionNumber !== a.entry.version.versionNumber) {
-        return b.entry.version.versionNumber - a.entry.version.versionNumber;
-      }
-      if (a.entry.block.ordinal !== b.entry.block.ordinal) {
-        return a.entry.block.ordinal - b.entry.block.ordinal;
-      }
-      return a.entry.block.id.localeCompare(b.entry.block.id);
-    });
+    .filter((candidate) => candidate.score >= SEMANTIC_MIN_SIMILARITY)
+    .sort((a, b) => b.score - a.score || compareScoredCandidates(a, b));
+  const floor = (semantic[0]?.score ?? 0) - SEMANTIC_SCORE_BAND;
 
-  for (let index = 0; index < semanticEntries.length; index += 1) {
-    const { entry, similarity } = semanticEntries[index]!;
-    const rank = index + 1;
-    const contribution = 1 / (RRF_RANK_CONSTANT + rank);
-    const existing = fusedByBlockId.get(entry.block.id);
-    if (existing) {
-      existing.rrfScore += contribution;
-    } else {
-      fusedByBlockId.set(entry.block.id, {
-        candidate: {
-          material: entry.material,
-          version: entry.version,
-          block: entry.block,
-          score: similarity,
-          blockMatches: 0,
-          coverage: 0,
-          matchedTerms: new Set<string>(),
-        },
-        isSemanticOnly: !lexicalIds.has(entry.block.id),
-        rrfScore: contribution,
-      });
-    }
-  }
-
-  return [...fusedByBlockId.values()].sort((a, b) => {
-    if (b.rrfScore !== a.rrfScore) {
-      return b.rrfScore - a.rrfScore;
-    }
-    return compareScoredCandidates(a.candidate, b.candidate);
+  const literal = lexicalScored.filter((candidate) => {
+    const text = normalizeConsultationText(candidate.block.text);
+    return literalExpressions.some((expression) => text.includes(expression));
   });
+  const unindexed = lexicalScored.filter(
+    (candidate) => !semanticScores.has(candidate.block.id),
+  );
+  const lexicalById = new Map(
+    lexicalScored.map((item) => [item.block.id, item]),
+  );
+
+  const ranked = new Map<string, RankedHybridCandidate>();
+  const inBand = semantic.filter((candidate) => candidate.score >= floor);
+  for (const candidate of [...literal, ...inBand, ...unindexed]) {
+    const lexical = lexicalById.get(candidate.block.id);
+    ranked.set(candidate.block.id, {
+      candidate: lexical ?? candidate,
+      isSemanticOnly: !lexical,
+    });
+  }
+  return [...ranked.values()];
 }

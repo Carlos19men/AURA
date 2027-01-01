@@ -6,13 +6,11 @@ export const MAX_REPORTED_TERM_LENGTH = 40;
 export const MAX_REPORTED_UNAVAILABLE_MATERIALS = 5;
 
 /**
- * Minimum cosine similarity for a semantic candidate. Measured with gemini-embedding-001:
- * right answers scored 0.643 or more, unanswerable questions 0.621 or less.
+ * Semantic cut-offs, measured with gemini-embedding-2 on eval/retrieval. Below the floor
+ * nothing is cited; above it, only blocks close to the best one.
  */
-export const SEMANTIC_MIN_SIMILARITY = 0.63;
-
-/** Rank smoothing constant used in reciprocal rank fusion: 1 / (RRF_RANK_CONSTANT + rank). */
-export const RRF_RANK_CONSTANT = 60;
+export const SEMANTIC_MIN_SIMILARITY = 0.64;
+export const SEMANTIC_SCORE_BAND = 0.1;
 
 /** Stable, machine-readable error codes raised by consultation domain logic. */
 export const ConsultationErrorCode = {
