@@ -280,6 +280,12 @@ export async function consultNotes(
     ...(input.subjectId !== undefined ? { subjectId: input.subjectId } : {}),
     ...(input.periodId !== undefined ? { periodId: input.periodId } : {}),
     ...(input.materialId !== undefined ? { materialId: input.materialId } : {}),
+    ...(input.nrc !== undefined ? { nrc: input.nrc } : {}),
+    ...(input.teacherName !== undefined ? { teacherName: input.teacherName } : {}),
+    ...(input.termCut !== undefined ? { termCut: input.termCut } : {}),
+    ...(input.topic !== undefined ? { topic: input.topic } : {}),
+    ...(input.createdFrom !== undefined ? { createdFrom: input.createdFrom } : {}),
+    ...(input.createdTo !== undefined ? { createdTo: input.createdTo } : {}),
     ...(input.maxCitations !== undefined ? { maxCitations: input.maxCitations } : {}),
   };
 
@@ -342,6 +348,10 @@ export async function createNotesImport(
     subjectId: input.subjectId,
     periodId: input.periodId,
     ...(input.purpose !== undefined ? { purpose: input.purpose } : {}),
+    ...(input.nrc !== undefined ? { nrc: input.nrc } : {}),
+    ...(input.teacherName !== undefined ? { teacherName: input.teacherName } : {}),
+    ...(input.termCut !== undefined ? { termCut: input.termCut } : {}),
+    ...(input.topic !== undefined ? { topic: input.topic } : {}),
   };
 
   const result = await request<unknown>(

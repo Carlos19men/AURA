@@ -116,6 +116,38 @@ export class MaterialListItemDto {
   periodId!: string;
 
   @ApiProperty({
+    type: String,
+    nullable: true,
+    required: false,
+    description: 'Optional NRC (course offering code) associated with the material.',
+  })
+  nrc?: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    required: false,
+    description: 'Optional teacher name associated with the material.',
+  })
+  teacherName?: string | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    required: false,
+    description: 'Optional term cut (1 to 4) associated with the material.',
+  })
+  termCut?: number | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    required: false,
+    description: 'Optional topic associated with the material.',
+  })
+  topic?: string | null;
+
+  @ApiProperty({
     example: SyncnotesSwaggerExample.TITLE_PDF,
     description: 'Title of the study material.',
   })

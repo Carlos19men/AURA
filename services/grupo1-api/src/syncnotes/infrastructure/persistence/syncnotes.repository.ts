@@ -13,6 +13,10 @@ export interface CreateImportedMaterialInput {
   ownerId: string;
   subjectId: string;
   periodId: string;
+  nrc?: string | null;
+  teacherName?: string | null;
+  termCut?: number | null;
+  topic?: string | null;
   title: string;
   visibility: Prisma.StudyMaterialCreateInput['visibility'];
   documentId: string;
@@ -105,6 +109,10 @@ export class SyncnotesRepository {
         ownerId: input.ownerId,
         subjectId: input.subjectId,
         periodId: input.periodId,
+        ...(input.nrc !== undefined ? { nrc: input.nrc } : {}),
+        ...(input.teacherName !== undefined ? { teacherName: input.teacherName } : {}),
+        ...(input.termCut !== undefined ? { termCut: input.termCut } : {}),
+        ...(input.topic !== undefined ? { topic: input.topic } : {}),
         title: input.title,
         visibility: input.visibility,
         status: MaterialStatus.ACTIVE,

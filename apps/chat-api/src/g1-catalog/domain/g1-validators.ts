@@ -648,6 +648,10 @@ export function validateSyncnotesImportMaterialInput(
         'mediaType',
         'extension',
         'metadata',
+        'nrc',
+        'teacherName',
+        'termCut',
+        'topic',
       ],
       'body',
     ),
@@ -710,6 +714,18 @@ export function validateSyncnotesImportMaterialInput(
     errors.push('body.metadata must be a JSON object.');
   }
 
+  const nrc = validateOptionalStringField(input.body?.nrc, 'body.nrc', errors);
+  const teacherName = validateOptionalStringField(
+    input.body?.teacherName,
+    'body.teacherName',
+    errors,
+  );
+  const topic = validateOptionalStringField(input.body?.topic, 'body.topic', errors);
+  const termCut =
+    input.body?.termCut !== undefined
+      ? validatePositiveInt(input.body.termCut, 1, 4, 'body.termCut', errors)
+      : undefined;
+
   if (errors.length > 0) {
     return { ok: false, errors };
   }
@@ -730,6 +746,10 @@ export function validateSyncnotesImportMaterialInput(
         ...(mediaType !== undefined ? { mediaType } : {}),
         ...(extension !== undefined ? { extension } : {}),
         ...(input.body?.metadata !== undefined ? { metadata: input.body.metadata } : {}),
+        ...(nrc !== undefined ? { nrc } : {}),
+        ...(teacherName !== undefined ? { teacherName } : {}),
+        ...(termCut !== undefined ? { termCut } : {}),
+        ...(topic !== undefined ? { topic } : {}),
       },
     },
   };
@@ -870,6 +890,39 @@ export function validateSyncnotesListMaterialsInput(
   return errors.length > 0 ? { ok: false, errors } : { ok: true, value: { pathParams: {}, query } };
 }
 
+function validateOptionalStringField(
+  raw: unknown,
+  label: string,
+  errors: string[],
+): string | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (
+    typeof raw !== 'string' ||
+    raw.trim().length === 0 ||
+    raw.trim().length > G1ValidationBounds.MAX_ID_LENGTH
+  ) {
+    errors.push(
+      `${label} must be a non-empty string up to ${G1ValidationBounds.MAX_ID_LENGTH} characters.`,
+    );
+    return undefined;
+  }
+  return raw.trim();
+}
+
+function validateOptionalNullableInteger(
+  obj: Record<string, unknown>,
+  field: string,
+  errors: string[],
+  prefix = 'output',
+): void {
+  const value = obj[field];
+  if (value !== undefined && value !== null && (typeof value !== 'number' || !Number.isInteger(value))) {
+    errors.push(`${prefix}.${field} must be an integer, null, or undefined.`);
+  }
+}
+
 function validateOptionalNullableString(
   obj: Record<string, unknown>,
   field: string,
@@ -906,6 +959,10 @@ export function validateSyncnotesListMaterialsOutput(
         if (isPlainRecord(item)) {
           validateOptionalNullableString(item, 'contributorName', errors, `output.items[${index}]`);
           validateOptionalBoolean(item, 'ownedByMe', errors, `output.items[${index}]`);
+          validateOptionalNullableString(item, 'nrc', errors, `output.items[${index}]`);
+          validateOptionalNullableString(item, 'teacherName', errors, `output.items[${index}]`);
+          validateOptionalNullableInteger(item, 'termCut', errors, `output.items[${index}]`);
+          validateOptionalNullableString(item, 'topic', errors, `output.items[${index}]`);
         }
       });
     }
@@ -944,6 +1001,10 @@ export function validateSyncnotesGetMaterialOutput(
     requireNonEmptyString(data, 'status', errors);
     validateOptionalNullableString(data, 'contributorName', errors);
     validateOptionalBoolean(data, 'ownedByMe', errors);
+    validateOptionalNullableString(data, 'nrc', errors);
+    validateOptionalNullableString(data, 'teacherName', errors);
+    validateOptionalNullableInteger(data, 'termCut', errors);
+    validateOptionalNullableString(data, 'topic', errors);
   });
 }
 
@@ -1003,7 +1064,19 @@ export function validateSyncnotesConsultNotesInput(
     ...collectDisallowedKeys(input.query, [], 'query'),
     ...collectDisallowedKeys(
       input.body,
-      ['question', 'subjectId', 'periodId', 'materialId', 'maxCitations'],
+      [
+        'question',
+        'subjectId',
+        'periodId',
+        'materialId',
+        'maxCitations',
+        'nrc',
+        'teacherName',
+        'termCut',
+        'topic',
+        'createdFrom',
+        'createdTo',
+      ],
       'body',
     ),
   ];
@@ -1032,6 +1105,27 @@ export function validateSyncnotesConsultNotesInput(
           errors,
         )
       : undefined;
+  const nrc = validateOptionalStringField(input.body?.nrc, 'body.nrc', errors);
+  const teacherName = validateOptionalStringField(
+    input.body?.teacherName,
+    'body.teacherName',
+    errors,
+  );
+  const topic = validateOptionalStringField(input.body?.topic, 'body.topic', errors);
+  const termCut =
+    input.body?.termCut !== undefined
+      ? validatePositiveInt(input.body.termCut, 1, 4, 'body.termCut', errors)
+      : undefined;
+  const createdFrom = validateOptionalStringField(
+    input.body?.createdFrom,
+    'body.createdFrom',
+    errors,
+  );
+  const createdTo = validateOptionalStringField(
+    input.body?.createdTo,
+    'body.createdTo',
+    errors,
+  );
 
   if (errors.length > 0) {
     return { ok: false, errors };
@@ -1048,6 +1142,12 @@ export function validateSyncnotesConsultNotesInput(
         ...(periodId !== undefined ? { periodId } : {}),
         ...(materialId !== undefined ? { materialId } : {}),
         ...(maxCitations !== undefined ? { maxCitations } : {}),
+        ...(nrc !== undefined ? { nrc } : {}),
+        ...(teacherName !== undefined ? { teacherName } : {}),
+        ...(termCut !== undefined ? { termCut } : {}),
+        ...(topic !== undefined ? { topic } : {}),
+        ...(createdFrom !== undefined ? { createdFrom } : {}),
+        ...(createdTo !== undefined ? { createdTo } : {}),
       },
     },
   };
@@ -1151,6 +1251,10 @@ export function validateSyncnotesGetMaterialContentOutput(
     }
     validateOptionalNullableString(data, 'contributorName', errors);
     validateOptionalBoolean(data, 'ownedByMe', errors);
+    validateOptionalNullableString(data, 'nrc', errors);
+    validateOptionalNullableString(data, 'teacherName', errors);
+    validateOptionalNullableInteger(data, 'termCut', errors);
+    validateOptionalNullableString(data, 'topic', errors);
   });
 }
 

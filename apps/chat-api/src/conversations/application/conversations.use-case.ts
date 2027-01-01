@@ -74,6 +74,12 @@ export interface ConsultNotesUseCaseInput {
   periodId?: string;
   materialId?: string;
   maxCitations?: number;
+  nrc?: string;
+  teacherName?: string;
+  termCut?: number;
+  topic?: string;
+  createdFrom?: string;
+  createdTo?: string;
 }
 
 /** Result of consulting private SyncNotes notes and persisting the question and cited answer. */
@@ -90,6 +96,10 @@ export interface CreateNotesImportUseCaseInput {
   subjectId: string;
   periodId: string;
   purpose?: string;
+  nrc?: string;
+  teacherName?: string;
+  termCut?: number;
+  topic?: string;
 }
 
 /** Input accepted by the use case when polling the status of a persisted SyncNotes import. */
@@ -381,6 +391,12 @@ export class ConversationsUseCase {
       ...(input.periodId !== undefined ? { periodId: input.periodId } : {}),
       ...(input.materialId !== undefined ? { materialId: input.materialId } : {}),
       ...(input.maxCitations !== undefined ? { maxCitations: input.maxCitations } : {}),
+      ...(input.nrc !== undefined ? { nrc: input.nrc } : {}),
+      ...(input.teacherName !== undefined ? { teacherName: input.teacherName } : {}),
+      ...(input.termCut !== undefined ? { termCut: input.termCut } : {}),
+      ...(input.topic !== undefined ? { topic: input.topic } : {}),
+      ...(input.createdFrom !== undefined ? { createdFrom: input.createdFrom } : {}),
+      ...(input.createdTo !== undefined ? { createdTo: input.createdTo } : {}),
     };
 
     let executionData: Record<string, unknown>;
@@ -486,6 +502,10 @@ export class ConversationsUseCase {
             fileSize: document.sizeBytes,
             mediaType: document.mediaType,
             extension: document.extension,
+            ...(input.nrc !== undefined ? { nrc: input.nrc } : {}),
+            ...(input.teacherName !== undefined ? { teacherName: input.teacherName } : {}),
+            ...(input.termCut !== undefined ? { termCut: input.termCut } : {}),
+            ...(input.topic !== undefined ? { topic: input.topic } : {}),
           },
         },
       });

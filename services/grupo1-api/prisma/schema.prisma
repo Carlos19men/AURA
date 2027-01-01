@@ -150,6 +150,10 @@ model StudyMaterial {
   ownerId        String                @map("owner_id") @db.Uuid
   subjectId      String                @map("subject_id")
   periodId       String                @map("period_id")
+  nrc            String?
+  teacherName    String?               @map("teacher_name")
+  termCut        Int?                  @map("term_cut") @db.SmallInt
+  topic          String?
   title          String
   visibility     MaterialVisibility    @default(PRIVATE)
   status         MaterialStatus        @default(ACTIVE)
@@ -166,6 +170,8 @@ model StudyMaterial {
   @@index([ownerId, visibility])
   @@index([subjectId])
   @@index([periodId])
+  @@index([nrc])
+  @@index([termCut])
   @@map("study_materials")
 }
 

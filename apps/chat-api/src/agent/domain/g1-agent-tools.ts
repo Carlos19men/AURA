@@ -173,6 +173,24 @@ export const G1_AGENT_TOOL_DECLARATIONS: readonly LlmToolDeclaration[] = [
           description: 'true para consultar todos los apuntes en lugar del documento actual.',
         },
         maxCitations: { type: 'integer', minimum: 1, maximum: 10 },
+        nrc: { type: 'string', description: 'Filtro opcional exacto por NRC.' },
+        teacherName: {
+          type: 'string',
+          description: 'Filtro opcional por docente (contiene, sin distinguir mayusculas).',
+        },
+        termCut: { type: 'integer', minimum: 1, maximum: 4, description: 'Filtro opcional por corte (1-4).' },
+        topic: {
+          type: 'string',
+          description: 'Filtro opcional por tema (contiene, sin distinguir mayusculas).',
+        },
+        createdFrom: {
+          type: 'string',
+          description: 'Fecha ISO inicial inclusive para filtrar por creacion del material.',
+        },
+        createdTo: {
+          type: 'string',
+          description: 'Fecha ISO final inclusive para filtrar por creacion del material.',
+        },
       },
       required: ['question'],
     },
@@ -192,6 +210,10 @@ export const G1_AGENT_TOOL_DECLARATIONS: readonly LlmToolDeclaration[] = [
           enum: [...SYNCNOTES_ALLOWED_PURPOSES],
           description: 'Proposito opcional de la importacion.',
         },
+        nrc: { type: 'string', description: 'NRC opcional asociado al material.' },
+        teacherName: { type: 'string', description: 'Nombre del docente opcional.' },
+        termCut: { type: 'integer', minimum: 1, maximum: 4, description: 'Corte opcional (1-4).' },
+        topic: { type: 'string', description: 'Tema opcional asociado al material.' },
       },
       required: ['documentId', 'subjectId', 'periodId'],
     },
@@ -465,6 +487,10 @@ async function executeImportMaterial(
         fileSize: document.sizeBytes,
         mediaType: document.mediaType,
         extension: document.extension,
+        ...(args.nrc !== undefined ? { nrc: args.nrc } : {}),
+        ...(args.teacherName !== undefined ? { teacherName: args.teacherName } : {}),
+        ...(args.termCut !== undefined ? { termCut: args.termCut } : {}),
+        ...(args.topic !== undefined ? { topic: args.topic } : {}),
       },
     },
     { idempotencyKey: randomUUID() },
@@ -764,6 +790,16 @@ async function executeConsultNotes(
     ...(call.arguments.maxCitations !== undefined
       ? { maxCitations: call.arguments.maxCitations }
       : {}),
+    ...(call.arguments.nrc !== undefined ? { nrc: call.arguments.nrc } : {}),
+    ...(call.arguments.teacherName !== undefined
+      ? { teacherName: call.arguments.teacherName }
+      : {}),
+    ...(call.arguments.termCut !== undefined ? { termCut: call.arguments.termCut } : {}),
+    ...(call.arguments.topic !== undefined ? { topic: call.arguments.topic } : {}),
+    ...(call.arguments.createdFrom !== undefined
+      ? { createdFrom: call.arguments.createdFrom }
+      : {}),
+    ...(call.arguments.createdTo !== undefined ? { createdTo: call.arguments.createdTo } : {}),
     ...(resolvedMaterialId ? { materialId: resolvedMaterialId } : {}),
   };
 

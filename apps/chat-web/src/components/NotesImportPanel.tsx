@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { DocumentPurpose, NotesImportStatus } from '../api/chat-api.types';
 import type {
@@ -162,7 +162,16 @@ export function NotesImportPanel({
   const subjectSelectId = useId();
   const periodSelectId = useId();
   const purposeSelectId = useId();
+  const nrcInputId = useId();
+  const teacherInputId = useId();
+  const termCutSelectId = useId();
+  const topicInputId = useId();
   const listHeadingId = useId();
+  const [nrc, setNrc] = useState('');
+  const [teacherName, setTeacherName] = useState('');
+  const [termCut, setTermCut] = useState('');
+  const [topic, setTopic] = useState('');
+  const [showClassification, setShowClassification] = useState(false);
   const submittingRef = useRef(false);
   const isPollingRef = useRef(false);
   const pollCursorRef = useRef(0);
@@ -251,15 +260,27 @@ export function NotesImportPanel({
 
     submittingRef.current = true;
     try {
+      const trimmedNrc = nrc.trim();
+      const trimmedTeacher = teacherName.trim();
+      const trimmedTopic = topic.trim();
+      const parsedTermCut = termCut ? Number(termCut) : undefined;
       const succeeded = await onCreateImport({
         documentId: trimmedDoc,
         subjectId: trimmedSubject,
         periodId: trimmedPeriod,
         purpose,
+        ...(trimmedNrc ? { nrc: trimmedNrc } : {}),
+        ...(trimmedTeacher ? { teacherName: trimmedTeacher } : {}),
+        ...(parsedTermCut !== undefined ? { termCut: parsedTermCut } : {}),
+        ...(trimmedTopic ? { topic: trimmedTopic } : {}),
       });
       if (succeeded) {
         onDocumentIdChange('');
         onDocumentNameChange?.('');
+        setNrc('');
+        setTeacherName('');
+        setTermCut('');
+        setTopic('');
       }
     } finally {
       submittingRef.current = false;
@@ -379,6 +400,78 @@ export function NotesImportPanel({
             ))}
           </select>
         </div>
+
+        <button
+          type="button"
+          className="button button-secondary"
+          aria-expanded={showClassification}
+          onClick={() => setShowClassification((prev) => !prev)}
+          disabled={isFormDisabled}
+        >
+          {`${CONVERSATION_COPY.IMPORT_NRC_LABEL} · ${CONVERSATION_COPY.IMPORT_TEACHER_LABEL} · ${CONVERSATION_COPY.IMPORT_TERM_CUT_LABEL} · ${CONVERSATION_COPY.IMPORT_TOPIC_LABEL}`}
+        </button>
+
+        {showClassification ? (
+          <div className="notes-import-grid">
+            <div className="document-upload-field">
+              <label className="message-form-label" htmlFor={nrcInputId}>
+                {CONVERSATION_COPY.IMPORT_NRC_LABEL}
+              </label>
+              <input
+                id={nrcInputId}
+                className="message-input"
+                type="text"
+                value={nrc}
+                onChange={(event) => setNrc(event.target.value)}
+                disabled={isFormDisabled}
+              />
+            </div>
+            <div className="document-upload-field">
+              <label className="message-form-label" htmlFor={teacherInputId}>
+                {CONVERSATION_COPY.IMPORT_TEACHER_LABEL}
+              </label>
+              <input
+                id={teacherInputId}
+                className="message-input"
+                type="text"
+                value={teacherName}
+                onChange={(event) => setTeacherName(event.target.value)}
+                disabled={isFormDisabled}
+              />
+            </div>
+            <div className="document-upload-field">
+              <label className="message-form-label" htmlFor={termCutSelectId}>
+                {CONVERSATION_COPY.IMPORT_TERM_CUT_LABEL}
+              </label>
+              <select
+                id={termCutSelectId}
+                className="document-upload-select"
+                value={termCut}
+                onChange={(event) => setTermCut(event.target.value)}
+                disabled={isFormDisabled}
+              >
+                <option value="">{CONVERSATION_COPY.IMPORT_TERM_CUT_PLACEHOLDER}</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
+            </div>
+            <div className="document-upload-field">
+              <label className="message-form-label" htmlFor={topicInputId}>
+                {CONVERSATION_COPY.IMPORT_TOPIC_LABEL}
+              </label>
+              <input
+                id={topicInputId}
+                className="message-input"
+                type="text"
+                value={topic}
+                onChange={(event) => setTopic(event.target.value)}
+                disabled={isFormDisabled}
+              />
+            </div>
+          </div>
+        ) : null}
 
         <div>
           <button type="submit" className="button button-primary" disabled={isSubmitDisabled}>

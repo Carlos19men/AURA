@@ -157,6 +157,74 @@ export class ConsultNotesDto {
   @Min(SYNCNOTES_MAX_CITATIONS_MIN)
   @Max(SYNCNOTES_MAX_CITATIONS_MAX)
   maxCitations?: number;
+
+  @ApiPropertyOptional({
+    description: 'Optional NRC filter.',
+    maxLength: G1ValidationBounds.MAX_ID_LENGTH,
+  })
+  @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @MaxLength(G1ValidationBounds.MAX_ID_LENGTH)
+  nrc?: string;
+
+  @ApiPropertyOptional({
+    description: 'Optional teacher name filter (case-insensitive contains).',
+    maxLength: G1ValidationBounds.MAX_ID_LENGTH,
+  })
+  @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @MaxLength(G1ValidationBounds.MAX_ID_LENGTH)
+  teacherName?: string;
+
+  @ApiPropertyOptional({
+    description: 'Optional term cut filter (1 to 4).',
+    type: 'integer',
+    minimum: 1,
+    maximum: 4,
+  })
+  @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(4)
+  termCut?: number;
+
+  @ApiPropertyOptional({
+    description: 'Optional topic filter (case-insensitive contains).',
+    maxLength: G1ValidationBounds.MAX_ID_LENGTH,
+  })
+  @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @MaxLength(G1ValidationBounds.MAX_ID_LENGTH)
+  topic?: string;
+
+  @ApiPropertyOptional({
+    description: 'Optional inclusive lower bound ISO date on material createdAt.',
+  })
+  @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  createdFrom?: string;
+
+  @ApiPropertyOptional({
+    description: 'Optional inclusive upper bound ISO date on material createdAt.',
+  })
+  @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  createdTo?: string;
 }
 
 /** Request payload to register an asynchronous SyncNotes material import from a private uploaded document. */
@@ -211,6 +279,54 @@ export class CreateNotesImportDto {
   @IsString()
   @IsIn(SYNCNOTES_ALLOWED_PURPOSES)
   purpose?: string;
+
+  @ApiPropertyOptional({
+    description: 'Optional NRC (course offering code) associated with the material.',
+    maxLength: G1ValidationBounds.MAX_ID_LENGTH,
+  })
+  @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @MaxLength(G1ValidationBounds.MAX_ID_LENGTH)
+  nrc?: string;
+
+  @ApiPropertyOptional({
+    description: 'Optional teacher name associated with the material.',
+    maxLength: G1ValidationBounds.MAX_ID_LENGTH,
+  })
+  @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @MaxLength(G1ValidationBounds.MAX_ID_LENGTH)
+  teacherName?: string;
+
+  @ApiPropertyOptional({
+    description: 'Optional term cut (1 to 4) associated with the material.',
+    type: 'integer',
+    minimum: 1,
+    maximum: 4,
+  })
+  @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(4)
+  termCut?: number;
+
+  @ApiPropertyOptional({
+    description: 'Optional topic associated with the material.',
+    maxLength: G1ValidationBounds.MAX_ID_LENGTH,
+  })
+  @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @MaxLength(G1ValidationBounds.MAX_ID_LENGTH)
+  topic?: string;
 }
 
 /** Sanitized public representation of a persisted SyncNotes asynchronous import reference. */

@@ -227,6 +227,12 @@ export class SyncnotesQueryService {
       subjectId: validated.subjectId ?? null,
       periodId: validated.periodId ?? null,
       materialId: validated.materialId ?? null,
+      nrc: validated.nrc ?? null,
+      teacherName: validated.teacherName ?? null,
+      termCut: validated.termCut ?? null,
+      topic: validated.topic ?? null,
+      createdFrom: validated.createdFrom ?? null,
+      createdTo: validated.createdTo ?? null,
     };
 
     if (validated.materialId !== undefined) {
@@ -267,6 +273,32 @@ export class SyncnotesQueryService {
     }
     if (validated.materialId !== undefined) {
       filterClauses.push({ id: validated.materialId });
+    }
+    if (validated.nrc !== undefined) {
+      filterClauses.push({ nrc: validated.nrc });
+    }
+    if (validated.teacherName !== undefined) {
+      filterClauses.push({
+        teacherName: { contains: validated.teacherName, mode: 'insensitive' },
+      });
+    }
+    if (validated.termCut !== undefined) {
+      filterClauses.push({ termCut: validated.termCut });
+    }
+    if (validated.topic !== undefined) {
+      filterClauses.push({
+        topic: { contains: validated.topic, mode: 'insensitive' },
+      });
+    }
+    if (validated.createdFrom !== undefined) {
+      filterClauses.push({
+        createdAt: { gte: new Date(validated.createdFrom) },
+      });
+    }
+    if (validated.createdTo !== undefined) {
+      filterClauses.push({
+        createdAt: { lte: new Date(validated.createdTo) },
+      });
     }
 
     const where: Prisma.StudyMaterialWhereInput =

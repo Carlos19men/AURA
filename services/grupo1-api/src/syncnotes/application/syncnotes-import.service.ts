@@ -145,6 +145,12 @@ export class SyncnotesImportService {
           ownerId: owner.id,
           subjectId: validated.subjectId,
           periodId: validated.periodId,
+          ...(validated.nrc !== undefined ? { nrc: validated.nrc } : {}),
+          ...(validated.teacherName !== undefined
+            ? { teacherName: validated.teacherName }
+            : {}),
+          ...(validated.termCut !== undefined ? { termCut: validated.termCut } : {}),
+          ...(validated.topic !== undefined ? { topic: validated.topic } : {}),
           title: validated.title,
           visibility: this.access.getDefaultVisibility(),
           documentId: validated.documentId,

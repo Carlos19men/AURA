@@ -388,6 +388,12 @@ export class ConversationsController {
       periodId: body.periodId,
       materialId: body.materialId,
       maxCitations: body.maxCitations,
+      nrc: body.nrc,
+      teacherName: body.teacherName,
+      termCut: body.termCut,
+      topic: body.topic,
+      createdFrom: body.createdFrom,
+      createdTo: body.createdTo,
     });
   }
 
@@ -455,6 +461,10 @@ export class ConversationsController {
       subjectId: body.subjectId,
       periodId: body.periodId,
       purpose: body.purpose,
+      nrc: body.nrc,
+      teacherName: body.teacherName,
+      termCut: body.termCut,
+      topic: body.topic,
     });
   }
 

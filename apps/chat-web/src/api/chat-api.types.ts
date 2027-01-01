@@ -125,6 +125,12 @@ export interface ConsultNotesInput {
   subjectId?: string;
   periodId?: string;
   materialId?: string;
+  nrc?: string;
+  teacherName?: string;
+  termCut?: number;
+  topic?: string;
+  createdFrom?: string;
+  createdTo?: string;
   maxCitations?: number;
 }
 
@@ -257,6 +263,10 @@ export interface NotesImportInput {
   subjectId: string;
   periodId: string;
   purpose?: NotesImportPurpose;
+  nrc?: string;
+  teacherName?: string;
+  termCut?: number;
+  topic?: string;
 }
 
 /** Option item used to populate subject and period dropdowns without manual ID entry. */

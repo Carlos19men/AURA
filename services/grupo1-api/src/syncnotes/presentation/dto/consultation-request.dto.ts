@@ -42,6 +42,47 @@ export class ConsultationRequestDto {
   periodId?: string;
 
   @ApiPropertyOptional({
+    minLength: SyncnotesFieldBounds.MIN_ID_LENGTH,
+    maxLength: SyncnotesFieldBounds.MAX_ID_LENGTH,
+    description: 'Optional. Exact NRC filter.',
+  })
+  nrc?: string;
+
+  @ApiPropertyOptional({
+    minLength: SyncnotesFieldBounds.MIN_ID_LENGTH,
+    maxLength: SyncnotesFieldBounds.MAX_ID_LENGTH,
+    description: 'Optional. Case-insensitive contains filter on teacherName.',
+  })
+  teacherName?: string;
+
+  @ApiPropertyOptional({
+    type: 'integer',
+    minimum: 1,
+    maximum: 4,
+    description: 'Optional. Exact term cut filter (1 to 4).',
+  })
+  termCut?: number;
+
+  @ApiPropertyOptional({
+    minLength: SyncnotesFieldBounds.MIN_ID_LENGTH,
+    maxLength: SyncnotesFieldBounds.MAX_ID_LENGTH,
+    description: 'Optional. Case-insensitive contains filter on topic.',
+  })
+  topic?: string;
+
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: 'Optional. Inclusive lower bound (ISO date) on material createdAt.',
+  })
+  createdFrom?: string;
+
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: 'Optional. Inclusive upper bound (ISO date) on material createdAt.',
+  })
+  createdTo?: string;
+
+  @ApiPropertyOptional({
     format: 'uuid',
     example: SyncnotesSwaggerExample.MATERIAL_ID,
     description:
