@@ -105,12 +105,15 @@ export function NotesLinkImportForm({ onRegistered, isBlocked = false }: NotesLi
   };
 
   return (
-    <section className="notes-link-import" aria-label={LINK_COPY.TITLE}>
-      <h2>{LINK_COPY.TITLE}</h2>
-      <p>{LINK_COPY.DESCRIPTION}</p>
-      <form onSubmit={(event) => void handleSubmit(event)}>
-        <label htmlFor="notes-link-url">{LINK_COPY.URL_LABEL}</label>
+    <section className="notes-import-section" aria-label={LINK_COPY.TITLE}>
+      <h2 className="notes-import-heading">{LINK_COPY.TITLE}</h2>
+      <p className="helper-text">{LINK_COPY.DESCRIPTION}</p>
+      <form className="document-upload-form" onSubmit={(event) => void handleSubmit(event)}>
+        <label className="message-form-label" htmlFor="notes-link-url">
+          {LINK_COPY.URL_LABEL}
+        </label>
         <input
+          className="document-upload-select"
           id="notes-link-url"
           type="url"
           value={url}
@@ -121,9 +124,12 @@ export function NotesLinkImportForm({ onRegistered, isBlocked = false }: NotesLi
         />
         {showNotionToken ? (
           <div>
-            <label htmlFor="notes-link-notion-token">{LINK_COPY.TOKEN_LABEL}</label>
-            <p>{LINK_COPY.TOKEN_HELP}</p>
+            <label className="message-form-label" htmlFor="notes-link-notion-token">
+              {LINK_COPY.TOKEN_LABEL}
+            </label>
+            <p className="helper-text">{LINK_COPY.TOKEN_HELP}</p>
             <input
+              className="document-upload-select"
               id="notes-link-notion-token"
               type="password"
               value={notionToken}
@@ -135,7 +141,11 @@ export function NotesLinkImportForm({ onRegistered, isBlocked = false }: NotesLi
             />
           </div>
         ) : null}
-        <button type="submit" disabled={isBlocked || isSubmitting || url.trim().length === 0}>
+        <button
+          type="submit"
+          className="button button-primary"
+          disabled={isBlocked || isSubmitting || url.trim().length === 0}
+        >
           {isSubmitting ? LINK_COPY.SUBMITTING : LINK_COPY.SUBMIT}
         </button>
       </form>

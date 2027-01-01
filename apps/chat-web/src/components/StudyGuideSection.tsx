@@ -157,7 +157,7 @@ export function StudyGuideSection() {
       ) : null}
 
       {!isLoading && !loadError && materials.length > 0 ? (
-        <div className="study-guide-form">
+        <div className="document-upload-form">
           <ul className="import-list">
             {materials.map((item) => (
               <li key={item.materialId} className="import-item">
@@ -167,7 +167,7 @@ export function StudyGuideSection() {
                     checked={selectedIds.includes(item.materialId)}
                     onChange={() => toggleMaterial(item.materialId)}
                   />
-                  <span className="import-document-name">{item.title}</span>
+                  <span className="import-document-name">{item.title}</span>{' '}
                   <span className="helper-text">
                     {item.ownedByMe === false
                       ? STUDY_GUIDE_COPY.SHARED_BADGE
@@ -183,9 +183,12 @@ export function StudyGuideSection() {
             ))}
           </ul>
 
-          <div className="field">
-            <label htmlFor={titleInputId}>{STUDY_GUIDE_COPY.TITLE_LABEL}</label>
+          <div className="document-upload-field">
+            <label className="message-form-label" htmlFor={titleInputId}>
+              {STUDY_GUIDE_COPY.TITLE_LABEL}
+            </label>
             <input
+              className="document-upload-select"
               id={titleInputId}
               type="text"
               value={title}
@@ -196,7 +199,7 @@ export function StudyGuideSection() {
 
           <button
             type="button"
-            className="button"
+            className="button button-primary"
             disabled={isGenerating}
             onClick={() => void handleGenerate()}
           >
@@ -223,12 +226,15 @@ export function StudyGuideSection() {
             {STUDY_GUIDE_COPY.DOWNLOAD_BUTTON}
           </button>
 
-          <div className="study-guide-notion">
+          <div className="document-upload-form">
             <h3>{STUDY_GUIDE_COPY.NOTION_HEADING}</h3>
             <p className="helper-text">{STUDY_GUIDE_COPY.NOTION_EXPLANATION}</p>
-            <div className="field">
-              <label htmlFor={notionUrlId}>{STUDY_GUIDE_COPY.NOTION_URL_LABEL}</label>
+            <div className="document-upload-field">
+              <label className="message-form-label" htmlFor={notionUrlId}>
+                {STUDY_GUIDE_COPY.NOTION_URL_LABEL}
+              </label>
               <input
+                className="document-upload-select"
                 id={notionUrlId}
                 type="url"
                 value={parentPageUrl}
@@ -236,9 +242,12 @@ export function StudyGuideSection() {
                 placeholder={STUDY_GUIDE_COPY.NOTION_URL_PLACEHOLDER}
               />
             </div>
-            <div className="field">
-              <label htmlFor={notionTokenId}>{STUDY_GUIDE_COPY.NOTION_TOKEN_LABEL}</label>
+            <div className="document-upload-field">
+              <label className="message-form-label" htmlFor={notionTokenId}>
+                {STUDY_GUIDE_COPY.NOTION_TOKEN_LABEL}
+              </label>
               <input
+                className="document-upload-select"
                 id={notionTokenId}
                 type="password"
                 value={notionToken}
