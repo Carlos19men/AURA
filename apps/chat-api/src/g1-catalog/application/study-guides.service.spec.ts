@@ -58,7 +58,7 @@ describe('StudyGuidesService', () => {
       data: {
         title: 'Clase 1',
         contributorName: 'Ana',
-        content: 'Definicion de serverless y ejemplos.',
+        blocks: [{ text: 'Definicion de serverless y ejemplos.' }],
       },
       meta: {},
     } as never);

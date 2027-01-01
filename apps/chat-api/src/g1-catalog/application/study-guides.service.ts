@@ -104,26 +104,13 @@ function buildSafeFileName(title: string): string {
   return `${base}${STUDY_GUIDE_MARKDOWN_EXTENSION}`;
 }
 
+/** Grupo 1 returns the material content as ordered blocks. */
 function extractMaterialText(data: Record<string, unknown>): string {
-  if (typeof data.content === 'string') {
-    return data.content;
-  }
-  if (typeof data.text === 'string') {
-    return data.text;
-  }
-  if (Array.isArray(data.fragments)) {
-    return data.fragments
-      .map((fragment) => {
-        if (typeof fragment === 'object' && fragment !== null && 'text' in fragment) {
-          const text = (fragment as { text?: unknown }).text;
-          return typeof text === 'string' ? text : '';
-        }
-        return '';
-      })
-      .filter((text) => text.length > 0)
-      .join('\n\n');
-  }
-  return '';
+  const blocks = Array.isArray(data.blocks) ? (data.blocks as Array<{ text?: unknown }>) : [];
+  return blocks
+    .map((block) => (typeof block?.text === 'string' ? block.text : ''))
+    .filter((text) => text.length > 0)
+    .join('\n\n');
 }
 
 function extractStringField(data: Record<string, unknown>, key: string): string | null {
@@ -272,7 +259,7 @@ export class StudyGuidesService {
     try {
       const execution = await this.g1CatalogExecutor.execute<Record<string, unknown>>({
         operationId: G1OperationId.SYNCNOTES_CONSULTAR_CONTENIDO,
-        callerContext: G1CallerContext.AGENT,
+        callerContext: G1CallerContext.PLATFORM_INTERNAL,
         user,
         input: { pathParams: { materialId } },
       });
