@@ -92,7 +92,9 @@ function EvaluationItemCard({ item }: { item: AgendaEvaluationItem }) {
       <div className="agenda-class-time">
         {dueTime ? <span>{`${AGENDA_PAGE_COPY.ASSIGNMENT_DUE_PREFIX} ${dueTime}`}</span> : null}
         <span className="agenda-class-modality agenda-assignment-badge">
-          {AGENDA_PAGE_COPY.ASSIGNMENT_BADGE}
+          {item.source?.documentId
+            ? AGENDA_PAGE_COPY.PLAN_EVALUATION_BADGE
+            : AGENDA_PAGE_COPY.ASSIGNMENT_BADGE}
         </span>
       </div>
       <div className="agenda-class-body">

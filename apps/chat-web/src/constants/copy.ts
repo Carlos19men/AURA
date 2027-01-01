@@ -388,6 +388,7 @@ export const AGENDA_PAGE_COPY = {
   MODALITY_UNKNOWN: 'Por definir',
   DAY_LIST_LABEL: 'Clases confirmadas de la semana',
   ASSIGNMENT_BADGE: 'Entrega Canvas',
+  PLAN_EVALUATION_BADGE: 'Plan de evaluación',
   ASSIGNMENT_DUE_PREFIX: 'Entrega:',
   ASSIGNMENT_POINTS_SUFFIX: 'pts',
   ASSIGNMENT_FALLBACK_TITLE: 'Actividad evaluada',
