@@ -1,0 +1,30 @@
+# Despliegue de AURA
+
+Estado: las imágenes se construyen y el sistema corre completo con Docker Compose. **No hay despliegue en la nube**: falta elegir proveedor y cuenta.
+
+## Arrancar en un servidor con Docker
+
+```bash
+cp .env.example .env
+cp apps/chat-api/.env.example apps/chat-api/.env
+docker compose -f infra/docker/compose.yaml --env-file .env up -d --build
+```
+
+Las migraciones y el seed corren solos al iniciar cada API.
+
+## Qué cambiar respecto al entorno local
+
+| Variable | Valor en producción |
+|---|---|
+| `CHAT_WEB_URL` | `https://<dominio>` |
+| `CHAT_WEB_ALLOWED_HOST` | `<dominio>` (sin `https://`) |
+| `GOOGLE_REDIRECT_URI`, `GOOGLE_CALENDAR_REDIRECT_URI` | URL pública de `chat-api`, registrada en Google Cloud |
+| `POSTGRES_PASSWORD`, `CHAT_DB_PASSWORD` y los secretos | Valores nuevos; nunca los de ejemplo |
+
+Los puertos se publican solo en `127.0.0.1`: hace falta un proxy inverso con TLS delante del puerto 5173 (y del 3001 para los retornos de Google).
+
+## Límites conocidos
+
+- Los trabajos de transcripción viven en memoria: una sola instancia de `chat-api`, y se pierden al reiniciar.
+- Los documentos se guardan en un volumen local (`chat-document-data`); con varias instancias haría falta almacenamiento de objetos.
+- Las grabaciones de hasta 200 MB exigen que el proxy inverso acepte ese tamaño.
