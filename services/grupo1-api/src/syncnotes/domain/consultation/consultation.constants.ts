@@ -5,8 +5,11 @@ export const MAX_REPORTED_MISSING_TERMS = 8;
 export const MAX_REPORTED_TERM_LENGTH = 40;
 export const MAX_REPORTED_UNAVAILABLE_MATERIALS = 5;
 
-/** Minimum cosine similarity required for a block to qualify as a semantic candidate. */
-export const SEMANTIC_MIN_SIMILARITY = 0.65;
+/**
+ * Minimum cosine similarity for a semantic candidate. Measured with gemini-embedding-001:
+ * right answers scored 0.643 or more, unanswerable questions 0.621 or less.
+ */
+export const SEMANTIC_MIN_SIMILARITY = 0.63;
 
 /** Rank smoothing constant used in reciprocal rank fusion: 1 / (RRF_RANK_CONSTANT + rank). */
 export const RRF_RANK_CONSTANT = 60;

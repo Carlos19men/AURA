@@ -50,6 +50,7 @@ import {
 import { SyncnotesRepository } from '../infrastructure/persistence/syncnotes.repository.js';
 import { SyncnotesImportService } from './syncnotes-import.service.js';
 import { SyncnotesQueryService } from './syncnotes-query.service.js';
+import { SyncnotesSemanticSearchService } from './syncnotes-semantic-search.service.js';
 import { SyncnotesRetirementService } from './syncnotes-retirement.service.js';
 
 /**
@@ -82,6 +83,8 @@ export class SyncnotesService {
     @Optional()
     @Inject(CONFIRMATION_VERIFIER_PORT)
     confirmationVerifier?: ConfirmationVerifierPort,
+    @Optional()
+    semanticSearch?: SyncnotesSemanticSearchService,
   ) {
     this.access =
       materialAccess ??
@@ -108,7 +111,11 @@ export class SyncnotesService {
       this.clock,
       this.retirementService,
     );
-    this.queryService = new SyncnotesQueryService(this.repository, this.access);
+    this.queryService = new SyncnotesQueryService(
+      this.repository,
+      this.access,
+      semanticSearch,
+    );
     this.retentionCleanup.registerInMemoryPruner((now, dryRun) =>
       this.retirementService.pruneExpiredIdempotencyRecords(now, dryRun),
     );
