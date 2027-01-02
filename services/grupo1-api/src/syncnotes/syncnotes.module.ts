@@ -32,6 +32,7 @@ import { SYNCNOTES_CLOCK, SYSTEM_SYNCNOTES_CLOCK } from './infrastructure/syncno
 import { SyncnotesProblemDetailsFilter } from './presentation/syncnotes-problem-details.js';
 import { SyncnotesRetentionCleanupService } from './infrastructure/syncnotes-retention-cleanup.service.js';
 import { SyncnotesDomainEventPublisherService } from './infrastructure/domain-event-publisher.service.js';
+import { createSyncnotesDomainEventTransport } from './infrastructure/redis-event.transport.js';
 import { ChatDocumentReader } from './infrastructure/chat-document.reader.js';
 import {
   SYNCNOTES_DOMAIN_EVENT_PUBLISHER,
@@ -56,7 +57,7 @@ import {
     },
     {
       provide: SYNCNOTES_DOMAIN_EVENT_TRANSPORT,
-      useValue: undefined,
+      useFactory: createSyncnotesDomainEventTransport,
     },
     SyncnotesDomainEventPublisherService,
     {
