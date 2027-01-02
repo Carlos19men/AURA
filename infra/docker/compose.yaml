@@ -31,6 +31,19 @@ services:
       timeout: 3s
       retries: 10
 
+  # Recording queue (BullMQ) and domain event streams.
+  redis:
+    image: redis:7.2-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   grupo1-api:
     image: ${AURA_IMAGE_PREFIX:-aura}/grupo1-api:${AURA_IMAGE_TAG:-local}
     build:
@@ -39,6 +52,7 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3000
+      REDIS_URL: redis://redis:6379
       DATABASE_URL: postgresql://${POSTGRES_USER:-aura_platform}:${POSTGRES_PASSWORD:-change-me-locally}@postgres:5432/${POSTGRES_DB:-aura_platform}?schema=public
       G1_AUTH_MODE: integrated
       AURA_DELEGATED_TOKEN_SECRET: ${AURA_DELEGATED_TOKEN_SECRET:?Define AURA_DELEGATED_TOKEN_SECRET in the root .env}
@@ -66,6 +80,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     command: >-
       sh -c "npm run prisma:migrate:deploy --workspace grupo1-api
       && npm run prisma:seed --workspace grupo1-api
@@ -76,7 +92,8 @@ services:
     image: postgres:17-alpine
     command: chown -R 1000:1000 /data
     volumes:
-      - chat-document-data:/data
+      - chat-document-data:/data/documents
+      - chat-recording-data:/data/recordings
 
   chat-api:
     image: ${AURA_IMAGE_PREFIX:-aura}/chat-api:${AURA_IMAGE_TAG:-local}
@@ -88,6 +105,8 @@ services:
       - ../../apps/chat-api/.env
     environment:
       PORT: 3001
+      REDIS_URL: redis://redis:6379
+      RECORDINGS_TEMP_DIR: /app/data/recordings
       CHAT_DATABASE_URL: postgresql://${CHAT_DB_USER:-aura_chat}:${CHAT_DB_PASSWORD:-change-me-locally}@chat-postgres:5432/${CHAT_DB_NAME:-aura_chat}?schema=public
       CHAT_WEB_URL: ${CHAT_WEB_URL:-http://localhost:5173}
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:3001/auth/google/callback}
@@ -108,11 +127,14 @@ services:
       start_period: 40s
     volumes:
       - chat-document-data:/app/data/documents
+      - chat-recording-data:/app/data/recordings
     depends_on:
       chat-postgres:
         condition: service_healthy
       chat-documents-init:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
     command: >-
       sh -c "npm run prisma:migrate:deploy --workspace chat-api
       && npm run start:prod --workspace chat-api"
@@ -142,3 +164,5 @@ volumes:
   postgres-data:
   chat-postgres-data:
   chat-document-data:
+  chat-recording-data:
+  redis-data:

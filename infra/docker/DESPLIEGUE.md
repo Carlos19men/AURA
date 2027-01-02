@@ -35,6 +35,6 @@ docker compose -f infra/docker/compose.yaml --env-file .env up -d --no-build
 
 ## Límites conocidos
 
-- Los trabajos de transcripción viven en memoria: una sola instancia de `chat-api`, y se pierden al reiniciar.
+- La cola de transcripciones (Redis) sobrevive reinicios, pero el audio pendiente está en un volumen local: varias instancias de `chat-api` deben compartirlo.
 - Los documentos se guardan en un volumen local (`chat-document-data`); con varias instancias haría falta almacenamiento de objetos.
 - Las grabaciones de hasta 200 MB exigen que el proxy inverso acepte ese tamaño.
