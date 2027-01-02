@@ -1,7 +1,7 @@
 import { fold } from '../analysis/parse.js';
 import type { ProviderClient } from './client.js';
 import type { Provider } from './source.js';
-import { isYear, plain, printable, type Work } from './works.js';
+import { isYear, plain, printable, text, type Work } from './works.js';
 
 const fields = 'id,doi,display_name,publication_year,authorships,biblio,primary_location';
 
@@ -14,12 +14,14 @@ interface Item {
 
 function work(item: Item | null): Work[] {
   // Without an identifier this is not an answer, and it must not look like an absence.
-  if (typeof item?.id !== 'string') throw new SyntaxError('Unexpected answer');
-  const title = plain(item.display_name);
+  const url = typeof item?.id === 'string' ? printable(item.id) : '';
+  const id = url.replace(/^.*\//, '');
+  if (!item || !id) throw new SyntaxError('Unexpected answer');
+  const title = text(item.display_name);
   if (!title) return [];
   const [first, last] = [plain(item.biblio?.first_page), plain(item.biblio?.last_page)];
   return [{
-    id: item.id.replace(/^.*\//, ''), url: item.id, titles: [title],
+    id, url, titles: [title],
     authors: (item.authorships ?? []).flatMap(value => {
       const name = plain(value?.author?.display_name);
       return name ? [{ name }] : [];

@@ -330,6 +330,36 @@ describe('RC-06 · second review', () => {
       expect([...cache.saved.keys()].filter(key => key.startsWith(host))).toEqual([]);
     });
 
+  it.each([
+    ['crossref', { DOI: '  ', title: ['Fuentes del Delta'] }],
+    ['crossref', { DOI: '\u0000', title: ['Fuentes del Delta'] }],
+    ['crossref', { DOI: '10.9999/delta', title: 'Fuentes del Delta' }],
+    ['crossref', { DOI: '10.9999/delta', title: [{ text: 'Fuentes del Delta' }] }],
+    ['crossref', { DOI: '10.9999/delta', title: ['Fuentes del Delta'], 'original-title': 'Delta' }],
+    ['crossref', { DOI: '10.9999/delta', title: ['Fuentes del Delta'], subtitle: 'Delta' }],
+    ['openalex', { id: '  ', display_name: 'Fuentes del Delta' }],
+    ['openalex', { id: 'https://openalex.org/', display_name: 'Fuentes del Delta' }],
+    ['openalex', { id: 'https://openalex.org/W7', display_name: ['Fuentes del Delta'] }],
+  ])('does not accept or keep a malformed work from %s: %j', async (host, item) => {
+    vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+    web.interrupt = url => url.hostname.includes(host)
+      ? json(host === 'crossref' ? { message: { items: [item] } } : { results: [item] })
+      : json(host === 'crossref' ? { results: [] } : { message: { items: [] } });
+    await expect(only('Vega, A. M. (2022). Fuentes del Delta.')).rejects.toMatchObject(unavailable);
+    expect(web.to(host)).toHaveLength(4);
+    expect([...cache.saved.keys()].filter(key => key.startsWith(host))).toEqual([]);
+  });
+
+  it.each([
+    ['an empty list', [], []],
+    ['registered works without a title', [{ DOI: '10.9999/a' }, { DOI: '10.9999/b', title: [] }, { DOI: '10.9999/c', title: null }, { DOI: '10.9999/d', title: [''] }],
+      [{ id: 'https://openalex.org/W8' }, { id: 'https://openalex.org/W9', display_name: null }]],
+  ])('still takes %s for an absence', async (_, items, results) => {
+    web.interrupt = url => url.hostname.includes('crossref') ? json({ message: { items } }) : json({ results });
+    expect((await only('Vega, A. M. (2022). Fuentes del Delta.')).status).toBe('not_found');
+    expect(web.calls).toHaveLength(2);
+  });
+
   it('keeps the valid works of a list that also has one without a title', async () => {
     web.interrupt = url => url.hostname.includes('crossref') ? json({ message: { items: [{ DOI: '10.9999/untitled' }] } })
       : json({ results: [{ id: 'https://openalex.org/W9', display_name: null }, maps] });

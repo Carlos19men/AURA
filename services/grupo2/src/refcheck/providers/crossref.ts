@@ -1,12 +1,12 @@
 import type { ProviderClient } from './client.js';
 import type { Provider } from './source.js';
-import { isYear, plain, printable, type Author, type Work } from './works.js';
+import { isYear, plain, printable, texts, type Author, type Work } from './works.js';
 
 const fields = 'DOI,title,original-title,subtitle,author,issued,published-print,published-online,container-title,publisher,volume,page,ISBN';
 const bookTypes = ['book', 'monograph', 'edited-book', 'reference-book'];
 
 interface Item {
-  DOI?: unknown; title?: unknown[]; 'original-title'?: unknown[]; subtitle?: unknown[];
+  DOI?: unknown; title?: unknown; 'original-title'?: unknown; subtitle?: unknown;
   author?: ({ family?: unknown; given?: unknown; name?: unknown } | null)[];
   issued?: Dated; 'published-print'?: Dated; 'published-online'?: Dated;
   'container-title'?: unknown[]; publisher?: unknown; volume?: unknown; page?: unknown; ISBN?: unknown[];
@@ -15,12 +15,12 @@ type Dated = { 'date-parts'?: unknown[][] };
 
 function work(item: Item | null): Work[] {
   // Every work has a DOI. Without one this is not an answer, and it must not look like an absence.
-  if (typeof item?.DOI !== 'string') throw new SyntaxError('Unexpected answer');
-  const doi = printable(item.DOI).toLowerCase();
-  const main = [...item.title ?? [], ...item['original-title'] ?? []].map(plain).filter(title => title !== null);
-  // Some entries cannot be compared, such as a registered work that still has no title.
-  if (!doi || !main.length) return [];
-  const subtitle = plain(item.subtitle?.[0]);
+  const doi = typeof item?.DOI === 'string' ? printable(item.DOI).toLowerCase() : '';
+  if (!item || !doi) throw new SyntaxError('Unexpected answer');
+  const main = [...texts(item.title), ...texts(item['original-title'])];
+  const [subtitle] = texts(item.subtitle);
+  // A registered work that still has no title cannot be compared.
+  if (!main.length) return [];
   const titles = subtitle ? [...main, `${main[0]}: ${subtitle}`] : main;
   const authors = (item.author ?? []).flatMap((value): Author[] => {
     const family = plain(value?.family) ?? plain(value?.name);

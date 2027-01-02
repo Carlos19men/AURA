@@ -23,6 +23,15 @@ export const printable = (value: string) => value.replace(/[\p{Cc}\p{Cs}]/gu, ' 
 export const plain = (value: unknown) => typeof value === 'string'
   ? printable(value).replace(/<\/?[a-z][^<>]*>/gi, '').replace(/&(\w+);/g, (all, name: string) => entities[name] ?? all).replace(/\s+/g, ' ').trim() || null
   : null;
+/** Absent or null is allowed, because a registered work can have no title. Any other shape is not an answer of the provider. */
+export function text(value: unknown) {
+  if (value !== undefined && value !== null && typeof value !== 'string') throw new SyntaxError('Unexpected answer');
+  return plain(value);
+}
+export function texts(value: unknown) {
+  if (value !== undefined && value !== null && !Array.isArray(value)) throw new SyntaxError('Unexpected answer');
+  return (value ?? []).map(text).filter(item => item !== null);
+}
 export const isYear = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 1000 && Number(value) <= 2100;
 
 /** "C.R." and "CR" are two names, and "Charles R." too. */
