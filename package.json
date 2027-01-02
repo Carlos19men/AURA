@@ -13,6 +13,16 @@
     "infra:up": "docker compose --env-file .env -f infra/docker/compose.yaml up -d postgres",
     "infra:down": "docker compose --env-file .env -f infra/docker/compose.yaml stop postgres"
   },
+  "overrides": {
+    "@prisma/config": {
+      "deepmerge-ts": "^8.0.0",
+      "effect": "^3.22.5"
+    },
+    "gaxios": {
+      "uuid": "^11.1.1"
+    },
+    "katex": "^0.19.8"
+  },
   "engines": {
     "node": ">=22",
     "npm": ">=10"
