@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes } from 'react-router';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ROUTES } from './constants/routes';
 import { AccessView } from './views/AccessView';
+import { AdminView } from './views/AdminView';
 import { AgendaView } from './views/AgendaView';
 import { ConversationView } from './views/ConversationView';
 import { MaterialsView } from './views/MaterialsView';
@@ -22,6 +23,7 @@ export function AppRoutes() {
           <Route path={ROUTES.MATERIALS} element={<MaterialsView />} />
           <Route path={ROUTES.RESOURCES} element={<ResourcesView />} />
           <Route path={ROUTES.AGENDA} element={<AgendaView />} />
+          <Route path={ROUTES.ADMIN} element={<AdminView />} />
         </Route>
         <Route path={ROUTES.NOT_FOUND} element={<NotFoundView />} />
       </Routes>

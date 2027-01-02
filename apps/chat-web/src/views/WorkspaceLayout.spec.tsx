@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CONVERSATION_COPY, SIDEBAR_COPY } from '../constants/copy';
+import { CONVERSATION_COPY, NOTES_PAGE_COPY, SIDEBAR_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
 import { createFakeChatApi } from '../test-utils/fake-chat-api';
 import { ConversationView } from './ConversationView';
@@ -24,7 +24,7 @@ async function submitImportForm() {
   });
   fireEvent.change(fileInput, { target: { files: [pdfFile] } });
   fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.UPLOAD_BUTTON }));
-  await screen.findByText('550e8400-e29b-41d4-a716-446655440001');
+  await screen.findByText(CONVERSATION_COPY.UPLOAD_SUCCESS_TITLE);
 
   const subjectSelect = screen.getByLabelText(
     CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL,
@@ -44,8 +44,8 @@ async function submitImportForm() {
 }
 
 function openNotes() {
-  // The rail and the sidebar both offer this shortcut.
-  fireEvent.click(screen.getAllByRole('button', { name: SIDEBAR_COPY.ADD_NOTES_BUTTON })[0]);
+  fireEvent.click(screen.getByRole('button', { name: SIDEBAR_COPY.ADD_NOTES_BUTTON }));
+  fireEvent.click(screen.getByRole('tab', { name: NOTES_PAGE_COPY.TAB_ADD }));
 }
 
 function renderWorkspace() {
@@ -165,9 +165,9 @@ describe('WorkspaceLayout conversation isolation and persistence', () => {
     await waitFor(() => {
       expect(screen.getByText('Respuesta de AURA: Hola tras recarga')).toBeTruthy();
     });
-    expect(screen.getAllByRole('button', { name: SIDEBAR_COPY.UNTITLED_CONVERSATION })).toHaveLength(
-      1,
-    );
+    expect(
+      screen.getAllByRole('button', { name: SIDEBAR_COPY.UNTITLED_CONVERSATION }),
+    ).toHaveLength(1);
   });
 
   it('should isolate pending sends, drafts, and errors when switching conversations', async () => {

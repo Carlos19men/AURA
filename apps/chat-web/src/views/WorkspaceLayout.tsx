@@ -3,8 +3,8 @@ import { Outlet, useLocation, useNavigate } from 'react-router';
 import { logout } from '../api/chat-api-client';
 import { DocumentPurpose, NOTES_IMPORT_PURPOSES } from '../api/chat-api.types';
 import type { NotesImportPurpose, StoredDocument } from '../api/chat-api.types';
-import { CampusPanel } from '../components/CampusPanel';
 import { ChatSidebar } from '../components/ChatSidebar';
+import { Icon } from '../components/Icon';
 import { PageLayout } from '../components/PageLayout';
 import { SIDEBAR_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
@@ -13,19 +13,14 @@ import { LoadStatus, useConversation } from '../hooks/useConversation';
 import { useSession } from '../hooks/useSession';
 
 const SIDEBAR_ID = 'workspace-sidebar';
-const MENU_ICON_SIZE = 20;
-const MENU_ICON_STROKE_WIDTH = 1.75;
+const NEW_DRAFT_KEY = '__new__';
 
 function isNotesImportPurpose(value: string): value is NotesImportPurpose {
   return (NOTES_IMPORT_PURPOSES as readonly string[]).includes(value);
 }
 
 /** Shared authenticated workspace shell hosting chat, notes, and materials sub-pages. */
-/** Same width at which the stylesheet shows the panel; narrower screens never fetch it. */
-const CAMPUS_PANEL_MEDIA_QUERY = '(min-width: 1181px)';
-
 export function WorkspaceLayout() {
-  const showsCampusPanel = window.matchMedia?.(CAMPUS_PANEL_MEDIA_QUERY).matches ?? false;
   const location = useLocation();
   const navigate = useNavigate();
   const [draftsByConversation, setDraftsByConversation] = useState<Record<string, string>>({});
@@ -82,8 +77,8 @@ export function WorkspaceLayout() {
   } = conversation;
 
   const effectiveSessionExpired = sessionExpired || uploadSessionExpired;
-  const lastDraftKeyRef = useRef<string>('__new__');
-  const nextDraftKey = activeConversationId ?? '__new__';
+  const lastDraftKeyRef = useRef<string>(NEW_DRAFT_KEY);
+  const nextDraftKey = activeConversationId ?? NEW_DRAFT_KEY;
   if (!effectiveSessionExpired) {
     lastDraftKeyRef.current = nextDraftKey;
   }
@@ -94,6 +89,21 @@ export function WorkspaceLayout() {
       ...previous,
       [draftKey]: nextDraft,
     }));
+  };
+
+  /** Empties the composer at once and gives the text back if the message could not be sent. */
+  const sendDraft = async (content: string): Promise<boolean> => {
+    setDraft('');
+    const wasSent = await conversation.sendMessage(content);
+    if (!wasSent) {
+      // A first message creates its conversation, so its draft may live under a new key by now.
+      const restoreKey = draftKey === NEW_DRAFT_KEY ? lastDraftKeyRef.current : draftKey;
+      setDraftsByConversation((previous) => ({
+        ...previous,
+        [restoreKey]: [content, previous[restoreKey]].filter(Boolean).join(' '),
+      }));
+    }
+    return wasSent;
   };
 
   const handleSessionRevalidate = (): void => {
@@ -122,7 +132,9 @@ export function WorkspaceLayout() {
 
   const isReady = loadStatus === LoadStatus.READY && !effectiveSessionExpired;
   const isUploadBlocked = effectiveSessionExpired || needsReconciliation || isReconciling;
-  const session = useSession(isReady);
+  // Sections show their frame and load their own data without waiting for the chat history.
+  const isContentVisible = !effectiveSessionExpired && loadStatus !== LoadStatus.ERROR;
+  const session = useSession(isContentVisible);
 
   const handleLogout = async (): Promise<void> => {
     setIsLoggingOut(true);
@@ -149,7 +161,7 @@ export function WorkspaceLayout() {
     setIsSidebarOpen(false);
     setDraftsByConversation((previous) => ({
       ...previous,
-      __new__: '',
+      [NEW_DRAFT_KEY]: '',
     }));
     void startNewConversation();
     if (location.pathname !== ROUTES.CONVERSATION) {
@@ -166,25 +178,13 @@ export function WorkspaceLayout() {
     <button
       ref={menuButtonRef}
       type="button"
-      className="header-menu-button"
+      className="icon-button"
       aria-label={SIDEBAR_COPY.OPEN_MENU_LABEL}
       aria-expanded={isSidebarOpen}
       aria-controls={SIDEBAR_ID}
       onClick={() => setIsSidebarOpen((open) => !open)}
     >
-      <svg
-        width={MENU_ICON_SIZE}
-        height={MENU_ICON_SIZE}
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={MENU_ICON_STROKE_WIDTH}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M3 6h18M3 12h18M3 18h18" />
-      </svg>
+      <Icon name="menu" />
     </button>
   );
 
@@ -195,6 +195,7 @@ export function WorkspaceLayout() {
         session,
         draft,
         setDraft,
+        sendDraft,
         consultDraft,
         setConsultDraft,
         importDocumentId,
@@ -210,6 +211,7 @@ export function WorkspaceLayout() {
         uploadSessionExpired,
         effectiveSessionExpired,
         isReady,
+        isContentVisible,
         isUploadBlocked,
         loadStatus,
         handleSessionRevalidate,
@@ -217,10 +219,12 @@ export function WorkspaceLayout() {
         handleDocumentUploaded,
       }}
     >
-      <PageLayout workspace loadSession={isReady} headerAction={menuButton}>
+      <PageLayout workspace loadSession={isContentVisible} headerAction={menuButton}>
         <div className="chat-shell">
           <div
-            className={isSidebarOpen ? 'sidebar-overlay sidebar-overlay-visible' : 'sidebar-overlay'}
+            className={
+              isSidebarOpen ? 'sidebar-overlay sidebar-overlay-visible' : 'sidebar-overlay'
+            }
             aria-hidden="true"
             onClick={() => setIsSidebarOpen(false)}
           />
@@ -231,9 +235,12 @@ export function WorkspaceLayout() {
             closeButtonRef={closeButtonRef}
             activeRoute={location.pathname}
             conversations={conversations}
+            isLoading={loadStatus === LoadStatus.LOADING}
             activeConversationId={activeConversationId}
             isCreatingConversation={isCreatingConversation}
             onSelectConversation={handleSelectConversation}
+            onRenameConversation={conversation.renameConversation}
+            onDeleteConversation={conversation.deleteConversation}
             onNewConversation={handleNewConversation}
             onNavigate={handleNavigate}
             session={session}
@@ -246,7 +253,6 @@ export function WorkspaceLayout() {
           <div className="chat-workspace-main">
             <Outlet />
           </div>
-          {showsCampusPanel && <CampusPanel enabled={isReady} />}
         </div>
       </PageLayout>
     </WorkspaceContext.Provider>

@@ -1,22 +1,32 @@
 import { useEffect, useId, useRef } from 'react';
-import { MATERIALS_LIST_COPY } from '../constants/copy';
+import { DIALOG_COPY } from '../constants/copy';
 import { ErrorState } from './ErrorState';
+
+/** Texts of {@link ConfirmDeleteDialog}; an empty impact line is left out. */
+export type DeleteDialogCopy = Record<
+  | 'DELETE_DIALOG_TITLE'
+  | 'DELETE_DIALOG_PREFIX'
+  | 'DELETE_DIALOG_DESCRIPTION'
+  | 'DELETE_DIALOG_IMPACT'
+  | 'DELETE_DIALOG_CONFIRM'
+  | 'DELETE_DIALOG_BUSY',
+  string
+>;
 
 /** Props for {@link ConfirmDeleteDialog}. */
 export interface ConfirmDeleteDialogProps {
-  fileName: string;
+  itemName: string;
+  copy: DeleteDialogCopy;
   isDeleting: boolean;
   error: string | null;
   onCancel: () => void;
   onConfirm: () => void;
 }
 
-/**
- * Keyboard-accessible modal dialog confirming permanent deletion of a private file.
- * Clearly states that notes already imported into SyncNotes are not deleted.
- */
+/** Keyboard-accessible modal dialog that explains a deletion and asks to confirm it. */
 export function ConfirmDeleteDialog({
-  fileName,
+  itemName,
+  copy,
   isDeleting,
   error,
   onCancel,
@@ -63,14 +73,16 @@ export function ConfirmDeleteDialog({
       onCancel={(event) => event.preventDefault()}
     >
       <h3 id={titleId} className="dialog-title">
-        {MATERIALS_LIST_COPY.DELETE_DIALOG_TITLE}
+        {copy.DELETE_DIALOG_TITLE}
       </h3>
       <div id={descriptionId} className="dialog-body">
         <p className="helper-text">
-          {MATERIALS_LIST_COPY.DELETE_DIALOG_FILE_PREFIX} <strong>{fileName}</strong>?
+          {copy.DELETE_DIALOG_PREFIX} <strong>{itemName}</strong>?
         </p>
-        <p className="helper-text">{MATERIALS_LIST_COPY.DELETE_DIALOG_DESCRIPTION}</p>
-        <p className="helper-text">{MATERIALS_LIST_COPY.DELETE_DIALOG_NOTES_IMPACT}</p>
+        <p className="helper-text">{copy.DELETE_DIALOG_DESCRIPTION}</p>
+        {copy.DELETE_DIALOG_IMPACT ? (
+          <p className="helper-text">{copy.DELETE_DIALOG_IMPACT}</p>
+        ) : null}
       </div>
 
       {error ? <ErrorState message={error} /> : null}
@@ -83,7 +95,7 @@ export function ConfirmDeleteDialog({
           onClick={onCancel}
           disabled={isDeleting}
         >
-          {MATERIALS_LIST_COPY.DELETE_DIALOG_CANCEL}
+          {DIALOG_COPY.CANCEL}
         </button>
         <button
           type="button"
@@ -91,9 +103,7 @@ export function ConfirmDeleteDialog({
           onClick={onConfirm}
           disabled={isDeleting}
         >
-          {isDeleting
-            ? MATERIALS_LIST_COPY.DELETE_DIALOG_BUSY
-            : MATERIALS_LIST_COPY.DELETE_DIALOG_CONFIRM}
+          {isDeleting ? copy.DELETE_DIALOG_BUSY : copy.DELETE_DIALOG_CONFIRM}
         </button>
       </div>
     </dialog>

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from './App';
 import { GOOGLE_LOGIN_PATH } from './config/app-config';
 import { DEFAULT_CHAT_API_URL } from './constants/config';
-import { ACCESS_COPY, NOT_FOUND_COPY } from './constants/copy';
+import { APP_COPY, ACCESS_COPY, NOT_FOUND_COPY } from './constants/copy';
 import { ROUTES } from './constants/routes';
 
 const UNKNOWN_ROUTE = '/ruta-inexistente';
@@ -25,7 +25,12 @@ describe('AppRoutes', () => {
   it('should render the access view with an enabled Google login link and conversation link', () => {
     renderAtRoute(ROUTES.ACCESS);
 
-    expect(screen.getByRole('heading', { level: 1, name: ACCESS_COPY.TITLE })).toBeTruthy();
+    expect(
+      screen.getByRole('heading', {
+        level: 1,
+        name: `${ACCESS_COPY.TITLE_GREETING} ${APP_COPY.BRAND_NAME}`,
+      }),
+    ).toBeTruthy();
     expect(screen.getByText(ACCESS_COPY.LOGIN_HELP)).toBeTruthy();
 
     const signInLink = screen.getByRole('link', { name: ACCESS_COPY.GOOGLE_SIGN_IN_BUTTON });

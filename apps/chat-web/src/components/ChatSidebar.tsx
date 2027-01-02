@@ -1,7 +1,12 @@
-import { useMemo, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useMemo, useState, type RefObject } from 'react';
 import type { ConversationSummary, SessionSummary } from '../api/chat-api.types';
 import { APP_COPY, SIDEBAR_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
+import { getAccountInitials, getAccountName, isAdmin } from '../utils/account';
+import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
+import { Icon, type IconName } from './Icon';
+import { SidebarChat } from './SidebarChat';
+import { Bone } from './Skeleton';
 
 /** Props for {@link ChatSidebar}. */
 export interface ChatSidebarProps {
@@ -11,45 +16,47 @@ export interface ChatSidebarProps {
   closeButtonRef?: RefObject<HTMLButtonElement | null>;
   activeRoute?: string;
   conversations: readonly ConversationSummary[];
+  isLoading?: boolean;
   activeConversationId: string | null;
   onSelectConversation: (id: string) => void;
+  onRenameConversation?: (id: string, title: string) => Promise<boolean>;
+  onDeleteConversation?: (id: string) => Promise<boolean>;
   onNewConversation: () => void;
   isCreatingConversation?: boolean;
   onNavigate?: (route: string) => void;
-  onAddNotes?: () => void;
-  onNewMaterial?: () => void;
   session?: SessionSummary | null;
   isLoggingOut?: boolean;
   logoutError?: boolean;
   onLogout?: () => void;
 }
 
-const ICON_SIZE = 20;
-const SEARCH_ICON_SIZE = 17;
-const ICON_STROKE_WIDTH = 1.6;
+const SKELETON_CHAT_WIDTHS = [20, 15, 24, 18];
 const MILLIS_PER_DAY = 86_400_000;
 const DAYS_IN_WEEK = 7;
+
+interface NavItem {
+  route: string;
+  label: string;
+  icon: IconName;
+}
+
+const ADMIN_NAV_ITEM: NavItem = {
+  route: ROUTES.ADMIN,
+  label: SIDEBAR_COPY.ADMIN_BUTTON,
+  icon: 'edit',
+};
+
+const NAV_ITEMS: readonly NavItem[] = [
+  { route: ROUTES.CONVERSATION, label: SIDEBAR_COPY.CHAT_BUTTON, icon: 'chat' },
+  { route: ROUTES.NOTES, label: SIDEBAR_COPY.ADD_NOTES_BUTTON, icon: 'notes' },
+  { route: ROUTES.MATERIALS, label: SIDEBAR_COPY.NEW_MATERIAL_BUTTON, icon: 'files' },
+  { route: ROUTES.AGENDA, label: SIDEBAR_COPY.AGENDA_BUTTON, icon: 'agenda' },
+  { route: ROUTES.RESOURCES, label: SIDEBAR_COPY.RESOURCES_BUTTON, icon: 'resources' },
+];
 
 interface ConversationGroup {
   label: string;
   items: ConversationSummary[];
-}
-
-function getAccountDisplayName(displayName: string | null, email: string): string {
-  const trimmed = displayName?.trim();
-  if (trimmed) {
-    return trimmed;
-  }
-  const emailPrefix = email.split('@')[0]?.trim();
-  return emailPrefix || APP_COPY.PROFILE_DEFAULT_NAME;
-}
-
-function getAccountInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
-  }
-  return name.slice(0, 2).toUpperCase() || 'UC';
 }
 
 function getStartOfLocalDay(date: Date): number {
@@ -96,32 +103,7 @@ function groupConversationsByDate(
   return groups;
 }
 
-function RailIcon({
-  children,
-  size = ICON_SIZE,
-}: {
-  children: ReactNode;
-  size?: number;
-}) {
-  return (
-    <svg
-      className="sidebar-icon"
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={ICON_STROKE_WIDTH}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {children}
-    </svg>
-  );
-}
-
-/** Left desktop icon rail and searchable conversation list (drawer on mobile). */
+/** Single sidebar with navigation, conversation history, and account (drawer on mobile). */
 export function ChatSidebar({
   id,
   isOpen = false,
@@ -129,21 +111,45 @@ export function ChatSidebar({
   closeButtonRef,
   activeRoute = ROUTES.CONVERSATION,
   conversations,
+  isLoading = false,
   activeConversationId,
   onSelectConversation,
+  onRenameConversation,
+  onDeleteConversation,
   onNewConversation,
   isCreatingConversation = false,
   onNavigate,
-  onAddNotes,
-  onNewMaterial,
   session = null,
   isLoggingOut = false,
   logoutError = false,
   onLogout,
 }: ChatSidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [isAccountOpen, setIsAccountOpen] = useState(false);
-  const accountName = session ? getAccountDisplayName(session.displayName, session.email) : null;
+  const [pendingDelete, setPendingDelete] = useState<ConversationSummary | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const closeDeleteDialog = useCallback((): void => {
+    setPendingDelete(null);
+    setDeleteError(null);
+  }, []);
+
+  const confirmDelete = async (): Promise<void> => {
+    if (!pendingDelete || !onDeleteConversation) {
+      return;
+    }
+    setIsDeleting(true);
+    setDeleteError(null);
+    const wasDeleted = await onDeleteConversation(pendingDelete.id);
+    setIsDeleting(false);
+    if (wasDeleted) {
+      closeDeleteDialog();
+    } else {
+      setDeleteError(SIDEBAR_COPY.DELETE_ERROR);
+    }
+  };
+
+  const accountName = session ? getAccountName(session.displayName, session.email) : null;
 
   const filteredConversations = useMemo(() => {
     const normalized = searchQuery.trim().toLowerCase();
@@ -161,21 +167,9 @@ export function ChatSidebar({
     [filteredConversations],
   );
 
-  const handleNotesClick = (): void => {
-    if (onAddNotes) {
-      onAddNotes();
-      return;
-    }
-    onNavigate?.(ROUTES.NOTES);
-  };
-
-  const handleMaterialClick = (): void => {
-    if (onNewMaterial) {
-      onNewMaterial();
-      return;
-    }
-    onNavigate?.(ROUTES.MATERIALS);
-  };
+  const navItems = isAdmin(session) ? [...NAV_ITEMS, ADMIN_NAV_ITEM] : NAV_ITEMS;
+  const isHistoryLoading = isLoading && conversations.length === 0;
+  const logoutLabel = isLoggingOut ? APP_COPY.LOGOUT_BUSY : APP_COPY.LOGOUT_BUTTON;
 
   return (
     <aside
@@ -183,194 +177,51 @@ export function ChatSidebar({
       className={isOpen ? 'chat-sidebar chat-sidebar-open' : 'chat-sidebar'}
       aria-label={SIDEBAR_COPY.REGION_LABEL}
     >
-      {onClose ? (
-        <div className="sidebar-drawer-header">
-          <span className="sidebar-drawer-title">{APP_COPY.BRAND_NAME}</span>
+      <div className="sidebar-brand">
+        <img className="brand-mark" src={APP_COPY.BRAND_MARK_PATH} alt={APP_COPY.BRAND_NAME} />
+        {onClose ? (
           <button
             ref={closeButtonRef}
             type="button"
-            className="sidebar-close-button"
+            className="icon-button sidebar-close"
             aria-label={SIDEBAR_COPY.CLOSE_MENU_LABEL}
             onClick={onClose}
           >
-            <RailIcon>
-              <path d="M18 6L6 18M6 6l12 12" />
-            </RailIcon>
+            <Icon name="close" />
           </button>
-        </div>
-      ) : null}
-
-      <nav className="icon-rail" aria-label={SIDEBAR_COPY.ACTIONS_HEADING}>
-        <div className="rail-mark">
-          <img
-            className="rail-mark-logo"
-            src="/ucab-isotipo.png"
-            alt={SIDEBAR_COPY.LOGO_ALT}
-          />
-        </div>
-
-        <button
-          type="button"
-          className={
-            activeRoute === ROUTES.CONVERSATION ? 'rail-button rail-button-active' : 'rail-button'
-          }
-          aria-label={SIDEBAR_COPY.CHAT_BUTTON}
-          title={SIDEBAR_COPY.CHAT_BUTTON}
-          aria-current={activeRoute === ROUTES.CONVERSATION ? 'page' : undefined}
-          onClick={() => onNavigate?.(ROUTES.CONVERSATION)}
-        >
-          <RailIcon>
-            <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" />
-          </RailIcon>
-        </button>
-
-        <button
-          type="button"
-          className={activeRoute === ROUTES.NOTES ? 'rail-button rail-button-active' : 'rail-button'}
-          aria-label={SIDEBAR_COPY.ADD_NOTES_BUTTON}
-          title={SIDEBAR_COPY.ADD_NOTES_BUTTON}
-          aria-current={activeRoute === ROUTES.NOTES ? 'page' : undefined}
-          onClick={handleNotesClick}
-        >
-          <RailIcon>
-            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4" />
-          </RailIcon>
-        </button>
-
-        <button
-          type="button"
-          className={
-            activeRoute === ROUTES.MATERIALS ? 'rail-button rail-button-active' : 'rail-button'
-          }
-          aria-label={SIDEBAR_COPY.NEW_MATERIAL_BUTTON}
-          title={SIDEBAR_COPY.NEW_MATERIAL_BUTTON}
-          aria-current={activeRoute === ROUTES.MATERIALS ? 'page' : undefined}
-          onClick={handleMaterialClick}
-        >
-          <RailIcon>
-            <path d="M12 16V4m0 0L7 9m5-5 5 5M5 20h14" />
-          </RailIcon>
-        </button>
-
-        <button
-          type="button"
-          className={
-            activeRoute === ROUTES.RESOURCES ? 'rail-button rail-button-active' : 'rail-button'
-          }
-          aria-label={SIDEBAR_COPY.RESOURCES_BUTTON}
-          title={SIDEBAR_COPY.RESOURCES_BUTTON}
-          aria-current={activeRoute === ROUTES.RESOURCES ? 'page' : undefined}
-          onClick={() => onNavigate?.(ROUTES.RESOURCES)}
-        >
-          <RailIcon>
-            <path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zm0 13a3 3 0 0 1 3-3h11" />
-          </RailIcon>
-        </button>
-
-        <button
-          type="button"
-          className={
-            activeRoute === ROUTES.AGENDA ? 'rail-button rail-button-active' : 'rail-button'
-          }
-          aria-label={SIDEBAR_COPY.AGENDA_BUTTON}
-          title={SIDEBAR_COPY.AGENDA_BUTTON}
-          aria-current={activeRoute === ROUTES.AGENDA ? 'page' : undefined}
-          onClick={() => onNavigate?.(ROUTES.AGENDA)}
-        >
-          <RailIcon>
-            <rect x="3" y="5" width="18" height="16" rx="2" />
-            <path d="M16 3v4M8 3v4M3 10h18" />
-          </RailIcon>
-        </button>
-
-        {session && accountName ? (
-          <div
-            className="rail-end"
-            role="region"
-            aria-label={APP_COPY.PROFILE_REGION_LABEL}
-            onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget)) {
-                setIsAccountOpen(false);
-              }
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                setIsAccountOpen(false);
-              }
-            }}
-          >
-            {onLogout ? (
-              <button
-                type="button"
-                className="rail-button"
-                aria-label={isLoggingOut ? APP_COPY.LOGOUT_BUSY : APP_COPY.LOGOUT_BUTTON}
-                title={isLoggingOut ? APP_COPY.LOGOUT_BUSY : APP_COPY.LOGOUT_BUTTON}
-                disabled={isLoggingOut}
-                onClick={onLogout}
-              >
-                <RailIcon>
-                  <path d="M15 17l5-5-5-5m5 5H9m0-8H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4" />
-                </RailIcon>
-              </button>
-            ) : null}
-            <div className="rail-account-trigger">
-              <button
-                type="button"
-                className="rail-avatar rail-avatar-button"
-                title={accountName}
-                aria-label={accountName}
-                aria-expanded={isAccountOpen}
-                onClick={() => setIsAccountOpen((open) => !open)}
-              >
-                {getAccountInitials(accountName)}
-              </button>
-              <div
-                className={
-                  isAccountOpen
-                    ? 'rail-account-popover rail-account-popover-open'
-                    : 'rail-account-popover'
-                }
-              >
-                <span className="rail-account-name">{accountName}</span>
-                <span className="rail-account-email">{session.email}</span>
-              </div>
-            </div>
-          </div>
         ) : null}
+      </div>
+
+      <button
+        type="button"
+        className="button button-secondary sidebar-new-chat"
+        disabled={isCreatingConversation}
+        onClick={onNewConversation}
+      >
+        <Icon name="plus" />
+        {SIDEBAR_COPY.NEW_CHAT_BUTTON}
+      </button>
+
+      <nav className="sidebar-nav" aria-label={SIDEBAR_COPY.ACTIONS_HEADING}>
+        {navItems.map(({ route, label, icon }) => (
+          <button
+            key={route}
+            type="button"
+            className="sidebar-link"
+            aria-current={activeRoute === route ? 'page' : undefined}
+            onClick={() => onNavigate?.(route)}
+          >
+            <Icon name={icon} />
+            {label}
+          </button>
+        ))}
       </nav>
 
-      <section className="chat-list" aria-label={SIDEBAR_COPY.HISTORY_NAV_LABEL}>
-        <div className="chat-list-brand">
-          <img
-            className="chat-list-brand-logo"
-            src="/ucab-logo.svg"
-            alt={SIDEBAR_COPY.LOGO_ALT}
-          />
-        </div>
-        <h2 className="chat-list-header">
-          <span>{SIDEBAR_COPY.LIST_HEADING}</span>
-          <button
-            type="button"
-            className="list-plus-button"
-            aria-label={SIDEBAR_COPY.NEW_CHAT_BUTTON}
-            title={SIDEBAR_COPY.NEW_CHAT_BUTTON}
-            disabled={isCreatingConversation}
-            onClick={onNewConversation}
-          >
-            <RailIcon>
-              <path d="M12 5v14M5 12h14" />
-            </RailIcon>
-          </button>
-        </h2>
-
-        <label className="list-search">
-          <RailIcon size={SEARCH_ICON_SIZE}>
-            <circle cx="11" cy="11" r="7" />
-            <path d="m20 20-4-4" />
-          </RailIcon>
+      <section className="sidebar-history" aria-label={SIDEBAR_COPY.HISTORY_NAV_LABEL}>
+        <label className="sidebar-search">
+          <Icon name="search" />
           <input
             type="search"
-            className="list-search-input"
             aria-label={SIDEBAR_COPY.SEARCH_LABEL}
             placeholder={SIDEBAR_COPY.SEARCH_PLACEHOLDER}
             value={searchQuery}
@@ -378,43 +229,89 @@ export function ChatSidebar({
           />
         </label>
 
-        {logoutError ? (
-          <p className="sidebar-logout-error" role="alert">
-            {APP_COPY.LOGOUT_ERROR}
-          </p>
-        ) : null}
-
-        <div className="chat-list-items">
-          {conversations.length === 0 ? (
-            <p className="chat-list-empty">{SIDEBAR_COPY.HISTORY_EMPTY}</p>
-          ) : groupedConversations.length === 0 ? (
-            <p className="chat-list-empty">{SIDEBAR_COPY.SEARCH_EMPTY}</p>
-          ) : (
-            groupedConversations.map((group) => (
-              <div key={group.label} className="chat-list-group">
-                <h3 className="list-day">{group.label}</h3>
-                {group.items.map((item) => {
-                  const isActive = item.id === activeConversationId;
-                  const title = item.title?.trim() || SIDEBAR_COPY.UNTITLED_CONVERSATION;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={
-                        isActive ? 'list-chat-item list-chat-item-active' : 'list-chat-item'
-                      }
-                      aria-pressed={isActive}
-                      onClick={() => onSelectConversation(item.id)}
-                    >
-                      {title}
-                    </button>
-                  );
-                })}
-              </div>
-            ))
-          )}
+        <div className="sidebar-chats">
+          {isHistoryLoading ? (
+            <div className="skeleton" aria-hidden="true">
+              <p className="sidebar-day">
+                <Bone width={6} />
+              </p>
+              {SKELETON_CHAT_WIDTHS.map((width) => (
+                <span key={width} className="sidebar-chat">
+                  <Bone width={width} />
+                </span>
+              ))}
+            </div>
+          ) : null}
+          {!isHistoryLoading && groupedConversations.length === 0 ? (
+            <p className="helper-text">
+              {conversations.length === 0 ? SIDEBAR_COPY.HISTORY_EMPTY : SIDEBAR_COPY.SEARCH_EMPTY}
+            </p>
+          ) : null}
+          {groupedConversations.map((group) => (
+            <div key={group.label}>
+              <h2 className="sidebar-day">{group.label}</h2>
+              {group.items.map((item) => (
+                <SidebarChat
+                  key={item.id}
+                  conversation={item}
+                  isActive={item.id === activeConversationId}
+                  onSelect={onSelectConversation}
+                  onRename={onRenameConversation}
+                  onRequestDelete={onDeleteConversation ? setPendingDelete : undefined}
+                />
+              ))}
+            </div>
+          ))}
         </div>
       </section>
+
+      {logoutError ? (
+        <p className="error-text" role="alert">
+          {APP_COPY.LOGOUT_ERROR}
+        </p>
+      ) : null}
+
+      {!session && isLoading ? (
+        <div className="sidebar-account" aria-hidden="true">
+          <span className="avatar bone" />
+        </div>
+      ) : null}
+      {session && accountName ? (
+        <div className="sidebar-account" role="region" aria-label={APP_COPY.PROFILE_REGION_LABEL}>
+          <span className="account-identity" title={`${accountName}\n${session.email}`}>
+            <span className="avatar" aria-hidden="true">
+              {getAccountInitials(accountName)}
+            </span>
+            <span className="account-text">
+              <span className="account-name">{accountName}</span>
+              <span className="account-email">{session.email}</span>
+            </span>
+          </span>
+          {onLogout ? (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={logoutLabel}
+              title={logoutLabel}
+              disabled={isLoggingOut}
+              onClick={onLogout}
+            >
+              <Icon name="logout" />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {pendingDelete ? (
+        <ConfirmDeleteDialog
+          itemName={pendingDelete.title?.trim() || SIDEBAR_COPY.UNTITLED_CONVERSATION}
+          copy={SIDEBAR_COPY}
+          isDeleting={isDeleting}
+          error={deleteError}
+          onCancel={closeDeleteDialog}
+          onConfirm={() => void confirmDelete()}
+        />
+      ) : null}
     </aside>
   );
 }
