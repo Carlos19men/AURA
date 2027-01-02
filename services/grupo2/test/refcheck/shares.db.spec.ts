@@ -115,9 +115,19 @@ describe('RC-08 · reading a shared audit', () => {
 
   it('keeps the audits of a student readable while the address service is down', async () => {
     const auditId = await audit(student);
+    const reads = await readsOf(auditId);
     await share(student, auditId, address);
-    vi.spyOn(emails, 'of').mockRejectedValue(new ProblemException('DEPENDENCY_UNAVAILABLE'));
-    expect((await get(DETAIL, `/${auditId}`, student)).status).toBe(200);
+    for (const failure of [new ProblemException('DEPENDENCY_UNAVAILABLE'), new Error('PRIVATE')]) {
+      vi.spyOn(emails, 'of').mockRejectedValue(failure);
+      expect(await statuses(reads, student)).toEqual(all(200));
+      expect((await get('refcheck_consultar_referencia', `/${auditId}/referencias/${randomUUID()}`, student)).status).toBe(404);
+      expect(await statuses(reads, tutor)).toEqual(all(503));
+    }
+  });
+
+  it('does not wait for an address service that hangs', async () => {
+    const auditId = await audit(student);
+    vi.spyOn(emails, 'of').mockReturnValue(new Promise(() => undefined));
     expect((await get(DETAIL, `/${auditId}`, tutor)).status).toBe(503);
   });
 });
