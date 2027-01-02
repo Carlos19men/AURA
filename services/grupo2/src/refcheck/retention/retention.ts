@@ -11,9 +11,11 @@ import { lockOwnAudit } from '../shares/shares.js';
 import { DOCUMENT_CUSTODIAN, type DocumentCustodian } from './custodian.js';
 
 const HOUR = 60 * 60 * 1000;
+const RECORD_LIFETIME = 30 * 24 * HOUR;
 const MAX_DELETIONS_PER_HOUR = 5;
 // The whole call has 3 seconds in the contract.
 const CUSTODIAN_MS = 1500;
+const BATCH = 200;
 
 interface DataDeletion {
   deletedAudits: number;
@@ -29,7 +31,7 @@ interface Deletion {
   revokeOwner: string | null;
 }
 
-/** Deletes audits on request. Nothing deleted here can be recovered. */
+/** Deletes audits on request and when their time is over. Nothing deleted here can be recovered. */
 @Injectable()
 export class Retention {
   private readonly logger = new Logger(Retention.name);
@@ -94,8 +96,35 @@ export class Retention {
     return { ...result, externalAuthorizationsRevoked: await this.revokeExternal(pending, owner, call.idempotencyKey) };
   }
 
+  /** Runs every hour. Removes what reached its limit and retries the revocations that the custodian did not confirm. */
+  async purge() {
+    const now = this.clock();
+    const ended = new Date(now.getTime() - RECORD_LIFETIME);
+    for (let deleted = BATCH; deleted === BATCH;) {
+      deleted = await this.jobs.transaction((db) => db.$executeRaw`DELETE FROM grupo2.audits
+        WHERE id IN (SELECT id FROM grupo2.audits WHERE expires<=${now} ORDER BY expires LIMIT ${BATCH}) AND expires<=${now}`);
+    }
+    await this.jobs.transaction((db) => db.$executeRaw`DELETE FROM grupo2.audit_shares WHERE LEAST(expires,revoked)<=${ended}`);
+    await this.retryExternal(ended);
+    const abandoned = await this.jobs.transaction((db) => db.$queryRaw<{ pending: boolean }[]>`
+      DELETE FROM grupo2.deletion_log WHERE occurred<=${ended} RETURNING revoke_owner IS NOT NULL AS pending`);
+    const lost = abandoned.filter(({ pending }) => pending).length;
+    if (lost) this.logger.error(`${lost} document revocations were not confirmed in 30 days`);
+  }
+
+  private async retryExternal(since: Date) {
+    if (!this.custodian) return;
+    const rows = await this.jobs.transaction((db) => db.$queryRaw<{ id: string; owner: string; requested: Date }[]>`
+      SELECT id, revoke_owner AS owner, occurred AS requested FROM grupo2.deletion_log
+      WHERE revoke_owner IS NOT NULL AND occurred>${since} ORDER BY occurred`);
+    for (const row of rows) {
+      // One failure is enough to know that the custodian is down. The rest wait for the next hour.
+      if (!(await this.revokeExternal(row, row.owner))) return;
+    }
+  }
+
   /** `key` is the one of the call that is still waiting, whose receipt must match its answer. */
-  private async revokeExternal({ id, requested }: { id: string; requested: Date }, owner: string, key: string | undefined) {
+  private async revokeExternal({ id, requested }: { id: string; requested: Date }, owner: string, key?: string) {
     try {
       const signal = AbortSignal.timeout(CUSTODIAN_MS);
       const expired = new Promise<never>((_, reject) => {

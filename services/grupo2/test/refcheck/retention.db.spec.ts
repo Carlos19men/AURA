@@ -1,12 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Jobs } from '../../src/operations/jobs.js';
 import { REFERENCE_ANALYZER, type ReferenceAnalyzer } from '../../src/refcheck/intake/analyzer.js';
+import type { AuditIntake } from '../../src/refcheck/intake/intake.js';
+import { IntakeWorker } from '../../src/refcheck/intake/worker.js';
 import { DOCUMENT_CUSTODIAN, type DocumentCustodian } from '../../src/refcheck/retention/custodian.js';
+import { Retention } from '../../src/refcheck/retention/retention.js';
+import { APP_CONFIG } from '../../src/shared/config.js';
 import { NOW } from '../http/harness.js';
 import { DAY, DELETE_ALL, DELETE_ONE, startSharing } from './sharing-fixture.js';
 
 const { app, clock, jobs, worker, run, person, get, write, start, poll, audit, share, close } = await startSharing('rc08r');
+const retention = app.get(Retention);
 const custodian = app.get<DocumentCustodian>(DOCUMENT_CUSTODIAN);
 const analyzer = app.get<ReferenceAnalyzer>(REFERENCE_ANALYZER);
 const analyze = analyzer.analyze.bind(analyzer);
@@ -176,7 +182,7 @@ describe('RC-08 · deleting all data', () => {
 });
 
 describe('RC-08 · document permissions', () => {
-  it('deletes the data although the custodian is down, says so and remembers what is left', async () => {
+  it('deletes the data although the custodian is down, says so and retries until it confirms', async () => {
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     const auditId = await audit(student);
     const call = vi.spyOn(custodian, 'revokeAll').mockRejectedValue(new Error(`PRIVATE ${student}`));
@@ -186,9 +192,17 @@ describe('RC-08 · document permissions', () => {
     expect(await status(auditId, student)).toBe(404);
     expect(JSON.stringify(warn.mock.calls)).not.toContain(student);
 
+    clock.now = new Date(+NOW + 3600_000);
+    await retention.purge();
     expect(await log(student)).toHaveLength(1);
+    call.mockResolvedValue();
+    await retention.purge();
     // Only what was granted before the deletion: the student may have connected again since then.
     expect(call).toHaveBeenLastCalledWith(student, NOW, expect.any(AbortSignal));
+    expect(await log()).toEqual([{ kind: 'all_data', deleted_audits: 1, revoked_shares: 0, external_revoked: true, revoke_owner: null }]);
+    const calls = call.mock.calls.length;
+    await retention.purge();
+    expect(call).toHaveBeenCalledTimes(calls);
     expect((await deleteAll(student, key)).data).toEqual(reply.data);
   });
 
@@ -208,5 +222,61 @@ describe('RC-08 · document permissions', () => {
     } finally {
       await closed.close();
     }
+  });
+});
+
+describe('RC-08 · retention', () => {
+  const ended = async (auditId: string) => (await jobs.transaction(db => db.$queryRaw<{ recipient: string }[]>`
+    SELECT recipient FROM grupo2.audit_shares WHERE audit_id=${auditId} ORDER BY recipient`)).map(({ recipient }) => recipient.split('@')[0]);
+
+  it('runs with the hourly purge of the worker', async () => {
+    const purge = vi.fn(() => Promise.resolve());
+    const idle = { processNext: () => Promise.resolve(false) } as unknown as AuditIntake;
+    const background = new IntakeWorker(idle, { purge } as unknown as Jobs, { purge } as unknown as Retention, app.get(APP_CONFIG));
+    background.start();
+    await vi.waitFor(() => { expect(purge).toHaveBeenCalledTimes(2); });
+    await background.onModuleDestroy();
+  });
+
+  it('deletes an audit when it expires and not before', async () => {
+    const auditId = await audit(student);
+    clock.now = new Date(+NOW + 90 * DAY - 1);
+    await retention.purge();
+    expect(await status(auditId, student)).toBe(200);
+    clock.now = new Date(+NOW + 90 * DAY);
+    await retention.purge();
+    expect((await stored(student)).filter(({ source }) => ['audits', 'references'].includes(source))).toEqual([]);
+  });
+
+  it('forgets a recipient 30 days after the share ended, whichever way it ended', async () => {
+    const auditId = await audit(student);
+    const revoked = await share(student, auditId, 'retirado@ucab.edu.ve', { expiresInDays: 90 });
+    await share(student, auditId, 'vencido@ucab.edu.ve', { expiresInDays: 1 });
+    await share(student, auditId, 'vigente@ucab.edu.ve', { expiresInDays: 90 });
+    await write('refcheck_revocar_comparticion', student, { auditId, shareId: revoked.data.shareId });
+    clock.now = new Date(+NOW + 30 * DAY - 1);
+    await retention.purge();
+    expect(await ended(auditId)).toEqual(['retirado', 'vencido', 'vigente']);
+    clock.now = new Date(+NOW + 30 * DAY);
+    await retention.purge();
+    expect(await ended(auditId)).toEqual(['vencido', 'vigente']);
+    clock.now = new Date(+NOW + 31 * DAY);
+    await retention.purge();
+    expect(await ended(auditId)).toEqual(['vigente']);
+  });
+
+  it('keeps the deletion record for 30 days and reports a revocation that nobody confirmed', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    vi.spyOn(custodian, 'revokeAll').mockRejectedValue(new Error('down'));
+    await deleteAll(student);
+    clock.now = new Date(+NOW + 30 * DAY - 1);
+    await retention.purge();
+    expect(await log()).toHaveLength(1);
+    expect(error).not.toHaveBeenCalled();
+    clock.now = new Date(+NOW + 30 * DAY);
+    await retention.purge();
+    expect(await log()).toEqual([]);
+    expect(error.mock.calls).toEqual([['1 document revocations were not confirmed in 30 days']]);
   });
 });
