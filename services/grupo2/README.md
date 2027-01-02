@@ -281,17 +281,24 @@ El lector y el planificador de ChronoStudy consultan la API real de Boomerang. L
 | Sesiones terminadas o canceladas, o tutoría a la misma hora que la clase | No restan tiempo de nuevo |
 | Sin ventanas sugeridas | Se conserva el horario personal. El plan manual de 31 días no consulta Boomerang |
 | Cancelación o última aceptación antes de cualquiera de las consultas, al revalidar una vista aprobada | `409 RECONFIRM_TUTORING`. Tras cancelar, la vista nueva libera la tutoría y conserva la clase |
+| Confirmación y agenda en dos momentos cualesquiera de la revalidación, con o sin otra tutoría ya agendada | `409 RECONFIRM_TUTORING`, o `503` si el lector ve la tutoría en sus dos listas. La vista nueva deja 30 min |
 | La comprobación final no responde | `503 MANUAL_ENTRY_AVAILABLE` |
 | Permiso retirado durante la lectura | `403` y ninguna consulta más |
 
-**Comprobación final.** Las consultas del lector no forman una sola instantánea. Un cambio entre ellas puede dejar la misma huella con datos antiguos. Por eso el adaptador del ensayo, antes de entregar la vista y dentro del mismo límite de 5 s:
+**Comprobación final del ensayo.** Las consultas del lector no forman una sola instantánea. Una tutoría que cambia de estado puede faltar en las dos listas, y un cambio entre consultas puede dejar la misma huella con datos antiguos. Por eso el adaptador del ensayo, antes de entregar la vista y dentro del mismo límite de 5 s:
 
-1. Relee todas las páginas de `scheduled` y después las de `confirmed`. Si aparece una tutoría nueva en la ventana, o una ya vista con otro estado o versión, pide reconfirmar.
-2. Al final relee con `GET /intercambios/{exchangeId}` cada tutoría que había visto en la ventana y compara estado y versión. Así distingue una cancelación de un simple cambio de página.
+1. Lee todas las páginas de `GET /intercambios` **sin filtrar por estado**, dos veces seguidas. Si no coinciden, lee otra vez. Las versiones solo aumentan, así que dos lecturas iguales son lo que Boomerang tenía entre ambas.
+2. Relee la primera página. Todo cambio lleva el intercambio al principio de la lista, de modo que ahí se ve cualquiera posterior. Si lo hay, vuelve al paso 1.
+3. Compara las tutorías de la ventana con las que vio el lector: identificador, estado, versión y sesiones. Si difieren, responde `409 RECONFIRM_TUTORING`. Si no puede terminar, `503 MANUAL_ENTRY_AVAILABLE`.
 
-El orden importa. Una tutoría cancelada desaparece de las listas, por lo que la consulta por identificador debe ser la última.
+**Qué garantiza cada parte.**
 
-**Pendiente en G3.** Su lector real aún no hace esta comprobación y puede aceptar una vista obsoleta. El cambio se acuerda con ese grupo. Un cambio posterior a la última lectura solo se detecta en la siguiente revalidación.
+| | Ensayo de G2 | Lector real de G3 (`e97823a`) |
+| --- | --- | --- |
+| Lectura coherente de las ocupaciones | Sí, con la comprobación anterior | No. Lee `confirmed` y después `scheduled`, y acepta la huella anterior si algo se confirma entre ambas |
+| Cambio posterior a la última consulta | Se detecta en la siguiente revalidación | Igual |
+
+**Por acordar con G3.** Se propone que su lector adopte los tres pasos, que no requieren cambios en el contrato, y que entregue `503` con la entrada manual cuando no pueda validar. La alternativa es que Boomerang publique una versión por titular, lo que sí cambiaría el contrato.
 
 Solo salen del lector los intervalos, su estado y una huella. Leer 51 intercambios en dos páginas tarda menos de 0,1 s en local, lejos del límite de 5 s, por lo que no hace falta una proyección reducida.
 
