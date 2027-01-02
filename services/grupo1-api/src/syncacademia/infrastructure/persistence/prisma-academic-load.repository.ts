@@ -7,6 +7,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service.js';
+import { AcademicEventType } from '../../academic-event.constants.js';
 import {
   AcademicLoadWriteStatus,
   type AcademicLoadRepositoryPort,
@@ -18,6 +19,7 @@ import {
 import { ScheduleClassModality } from '../../domain/syncacademia.enums.js';
 import { ACADEMIC_LOAD_RESULT_KIND } from '../../schedule-confirmation.constants.js';
 import { ImportProgress } from '../../syncacademia.constants.js';
+import { recordAcademicEvent } from './academic-event-outbox.writer.js';
 
 const PRISMA_UNIQUE_VIOLATION_CODE = 'P2002';
 
@@ -239,6 +241,16 @@ export class PrismaAcademicLoadRepository implements AcademicLoadRepositoryPort 
         await this.saveIdempotencyKey(tx, input, {
           loadId: created.id,
           replacedPreviousVersion,
+        });
+
+        await recordAcademicEvent(tx, {
+          eventType: AcademicEventType.LOAD_UPDATED,
+          resourceId: created.id,
+          resourceVersion: created.version,
+          correlationId: input.correlationId,
+          ownerExternalId: input.actorId,
+          operationId: input.importOperationId,
+          occurredAt: created.confirmedAt,
         });
 
         return {
