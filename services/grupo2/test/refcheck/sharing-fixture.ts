@@ -91,6 +91,7 @@ export async function startSharing(prefix: string, configure?: (builder: Testing
         await db.$executeRaw`DELETE FROM grupo2.receipts WHERE starts_with(subject, ${run})`;
         await db.$executeRaw`DELETE FROM grupo2.jobs WHERE starts_with(owner, ${run})`;
         await db.$executeRaw`DELETE FROM grupo2.outbox WHERE starts_with(recipient, ${run})`;
+        await db.$executeRaw`DELETE FROM grupo2.deletion_log WHERE starts_with(request_id, ${run})`;
       });
     } finally {
       await started.close();

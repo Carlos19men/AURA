@@ -12,12 +12,14 @@ import { IntakeController } from './intake/intake.controller.js';
 import { AuditIntake } from './intake/intake.js';
 import { ReviewController } from './resolution/review.controller.js';
 import { IntakeWorker } from './intake/worker.js';
+import { RetentionController } from './retention/retention.controller.js';
+import { Retention } from './retention/retention.js';
 import { AuditAccess, LocalEmails, VERIFIED_EMAILS } from './shares/access.js';
 import { SharesController } from './shares/shares.controller.js';
 import { Shares } from './shares/shares.js';
 
 @Module({
-  controllers: [IntakeController, AuditsController, ReviewController, SharesController, CatalogController],
+  controllers: [IntakeController, AuditsController, ReviewController, SharesController, RetentionController, CatalogController],
   providers: [
     LocalIndex,
     {
@@ -35,6 +37,7 @@ import { Shares } from './shares/shares.js';
     },
     AuditAccess,
     Shares,
+    Retention,
     AuditIntake,
     AuditReader,
     IntakeWorker,

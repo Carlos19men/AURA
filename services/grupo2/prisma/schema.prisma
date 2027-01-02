@@ -188,6 +188,21 @@ model AuditShare {
   @@schema("grupo2")
 }
 
+model DeletionLog {
+  id              String   @id
+  kind            String
+  requestId       String   @map("request_id")
+  deletedAudits   Int      @map("deleted_audits")
+  revokedShares   Int      @map("revoked_shares")
+  externalRevoked Boolean  @map("external_revoked")
+  revokeOwner     String?  @map("revoke_owner")
+  occurred        DateTime @db.Timestamptz(3)
+
+  @@index([occurred])
+  @@map("deletion_log")
+  @@schema("grupo2")
+}
+
 model LocalRecord {
   id                String   @id
   version           Int
