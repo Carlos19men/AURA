@@ -13,8 +13,10 @@ interface Item {
 }
 type Dated = { 'date-parts'?: unknown[][] };
 
-function work(item: Item): Work[] {
-  const doi = typeof item.DOI === 'string' ? printable(item.DOI).toLowerCase() : null;
+function work(item: Item | null): Work[] {
+  // Every work has a DOI. Without one this is not an answer, and it must not look like an absence.
+  if (typeof item?.DOI !== 'string') throw new SyntaxError('Unexpected answer');
+  const doi = printable(item.DOI).toLowerCase();
   const main = [...item.title ?? [], ...item['original-title'] ?? []].map(plain).filter(title => title !== null);
   // Some entries cannot be compared, such as a registered work that still has no title.
   if (!doi || !main.length) return [];
@@ -40,10 +42,7 @@ export class Crossref implements Provider {
   constructor(readonly client: ProviderClient, private readonly mailto?: string) {}
 
   async byDoi(doi: string, signal: AbortSignal) {
-    const item = await this.get(`works/${encodeURIComponent(doi)}`, {}, signal, (message: Item) => {
-      if (typeof message.DOI !== 'string') throw new SyntaxError('Unexpected answer');
-      return work(message);
-    });
+    const item = await this.get(`works/${encodeURIComponent(doi)}`, {}, signal, work);
     return item ?? [];
   }
 

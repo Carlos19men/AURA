@@ -319,4 +319,20 @@ describe('RC-06 · second review', () => {
     expect(web.calls.length).toBeLessThanOrEqual(3);
     expect(Date.now() - before).toBeLessThan(3000);
   });
+
+  it.each([['crossref', { message: { items: [{ error: 'invalid' }] } }], ['openalex', { results: [{ error: 'invalid' }] }],
+    ['crossref', { message: { items: [null] } }], ['openalex', { results: ['text'] }]])(
+    'does not take a list of unknown objects from %s for an absence: %j', async (host, body) => {
+      vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+      web.interrupt = url => url.hostname.includes(host) ? json(body) : undefined;
+      await expect(only('Ávila, J. (2018). Colecciones emergentes.')).rejects.toMatchObject(unavailable);
+      expect(web.to(host)).toHaveLength(4);
+      expect([...cache.saved.keys()].filter(key => key.startsWith(host))).toEqual([]);
+    });
+
+  it('keeps the valid works of a list that also has one without a title', async () => {
+    web.interrupt = url => url.hostname.includes('crossref') ? json({ message: { items: [{ DOI: '10.9999/untitled' }] } })
+      : json({ results: [{ id: 'https://openalex.org/W9', display_name: null }, maps] });
+    expect(await only('Paz Ríos, B. (2020). Mapas de Caracas.')).toMatchObject({ status: 'verified', matchedRecord: { source: 'openalex' } });
+  });
 });

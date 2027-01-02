@@ -12,9 +12,11 @@ interface Item {
   primary_location?: { source?: { display_name?: unknown } | null } | null;
 }
 
-function work(item: Item): Work[] {
+function work(item: Item | null): Work[] {
+  // Without an identifier this is not an answer, and it must not look like an absence.
+  if (typeof item?.id !== 'string') throw new SyntaxError('Unexpected answer');
   const title = plain(item.display_name);
-  if (typeof item.id !== 'string' || !title) return [];
+  if (!title) return [];
   const [first, last] = [plain(item.biblio?.first_page), plain(item.biblio?.last_page)];
   return [{
     id: item.id.replace(/^.*\//, ''), url: item.id, titles: [title],
@@ -34,10 +36,7 @@ export class OpenAlex implements Provider {
   constructor(readonly client: ProviderClient, private readonly key?: string) {}
 
   async byDoi(doi: string, signal: AbortSignal) {
-    const item = await this.get(`works/doi:${encodeURIComponent(doi)}`, {}, signal, (body: Item) => {
-      if (typeof body.id !== 'string') throw new SyntaxError('Unexpected answer');
-      return work(body);
-    });
+    const item = await this.get(`works/doi:${encodeURIComponent(doi)}`, {}, signal, work);
     return item ?? [];
   }
 
