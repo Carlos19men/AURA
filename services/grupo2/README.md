@@ -27,6 +27,10 @@ En PowerShell, definir antes la variable con `$env:GRUPO2_MODE = 'local'`.
 | `DATABASE_URL` | Sí, salvo con `GRUPO2_MODE=local` | — | `postgresql://usuario:clave@localhost:5432/ejemplo` |
 | `AURA_DELEGATED_TOKEN_SECRET` | Sí, salvo con `GRUPO2_MODE=local`, que la ignora | — | Mínimo 32 bytes, entregada por plataforma |
 | `AURA_DELEGATED_TOKEN_ISSUER` | No | `aura.chat-api` | `aura.chat-api` |
+| `REFCHECK_PROVIDERS` | No | `off` | `public` consulta Crossref y OpenAlex reales |
+| `CROSSREF_MAILTO` | No, pero recomendada con `public` | — | `equipo@example.org`. Crossref la recibe en cada consulta |
+| `OPENALEX_API_KEY` | No, pero recomendada con `public` | — | Clave gratuita del equipo |
+| `GROBID_URL` | No | — | `http://localhost:8070/`, con la barra final |
 
 El proceso no arranca si la configuración es inválida. Indica todas las variables con problemas y nunca muestra sus valores. El modo por defecto es `integrated` para que un despliegue sin configurar falle en lugar de activar dobles de prueba.
 
@@ -61,15 +65,38 @@ npm run test:db -w grupo2-api
 
 - **Segmentación provisional.** Cada párrafo es una entrada, como define el contrato. Una lista copiada de un PDF con líneas partidas genera entradas de más. Solo se descarta el encabezado; lo que no parece una referencia se conserva para el informe.
 - **Texto pegado.** Se guarda en `audit_inputs` hasta que termina el trabajo. Después solo quedan las entradas, en `audit_references`.
-- **Un trabajo a la vez por proceso.** Una auditoría lenta retrasa las siguientes. Al cerrar, el proceso espera a que termine la actual. Revisarlo al conectar proveedores reales en RC-07.
+- **Un trabajo a la vez por proceso.** Una auditoría lenta retrasa las siguientes. Al cerrar, el proceso espera a que termine la actual. Crossref y OpenAlex limitan la suma de todos los procesos, así que no conviene añadir más.
 
 ### Análisis de referencias · RC-02
 
-El analizador local usa ejemplos inventados de Crossref y OpenAlex. El tercer paso consulta las fichas activas del proyecto. El SIB sintético solo se usa en pruebas unitarias. No establece que una obra real exista o respalde una afirmación. En modo integrado no se registran los dobles y el inicio devuelve 503.
+El analizador local usa ejemplos inventados de Crossref y OpenAlex. El tercer paso consulta las fichas activas del proyecto. El SIB sintético solo se usa en pruebas unitarias. No establece que una obra real exista o respalde una afirmación. En modo integrado no se registran los dobles. Sin `REFCHECK_PROVIDERS=public`, el inicio devuelve 503.
 
 Cada entrada conserva su posición, ID y texto. Se interpretan hasta 4096 caracteres por entrada. La regla `synthetic-v1` pondera título (68 %), autores (22 %) y año (10 %). Un DOI o ISBN coincidente y compatible con el título prima sobre la puntuación textual. El umbral de aceptación es 0,90 y el de duda 0,55. Empates a menos de 0,05 entre obras distintas requieren revisión. Son reglas de prueba pendientes de calibración.
 
 Un DOI erróneo tiene prioridad sobre duplicidad. Solo un candidato inequívoco puede establecer un duplicado. Le siguen falta de coincidencia, duda y discrepancia frente a verificación. Una entrada sin campos útiles queda fuera de cobertura. La caída de una fuente obligatoria interrumpe el análisis. El índice local puede quedar indisponible.
+
+### Crossref, OpenAlex y GROBID · RC-06
+
+Con `REFCHECK_PROVIDERS=public` el análisis consulta índices reales. Aplicar antes la [migración de la caché](prisma/migrations/202701020010_lookup_cache/migration.sql). Cada referencia sigue estos pasos:
+
+1. **Campos.** GROBID recibe solo esa referencia y se le pide no consultar a terceros. Si falta, falla o devuelve un título que no está en el texto, se usa el intérprete propio. Tras un fallo descansa cinco minutos.
+2. **Crossref.** Busca por DOI. Si no hay DOI, no existe o lleva a otra obra, busca por título, dos apellidos y año. Una entrada con solo ISBN se busca por ISBN.
+3. **OpenAlex.** Se omite si Crossref confirma el identificador o si coinciden exactamente título, autores y año.
+4. **Catálogo local.** Con la misma regla.
+
+- **Datos enviados.** El DOI, el ISBN o el título, los apellidos y el año. Nunca el documento, su cuerpo ni la identidad del estudiante.
+- **Caché.** La tabla `lookup_cache` guarda metadatos públicos bajo un hash de la consulta. Una obra encontrada dura 30 días y una ausencia, un día. `retrievedAt` es la fecha de la consulta original.
+- **Fallos.** Hasta cuatro intentos por consulta, de 10 s cada uno, con espera creciente. Se respeta `Retry-After` hasta 60 s. Si el índice sigue caído, el trabajo falla con `DEPENDENCY_UNAVAILABLE` y no se publica ningún diagnóstico. Solo un 404 o una lista vacía significan que no hay coincidencia.
+- **Estado.** `GET /fuentes` informa de la última consulta de este proceso y no gasta cuota.
+
+| Proveedor | Límite aplicado | Cuota |
+| --- | --- | --- |
+| [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/access-and-authentication/) | 3 por segundo y 3 a la vez con `CROSSREF_MAILTO`. Sin ella, 1 y 1 | Sin tope diario publicado |
+| [OpenAlex](https://developers.openalex.org/guides/authentication) | 5 por segundo y 3 a la vez | 1 USD al día con clave y 0,10 sin ella. Una búsqueda costó 0,001 |
+
+**Prueba real, 2 de enero de 2027, sin dirección ni clave.** Se consultaron ocho referencias: siete públicas y una inventada. Seis se identificaron, una quedó en `doubtful` con candidatos y la inventada, en `not_found`. Hubo 13 peticiones en 15 s. Una búsqueda en Crossref tardó unos 2,5 s. A ese ritmo, sin `CROSSREF_MAILTO` una lista de más de unas 200 obras nuevas supera los 600 s y el trabajo vence. GROBID solo se probó con respuestas simuladas según el formato de la versión 0.9.1.
+
+**Límites conocidos.** El puntaje sigue siendo `synthetic-v1`. Una lista abreviada con «et al.» aparece como discrepancia de autores. Un DOI que no esté en ninguno de los dos índices, como algunos de DataCite, se informa como `wrong_doi` y requiere revisión. OpenAlex no busca por ISBN.
 
 ### Cruce de citas local · RC-05
 
@@ -133,7 +160,7 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 | INT-01 contrasta el simulador con el lector de VeritasAcademia por HTTP local | Rige el primer vencimiento entre permiso, operación terminada y auditoría. Para ampliar la vigencia haría falta un comprobante verificable acordado con AURA |
 | A-04 comprueba ambas consultas de intercambios por HTTP con el lector y la vista previa de ChronoStudy | Falta repetir con cancelación por API y disponibilidad completa de Calendar |
 
-Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Para las rutas con persistencia, aplicar las ocho migraciones y ejecutar `npm run test:db -w grupo2-api` en una base desechable sin otros consumidores. Los saldos aún no tienen rutas públicas.
+Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Para las rutas con persistencia, aplicar las nueve migraciones y ejecutar `npm run test:db -w grupo2-api` en una base desechable sin otros consumidores. Los saldos aún no tienen rutas públicas.
 
 ### Rondas manuales e intercambios · BM-04
 
@@ -276,7 +303,7 @@ La base técnica incluye el proceso, la migración y el ejecutor. Los adaptadore
 | Proceso NestJS modular | `src/refcheck` y `src/boomerang` no se importan entre sí; lo común vive en `src/shared` | Un despliegue cuesta menos que dos, y la frontera permite separarlos después | API-03 |
 | PostgreSQL con Prisma | Datos de G2, sin tablas compartidas con otros grupos | Mismo motor y herramienta que G1 y G3 | API-04 |
 | Ejecutor recuperable | Trabajos largos fuera de la solicitud HTTP | Los contratos responden 202 y permiten consultar el estado | API-04 |
-| Adaptador de GROBID | Segmentar referencias en un proceso externo | Aísla una dependencia pesada; exige alternativa local | RC-06 |
+| Adaptador de GROBID | Separar los campos de cada referencia en un proceso externo | Aísla una dependencia pesada. Si falta, se usa el intérprete propio | RC-06 |
 | Adaptador de OR-Tools | Optimizar rondas con datos seudónimos | Aísla el cálculo y su runtime | BM-06 |
 
 Dependencias externas previstas, todas sin conectar: identidad de plataforma, Google Docs y Calendar, Crossref, OpenAlex y el catálogo de la Biblioteca UCAB. Puerto, esquema de base de datos, imagen de contenedor y coste de despliegue están por acordar con plataforma.
