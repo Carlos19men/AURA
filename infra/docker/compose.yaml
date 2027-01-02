@@ -110,6 +110,7 @@ services:
       PORT: 3001
       REDIS_URL: redis://redis:6379
       RECORDINGS_TEMP_DIR: /app/data/recordings
+      NOTION_TOKEN_ENCRYPTION_KEY: ${NOTION_TOKEN_ENCRYPTION_KEY:-}
       CHAT_DATABASE_URL: postgresql://${CHAT_DB_USER:-aura_chat}:${CHAT_DB_PASSWORD:-change-me-locally}@chat-postgres:5432/${CHAT_DB_NAME:-aura_chat}?schema=public
       CHAT_WEB_URL: ${CHAT_WEB_URL:-http://localhost:5173}
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:3001/auth/google/callback}
