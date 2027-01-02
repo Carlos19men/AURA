@@ -100,6 +100,7 @@ it('BM-04 · admits once, publishes both legs and notifications, then excludes p
     privateData = input.profiles.some(p => 'owner' in p);
     return [cycle()];
   };
+  await jobs.transaction(db => db.$executeRaw`UPDATE grupo2.profiles SET queue_priority=true WHERE participant_id=${a}`);
   const h = headers();
   const first = await post(h);
   expect(first.status).toBe(202);
@@ -122,7 +123,7 @@ it('BM-04 · admits once, publishes both legs and notifications, then excludes p
   expect(events).toHaveLength(2);
   const profile = 'boomerang_consultar_perfil';
   const current = await send('GET', path + 'perfil', { authorization: 'Bearer ' + tokenFor(profile, { sub: owner(a) }) });
-  expect(current.body.data).toMatchObject({ eligibility: { eligible: false, reasons: ['weekly_limit_reached'] } });
+  expect(current.body.data).toMatchObject({ queuePriority: false, eligibility: { eligible: false, reasons: ['weekly_limit_reached'] } });
   const empty = await operation(await post());
   expect(empty.status).toBe('succeeded');
   const stats = await jobs.transaction(db => db.$queryRaw`SELECT stats FROM grupo2.rounds WHERE id=${empty.resultRefs[0]!.resourceId}`);
