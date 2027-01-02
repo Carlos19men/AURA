@@ -65,6 +65,28 @@ describe('RC-06 · Crossref', () => {
     expect(await only(text)).toMatchObject({ status: 'verified', discrepancies: [], matchedRecord: { record: { doi: '10.9999/edu' } } });
   });
 
+  it.each([
+    ['Vega, Ana María. (2022). Redes del Orinoco.', []],
+    ['Vega, Ana. (2022). Redes del Orinoco.', []],
+    ['Vega, A. (2022). Redes del Orinoco.', []],
+    ['Vega, Andrés. (2022). Redes del Orinoco.', ['authors']],
+    ['Vega, B. (2022). Redes del Orinoco.', ['authors']],
+  ])('compares given names and initials: %s', async (text, fields) => {
+    const result = await only(`${text} doi:10.9999/red`);
+    expect(result.discrepancies.map(({ field }) => field)).toEqual(fields);
+    expect(result.status).toBe(fields.length ? 'with_discrepancies' : 'verified');
+  });
+
+  it('identifies a work by its text when the author is written in full', async () => {
+    expect(await only('Vega, Ana María. (2022). Redes del Orinoco.')).toMatchObject({ status: 'verified', matchProbability: 1 });
+    expect(await only('Paz Ríos, Beatriz. (2020). Mapas de Caracas.')).toMatchObject({ status: 'verified', matchedRecord: { source: 'openalex' } });
+  });
+
+  it('does not take "et al." for part of the official name', async () => {
+    const result = await only('Vega, A. M., et al. (2022). Redes del Orinoco. doi:10.9999/red');
+    expect(result.discrepancies).toMatchObject([{ field: 'authors', officialValue: 'Vega, A. M.' }]);
+  });
+
   it('looks up a book that only has an ISBN', async () => {
     expect(await only('ISBN 978-0-306-40615-7')).toMatchObject({ status: 'verified', matchedRecord: { record: { doi: '10.9999/edu' } } });
     expect(web.calls[0]!.searchParams.get('filter')).toContain('isbn:9780306406157,type:book');

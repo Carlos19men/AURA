@@ -23,17 +23,31 @@ export const plain = (value: unknown) => typeof value === 'string'
   : null;
 export const isYear = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 1000 && Number(value) <= 2100;
 
-/** "Charles R.", "C.R." and "CR" all become "C. R.", as both APA and IEEE write them. */
-function initials(given: string) {
-  const names = given.split(/[\s.\-‐]+/u).filter(Boolean);
-  return names.flatMap(name => name.match(/^\p{Lu}{2,3}$/u) ? name.match(/./gu)! : name.match(/^./u)!).map(letter => letter.toUpperCase() + '.').join(' ');
-}
+/** "C.R." and "CR" are two names, and "Charles R." too. */
+const names = (given: string) => given.split(/[\s.\-‐]+/u).filter(Boolean)
+  .flatMap(name => name.match(/^\p{Lu}{2,3}$/u) ? name.match(/./gu)! : [name]);
+/** As both APA and IEEE write them. */
+const initials = (given: string) => names(given).map(name => name.match(/^./u)![0].toUpperCase() + '.').join(' ');
 export const cite = (family: string, given: string) => given.trim() ? `${family}, ${initials(given)}` : family;
 
-/** The written reference tells where a compound surname starts in "Gabriel García Márquez". */
+/** "Vega, A.", "Vega, A. M." and "Vega, Ana María" can be the same person. "Vega, Andrés" cannot be "Vega, Ana". */
+function samePerson(written: string, family: string, given: string) {
+  const [surname = '', ...rest] = written.split(',');
+  if (fold(surname) !== fold(family) || /\bet al\b/i.test(written)) return false;
+  const [a, b] = [names(rest.join(' ')).map(fold), names(given).map(fold)];
+  return a.slice(0, b.length).every((name, i) => name === b[i] || (Math.min(name.length, b[i]!.length) === 1 && name[0] === b[i]![0]));
+}
+
+/**
+ * The written form when it can be this person. It also tells where a compound surname starts in "Gabriel García Márquez".
+ */
 function author(value: Author, written: string[]) {
-  if ('family' in value) return cite(value.family, value.given);
+  if ('family' in value) return written.find(name => samePerson(name, value.family, value.given)) ?? cite(value.family, value.given);
   const words = value.name.split(/\s+/);
+  for (let start = 0; start < words.length; start++) {
+    const same = written.find(name => samePerson(name, words.slice(start).join(' '), words.slice(0, start).join(' ')));
+    if (same) return same;
+  }
   const surnames = written.map(name => fold(name.split(',')[0] ?? ''));
   for (let start = 0; start < words.length; start++) {
     if (surnames.includes(fold(words.slice(start).join(' ')))) return cite(words.slice(start).join(' '), words.slice(0, start).join(' '));
