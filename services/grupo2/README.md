@@ -2,7 +2,7 @@
 
 API del Grupo 2. Un solo proceso NestJS con dos módulos de negocio: RefCheck, que verifica referencias, y Boomerang, que organiza intercambios de tutorías.
 
-**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. RC-04 añade la resolución y la exportación. RC-05 añade el cruce de citas. RC-07 incorpora fuentes, búsqueda y mantenimiento del catálogo. BM-01 añade perfil y temas, y BM-02 la consulta de disponibilidad. RC-03 incorpora historial, detalle y referencias. Las otras 17 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
+**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. RC-04 añade la resolución y la exportación. RC-05 añade el cruce de citas. RC-07 incorpora fuentes, búsqueda y mantenimiento del catálogo. BM-01 añade perfil y temas, y BM-02 la consulta de disponibilidad. RC-03 incorpora historial, detalle y referencias. BM-04 y BM-05 cubren rondas e intercambios. BM-08 incorpora las valoraciones y las consultas de balance y puntos. Hay 29 de 35 operaciones con controlador. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
 
 ## Arranque local
 
@@ -130,12 +130,12 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 | Componente probado | Qué debe integrarse después |
 | --- | --- |
 | BM-02 calcula disponibilidad desde horarios y ocupaciones, con límite local de diez consultas por minuto | Conectado al perfil de BM-01. Faltan Calendar, horarios acordados y cuota compartida entre procesos |
-| BM-03 genera parejas, tríos y cadenas con horarios. BM-04 y BM-06 comparten la ejecución de rondas manuales y semanales, con selección opcional mediante CP-SAT, y permiten consultar rondas e intercambios propios. BM-05 recoge respuestas y cancelaciones, vence propuestas y simula la agenda | Quedan la aprobación de D08, los adaptadores de producción, Google Calendar (D04) y la reputación de BM-08 |
-| BM-08 calcula minutos, saldo y reputación con reglas de simulación explícitas | Faltan las transiciones de sesión, el cierre, la persistencia de saldos, las rutas y la aprobación de D08 |
+| BM-03 genera parejas, tríos y cadenas con horarios. BM-04 y BM-06 comparten la ejecución de rondas manuales y semanales, con selección opcional mediante CP-SAT, y permiten consultar rondas e intercambios propios. BM-05 recoge respuestas y cancelaciones, vence propuestas y simula la agenda | Quedan la aprobación de D08, los adaptadores de producción y Google Calendar (D04) |
+| BM-08 cierra sesiones, recoge valoraciones y publica el balance y el libro local de puntos | Falta acordar la regla real de puntos (D08) |
 | INT-01 contrasta el simulador con el lector de VeritasAcademia por HTTP local | Rige el primer vencimiento entre permiso, operación terminada y auditoría. Para ampliar la vigencia haría falta un comprobante verificable acordado con AURA |
 | A-04 comprueba ambas consultas de intercambios por HTTP con el lector y la vista previa de ChronoStudy | Falta repetir con cancelación por API y disponibilidad completa de Calendar |
 
-Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Para las rutas con persistencia, aplicar las nueve migraciones y ejecutar `npm run test:db -w grupo2-api` en una base desechable sin otros consumidores. Los saldos aún no tienen rutas públicas.
+Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Para las rutas con persistencia, aplicar las migraciones pendientes y ejecutar `npm run test:db -w grupo2-api` en una base desechable sin otros consumidores.
 
 ### Rondas manuales e intercambios · BM-04
 
@@ -199,7 +199,7 @@ La prueba completa usó Nest, PostgreSQL 18.7 con adaptador de prueba, catálogo
 3. **Horarios.** Hasta seis alternativas por intercambio, en múltiplos de 15 minutos. Se reparten primero entre días distintos y, dentro de cada día, se toman el primer inicio, el último y los que encadenan intercambios sin huecos. Se encadena primero alrededor de los intercambios con menos margen que comparten alguna persona. Si quedan lugares, se completan con los más separados. Si dos órdenes terminan a la vez, se elige el de mayor calidad. Dos sesiones del mismo intercambio nunca se solapan. Cada sesión respeta el margen tras el plazo de respuesta, el horizonte y el cupo de la semana de Caracas en la que empieza. No se calcula el traslado entre sedes.
 4. **Orden.** El `id` lleva la posición. Primero van intercambios que no comparten personas, para que una búsqueda interrumpida cubra a más participantes.
 
-**Puntuación provisional (D08).** De 0 a 1000, promedio de las sesiones. Urgencia 50 %, afinidad 30 % y reputación 20 %. La urgencia crece al acercarse `neededBy` y vale cero si la sesión termina después de ese día. Una sesión posterior a la fecha sigue siendo posible. Mientras BM-08 no entregue la reputación, se trata como dato ausente y su peso se reparte entre los otros dos. `components` conserva el desglose en memoria para depurar. No se guarda ni se muestra a otros participantes.
+**Puntuación provisional (D08).** De 0 a 1000, promedio de las sesiones. Urgencia 50 %, afinidad 30 % y reputación 20 %. La urgencia crece al acercarse `neededBy` y vale cero si la sesión termina después de ese día. Una sesión posterior a la fecha sigue siendo posible. Con menos de tres valoraciones, la reputación se trata como dato ausente y su peso se reparte entre los otros dos componentes. `components` conserva el desglose en memoria para depurar. No se guarda ni se muestra a otros participantes.
 
 **Rondas grandes.** Para buscar tríos y cadenas de tres se usan las 24 mejores aristas de cada persona al enseñar y al aprender. Cada participante conserva hasta 12 intercambios, y más solo si alguien quedaría sin opciones. Al recortar se registra una advertencia. En ese caso `optimal` significa óptimo entre las opciones recibidas por el selector.
 
@@ -239,17 +239,34 @@ Toda cancelación avisa a cada integrante. Cancela las sesiones que no llegaron 
 - **Calendario.** `Meetings` es el punto de conexión para Google (D04). El doble local devuelve enlaces de un dominio reservado. En modo integrado no hay adaptador y no se crean eventos. El adaptador real debe usar un identificador por sesión y respetar la señal de cancelación.
 - **Antes de conectar Google.** El ejecutor hace una tarea de calendario por vez, con un máximo de 20 segundos. Una caída con muchos intercambios pendientes retrasaría también los vencimientos, así que habrá que separarlos. La retirada de eventos se repite sin límite y necesitará uno.
 
-**Relevo a BM-08.** Al terminar una sesión en `scheduled`, pasarla a `completed` y registrar su aviso. Cuando terminen todas, cerrar el intercambio con `lockExchange` y `advance`. Un intercambio cancelado puede conservar sesiones ya terminadas en `scheduled`.
-
 Pruebas: [exchanges.db.spec.ts](test/boomerang/exchanges.db.spec.ts) para las decisiones y [scheduling.db.spec.ts](test/boomerang/scheduling.db.spec.ts) para vencimientos y agenda.
 
 ### Eventos recuperables · INT-03
 
-La sexta migración registra el evento terminal de RefCheck junto al trabajo, también ante un fallo o vencimiento. `recordChange` ya registra una propuesta por destinatario en BM-04. BM-05 registra confirmación, agenda y cancelación. BM-08 deberá registrar el cierre en la misma transacción. `Outbox.deliverOne` reserva una fila, confirma la reserva y entrega fuera de la transacción. El adaptador debe respetar la señal de cancelación y confirmar la entrega. No hay transporte, temporizador de envío ni suscripción configurados.
+La sexta migración registra el evento terminal de RefCheck junto al trabajo, también ante un fallo o vencimiento. `recordChange` ya registra una propuesta por destinatario en BM-04. BM-05 registra confirmación, agenda y cancelación. BM-08 registra el cierre de cada sesión y del intercambio en la misma transacción. `Outbox.deliverOne` reserva una fila, confirma la reserva y entrega fuera de la transacción. El adaptador debe respetar la señal de cancelación y confirmar la entrega. No hay transporte, temporizador de envío ni suscripción configurados.
 
 La entrega admite repeticiones. Conservar el `eventId` y la última versión por tipo, recurso y destinatario. La prueba local cubre fallos, duplicados, reordenamiento, dos destinatarios y validación contra AsyncAPI. La política provisional reintenta con espera creciente hasta 24 horas y purga los registros a los siete días. `metrics()` expone pendientes, vencidos, reintentos pendientes y fecha más antigua. Si se pierde un aviso, consultar la URL autorizada del trabajo antes de su vencimiento. Tras vencer, consultar el historial de RC-03 con autorización del propietario y verificar que la auditoría siga vigente.
 
 Para revertir, parar trabajadores y entregas y respaldar el catálogo y los eventos pendientes. Desactivar el disparador `record_audit_terminal` solo al retirar la captura de eventos. Mantener las tablas y la columna opcional `jobs.request_id` mientras existan datos que reconciliar.
+
+### Cierre, valoración y balance · BM-08
+
+Aplicar la [migración de valoraciones](prisma/migrations/202701020003_session_ratings/migration.sql) antes de arrancar el servicio. El [ejecutor de sesiones](src/boomerang/sessions/worker.ts) cierra las sesiones agendadas al alcanzar `endAt`, sin esperar las operaciones de Calendar. Si llega una valoración antes de que pase el ejecutor, la misma transacción puede cerrar la sesión. Se bloquea primero el intercambio para serializar el cierre con la cancelación y las demás respuestas.
+
+El cierre guarda un aviso por cada persona de la sesión. Al terminar la última sesión, el intercambio pasa a `completed` y se avisa a todos sus integrantes. Si ya estaba cancelado, sigue cancelado y solo se contabilizan las sesiones que habían terminado antes de la cancelación. El cupo semanal de BM-04 sigue excluyendo los intercambios cancelados.
+
+| Ruta bajo `/api/v1/boomerang` | Comportamiento |
+|---|---|
+| `POST /sesiones/{sessionId}/valoracion` | Requiere `boomerang:write`, `Idempotency-Key` y `X-Confirmation-Id`. Solo docente y aprendiz pueden responder. Desde `endAt` hasta antes de que transcurran siete días se admite una respuesta por persona. Una segunda escritura da 409. El reintento con la misma clave y entrada recupera el resultado si se conserva el acceso. |
+| `GET /balance` | Horas decimales enseñadas y recibidas, diferencia y número de sesiones. La reputación usa la nota de la contraparte. El promedio permanece en `null` con menos de tres valoraciones. |
+| `GET /puntos` | El saldo es la suma de los movimientos propios. Se devuelve la regla vigente y se mantienen deshabilitados el material y las transferencias. |
+| `GET /puntos/movimientos` | Movimientos del titular, del más reciente al más antiguo. `limit` y `cursor` permiten continuar incluso cuando coinciden fechas. El cursor se vincula al titular y a la operación. |
+
+Las tres consultas requieren `boomerang:read` y un perfil existente. En el listado y el detalle de intercambios, `myRating` muestra solo la respuesta propia. Si `held=true`, la nota es un entero del 1 al 5. Si `held=false`, debe ser `null`. Un solo reporte negativo marca `not_held` y retira la sesión del balance, la reputación y los créditos, independientemente del orden de las respuestas.
+
+**Decisión provisional D08.** El [simulador](src/boomerang/settlement/settle.ts) y el [libro local](src/boomerang/points/points.ts) acreditan al docente cuando el aprendiz confirma o al vencer los siete días sin reporte negativo. La regla `simulation-v1` asigna un punto de prueba por minuto enseñado. La fecha del movimiento corresponde a la confirmación o al vencimiento, aunque el proceso se retrase. Si llega un reporte negativo dentro del plazo, la vista `earned_points` excluye la sesión del saldo y del listado. La fila original se conserva para conciliación sin emitir débitos. Una clave única por sesión y docente impide duplicaciones. El modo integrado usa `disabled-d08`, sin acreditaciones y sin exponer el saldo simulado. Acordar con los consumidores cómo tratar una contradicción y qué importe aplicar antes de activar puntos reales. No reutilizar la base de pruebas en producción.
+
+**Verificación.** Con una base `_test` desechable y migrada, ejecutar desde la raíz `npm run check -w grupo2-api` y dos veces `npm run test:db -w grupo2-api`. [Las pruebas](test/boomerang/sessions.db.spec.ts) usan reloj controlado, una sesión de 45 minutos y un trío. Verifican las dos versiones de una contradicción, los avisos, la privacidad, la conciliación y la concurrencia. Para volver a BM-05, detener los ejecutores antes de cambiar de versión y conservar la migración y los registros. La versión anterior no registra nuevas valoraciones ni cierra sesiones.
 
 ### Historial, detalle y referencias · RC-03
 

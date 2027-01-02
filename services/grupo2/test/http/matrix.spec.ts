@@ -2,13 +2,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { isWrite, OPERATIONS, type OperationId, policyOf } from '../../src/shared/operations.js';
 import { type App, contractError, DOCUMENTS, OPERATION_IDS, specOf, startApp, tokenFor, validUrl } from './harness.js';
 
-/** Contract operations without a real controller. Remove each one when its task adds the route. */
+/** Single inventory of domain controllers. Polling is checked separately below. */
 const IMPLEMENTED = new Set<OperationId>([
   'boomerang_consultar_perfil', 'boomerang_actualizar_perfil', 'boomerang_consultar_catalogo_temas', 'boomerang_mantener_tema',
   'boomerang_consultar_disponibilidad',
   'boomerang_listar_rondas', 'boomerang_consultar_ronda', 'boomerang_iniciar_ronda',
   'boomerang_listar_intercambios', 'boomerang_consultar_intercambio',
   'boomerang_responder_intercambio', 'boomerang_cancelar_intercambio',
+  'boomerang_valorar_sesion', 'boomerang_consultar_balance', 'boomerang_consultar_puntos', 'boomerang_listar_movimientos_puntos',
   'refcheck_iniciar_auditoria', 'refcheck_consultar_cruce_citas', 'refcheck_resolver_referencia',
   'refcheck_exportar_bibliografia', 'refcheck_consultar_fuentes', 'refcheck_consultar_catalogo_local',
   'refcheck_mantener_registro_local',
@@ -142,9 +143,10 @@ describe('real application', () => {
     }
   });
 
-  it('has no route yet for the pending operations', async () => {
+  it('distinguishes protected controllers from unregistered operations', async () => {
     const app = await startApp({ doubles: false, limited: false });
     try {
+      for (const id of IMPLEMENTED) expect((await app.call(id)).status, id).toBe(401);
       for (const id of PENDING) expect((await app.call(id, app.validHeaders(id))).status, id).toBe(404);
     } finally {
       await app.close();

@@ -42,14 +42,16 @@ export async function capture(db: Sql, jobId: string, note: string | null, now: 
 export async function candidates(db: Sql, input: Input) {
   const rows = await db.$queryRaw<Candidate[]>`
     SELECT p.participant_id AS id, p.owner, p.version, p.role, p.modalities, p.campus_ids AS campuses,
-      p.session_minutes AS minutes, p.max_exchanges_per_week AS maximum, p.queue_priority AS priority,
+      p.session_minutes AS minutes, p.max_exchanges_per_week AS maximum, p.queue_priority AS priority, b.reputation,
       coalesce((SELECT jsonb_agg(jsonb_build_object('subjectId',o.subject_id,'topicIds',o.topic_ids) ORDER BY o.position)
         FROM grupo2.profile_offers o WHERE o.participant_id=p.participant_id), '[]') AS offers,
       coalesce((SELECT jsonb_agg(jsonb_build_object('subjectId',n.subject_id,'topicIds',n.topic_ids,
         'neededBy',to_char(n.needed_by,'YYYY-MM-DD')) ORDER BY n.position)
         FROM grupo2.profile_needs n WHERE n.participant_id=p.participant_id), '[]') AS needs
     FROM grupo2.profiles p JOIN jsonb_to_recordset(${JSON.stringify(input.roster)}::jsonb) AS r(id text, version int)
-      ON p.participant_id=r.id AND p.version=r.version WHERE p.state='active' ORDER BY p.participant_id`;
+      ON p.participant_id=r.id AND p.version=r.version
+    LEFT JOIN grupo2.session_balances b ON b.participant_id=p.participant_id
+    WHERE p.state='active' ORDER BY p.participant_id`;
   const ids = [...new Set(rows.flatMap(r => [...r.offers, ...r.needs].flatMap(e => e.topicIds)))];
   const topics = await db.$queryRaw<{id: string; subject_id: string}[]>`
     SELECT id, subject_id FROM grupo2.topics WHERE state='active'
