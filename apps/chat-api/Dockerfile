@@ -13,6 +13,10 @@ RUN npm run build --workspace chat-api
 
 WORKDIR /app/apps/chat-api
 
+RUN mkdir -p /app/data/documents && chown -R node:node /app/data
+
+USER node
+
 EXPOSE 3001
 
 CMD ["npm", "run", "start:prod"]
