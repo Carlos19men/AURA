@@ -17,7 +17,6 @@ interface EligibleSemanticBlock {
   id: string;
   context: string;
   text: string;
-  embedding: number[];
 }
 
 /**
@@ -71,33 +70,36 @@ export class SyncnotesSemanticSearchService {
       return new Map();
     }
 
-    const vectorsByBlockId = new Map<string, number[]>();
-    const blocksToIndex: EligibleSemanticBlock[] = [];
-
-    for (const block of blocks) {
-      if (block.embedding.length > 0) {
-        vectorsByBlockId.set(block.id, block.embedding);
-      } else {
-        blocksToIndex.push(block);
-      }
+    // pgvector compares the stored vectors; only blocks it does not return need indexing.
+    let scores: Map<string, number>;
+    try {
+      scores = await this.repository.findContentBlockSimilarities(
+        blocks.map((block) => block.id),
+        queryVector,
+      );
+    } catch {
+      this.logWarningOnce(
+        warningState,
+        'Vector search failed; falling back to lexical consultation.',
+      );
+      return new Map();
     }
 
     await this.indexMissingBlocks(
-      blocksToIndex.slice(0, MAX_NEW_EMBEDDINGS_PER_REQUEST),
-      vectorsByBlockId,
+      blocks
+        .filter((block) => !scores.has(block.id))
+        .slice(0, MAX_NEW_EMBEDDINGS_PER_REQUEST),
+      queryVector,
+      scores,
       warningState,
     );
-
-    const scores = new Map<string, number>();
-    for (const [blockId, vector] of vectorsByBlockId) {
-      scores.set(blockId, cosineSimilarity(queryVector, vector));
-    }
     return scores;
   }
 
   private async indexMissingBlocks(
     blocksToIndex: readonly EligibleSemanticBlock[],
-    vectorsByBlockId: Map<string, number[]>,
+    queryVector: readonly number[],
+    scores: Map<string, number>,
     warningState: { emitted: boolean },
   ): Promise<void> {
     for (
@@ -123,7 +125,7 @@ export class SyncnotesSemanticSearchService {
           const vector = vectors[i];
           const block = batch[i]!;
           if (vector && vector.length > 0) {
-            vectorsByBlockId.set(block.id, vector);
+            scores.set(block.id, cosineSimilarity(queryVector, vector));
             updates.push({ id: block.id, embedding: vector });
           }
         }
@@ -178,7 +180,6 @@ function collectEligibleBlocks(
         id: block.id,
         context: buildBlockContext(material.title, locator, lastHeading),
         text: block.text,
-        embedding: block.embedding ?? [],
       });
     }
   }

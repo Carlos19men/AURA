@@ -15,7 +15,7 @@ const dist = (path) => import(pathToFileURL(`${here}../../dist/syncnotes/${path}
 const { parseMarkdownBlocks } = await dist('domain/markdown-parser.js');
 const { evaluateExtractiveConsultation } = await dist('domain/consultation/consultation-evaluation.js');
 const { GeminiEmbeddingsClient, GEMINI_EMBEDDING_MODEL } = await dist('infrastructure/gemini-embeddings.client.js');
-const { SyncnotesSemanticSearchService } = await dist('application/syncnotes-semantic-search.service.js');
+const { SyncnotesSemanticSearchService, cosineSimilarity } = await dist('application/syncnotes-semantic-search.service.js');
 
 const TEST_COURSES = ['ingenieria-de-software', 'sistemas-operativos'];
 const TOP = 5;
@@ -73,7 +73,6 @@ const materials = courses.map((course) => {
       headingPath: block.headingPath,
     },
     createdAt: new Date(0),
-    embedding: [],
   }));
   return {
     id: course,
@@ -107,9 +106,15 @@ if (broken.length > 0) {
 }
 
 const byId = new Map(allBlocks.map((b) => [b.id, b]));
+// In-memory stand-in for pgvector; the cosine distance is the same.
+const stored = new Map();
 const repository = {
   updateContentBlockEmbeddings: async (updates) =>
-    updates.forEach((u) => (byId.get(u.id).embedding = u.embedding)),
+    updates.forEach((u) => stored.set(u.id, u.embedding)),
+  findContentBlockSimilarities: async (ids, query) =>
+    new Map(
+      ids.filter((id) => stored.has(id)).map((id) => [id, cosineSimilarity(query, stored.get(id))]),
+    ),
 };
 const semantic = new SyncnotesSemanticSearchService(new CachedClient(), repository);
 

@@ -46,7 +46,6 @@ function makeMaterial(): ConsultationCandidateMaterial {
             ordinal: 0,
             blockType: ContentBlockType.TEXT,
             text: 'Already indexed content',
-            embedding: [1, 0],
             sourceLocator: { page: 1 },
             createdAt: now,
           },
@@ -56,7 +55,6 @@ function makeMaterial(): ConsultationCandidateMaterial {
             ordinal: 1,
             blockType: ContentBlockType.TEXT,
             text: 'Needs lazy embedding',
-            embedding: [],
             sourceLocator: { page: 2 },
             createdAt: now,
           },
@@ -77,8 +75,12 @@ describe('SyncnotesSemanticSearchService', () => {
       embedBatch,
     } as unknown as GeminiEmbeddingsClient;
     const updateContentBlockEmbeddings = vi.fn().mockResolvedValue(undefined);
+    const findContentBlockSimilarities = vi
+      .fn()
+      .mockResolvedValue(new Map([['block-indexed', 1]]));
     const repository = {
       updateContentBlockEmbeddings,
+      findContentBlockSimilarities,
     } as unknown as SyncnotesRepository;
     const service = new SyncnotesSemanticSearchService(client, repository);
 

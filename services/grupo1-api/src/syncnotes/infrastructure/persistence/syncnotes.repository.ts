@@ -39,6 +39,11 @@ const ACTIVE_IMPORT_OPERATION_STATUSES: OperationStatus[] = [
   OperationStatus.SUCCEEDED,
 ];
 
+/** pgvector's text input format. */
+function toVector(values: readonly number[]): string {
+  return `[${values.join(',')}]`;
+}
+
 /**
  * Persistence repository for SyncNotes core read, import, consultation, and retirement queries.
  */
@@ -298,13 +303,26 @@ export class SyncnotesRepository {
       return;
     }
     await this.prisma.$transaction(
-      updates.map((update) =>
-        this.prisma.contentBlock.update({
-          where: { id: update.id },
-          data: { embedding: update.embedding },
-        }),
+      updates.map(
+        (update) => this.prisma.$executeRaw`
+          UPDATE content_blocks SET embedding = ${toVector(update.embedding)}::vector
+          WHERE id = ${update.id}::uuid`,
       ),
     );
+  }
+
+  /** Cosine similarity, computed by pgvector, for the blocks already indexed. */
+  async findContentBlockSimilarities(
+    blockIds: readonly string[],
+    queryVector: readonly number[],
+  ): Promise<Map<string, number>> {
+    const rows = await this.prisma.$queryRaw<
+      Array<{ id: string; similarity: number }>
+    >`
+      SELECT id, 1 - (embedding <=> ${toVector(queryVector)}::vector) AS similarity
+      FROM content_blocks
+      WHERE id = ANY(${[...blockIds]}::uuid[]) AND embedding IS NOT NULL`;
+    return new Map(rows.map((row) => [row.id, row.similarity]));
   }
 
   /** Loads version numbers and block counts for retirement concurrency checks. */

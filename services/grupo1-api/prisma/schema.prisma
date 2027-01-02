@@ -197,7 +197,7 @@ model ContentBlock {
   ordinal       Int
   blockType     ContentBlockType @map("block_type")
   text          String
-  embedding     Float[]          @default([])
+  embedding     Unsupported("vector(768)")?
   sourceLocator Json             @map("source_locator") @db.JsonB
   createdAt     DateTime         @default(now()) @map("created_at")
   version       MaterialVersion  @relation(fields: [versionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
