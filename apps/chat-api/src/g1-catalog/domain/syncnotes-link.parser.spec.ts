@@ -42,6 +42,13 @@ describe('syncnotes-link.parser', () => {
       });
     });
 
+    it('should parse the app.notion.com links that the current Notion app copies', () => {
+      const parsed = parseSyncnotesLinkUrl(
+        'https://app.notion.com/p/My-Notes-0123456789abcdef0123456789abcdef?source=copy_link',
+      );
+      expect(parsed.id).toBe('01234567-89ab-cdef-0123-456789abcdef');
+    });
+
     it('should reject look-alikes, other hosts, http, and credentials when validating URL', () => {
       const invalidUrls = [
         '',

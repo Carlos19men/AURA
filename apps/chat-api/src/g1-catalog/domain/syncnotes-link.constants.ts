@@ -15,7 +15,14 @@ export type SyncnotesLinkProvider =
 /** Fixed host constants used to construct outbound requests without trusting user URLs. */
 export const GOOGLE_DOCS_HOST = 'docs.google.com';
 export const GOOGLE_USERCONTENT_HOST_SUFFIX = '.googleusercontent.com';
-export const NOTION_WWW_HOST = 'www.notion.so';
+/** Notion serves workspace pages on both its old and new domains. */
+export const NOTION_HOSTS: readonly string[] = [
+  'www.notion.so',
+  'notion.so',
+  'app.notion.com',
+  'www.notion.com',
+  'notion.com',
+];
 export const NOTION_SITE_HOST_SUFFIX = '.notion.site';
 export const NOTION_API_HOST = 'api.notion.com';
 export const NOTION_API_BASE_URL = `https://${NOTION_API_HOST}/v1`;

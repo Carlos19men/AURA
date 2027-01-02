@@ -33,10 +33,19 @@ const ERROR_BY_CODE: Record<string, string> = {
   LINK_UPSTREAM_TIMEOUT: LINK_COPY.ERROR_TIMEOUT,
 };
 
+/** Mirrors the hosts accepted by chat-api. */
+const NOTION_HOSTS = new Set([
+  'www.notion.so',
+  'notion.so',
+  'app.notion.com',
+  'www.notion.com',
+  'notion.com',
+]);
+
 function isNotionUrl(rawUrl: string): boolean {
   try {
     const host = new URL(rawUrl.trim()).hostname.toLowerCase();
-    return host === 'www.notion.so' || host.endsWith('.notion.site');
+    return NOTION_HOSTS.has(host) || host.endsWith('.notion.site');
   } catch {
     return false;
   }

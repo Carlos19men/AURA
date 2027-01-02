@@ -3,7 +3,7 @@ import {
   GOOGLE_USERCONTENT_HOST_SUFFIX,
   LINK_MAX_TITLE_LENGTH,
   NOTION_SITE_HOST_SUFFIX,
-  NOTION_WWW_HOST,
+  NOTION_HOSTS,
   SyncnotesLinkError,
   SyncnotesLinkErrorCode,
   SyncnotesLinkProvider,
@@ -82,7 +82,7 @@ export function parseSyncnotesLinkUrl(rawUrl: unknown): ParsedSyncnotesLink {
   }
 
   const isNotionHost =
-    hostname === NOTION_WWW_HOST ||
+    NOTION_HOSTS.includes(hostname) ||
     (hostname.endsWith(NOTION_SITE_HOST_SUFFIX) &&
       hostname.length > NOTION_SITE_HOST_SUFFIX.length);
   if (isNotionHost) {
