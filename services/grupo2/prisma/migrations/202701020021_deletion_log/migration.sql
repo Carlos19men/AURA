@@ -9,6 +9,8 @@ CREATE TABLE grupo2.deletion_log (
   external_revoked boolean NOT NULL,
   revoke_owner text,
   occurred timestamptz(3) NOT NULL,
+  -- When the custodian was last asked. The next retry starts with the oldest.
+  attempted timestamptz(3) NOT NULL,
   CHECK (revoke_owner IS NULL OR (kind='all_data' AND NOT external_revoked))
 );
 CREATE INDEX deletion_log_occurred_idx ON grupo2.deletion_log(occurred);

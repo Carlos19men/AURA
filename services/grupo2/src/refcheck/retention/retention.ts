@@ -4,7 +4,8 @@ import { forget, type Sql, unavailable } from '../../operations/database.js';
 import { Jobs } from '../../operations/jobs.js';
 import { CLOCK, type Clock } from '../../shared/clock.js';
 import type { Call } from '../../shared/http.js';
-import { ProblemException } from '../../shared/problem.js';
+import { within } from '../../shared/deadline.js';
+import { failureType, ProblemException } from '../../shared/problem.js';
 import { RECEIPT_TTL_MS, WriteExecutor } from '../../shared/write-executor.js';
 import { lockIntake } from '../intake/intake.js';
 import { lockOwnAudit } from '../shares/shares.js';
@@ -15,6 +16,8 @@ const RECORD_LIFETIME = 30 * 24 * HOUR;
 const MAX_DELETIONS_PER_HOUR = 5;
 // The whole call has 3 seconds in the contract.
 const CUSTODIAN_MS = 1500;
+// Audits wait while the worker retries revocations.
+const RETRY_MS = 10_000;
 const BATCH = 200;
 
 interface DataDeletion {
@@ -100,37 +103,53 @@ export class Retention {
   async purge() {
     const now = this.clock();
     const ended = new Date(now.getTime() - RECORD_LIFETIME);
+    const steps = {
+      audits: () => this.purgeAudits(now),
+      shares: () => this.jobs.transaction((db) => db.$executeRaw`DELETE FROM grupo2.audit_shares WHERE LEAST(expires,revoked)<=${ended}`),
+      revocations: () => this.retryExternal(ended, now),
+      log: () => this.purgeLog(ended),
+    };
+    for (const [name, step] of Object.entries(steps)) {
+      try {
+        await step();
+      } catch (error) {
+        this.logger.error(`purge=${name} type=${failureType(error)}`);
+      }
+    }
+  }
+
+  private async purgeAudits(now: Date) {
     for (let deleted = BATCH; deleted === BATCH;) {
       deleted = await this.jobs.transaction((db) => db.$executeRaw`DELETE FROM grupo2.audits
-        WHERE id IN (SELECT id FROM grupo2.audits WHERE expires<=${now} ORDER BY expires LIMIT ${BATCH}) AND expires<=${now}`);
+        WHERE id IN (SELECT id FROM grupo2.audits WHERE expires<=${now} ORDER BY expires LIMIT ${BATCH} FOR UPDATE SKIP LOCKED)`);
     }
-    await this.jobs.transaction((db) => db.$executeRaw`DELETE FROM grupo2.audit_shares WHERE LEAST(expires,revoked)<=${ended}`);
-    await this.retryExternal(ended);
+  }
+
+  private async purgeLog(ended: Date) {
     const abandoned = await this.jobs.transaction((db) => db.$queryRaw<{ pending: boolean }[]>`
       DELETE FROM grupo2.deletion_log WHERE occurred<=${ended} RETURNING revoke_owner IS NOT NULL AS pending`);
     const lost = abandoned.filter(({ pending }) => pending).length;
     if (lost) this.logger.error(`${lost} document revocations were not confirmed in 30 days`);
   }
 
-  private async retryExternal(since: Date) {
+  /** Starts with the ones that have waited longest, so a revocation that always fails cannot hold back the others. */
+  private async retryExternal(since: Date, now: Date) {
     if (!this.custodian) return;
     const rows = await this.jobs.transaction((db) => db.$queryRaw<{ id: string; owner: string; requested: Date }[]>`
       SELECT id, revoke_owner AS owner, occurred AS requested FROM grupo2.deletion_log
-      WHERE revoke_owner IS NOT NULL AND occurred>${since} ORDER BY occurred`);
+      WHERE revoke_owner IS NOT NULL AND occurred>${since} ORDER BY attempted, occurred`);
+    const started = performance.now();
     for (const row of rows) {
-      // One failure is enough to know that the custodian is down. The rest wait for the next hour.
-      if (!(await this.revokeExternal(row, row.owner))) return;
+      if (performance.now() - started >= RETRY_MS) return;
+      await this.jobs.transaction((db) => db.$executeRaw`UPDATE grupo2.deletion_log SET attempted=${now} WHERE id=${row.id}`);
+      await this.revokeExternal(row, row.owner);
     }
   }
 
   /** `key` is the one of the call that is still waiting, whose receipt must match its answer. */
   private async revokeExternal({ id, requested }: { id: string; requested: Date }, owner: string, key?: string) {
     try {
-      const signal = AbortSignal.timeout(CUSTODIAN_MS);
-      const expired = new Promise<never>((_, reject) => {
-        signal.addEventListener('abort', () => { reject(new Error('timeout')); }, { once: true });
-      });
-      await Promise.race([this.custodian?.revokeAll(owner, requested, signal), expired]);
+      await within(CUSTODIAN_MS, async (signal) => this.custodian?.revokeAll(owner, requested, signal));
       await this.jobs.transaction(async (db) => {
         await db.$executeRaw`UPDATE grupo2.deletion_log SET external_revoked=true, revoke_owner=NULL WHERE id=${id}`;
         if (key) {
@@ -164,8 +183,8 @@ export class Retention {
 
   private async record(db: Sql, call: Call, { kind, audits, shares, revokeOwner }: Deletion, now: Date) {
     const id = randomUUID();
-    await db.$executeRaw`INSERT INTO grupo2.deletion_log(id,kind,request_id,deleted_audits,revoked_shares,external_revoked,revoke_owner,occurred)
-      VALUES(${id},${kind},${call.requestId},${audits}::int,${shares}::int,false,${revokeOwner},${now})`;
+    await db.$executeRaw`INSERT INTO grupo2.deletion_log(id,kind,request_id,deleted_audits,revoked_shares,external_revoked,revoke_owner,occurred,attempted)
+      VALUES(${id},${kind},${call.requestId},${audits}::int,${shares}::int,false,${revokeOwner},${now},${now})`;
     return id;
   }
 }

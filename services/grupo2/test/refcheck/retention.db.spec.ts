@@ -180,6 +180,11 @@ describe('RC-08 · deleting all data', () => {
     clock.now = new Date(+NOW + 3600_000);
     expect((await deleteAll(student)).status).toBe(200);
   });
+
+  it('counts simultaneous deletions one by one', async () => {
+    const replies = await Promise.all(Array.from({ length: 7 }, () => deleteAll(student)));
+    expect(replies.map(r => r.status).sort((a, b) => a - b)).toEqual([200, 200, 200, 200, 200, 429, 429]);
+  });
 });
 
 describe('RC-08 · document permissions', () => {
@@ -205,6 +210,56 @@ describe('RC-08 · document permissions', () => {
     await retention.purge();
     expect(call).toHaveBeenCalledTimes(calls);
     expect((await deleteAll(student, key)).data).toEqual(reply.data);
+  });
+
+  it('reaches every student although the revocation of one always fails', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const call = vi.spyOn(custodian, 'revokeAll').mockRejectedValue(new Error('down'));
+    const other = person();
+    await deleteAll(student);
+    clock.now = new Date(+NOW + 1000);
+    await deleteAll(other);
+    call.mockImplementation(owner => owner === student ? Promise.reject(new Error('gone')) : Promise.resolve());
+    clock.now = new Date(+NOW + 3600_000);
+    await retention.purge();
+    expect(await log(student)).toHaveLength(1);
+    expect(await log(other)).toEqual([]);
+  });
+
+  it('stops asking a slow custodian after a while and goes on with the others the next hour', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const call = vi.spyOn(custodian, 'revokeAll').mockRejectedValue(new Error('down'));
+    const people = [student, person(), person()];
+    for (const [i, sub] of people.entries()) {
+      clock.now = new Date(+NOW + i * 1000);
+      await deleteAll(sub);
+    }
+    call.mockClear();
+    let elapsed = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => elapsed);
+    // Each answer takes six seconds, so a pass of ten has room for two.
+    call.mockImplementation(() => { elapsed += 6000; return Promise.reject(new Error('down')); });
+    const asked = () => call.mock.calls.map(([owner]) => people.indexOf(owner));
+    clock.now = new Date(+NOW + 3600_000);
+    await retention.purge();
+    expect(asked()).toEqual([0, 1]);
+    clock.now = new Date(+NOW + 2 * 3600_000);
+    await retention.purge();
+    expect(asked()).toEqual([0, 1, 2, 0]);
+  });
+
+  it('survives a custodian that throws instead of rejecting', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(custodian, 'revokeAll').mockImplementation(() => { throw new Error('broken'); });
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      expect((await deleteAll(student)).data).toMatchObject({ externalAuthorizationsRevoked: false });
+      await sleep(1700);
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+    expect(unhandled).not.toHaveBeenCalled();
   });
 
   it('does not wait for a custodian that hangs', async () => {
@@ -237,6 +292,26 @@ describe('RC-08 · retention', () => {
     background.start();
     await vi.waitFor(() => { expect(purge).toHaveBeenCalledTimes(2); });
     await background.onModuleDestroy();
+  });
+
+  it('goes on with audits and with the other steps when one step of the purge fails', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const processNext = vi.fn(() => Promise.resolve(false));
+    const failing = { purge: vi.fn(() => Promise.reject(new Error(`PRIVATE ${student}`))) };
+    const background = new IntakeWorker({ processNext } as unknown as AuditIntake, failing as unknown as Jobs, failing as unknown as Retention, app.get(APP_CONFIG));
+    background.start();
+    await vi.waitFor(() => { expect(processNext).toHaveBeenCalled(); });
+    await background.onModuleDestroy();
+    expect(failing.purge).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(error.mock.calls)).not.toContain('PRIVATE');
+
+    const auditId = await audit(student);
+    await share(student, auditId, TUTOR, { expiresInDays: 1 });
+    clock.now = new Date(+NOW + 31 * DAY);
+    vi.spyOn(jobs, 'transaction').mockRejectedValueOnce(new Error('PRIVATE'));
+    await retention.purge();
+    expect(await ended(auditId)).toEqual([]);
+    expect(error).toHaveBeenLastCalledWith('purge=audits type=Error');
   });
 
   it('does not lock a deletion while it clears expired records', async () => {

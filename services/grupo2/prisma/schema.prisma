@@ -197,6 +197,7 @@ model DeletionLog {
   externalRevoked Boolean  @map("external_revoked")
   revokeOwner     String?  @map("revoke_owner")
   occurred        DateTime @db.Timestamptz(3)
+  attempted       DateTime @db.Timestamptz(3)
 
   @@index([occurred])
   @@map("deletion_log")
