@@ -128,12 +128,12 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 | Componente probado | Qué debe integrarse después |
 | --- | --- |
 | BM-02 calcula disponibilidad desde horarios y ocupaciones, con límite local de diez consultas por minuto | Conectado al perfil de BM-01. Faltan Calendar, horarios acordados y cuota compartida entre procesos |
-| BM-03 genera parejas, tríos y cadenas con horarios. BM-04 admite rondas manuales, guarda propuestas y permite consultar rondas e intercambios propios. BM-05 recoge respuestas y cancelaciones, vence propuestas y simula la agenda | Quedan el disparo semanal, Google Calendar (D04), la reputación de BM-08 y un selector que termine antes en rondas medianas |
+| BM-03 genera parejas, tríos y cadenas con horarios. BM-04 admite rondas manuales, guarda propuestas y permite consultar rondas e intercambios propios. BM-05 recoge respuestas y cancelaciones, vence propuestas y simula la agenda | Quedan el disparo semanal, la cuenta real de Google (D04), la reputación de BM-08 y un selector que termine antes en rondas medianas |
 | BM-08 calcula minutos, saldo y reputación con reglas de simulación explícitas | Faltan las transiciones de sesión, el cierre, la persistencia de saldos, las rutas y la aprobación de D08 |
 | INT-01 contrasta el simulador con el lector de VeritasAcademia por HTTP local | Rige el primer vencimiento entre permiso, operación terminada y auditoría. Para ampliar la vigencia haría falta un comprobante verificable acordado con AURA |
 | A-04 comprueba ambas consultas de intercambios por HTTP con el lector y la vista previa de ChronoStudy | Falta repetir con cancelación por API y disponibilidad completa de Calendar |
 
-Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Para las rutas con persistencia, aplicar las nueve migraciones y ejecutar `npm run test:db -w grupo2-api` en una base desechable sin otros consumidores. Los saldos aún no tienen rutas públicas.
+Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Para las rutas con persistencia, aplicar las diez migraciones y ejecutar `npm run test:db -w grupo2-api` en una base desechable sin otros consumidores. Los saldos aún no tienen rutas públicas.
 
 ### Rondas manuales e intercambios · BM-04
 
@@ -192,13 +192,53 @@ Toda cancelación avisa a cada integrante. Cancela las sesiones que no llegaron 
 - **Transacción única.** El [cambio de estado](src/boomerang/exchanges/transitions.ts) actualiza el intercambio, sus sesiones, la prioridad y un aviso por integrante. Una aceptación parcial no genera aviso.
 - **Motivo.** Se guarda junto a quien canceló. Ninguna lectura ni aviso lo muestra.
 - **Trabajo en segundo plano.** El [ejecutor](src/boomerang/scheduling/worker.ts) vence las propuestas y pasa los intercambios de `confirmed` a `scheduled`. Si el calendario falla, reintenta cada minuto. Desiste a las 24 horas de la confirmación o dos horas antes de la primera sesión, lo que ocurra primero. Después de ese límite no reintenta, aunque el calendario se recupere. El primer intento se hace siempre que no haya empezado ninguna sesión.
-- **Eventos huérfanos.** Al cancelar un intercambio confirmado o agendado se retiran sus eventos, con reintentos. Si había un intento en curso, la retirada espera a que termine.
-- **Calendario.** `Meetings` es el punto de conexión para Google (D04). El doble local devuelve enlaces de un dominio reservado. En modo integrado no hay adaptador y no se crean eventos. El adaptador real debe usar un identificador por sesión y respetar la señal de cancelación.
-- **Antes de conectar Google.** El ejecutor hace una tarea de calendario por vez, con un máximo de 20 segundos. Una caída con muchos intercambios pendientes retrasaría también los vencimientos, así que habrá que separarlos. La retirada de eventos se repite sin límite y necesitará uno.
+- **Eventos huérfanos.** Al cancelar un intercambio confirmado o agendado se retiran sus eventos, con reintentos durante 24 horas. Si había un intento en curso, la retirada espera a que termine.
+- **Calendario.** `Meetings` es el punto de conexión con Google y se describe en BM-07. El doble local devuelve enlaces de un dominio reservado.
 
 **Relevo a BM-08.** Al terminar una sesión en `scheduled`, pasarla a `completed` y registrar su aviso. Cuando terminen todas, cerrar el intercambio con `lockExchange` y `advance`. Un intercambio cancelado puede conservar sesiones ya terminadas en `scheduled`.
 
 Pruebas: [exchanges.db.spec.ts](test/boomerang/exchanges.db.spec.ts) para las decisiones y [scheduling.db.spec.ts](test/boomerang/scheduling.db.spec.ts) para vencimientos y agenda.
+
+### Google Calendar y Meet · BM-07
+
+Aplicar primero la [décima migración](prisma/migrations/202701020001_calendar_events/migration.sql). Añade a cada sesión el identificador y el estado de su evento, ambos opcionales.
+
+**Sin conexión real hasta resolver D04.** El modo local conserva los dobles y el integrado responde 503. El servicio no guarda credenciales. Los adaptadores de [`src/boomerang/providers`](src/boomerang/providers) reciben de la plataforma cuentas prestadas con permiso, vencimiento y señal de revocación.
+
+| Adaptador | Cuenta | Permiso | Uso |
+| --- | --- | --- | --- |
+| `GoogleFreeBusy`, en `FREE_BUSY` | La del propio estudiante | `calendar.freebusy` | Horas ocupadas, sin títulos ni invitados |
+| `GoogleMeetings`, en `MEETINGS` | La organizadora dedicada | `calendar.events.owned` | Crear, buscar y retirar eventos |
+
+Para conectarlos, plataforma debe entregar la cuenta de cada estudiante, la organizadora con su calendario y el correo institucional de cada integrante. También debe implementar `CalendarConnections`.
+
+**Al agendar**, en cada intento:
+
+1. Se guarda el identificador de cada evento antes de llamar a Google.
+2. Se busca cada evento por su identificador. Así se recupera el que se creó aunque se perdiera la respuesta.
+3. Se consulta la disponibilidad de ambos integrantes para los que faltan. Si alguien ocupó la hora, no se crea nada ni se mueve la sesión.
+4. Se crean los que faltan y Google envía las invitaciones, que muestran el correo de ambos.
+5. El intercambio pasa a `scheduled` cuando existen todos los eventos y todos los enlaces de Meet. Google puede tardar en crear un enlace.
+
+Los límites y la cancelación son los de BM-05. Los vencimientos de propuestas tienen un ciclo aparte y no esperan a Google.
+
+| `sessions.event_state` | Significado |
+| --- | --- |
+| `requested` | Se pidió o se iba a pedir. El evento puede existir |
+| `created` | Google confirmó el evento |
+| `removed` | Retirado, o nunca existió |
+| `remove_failed` | No se pudo retirar en 24 h. Requiere conciliación |
+
+**Conciliación.** Las pausas entre intentos de retirada crecen desde un minuto. Al llegar a 24 h se registra un error con el intercambio. Una vez resuelta la causa, pedir un nuevo intento:
+
+```sql
+UPDATE grupo2.exchanges SET next_attempt_at = now()
+WHERE state = 'cancelled' AND id IN (SELECT exchange_id FROM grupo2.sessions WHERE event_state = 'remove_failed');
+```
+
+**Errores de Google.** Un permiso retirado o insuficiente da `EXTERNAL_AUTHORIZATION_REQUIRED`. Una caída o un límite dan `DEPENDENCY_UNAVAILABLE` tras dos reintentos breves. Un calendario ilegible nunca cuenta como libre. Crear un evento solo se repite de inmediato si Google rechazó la petición por límite.
+
+**Pendiente.** Los avisos por correo con enlaces de un uso (RF-CS-09) esperan el canal y la página pública de D04. Falta probar con una cuenta autorizada. [google.db.spec.ts](test/boomerang/google.db.spec.ts) usa un [Google simulado](test/boomerang/google-fake.ts) con sus respuestas documentadas.
 
 ### Eventos recuperables · INT-03
 
