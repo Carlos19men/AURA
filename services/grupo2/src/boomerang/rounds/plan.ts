@@ -1,5 +1,6 @@
 import { setImmediate } from 'node:timers/promises';
 import { ProblemException } from '../../shared/problem.js';
+import { optimizeRound } from './optimizer.js';
 import { searchRound, selectRound, type Capacity, type RoundOption } from './selection.js';
 
 type Span = readonly [start: number, end: number];
@@ -49,15 +50,29 @@ export function planRound<T extends RoundOption>(options: readonly T[], snapshot
 // current Jobs lease and uses the same wall clock as the response deadline.
 export async function planRoundForJob<T extends RoundOption>(
   options: readonly T[], snapshot: RoundSnapshot, lease: { now: () => number; renew: () => Promise<boolean> },
+  python?: string,
 ) {
+  const deadline = performance.now() + 600_000;
   const { available, stats } = prepareRound(options, snapshot);
-  const search = searchRound(available, snapshot.roster);
+  const renew = async () => {
+    if (lease.now() >= snapshot.responseDeadline || !await lease.renew() || lease.now() >= snapshot.responseDeadline) {
+      throw new ProblemException('STATE_CONFLICT');
+    }
+  };
+  if (python) {
+    const result = await optimizeRound(python, available, snapshot.roster, renew, deadline);
+    if (lease.now() >= snapshot.responseDeadline) throw new ProblemException('STATE_CONFLICT');
+    return { ...result, ...stats };
+  }
+  const budgetMs = deadline - performance.now();
+  if (budgetMs <= 0) throw new ProblemException('PROCESSING_DEADLINE_EXCEEDED');
+  const search = searchRound(available, snapshot.roster, { budgetMs });
   let renewAt = -Infinity;
   while (true) {
     const now = lease.now();
     if (now >= snapshot.responseDeadline) throw new ProblemException('STATE_CONFLICT');
     if (now >= renewAt) {
-      if (!await lease.renew() || lease.now() >= snapshot.responseDeadline) throw new ProblemException('STATE_CONFLICT');
+      await renew();
       renewAt = now + 10_000;
     }
     const step = search.next();
