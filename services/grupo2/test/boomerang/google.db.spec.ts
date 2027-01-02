@@ -52,7 +52,7 @@ it('BM-07 · a lost answer leaves one event per session and the link appears onl
 
 it('BM-07 · an outage after the first event ends without any event left', async () => {
   const x = await confirmed();
-  google.interrupt = r => r.path.endsWith('/events') && creations().length > 1 ? googleError(503, 'backendError') : undefined;
+  google.interrupt = r => r.method === 'POST' && r.path.endsWith('/events') && creations().length > 1 ? googleError(503, 'backendError') : undefined;
   await drain();
   expect(states()).toEqual(['confirmed']);
   expect((await x.events()).map(e => e.state)).toEqual(['created', 'requested']);

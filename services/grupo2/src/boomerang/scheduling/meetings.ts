@@ -18,8 +18,8 @@ export interface MeetingEvent { link: string | null }
 export interface Meetings {
   find: (meeting: Meeting, signal: AbortSignal) => Promise<MeetingEvent | null>;
   create: (meeting: Meeting, signal: AbortSignal) => Promise<MeetingEvent>;
-  /** Succeeds when the event does not exist, because creation may have stopped halfway. */
-  remove: (eventId: string, signal: AbortSignal) => Promise<void>;
+  /** `missing` when a calendar that does answer has no such event, because creation may have stopped halfway. */
+  remove: (eventId: string, signal: AbortSignal) => Promise<'removed' | 'missing'>;
 }
 
 export const MEETINGS = Symbol('MEETINGS');
@@ -31,5 +31,5 @@ export const noMeetings: Meetings = { find: async () => unavailable(), create: a
 export const localMeetings: Meetings = {
   find: () => Promise.resolve(null),
   create: ({ sessionId, modality }) => Promise.resolve({ link: modality === 'online' ? 'https://meet.example.invalid/' + sessionId : null }),
-  remove: () => Promise.resolve(),
+  remove: () => Promise.resolve('removed'),
 };

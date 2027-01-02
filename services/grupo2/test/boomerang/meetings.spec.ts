@@ -85,10 +85,10 @@ it('BM-07 · an event without a link exists but is not ready', async () => {
 });
 
 it('BM-07 · removes an event once, whether it exists, was deleted or was never created', async () => {
-  await expect(meetings.remove('g2abc', signal())).resolves.toBeUndefined();
+  await expect(meetings.remove('g2abc', signal())).resolves.toBe('missing');
   await meetings.create(onCampus, signal());
   google.interrupt = () => google.requests.at(-1)!.method === 'DELETE' && google.requests.filter(r => r.method === 'DELETE').length === 2 ? 'lose' : undefined;
-  await expect(meetings.remove('g2abc', signal())).resolves.toBeUndefined();
+  await expect(meetings.remove('g2abc', signal())).resolves.toBe('removed');
   expect(google.events.get('g2abc')).toMatchObject({ status: 'cancelled' });
   expect(google.requests.at(-1)).toMatchObject({ query: { sendUpdates: 'all' } });
   // Google does not free the identifier of a deleted event.
@@ -109,4 +109,10 @@ it('BM-07 · only the organizer writes, and nobody is invited without both addre
   const broken = new GoogleMeetings(() => Promise.resolve(organizer()), () => Promise.resolve('not an address'));
   await expect(broken.create(meeting, signal())).rejects.toMatchObject(unavailable);
   expect(google.requests).toEqual([]);
+});
+
+it('BM-07 · a calendar that cannot be opened is not proof that the event is gone', async () => {
+  google.interrupt = () => googleError(404, 'notFound');
+  await expect(meetings.remove('g2abc', signal())).rejects.toMatchObject(unavailable);
+  expect(google.requests.at(-1)).toMatchObject({ method: 'GET', query: { maxResults: '1', fields: 'kind' } });
 });

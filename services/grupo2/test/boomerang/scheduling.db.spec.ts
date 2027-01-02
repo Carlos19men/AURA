@@ -18,8 +18,7 @@ const meetings: Meetings = {
   remove: id => {
     if (calendar.fails === 'all' || calendar.fails === id) return Promise.reject(new Error('private detail'));
     calendar.removed.push(id);
-    existing.delete(id);
-    return Promise.resolve();
+    return Promise.resolve(existing.delete(id) ? 'removed' : 'missing');
   },
 };
 // Busy hours by owner, or null when that calendar cannot be read.
@@ -205,6 +204,7 @@ describe('BM-05 · calendar', () => {
 
   it('removes the events of a cancelled exchange and repeats until the calendar answers', async () => {
     const x = await exchange({ state: 'scheduled', answers: accepted, starts: [72, 80] });
+    for (const { id } of await x.events()) existing.set(id, {} as Meeting);
     clock.now = at(74);
     await x.cancel(0, { expectedVersion: 1, reason: null });
     calendar.fails = 'all';
@@ -320,14 +320,62 @@ describe('BM-05 · calendar', () => {
       attempts++;
     }
     expect(attempts).toBe(13);
-    expect(+clock.now).toBeGreaterThanOrEqual(+at(25));
+    expect(clock.now).toEqual(at(25));
     expect(await x.events()).toEqual([{ id: first, state: 'removed' }, { id: second, state: 'remove_failed' }]);
     expect(await x.read()).toMatchObject({ state: 'cancelled', version: 3 });
     calendar.fails = null;
     calendar.removed = [];
-    await jobs.transaction(db => db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=${clock.now} WHERE id=${x.id}`);
+    await jobs.transaction(db => db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=${clock.now}, removal_started_at=NULL WHERE id=${x.id}`);
     await drain();
     expect(calendar.removed).toEqual([second]);
     expect((await x.events()).map(e => e.state)).toEqual(['removed', 'removed']);
+  });
+
+  it('counts the removal limit from the first attempt, not from the cancellation', async () => {
+    const x = await confirmed();
+    await drain();
+    await x.cancel(0, { expectedVersion: 2, reason: null });
+    clock.now = at(25);
+    calendar.fails = 'all';
+    await drain();
+    expect((await x.events()).map(e => e.state)).toEqual(['created', 'created']);
+    calendar.fails = null;
+    clock.now = new Date(+at(25) + minute);
+    await drain();
+    expect(await removedFrom(x)).toEqual([0, 1]);
+  });
+
+  it('does not trust a calendar that no longer knows an event it had created', async () => {
+    const x = await confirmed();
+    await drain();
+    await x.cancel(0, { expectedVersion: 2, reason: null });
+    const lost = [...existing];
+    existing.clear();
+    await drain();
+    expect((await x.events()).map(e => e.state)).toEqual(['created', 'created']);
+    for (const [id, meeting] of lost) existing.set(id, meeting);
+    clock.now = new Date(+NOW + minute);
+    await drain();
+    expect(await removedFrom(x)).toEqual([0, 1]);
+  });
+
+  it('removes events created after their own removal, when an attempt outlived its turn', async () => {
+    const x = await confirmed();
+    let stalled = false;
+    calendar.create = async (meeting, signal) => {
+      if (!stalled) {
+        stalled = true;
+        await x.cancel(1, { expectedVersion: 1, reason: null });
+        clock.now = new Date(+NOW + minute);
+        await worker.tick();
+        expect((await x.events()).map(e => e.state)).toEqual(['removed', 'removed']);
+      }
+      return localMeetings.create(meeting, signal);
+    };
+    await worker.tick();
+    expect(existing.size).toBeGreaterThan(0);
+    await drain();
+    expect(existing.size).toBe(0);
+    expect(await x.events()).toMatchObject([{ state: 'removed' }, { state: 'removed' }]);
   });
 });

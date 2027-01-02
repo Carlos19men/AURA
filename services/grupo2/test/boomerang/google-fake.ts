@@ -51,7 +51,8 @@ export async function startGoogle() {
       google.events.set(String(body.id), event);
       return { status: 200, body: event };
     }
-    const event = google.events.get(id!);
+    if (!id) return { status: 200, body: { kind: 'calendar#events' } };
+    const event = google.events.get(id);
     if (!event) return googleError(404, 'notFound');
     if (method === 'DELETE') {
       if (event.status === 'cancelled') return googleError(410, 'deleted');
@@ -61,7 +62,7 @@ export async function startGoogle() {
     if (method === 'PATCH') Object.assign(event, link(body));
     const shown = structuredClone(event);
     // The link is ready the next time someone looks.
-    if (method === 'GET' && pending(event)) Object.assign(event, { conferenceData: made(id!) });
+    if (method === 'GET' && pending(event)) Object.assign(event, { conferenceData: made(id) });
     return { status: 200, body: shown };
   }
   const made = (id: string) => ({ createRequest: { status: { statusCode: 'success' } },

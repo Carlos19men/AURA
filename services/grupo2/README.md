@@ -133,7 +133,7 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 | INT-01 contrasta el simulador con el lector de VeritasAcademia por HTTP local | Rige el primer vencimiento entre permiso, operación terminada y auditoría. Para ampliar la vigencia haría falta un comprobante verificable acordado con AURA |
 | A-04 comprueba ambas consultas de intercambios por HTTP con el lector y la vista previa de ChronoStudy | Falta repetir con cancelación por API y disponibilidad completa de Calendar |
 
-Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Para las rutas con persistencia, aplicar las diez migraciones y ejecutar `npm run test:db -w grupo2-api` en una base desechable sin otros consumidores. Los saldos aún no tienen rutas públicas.
+Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Para las rutas con persistencia, aplicar las once migraciones y ejecutar `npm run test:db -w grupo2-api` en una base desechable sin otros consumidores. Los saldos aún no tienen rutas públicas.
 
 ### Rondas manuales e intercambios · BM-04
 
@@ -201,7 +201,7 @@ Pruebas: [exchanges.db.spec.ts](test/boomerang/exchanges.db.spec.ts) para las de
 
 ### Google Calendar y Meet · BM-07
 
-Aplicar primero la [décima migración](prisma/migrations/202701020001_calendar_events/migration.sql). Añade a cada sesión el identificador y el estado de su evento, ambos opcionales.
+Aplicar primero la [décima](prisma/migrations/202701020001_calendar_events/migration.sql) y la [undécima migración](prisma/migrations/202701020002_removal_start/migration.sql). Solo añaden columnas opcionales: el identificador y el estado del evento de cada sesión, y el inicio de la retirada.
 
 **Sin conexión real hasta resolver D04.** El modo local conserva los dobles y el integrado responde 503. El servicio no guarda credenciales. Los adaptadores de [`src/boomerang/providers`](src/boomerang/providers) reciben de la plataforma cuentas prestadas con permiso, vencimiento y señal de revocación.
 
@@ -227,18 +227,18 @@ Los límites y la cancelación son los de BM-05. Los vencimientos de propuestas 
 | `requested` | Se pidió o se iba a pedir. El evento puede existir |
 | `created` | Google confirmó el evento |
 | `removed` | Retirado, o nunca existió |
-| `remove_failed` | No se pudo retirar en 24 h. Requiere conciliación |
+| `remove_failed` | No se pudo retirar en 24 h desde el primer intento. Requiere conciliación |
 
-**Conciliación.** Las pausas entre intentos de retirada crecen desde un minuto. Al llegar a 24 h se registra un error con el intercambio. Una vez resuelta la causa, pedir un nuevo intento:
+**Conciliación.** Las pausas entre intentos de retirada crecen desde un minuto. El último intento es a las 24 h del primero y, si falla, registra un error con el intercambio y el motivo. Una vez resuelta la causa, pedir un nuevo intento:
 
 ```sql
-UPDATE grupo2.exchanges SET next_attempt_at = now()
+UPDATE grupo2.exchanges SET next_attempt_at = now(), removal_started_at = NULL
 WHERE state = 'cancelled' AND id IN (SELECT exchange_id FROM grupo2.sessions WHERE event_state = 'remove_failed');
 ```
 
-**Errores de Google.** Un permiso retirado o insuficiente da `EXTERNAL_AUTHORIZATION_REQUIRED`. Una caída o un límite dan `DEPENDENCY_UNAVAILABLE` tras dos reintentos breves. Un calendario ilegible nunca cuenta como libre. Crear un evento solo se repite de inmediato si Google rechazó la petición por límite.
+**Errores de Google.** Un permiso retirado o insuficiente da `EXTERNAL_AUTHORIZATION_REQUIRED`. Una caída o un límite dan `DEPENDENCY_UNAVAILABLE` tras dos reintentos breves. Un calendario ilegible nunca cuenta como libre. Si Google no reconoce un evento que había confirmado, no se da por retirado. Por eso no se debe cambiar el calendario organizador mientras haya tutorías agendadas. Crear un evento solo se repite de inmediato si Google rechazó la petición por límite.
 
-**Pendiente.** Los avisos por correo con enlaces de un uso (RF-CS-09) esperan el canal y la página pública de D04. Falta probar con una cuenta autorizada. [google.db.spec.ts](test/boomerang/google.db.spec.ts) usa un [Google simulado](test/boomerang/google-fake.ts) con sus respuestas documentadas.
+**Pendiente.** El evento indica la sede por su identificador. Faltan su nombre, que depende del catálogo común (D03), y el aula, que ningún flujo asigna. Los avisos por correo con enlaces de un uso (RF-CS-09) esperan el canal y la página pública de D04. Falta probar con una cuenta autorizada. [google.db.spec.ts](test/boomerang/google.db.spec.ts) usa un [Google simulado](test/boomerang/google-fake.ts) con sus respuestas documentadas.
 
 ### Eventos recuperables · INT-03
 

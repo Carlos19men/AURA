@@ -66,8 +66,12 @@ export class GoogleMeetings implements Meetings {
   async remove(eventId: string, signal: AbortSignal) {
     const access = await this.access(signal);
     const { status } = await call(access, { method: 'DELETE', path: this.path(access, eventId), query: { sendUpdates: 'all' } }, signal);
-    // 404 was never created and 410 was already deleted.
-    if (![200, 204, 404, 410].includes(status)) throw unavailable();
+    if ([200, 204, 410].includes(status)) return 'removed';
+    if (status !== 404) throw unavailable();
+    // Google gives the same answer when the whole calendar is out of reach.
+    const calendar = await call(access, { method: 'GET', path: this.path(access), query: { maxResults: '1', fields: 'kind' } }, signal);
+    if (calendar.status !== 200) throw unavailable();
+    return 'missing';
   }
 
   private async access(signal: AbortSignal) {
