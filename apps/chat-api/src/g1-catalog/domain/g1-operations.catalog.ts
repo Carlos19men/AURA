@@ -55,6 +55,8 @@ import {
   validateSyncnotesListMaterialsInput,
   validateSyncnotesListMaterialsOutput,
   validateSyncnotesRetireMaterialInput,
+  validateSyncacademiaReferenceInput,
+  validateSyncacademiaReferenceOutput,
   validateSyncnotesRetireMaterialOutput,
 } from './g1-validators.js';
 import {
@@ -403,11 +405,12 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       method: G1HttpMethod.PUT,
       contractPath: '/api/v1/syncacademia/referencias/:referenceId',
       realPath: '/api/v1/syncacademia/referencias/:referenceId',
-      summary: 'Create or update institutional academic references (ADMIN only; never agent-exposed).',
+      summary:
+        'Create or update institutional academic references (ADMIN only; never agent-exposed).',
       category: G1OperationCategory.ADMIN,
       agentExposed: false,
-      enabled: false,
-      implementationStatus: G1ImplementationStatus.PENDING_G1,
+      enabled: true,
+      implementationStatus: G1ImplementationStatus.IMPLEMENTED,
       effect: G1OperationEffect.WRITE,
       requiredScopes: [DelegatedScope.SYNCACADEMIA_ADMIN],
       allowedRoles: ADMIN_ONLY_ROLES,
@@ -416,6 +419,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       timeoutMs: 3_000,
       expectedSuccessStatus: 200,
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      validateInput: validateSyncacademiaReferenceInput,
+      validateOutput: validateSyncacademiaReferenceOutput,
     }),
 
     [G1OperationId.SYNCACADEMIA_UPLOAD_LABORATORY_AVAILABILITY]: Object.freeze({
@@ -635,7 +640,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       contractPath: '/api/v1/syncnotes/operaciones/:operationId',
       realPath: '/api/v1/syncnotes/operations/:operationId',
       contractAliasPath: '/api/v1/syncnotes/operaciones/:operationId',
-      summary: 'Poll persisted status of an asynchronous SyncNotes operation (internal platform only).',
+      summary:
+        'Poll persisted status of an asynchronous SyncNotes operation (internal platform only).',
       category: G1OperationCategory.INTERNAL_PLATFORM,
       agentExposed: false,
       enabled: true,
@@ -707,7 +713,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       contractPath: '/api/v1/syncnotes/materiales/:materialId/contenido',
       realPath: '/api/v1/syncnotes/materials/:materialId/content',
       contractAliasPath: '/api/v1/syncnotes/materiales/:materialId/contenido',
-      summary: 'Retrieve structured normalized content blocks of a material (internal platform only).',
+      summary:
+        'Retrieve structured normalized content blocks of a material (internal platform only).',
       category: G1OperationCategory.INTERNAL_PLATFORM,
       agentExposed: false,
       enabled: true,
@@ -730,7 +737,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       method: G1HttpMethod.POST,
       contractPath: '/api/v1/syncnotes/consultas',
       realPath: '/api/v1/syncnotes/consultas',
-      summary: 'Answer extractive academic questions strictly from authorized notes with citations.',
+      summary:
+        'Answer extractive academic questions strictly from authorized notes with citations.',
       category: G1OperationCategory.AGENT_TOOL,
       agentExposed: true,
       enabled: true,
@@ -774,7 +782,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       method: G1HttpMethod.POST,
       contractPath: '/api/v1/syncnotes/guias',
       realPath: '/api/v1/syncnotes/guias',
-      summary: 'Queue generation of a study guide from authorized notes (pending G1 implementation).',
+      summary:
+        'Queue generation of a study guide from authorized notes (pending G1 implementation).',
       category: G1OperationCategory.AGENT_TOOL,
       agentExposed: true,
       enabled: false,

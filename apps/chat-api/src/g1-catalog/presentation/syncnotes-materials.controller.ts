@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   Body,
@@ -9,7 +10,9 @@ import {
   HttpStatus,
   NotFoundException,
   Param,
+  ParseIntPipe,
   Post,
+  Query,
   Res,
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -17,11 +20,13 @@ import type { Response } from 'express';
 import type { AuthenticatedUser } from '../../auth/domain/session.types.js';
 import { CurrentUser } from '../../auth/presentation/current-user.decorator.js';
 import { SESSION_COOKIE_AUTH_NAME } from '../../common/swagger/swagger.setup.js';
+import { ConfirmationsUseCase } from '../../confirmations/application/confirmations.use-case.js';
 import { DocumentsUseCase } from '../../documents/application/documents.use-case.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { G1CatalogExecutorService } from '../application/g1-catalog-executor.service.js';
 import { G1CatalogError } from '../domain/g1-operation.types.js';
 import {
+  G1_SYNCNOTES_MATERIAL_ROUTE,
   G1_SYNCNOTES_MATERIALS_ROUTE_PREFIX,
   G1_SYNCNOTES_ORIGINAL_ROUTE,
   G1_SYNCNOTES_SHARE_BY_USER_ROUTE,
@@ -104,15 +109,14 @@ export class SyncnotesMaterialsController {
     private readonly g1CatalogExecutor: G1CatalogExecutorService,
     private readonly documentsUseCase: DocumentsUseCase,
     private readonly prisma: PrismaService,
+    private readonly confirmations: ConfirmationsUseCase,
   ) {}
 
   /** Lists owned and shared SyncNotes materials visible to the authenticated student. */
   @Get()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'List owned and shared SyncNotes materials' })
-  async listMaterials(
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<Record<string, unknown>> {
+  async listMaterials(@CurrentUser() user: AuthenticatedUser): Promise<Record<string, unknown>> {
     try {
       const execution = await this.g1CatalogExecutor.execute<Record<string, unknown>>({
         operationId: G1OperationId.SYNCNOTES_LISTAR_MATERIALES,
@@ -127,6 +131,38 @@ export class SyncnotesMaterialsController {
       }
       throw error;
     }
+  }
+
+  /** Withdraws an owned material: it stops being read, cited and shared. */
+  @Delete(G1_SYNCNOTES_MATERIAL_ROUTE)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Withdraw an owned SyncNotes material' })
+  async retireMaterial(
+    @Param('materialId') materialId: string,
+    @Query('version', ParseIntPipe) expectedVersion: number,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<void> {
+    const confirmation = await this.confirmations.requestApproved({
+      userId: user.userId,
+      operation: G1OperationId.SYNCNOTES_RETIRAR_MATERIAL,
+      parameters: { materialId, expectedVersion },
+    });
+    try {
+      await this.g1CatalogExecutor.execute({
+        operationId: G1OperationId.SYNCNOTES_RETIRAR_MATERIAL,
+        callerContext: G1CallerContext.PLATFORM_INTERNAL,
+        user,
+        idempotencyKey: randomUUID(),
+        confirmationId: confirmation.id,
+        input: { pathParams: { materialId }, query: { expectedVersion } },
+      });
+    } catch (error) {
+      if (error instanceof G1CatalogError) {
+        throw mapG1CatalogErrorToHttpException(error);
+      }
+      throw error;
+    }
+    await this.prisma.importReference.deleteMany({ where: { ownerId: user.userId, materialId } });
   }
 
   /** Lists classmates who currently have VIEWER access to an owned SyncNotes material. */

@@ -316,11 +316,7 @@ function validateStringArray(value: unknown, label: string, errors: string[]): v
   }
 }
 
-function validateResourceWeeklyWindow(
-  window: unknown,
-  label: string,
-  errors: string[],
-): void {
+function validateResourceWeeklyWindow(window: unknown, label: string, errors: string[]): void {
   if (!isPlainRecord(window)) {
     errors.push(`${label} must be an object.`);
     return;
@@ -350,11 +346,7 @@ function validateResourceWeeklyWindow(
   }
 }
 
-function validateResourceKnownException(
-  exception: unknown,
-  label: string,
-  errors: string[],
-): void {
+function validateResourceKnownException(exception: unknown, label: string, errors: string[]): void {
   if (!isPlainRecord(exception)) {
     errors.push(`${label} must be an object.`);
     return;
@@ -408,9 +400,7 @@ function validateResourceSource(source: unknown, label: string, errors: string[]
   }
   if (
     typeof source.validationScope !== 'string' ||
-    !(SYNCACADEMIA_ALLOWED_VALIDATION_SCOPES as readonly string[]).includes(
-      source.validationScope,
-    )
+    !(SYNCACADEMIA_ALLOWED_VALIDATION_SCOPES as readonly string[]).includes(source.validationScope)
   ) {
     errors.push(
       `${label}.validationScope must be one of: ${SYNCACADEMIA_ALLOWED_VALIDATION_SCOPES.join(', ')}.`,
@@ -459,11 +449,7 @@ function validateResourceItem(item: unknown, index: number, errors: string[]): v
     errors.push(`${prefix}.weeklyWindows must be an array.`);
   } else {
     item.weeklyWindows.forEach((window, windowIdx) => {
-      validateResourceWeeklyWindow(
-        window,
-        `${prefix}.weeklyWindows[${windowIdx}]`,
-        errors,
-      );
+      validateResourceWeeklyWindow(window, `${prefix}.weeklyWindows[${windowIdx}]`, errors);
     });
   }
 
@@ -567,9 +553,7 @@ export function validateSyncacademiaListResourcesInput(
     }
   }
 
-  return errors.length > 0
-    ? { ok: false, errors }
-    : { ok: true, value: { pathParams: {}, query } };
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: { pathParams: {}, query } };
 }
 
 /** Validates output for syncacademia_consultar_recursos (200 ResourcePage + Meta envelope). */
@@ -598,10 +582,7 @@ export function validateSyncacademiaListResourcesOutput(
 
     if (!isPlainRecord(data.page)) {
       errors.push('output.data.page must be an object.');
-    } else if (
-      data.page.nextCursor !== null &&
-      typeof data.page.nextCursor !== 'string'
-    ) {
+    } else if (data.page.nextCursor !== null && typeof data.page.nextCursor !== 'string') {
       errors.push('output.data.page.nextCursor must be a string or null.');
     }
   }
@@ -613,9 +594,7 @@ export function validateSyncacademiaListResourcesOutput(
     requireNonEmptyString(meta, 'generatedAt', errors);
     if (
       typeof meta.completeness !== 'string' ||
-      !(SYNCACADEMIA_ALLOWED_COMPLETENESS as readonly string[]).includes(
-        meta.completeness,
-      )
+      !(SYNCACADEMIA_ALLOWED_COMPLETENESS as readonly string[]).includes(meta.completeness)
     ) {
       errors.push(
         `output.meta.completeness must be one of: ${SYNCACADEMIA_ALLOWED_COMPLETENESS.join(', ')}.`,
@@ -918,7 +897,11 @@ function validateOptionalNullableInteger(
   prefix = 'output',
 ): void {
   const value = obj[field];
-  if (value !== undefined && value !== null && (typeof value !== 'number' || !Number.isInteger(value))) {
+  if (
+    value !== undefined &&
+    value !== null &&
+    (typeof value !== 'number' || !Number.isInteger(value))
+  ) {
     errors.push(`${prefix}.${field} must be an integer, null, or undefined.`);
   }
 }
@@ -1121,11 +1104,7 @@ export function validateSyncnotesConsultNotesInput(
     'body.createdFrom',
     errors,
   );
-  const createdTo = validateOptionalStringField(
-    input.body?.createdTo,
-    'body.createdTo',
-    errors,
-  );
+  const createdTo = validateOptionalStringField(input.body?.createdTo, 'body.createdTo', errors);
 
   if (errors.length > 0) {
     return { ok: false, errors };
@@ -1310,4 +1289,40 @@ export function validateSyncacademiaCatalogOutput(
   }
 
   return errors.length > 0 ? { ok: false, errors } : { ok: true, value: root.value };
+}
+
+/** Checks the envelope of an administrative reference; Grupo 1 validates the record itself. */
+export function validateSyncacademiaReferenceInput(
+  input: G1OperationInput,
+): G1ValidationResult<ValidatedG1HttpInput> {
+  const errors: string[] = [
+    ...collectDisallowedKeys(input.pathParams, ['referenceId'], 'pathParams'),
+    ...collectDisallowedKeys(input.query, [], 'query'),
+    ...collectDisallowedKeys(input.body, ['expectedVersion', 'kind', 'record'], 'body'),
+  ];
+  const referenceId = validateRequiredOpaqueId(
+    input.pathParams,
+    'referenceId',
+    'pathParams',
+    errors,
+  );
+  if (!isPlainRecord(input.body?.record)) {
+    errors.push('body.record must be an object.');
+  }
+  return errors.length > 0
+    ? { ok: false, errors }
+    : { ok: true, value: { pathParams: { referenceId }, query: {}, body: input.body } };
+}
+
+/** Validates output for syncacademia_mantener_referencia ({ data, meta } envelope). */
+export function validateSyncacademiaReferenceOutput(
+  payload: unknown,
+): G1ValidationResult<Record<string, unknown>> {
+  const errors: string[] = [];
+  const data = isPlainRecord(payload) && isPlainRecord(payload.data) ? payload.data : {};
+  requireNonEmptyString(data, 'referenceId', errors);
+  if (typeof data.version !== 'number') {
+    errors.push('output.version must be a number.');
+  }
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: data };
 }

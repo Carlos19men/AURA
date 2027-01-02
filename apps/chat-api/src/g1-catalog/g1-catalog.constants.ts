@@ -78,8 +78,7 @@ export const G1ConfirmationPolicy = {
   EXPLICIT: 'explicit',
 } as const;
 
-export type G1ConfirmationPolicy =
-  (typeof G1ConfirmationPolicy)[keyof typeof G1ConfirmationPolicy];
+export type G1ConfirmationPolicy = (typeof G1ConfirmationPolicy)[keyof typeof G1ConfirmationPolicy];
 
 /** Idempotency-Key policy for each cataloged operation. */
 export const G1IdempotencyPolicy = {
@@ -149,10 +148,8 @@ export const G1_CATALOG_ERROR_MESSAGES: Record<G1CatalogErrorCode, string> = {
     'The configured base URL for the target Grupo 1 service is missing or invalid.',
   [G1CatalogErrorCode.G1_UPSTREAM_TIMEOUT]:
     'The Grupo 1 service did not respond within the configured timeout.',
-  [G1CatalogErrorCode.G1_UPSTREAM_UNAVAILABLE]:
-    'The Grupo 1 service is temporarily unreachable.',
-  [G1CatalogErrorCode.G1_UPSTREAM_ERROR]:
-    'The Grupo 1 service rejected the operation.',
+  [G1CatalogErrorCode.G1_UPSTREAM_UNAVAILABLE]: 'The Grupo 1 service is temporarily unreachable.',
+  [G1CatalogErrorCode.G1_UPSTREAM_ERROR]: 'The Grupo 1 service rejected the operation.',
 };
 
 /** Default HTTP status codes mapped to each G1 catalog error code. */
@@ -221,11 +218,7 @@ export const G1HttpHeader = {
 /** Allowed values for SyncAcademia schedule import and resource query requests. */
 export const SYNCACADEMIA_ALLOWED_PURPOSES = ['academic_schedule_import'] as const;
 export const SYNCACADEMIA_ALLOWED_FORMATS = ['application/pdf'] as const;
-export const SYNCACADEMIA_ALLOWED_RESOURCE_KINDS = [
-  'laboratory',
-  'library',
-  'study_room',
-] as const;
+export const SYNCACADEMIA_ALLOWED_RESOURCE_KINDS = ['laboratory', 'library', 'study_room'] as const;
 export const SYNCACADEMIA_ALLOWED_VALIDATION_SCOPES = [
   'project_review',
   'institutional_document',
@@ -243,6 +236,9 @@ export const SYNCACADEMIA_AGENDA_MAX_DAYS = 31;
 
 /** Route and Swagger constants for the authenticated G1 SyncAcademia controller in chat-api. */
 export const G1_SYNCACADEMIA_ROUTE_PREFIX = 'g1/syncacademia';
+
+/** Administrative route to create or update an institutional reference. */
+export const G1_SYNCACADEMIA_REFERENCE_ROUTE = 'references/:referenceId';
 export const G1_SYNCACADEMIA_AGENDA_ROUTE = 'agenda';
 export const G1_SYNCACADEMIA_RESOURCES_ROUTE = 'resources';
 export const G1_SYNCACADEMIA_LAB_AVAILABILITY_ROUTE = 'laboratory-availability';
@@ -296,8 +292,7 @@ export const EvaluationPlanIssue = {
   NO_EVALUATIONS_FOUND: 'NO_EVALUATIONS_FOUND',
 } as const;
 
-export type EvaluationPlanIssue =
-  (typeof EvaluationPlanIssue)[keyof typeof EvaluationPlanIssue];
+export type EvaluationPlanIssue = (typeof EvaluationPlanIssue)[keyof typeof EvaluationPlanIssue];
 
 /** System prompt used to extract evaluation plans from untrusted course plan PDFs. */
 export const EVALUATION_PLAN_EXTRACTION_SYSTEM_PROMPT = [
@@ -339,11 +334,7 @@ export const EVALUATION_PLAN_RESPONSE_SCHEMA: Record<string, unknown> = {
 };
 
 /** Allowed Canvas connection status values returned by SyncAcademia. */
-export const CANVAS_CONNECTION_STATUSES = [
-  'unavailable',
-  'disconnected',
-  'connected',
-] as const;
+export const CANVAS_CONNECTION_STATUSES = ['unavailable', 'disconnected', 'connected'] as const;
 
 /** Input bounds for student Canvas personal access token validation. */
 export const CANVAS_TOKEN_MIN_LENGTH = 1;
@@ -398,6 +389,7 @@ export const SYNCNOTES_ALLOWED_SORT_ORDERS = ['asc', 'desc'] as const;
 export const G1_SYNCNOTES_MATERIALS_ROUTE_PREFIX = 'g1/syncnotes/materials';
 export const G1_SYNCNOTES_SHARES_ROUTE = ':materialId/shares';
 export const G1_SYNCNOTES_SHARE_BY_USER_ROUTE = ':materialId/shares/:userId';
+export const G1_SYNCNOTES_MATERIAL_ROUTE = ':materialId';
 export const G1_SYNCNOTES_ORIGINAL_ROUTE = ':materialId/original';
 export const G1_SYNCNOTES_SWAGGER_TAG = 'G1 SyncNotes';
 
