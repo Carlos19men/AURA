@@ -328,6 +328,9 @@ Errores de trabajos (ronda manual, eliminación de datos), informados en `Operat
 | Identidad y permisos | boomerang:read. Estudiante tomado del contexto verificado de plataforma; el servicio llamante también se autentica. No se acepta un participantId en la entrada para elegir cuenta. |
 | Confirmación | not_required. Lectura de datos propios. |
 | Resultado | Esquema ExchangePage, por updatedAt descendente. Cada intercambio incluye solo las sesiones de quien consulta. Lista vacía = sin intercambios (válido). |
+| Cabecera de respuesta | Todo 200 incluye una única cabecera `X-Occupancy-Version`, también en páginas vacías. Es una versión opaca de 64 dígitos hexadecimales en minúsculas de las ocupaciones del titular. Se obtiene en la misma consulta que la página y abarca todos sus intercambios confirmados y agendados, con independencia de filtro, límite o cursor. |
+| Consumo A-04 | ChronoStudy compara por igualdad las versiones de todas las páginas de ambos estados para un mismo titular y una sola lectura. Si cambian, descarta la lectura y pide reconfirmación (409 RECONFIRM_TUTORING). Si faltan o son inválidas, ofrece el plan manual (503 MANUAL_ENTRY_AVAILABLE). Ante revocación o vencimiento, detiene las consultas (403 TUTORING_ACCESS_DENIED). Estos códigos corresponden al consumidor. |
+| Límites de la garantía | La versión no sustituye al permiso ni a la confirmación de la vista previa. Se descarta tras la lectura. No garantiza la vigencia de Google Calendar ni cubre cambios posteriores a la última consulta. |
 | Fuentes y frescura | Registros de G2; el estado se actualiza al persistir cada cambio. |
 | Modalidad | Directa. |
 | Tiempo y límites | Timeout de la llamada: 3000 ms. limit 1-50, por defecto 20. Frecuencia propuesta: 60 solicitudes/min por identidad. |

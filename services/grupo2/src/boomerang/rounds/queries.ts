@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import type { Sql } from '../../operations/database.js';
+import { type Sql, unavailable } from '../../operations/database.js';
 import { Jobs } from '../../operations/jobs.js';
 import { week } from '../../operations/model.js';
 import { CLOCK, type Clock } from '../../shared/clock.js';
@@ -139,12 +139,25 @@ function exchange(row: ExchangeRow) {
 
 type Filter = { exchangeId: string | null; state: unknown; at: Date | null; id: string | null; limit: number };
 
-// One statement gives the list, counts and own sessions the same snapshot, even during a cancellation.
-function ownRows(db: Sql, owner: string, { exchangeId, state, at, id, limit }: Filter) {
-  return db.$queryRaw<ExchangeRow[]>`
-    WITH mine AS (
+/**
+ * One statement gives the list, counts and own sessions the same snapshot, even during a cancellation.
+ * `occupancy` names, in that snapshot, every exchange that takes time from this person, whatever the filter is.
+ * `updated` could not tell, because a change can be saved after others that have a later time.
+ * `exchanges.id` has another collation than the columns that refer to it, so joining by it would skip their indexes.
+ */
+async function ownRows(db: Sql, owner: string, { exchangeId, state, at, id, limit }: Filter) {
+  const rows = await db.$queryRaw<(ExchangeRow & { occupancy: string } | { id: null; occupancy: string })[]>`
+    WITH occupancy AS (
+      SELECT encode(sha256(convert_to(coalesce(string_agg(e.id || ':' || e.version || ':' || (
+        SELECT string_agg(s.id || ':' || s.state, ',' ORDER BY s.id) FROM grupo2.sessions s WHERE s.exchange_id = m.exchange_id
+      ), ';' ORDER BY e.id), ''), 'UTF8')), 'hex') AS value
+      FROM grupo2.profiles p
+      JOIN grupo2.exchange_members m ON m.participant_id = p.participant_id
+      JOIN grupo2.exchanges e ON e.id = m.exchange_id
+      WHERE p.owner = ${owner} AND e.state IN ('confirmed', 'scheduled')
+    ), mine AS (
       SELECT e.id, e.round_id, e.kind, e.state, e.cancel_reason, e.response_deadline, e.version,
-             e.created, e.updated, m.participant_id, m.response, m.requeued
+             e.created, e.updated, m.exchange_id, m.participant_id, m.response, m.requeued
       FROM grupo2.profiles p
       JOIN grupo2.exchange_members m ON m.participant_id = p.participant_id
       JOIN grupo2.exchanges e ON e.id = m.exchange_id
@@ -153,23 +166,26 @@ function ownRows(db: Sql, owner: string, { exchangeId, state, at, id, limit }: F
         AND (${id}::text IS NULL OR (e.updated, e.id) < (${at}::timestamptz, ${id}::text))
       ORDER BY e.updated DESC, e.id DESC LIMIT ${limit}
     )
-    SELECT mine.*, members.participants, members.pending,
+    SELECT occupancy.value AS occupancy, mine.*, members.participants, members.pending,
       (SELECT jsonb_agg(to_jsonb(s) || jsonb_build_object('my_rating', to_jsonb(r)) ORDER BY s.start_at, s.id)
        FROM grupo2.sessions s
        LEFT JOIN grupo2.ratings r ON r.session_id=s.id AND r.participant_id=mine.participant_id
-       WHERE s.exchange_id = mine.id
+       WHERE s.exchange_id = mine.exchange_id
          AND mine.participant_id IN (s.teacher_id, s.learner_id)) AS sessions
-    FROM mine
-    CROSS JOIN LATERAL (
+    FROM occupancy
+    LEFT JOIN mine ON true
+    LEFT JOIN LATERAL (
       SELECT count(*)::int AS participants, (count(*) FILTER (WHERE response = 'pending'))::int AS pending
-      FROM grupo2.exchange_members WHERE exchange_id = mine.id
-    ) members
+      FROM grupo2.exchange_members WHERE exchange_id = mine.exchange_id
+    ) members ON true
     ORDER BY mine.updated DESC, mine.id DESC`;
+  // Without exchanges there is still one row, which only has the occupancy.
+  return { occupancy: rows[0]?.occupancy ?? unavailable(), rows: rows.filter(row => row.id !== null) };
 }
 
 /** What one member sees of an exchange, read inside the caller's transaction. */
 export async function ownExchange(db: Sql, owner: string, exchangeId: string) {
-  const [row] = await ownRows(db, owner, { exchangeId, state: null, at: null, id: null, limit: 1 });
+  const { rows: [row] } = await ownRows(db, owner, { exchangeId, state: null, at: null, id: null, limit: 1 });
   if (!row) throw missing();
   return exchange(row);
 }
@@ -196,12 +212,13 @@ export class RoundQueries {
     return item;
   }
 
+  /** `occupancy` is the same in two pages when both were read from the same occupations. */
   listExchanges(call: Call) { return this.exchanges(call, null); }
 
   async getExchange(call: Call) {
     const { exchangeId } = call.input.path;
     if (!exchangeId) throw missing();
-    const [item] = (await this.exchanges(call, exchangeId)).items;
+    const { list: { items: [item] } } = await this.exchanges(call, exchangeId);
     if (!item) throw missing();
     return item;
   }
@@ -257,9 +274,9 @@ export class RoundQueries {
   private async exchanges(call: Call, exchangeId: string | null) {
     const { at, id, limit, encode } = paging(call, this.config.token.secret, 20);
     const state = call.input.query.state ?? null;
-    const rows = await this.jobs.transaction(db => ownRows(db, call.actor.subject, { exchangeId, state, at, id, limit: limit + 1 }));
+    const { occupancy, rows } = await this.jobs.transaction(db => ownRows(db, call.actor.subject, { exchangeId, state, at, id, limit: limit + 1 }));
     const last = rows[limit - 1];
     const nextCursor = rows.length > limit && last ? encode(last.updated, last.id) : null;
-    return { items: rows.slice(0, limit).map(exchange), page: { nextCursor } };
+    return { occupancy, list: { items: rows.slice(0, limit).map(exchange), page: { nextCursor } } };
   }
 }
