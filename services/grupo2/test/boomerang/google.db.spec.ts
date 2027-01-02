@@ -127,9 +127,55 @@ it('BM-07 · a permission withdrawn during the last invitation prevents publishi
   expect(await x.read()).toMatchObject({ state: 'confirmed', sessions: [{ meetingUrl: null }, { meetingUrl: null }] });
 });
 
+const gate = () => { let open = () => {}; const wait = new Promise<void>(resolve => { open = resolve; }); return { open, wait }; };
+
+it('BM-07 · a permission withdrawn while another calendar is being read stops every invitation', async () => {
+  const x = await confirmed();
+  const [first, second] = x.people.map(p => p + '-private') as [string, string];
+  let readings = 0;
+  // Just before the first invitation: the other calendar had already answered.
+  google.interrupt = async r => {
+    if (r.account !== second || ++readings !== 2) return;
+    await expect.poll(() => google.requests.filter(q => q.account === first).length).toBe(2);
+    connections.set(first, 'revoked');
+  };
+  await drain();
+  expect(readings).toBe(2);
+  expect(creations()).toEqual([]);
+  expect(await x.read()).toMatchObject({ state: 'confirmed' });
+});
+
+it('BM-07 · a permission withdrawn while waiting to publish keeps the links hidden and ends without events', async () => {
+  const x = await confirmed();
+  let blocking: Promise<unknown> | undefined;
+  google.interrupt = async r => {
+    if (!r.path.endsWith('/freeBusy') || creations().length < 2 || blocking) return;
+    const locked = gate();
+    blocking = jobs.transaction(async db => {
+      await db.$queryRaw`SELECT id FROM grupo2.exchanges WHERE id=${x.id} FOR UPDATE`;
+      locked.open();
+      await expect.poll(async () => (await jobs.transaction(other => other.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n
+        FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`))[0]!.n).toBeGreaterThan(0);
+      connections.set(x.people[0] + '-private', 'revoked');
+    });
+    await locked.wait;
+  };
+  await worker.tick();
+  expect(blocking).toBeDefined();
+  await blocking;
+  expect(await x.read()).toMatchObject({ state: 'confirmed', sessions: [{ meetingUrl: null }, { meetingUrl: null }] });
+  expect((await x.events()).map(e => e.state)).toEqual(['created', 'created']);
+  clock.now = at(24);
+  await drain();
+  expect(await x.read()).toMatchObject({ state: 'cancelled', cancelReason: 'scheduling_failed' });
+  later(1);
+  await drain();
+  expect(states()).toEqual(['cancelled', 'cancelled']);
+  expect((await x.events()).map(e => e.state)).toEqual(['removed', 'removed']);
+});
+
 it('BM-07 · an event that appears while its removal is running is removed too', async () => {
   const x = await confirmed();
-  const gate = () => { let open = () => {}; const wait = new Promise<void>(resolve => { open = resolve; }); return { open, wait }; };
   const [post, removal] = [gate(), gate()];
   let deletions = 0;
   google.interrupt = async r => {

@@ -21,6 +21,8 @@ interface Event { eventId: string; state: string }
 /** `turn` is the time this process wrote when it took the task. Another value means that someone else has it. */
 interface Attempt { id: string; turn: Date; meetings: Meeting[]; ends: number }
 
+const ownersOf = (meetings: Meeting[]) => [...new Set(meetings.flatMap(m => m.attendees))];
+
 // The provider's message can carry personal data, so only the code is logged.
 const reasonOf = (error: unknown) => error instanceof ProblemException ? error.code : 'UNEXPECTED';
 
@@ -137,6 +139,15 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
         await db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=coalesce(next_attempt_at,${this.clock()}) WHERE id=${id}`;
       }
       if (exchange?.state !== 'confirmed' || !await this.holds(db, attempt)) return;
+      // Someone may have withdrawn the permission while this waited for the exchange.
+      if (ready) {
+        try {
+          await this.assertPermitted(meetings);
+        } catch (error) {
+          ready = false;
+          Logger.warn(`exchange=${id} links were not published reason=${reasonOf(error)}`, ExchangeWorker.name);
+        }
+      }
       const cause = { now: this.clock(), correlationId: null };
       if (ready && +cause.now < attempt.ends) {
         for (const [sessionId, { link }] of events) {
@@ -183,8 +194,8 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
   private async assertAllowed(attempt: Attempt, signal: AbortSignal, missing: Meeting[] = []) {
     const { id, meetings, ends } = attempt;
     if (meetings.some(m => m.attendees.length !== 2)) throw new ProblemException('RESOURCE_NOT_FOUND');
-    await Promise.all([...new Set(meetings.flatMap(m => m.attendees))].map(async owner => {
-      if ((await this.connections.of(owner)).state === 'revoked') throw new ProblemException('EXTERNAL_AUTHORIZATION_REQUIRED');
+    await this.assertPermitted(meetings);
+    await Promise.all(ownersOf(meetings).map(async owner => {
       const own = missing.filter(m => m.attendees.includes(owner));
       const asked = own.length ? own : meetings.slice(0, 1);
       const [from, to] = [Math.min(...asked.map(m => +m.startAt)), Math.max(...asked.map(m => +m.endAt))];
@@ -200,7 +211,14 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
       const [row] = await db.$queryRaw<{ state: string }[]>`SELECT state FROM grupo2.exchanges WHERE id=${id}`;
       return row?.state === 'confirmed' && await this.holds(db, attempt);
     });
+    await this.assertPermitted(meetings);
     if (!current || +this.clock() >= ends) throw new ProblemException('STATE_CONFLICT');
+  }
+
+  /** The last known state of each permission. It never calls Google, so it can run while the exchange is locked. */
+  private async assertPermitted(meetings: Meeting[]) {
+    const known = await Promise.all(ownersOf(meetings).map(owner => this.connections.of(owner)));
+    if (known.some(({ state }) => state === 'revoked')) throw new ProblemException('EXTERNAL_AUTHORIZATION_REQUIRED');
   }
 
   private async remove({ id, turn, since, events }: { id: string; turn: Date; since: Date; events: Event[] }) {

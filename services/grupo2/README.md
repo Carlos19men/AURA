@@ -222,8 +222,10 @@ Para conectarlos, plataforma debe entregar la cuenta de cada estudiante, la orga
 **Comprobación previa.** Se repite al empezar, justo antes de cada cambio en Google y antes de publicar los enlaces. Exige que:
 
 - el intercambio siga `confirmed`, este ejecutor conserve el turno y no haya vencido el plazo;
-- todos los integrantes conserven el permiso, lo que se prueba leyendo su calendario;
+- todos los integrantes conserven el permiso, lo que se prueba leyendo su calendario. El estado local del permiso se mira otra vez después de esas lecturas;
 - las sesiones sin evento sigan libres. Si alguien ocupó la hora, no se crea nada más ni se mueve la sesión.
+
+Al publicar, con el intercambio ya bloqueado, se vuelve a mirar el estado local del permiso, sin llamar a Google. Si alguien lo retiró, los enlaces no se muestran y los eventos se retiran al vencer el plazo.
 
 Un calendario ilegible también impide publicar, aunque ya existan los eventos. Lo que ocurra con una petición en curso se corrige después retirando el evento.
 
