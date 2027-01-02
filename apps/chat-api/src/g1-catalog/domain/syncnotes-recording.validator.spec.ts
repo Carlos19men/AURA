@@ -21,6 +21,14 @@ describe('syncnotes-recording.validator', () => {
     expect(result).toBe(false);
   });
 
+  it('should accept ogg voice notes only when the Ogg signature matches', () => {
+    const header = Buffer.from('OggS\x00\x02', 'binary');
+
+    expect(hasValidAudioMagicBytes(header, AllowedRecordingExtension.OGG)).toBe(true);
+    expect(hasValidAudioMagicBytes(header, AllowedRecordingExtension.OPUS)).toBe(true);
+    expect(hasValidAudioMagicBytes(Buffer.from('ID3'), AllowedRecordingExtension.OGG)).toBe(false);
+  });
+
   it('should accept valid mp3, m4a, and wav headers when magic bytes match', () => {
     const mp3Header = Buffer.from([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00]);
     const m4aHeader = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]);
@@ -32,9 +40,9 @@ describe('syncnotes-recording.validator', () => {
   });
 
   it('should throw unsupported format error when extension is not allowed', () => {
-    expect(() => validateRecordingExtension('lecture.ogg')).toThrow(SyncnotesRecordingError);
+    expect(() => validateRecordingExtension('lecture.aac')).toThrow(SyncnotesRecordingError);
     try {
-      validateRecordingExtension('lecture.ogg');
+      validateRecordingExtension('lecture.aac');
     } catch (error) {
       expect(error).toBeInstanceOf(SyncnotesRecordingError);
       expect((error as SyncnotesRecordingError).code).toBe(

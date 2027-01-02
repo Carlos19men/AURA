@@ -41,6 +41,9 @@ export const AllowedRecordingExtension = {
   MP3: '.mp3',
   M4A: '.m4a',
   WAV: '.wav',
+  /** WhatsApp and Telegram voice notes (Opus inside Ogg). */
+  OGG: '.ogg',
+  OPUS: '.opus',
 } as const;
 
 export type AllowedRecordingExtension =
@@ -51,6 +54,8 @@ export const RECORDING_MIME_BY_EXTENSION: Record<AllowedRecordingExtension, stri
   [AllowedRecordingExtension.MP3]: 'audio/mpeg',
   [AllowedRecordingExtension.M4A]: 'audio/mp4',
   [AllowedRecordingExtension.WAV]: 'audio/wav',
+  [AllowedRecordingExtension.OGG]: 'audio/ogg',
+  [AllowedRecordingExtension.OPUS]: 'audio/ogg',
 };
 
 /** Lifecycle statuses for background recording transcription jobs. */

@@ -80,7 +80,10 @@ export function hasValidAudioMagicBytes(
   if (extension === AllowedRecordingExtension.M4A) {
     return isM4aHeader(header);
   }
-  return isWavHeader(header);
+  if (extension === AllowedRecordingExtension.WAV) {
+    return isWavHeader(header);
+  }
+  return header.subarray(0, 4).toString('latin1') === 'OggS';
 }
 
 /** Builds a safe `.md` filename derived from the original recording name. */

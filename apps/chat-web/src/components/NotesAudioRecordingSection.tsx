@@ -4,7 +4,7 @@ import { MessageMarkdown } from './MessageMarkdown';
 
 const RECORDINGS_ENDPOINT = '/api/g1/syncnotes/recordings';
 const POLL_INTERVAL_MS = 3_000;
-const ACCEPTED_AUDIO_EXTENSIONS = '.mp3,.m4a,.wav,audio/mpeg,audio/mp4,audio/wav';
+const ACCEPTED_AUDIO_EXTENSIONS = '.mp3,.m4a,.wav,.ogg,.opus,audio/mpeg,audio/mp4,audio/wav,audio/ogg';
 
 const ERROR_BY_CODE: Record<string, string> = {
   RECORDING_UNSUPPORTED_FORMAT: RECORDING_COPY.ERROR_UNSUPPORTED,
