@@ -487,9 +487,7 @@ describe('chat-api-client', () => {
     const deleteFetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 204 }));
     vi.stubGlobal('fetch', deleteFetch);
 
-    await expect(
-      deleteDocument('550e8400-e29b-41d4-a716-446655440001'),
-    ).resolves.toBeUndefined();
+    await expect(deleteDocument('550e8400-e29b-41d4-a716-446655440001')).resolves.toBeUndefined();
     expect(deleteFetch).toHaveBeenCalledWith(
       '/api/documents/550e8400-e29b-41d4-a716-446655440001',
       expect.objectContaining({
@@ -757,5 +755,54 @@ describe('chat-api-client', () => {
         code,
       });
     }
+  });
+
+  describe('live answers', () => {
+    const RESULT = {
+      userMessage: { id: 'm1', content: 'Hola', sequence: 1 },
+      assistantMessage: { id: 'm2', content: 'Buen día ñ', sequence: 2 },
+      agentRun: { id: 'r1', status: 'SUCCEEDED' },
+    };
+
+    function stubStream(events: unknown[]): void {
+      const text = events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('');
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          new TextEncoder().encode(text).forEach((byte) => controller.enqueue(Uint8Array.of(byte)));
+          controller.close();
+        },
+      });
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockResolvedValue(
+            new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }),
+          ),
+      );
+    }
+
+    it('should report the progress and resolve with the saved turn when the stream finishes', async () => {
+      const progress = [{ type: 'thinking' }, { type: 'delta', text: 'Buen día ñ' }];
+      stubStream([...progress, { type: 'done', result: RESULT }]);
+      const onProgress = vi.fn();
+      await expect(sendConversationMessage('c1', 'Hola', onProgress)).resolves.toEqual(RESULT);
+      expect(onProgress.mock.calls.flat()).toEqual(progress);
+    });
+
+    it('should reject with the server code when the stream ends in an error', async () => {
+      stubStream([{ type: 'error', status: 429, code: 'LLM_QUOTA_EXCEEDED', message: 'x' }]);
+      await expect(sendConversationMessage('c1', 'Hola')).rejects.toMatchObject({
+        status: 429,
+        code: 'LLM_QUOTA_EXCEEDED',
+      });
+    });
+
+    it('should reject as a network failure when the stream is cut short', async () => {
+      stubStream([{ type: 'thinking' }]);
+      await expect(sendConversationMessage('c1', 'Hola')).rejects.toMatchObject({
+        kind: 'network',
+      });
+    });
   });
 });

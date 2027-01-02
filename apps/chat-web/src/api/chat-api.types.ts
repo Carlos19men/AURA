@@ -56,6 +56,7 @@ export interface SyncnotesMaterialItem {
   title: string;
   contributorName?: string | null;
   ownedByMe?: boolean;
+  version?: number | null;
 }
 
 /** Response envelope returned by GET /g1/syncnotes/materials. */
@@ -83,6 +84,13 @@ export interface GenerateStudyGuideResponse {
   markdown: string;
   truncated: boolean;
   sources: StudyGuideSource[];
+}
+
+/** Study guide saved privately, listed by GET /g1/syncnotes/study-guides. */
+export interface SavedStudyGuide {
+  documentId: string;
+  fileName: string;
+  createdAt: string;
 }
 
 /** Request payload for POST /g1/syncnotes/study-guides/publish-notion. */
@@ -152,6 +160,18 @@ export interface SendMessageResponse {
   assistantMessage: ConversationMessage;
   agentRun: AgentRun;
 }
+
+/** Live progress reported while the assistant prepares an answer. */
+export type MessageProgressEvent =
+  | { type: 'thinking' }
+  | { type: 'tool'; name: string; status: 'running' | 'succeeded' | 'failed' }
+  | { type: 'delta'; text: string };
+
+/** Any event of the live response of POST /conversations/:conversationId/messages. */
+export type MessageStreamEvent =
+  | MessageProgressEvent
+  | { type: 'done'; result: SendMessageResponse }
+  | { type: 'error'; status: number; code: string; message: string };
 
 /** Request payload accepted by POST /conversations/:conversationId/g1/syncnotes/consultations. */
 export interface ConsultNotesInput {
@@ -343,8 +363,7 @@ export const AcademicResourceKind = {
   STUDY_ROOM: 'study_room',
 } as const;
 
-export type AcademicResourceKind =
-  (typeof AcademicResourceKind)[keyof typeof AcademicResourceKind];
+export type AcademicResourceKind = (typeof AcademicResourceKind)[keyof typeof AcademicResourceKind];
 
 /** Source validation scopes returned by SyncAcademia resources. */
 export const ResourceValidationScope = {
@@ -396,6 +415,16 @@ export interface ResourceItem {
   requiresOnSiteConfirmation: true;
   knownExceptions: ResourceKnownException[];
   source: ResourceSource;
+}
+
+/** Kinds of institutional reference an administrator maintains. */
+export type AcademicReferenceKind = 'resource' | 'evaluation' | 'academic_date';
+
+/** Body of PUT /g1/syncacademia/references/:referenceId. */
+export interface AcademicReferenceInput {
+  expectedVersion: number;
+  kind: AcademicReferenceKind;
+  record: Record<string, unknown>;
 }
 
 /** Optional query filters accepted by GET /g1/syncacademia/resources. */

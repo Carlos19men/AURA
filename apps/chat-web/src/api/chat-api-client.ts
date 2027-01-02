@@ -9,6 +9,7 @@ import {
   ResourceValidationScope,
 } from './chat-api.types';
 import type {
+  AcademicReferenceInput,
   AcademicOptionItem,
   AgendaClassOccurrence,
   AgendaQueryInput,
@@ -40,11 +41,14 @@ import type {
   GenerateStudyGuideResponse,
   PublishStudyGuideNotionInput,
   PublishStudyGuideNotionResponse,
+  MessageProgressEvent,
+  MessageStreamEvent,
   NotesImportInput,
   NotesImportOptionsResponse,
   ResourceItem,
   ResourceQueryInput,
   ResourceQueryResponse,
+  SavedStudyGuide,
   SaveEvaluationPlanInput,
   SendMessageResponse,
   SessionSummary,
@@ -66,8 +70,12 @@ const CANVAS_SYNC_PATH = '/g1/syncacademia/integrations/canvas/sync';
 const GOOGLE_CALENDAR_STATUS_PATH = '/g1/syncacademia/integrations/google-calendar/status';
 const GOOGLE_CALENDAR_CONNECTION_PATH = '/g1/syncacademia/integrations/google-calendar/connection';
 const GOOGLE_CALENDAR_SYNC_PATH = '/g1/syncacademia/integrations/google-calendar/sync';
-export const GOOGLE_CALENDAR_CONNECT_URL =
-  `${API_BASE_PATH}/g1/syncacademia/integrations/google-calendar/connect`;
+export const GOOGLE_CALENDAR_CONNECT_URL = `${API_BASE_PATH}/g1/syncacademia/integrations/google-calendar/connect`;
+
+/** Format of a live answer. */
+const EVENT_STREAM_MEDIA_TYPE = 'text/event-stream';
+const EVENT_SEPARATOR = '\n\n';
+const EVENT_DATA_PREFIX = 'data:';
 
 /** Extended timeout for message sends to allow backend Gemini execution (default 20s) to settle. */
 const SEND_MESSAGE_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 30_000);
@@ -117,9 +125,10 @@ export class ChatApiError extends Error {
 }
 
 interface RequestOptions {
-  method: 'GET' | 'POST' | 'DELETE';
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   timeoutMs?: number;
+  accept?: string;
 }
 
 function mapStatusToErrorKind(status: number): ChatApiErrorKind {
@@ -155,7 +164,7 @@ async function readErrorPayload(response: Response): Promise<ApiErrorPayload | n
   }
 }
 
-async function request<T>(path: string, options: RequestOptions): Promise<T> {
+async function fetchOk(path: string, options: RequestOptions): Promise<Response> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => {
     controller.abort();
@@ -163,7 +172,7 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
 
   const hasBody = options.body !== undefined;
   const headers: Record<string, string> = {
-    Accept: 'application/json',
+    Accept: options.accept ?? 'application/json',
   };
   if (hasBody) {
     headers['Content-Type'] = 'application/json';
@@ -198,6 +207,10 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
     });
   }
 
+  return response;
+}
+
+async function readJson<T>(response: Response): Promise<T> {
   if (response.status === 204) {
     return undefined as T;
   }
@@ -210,6 +223,49 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
       status: response.status,
       message: 'Received an invalid JSON response from chat-api.',
     });
+  }
+}
+
+async function request<T>(path: string, options: RequestOptions): Promise<T> {
+  return readJson<T>(await fetchOk(path, options));
+}
+
+/** Follows a live answer until its final event, reporting the progress in between. */
+async function readMessageStream(
+  body: ReadableStream<Uint8Array>,
+  onProgress: (event: MessageProgressEvent) => void,
+): Promise<SendMessageResponse> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  for (;;) {
+    const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }));
+    if (done) {
+      throw new ChatApiError({
+        kind: ChatApiErrorKind.NETWORK,
+        message: 'The live answer was interrupted.',
+      });
+    }
+    buffer += decoder.decode(value, { stream: true });
+    const blocks = buffer.split(EVENT_SEPARATOR);
+    buffer = blocks.pop() ?? '';
+
+    for (const block of blocks) {
+      const event = JSON.parse(block.slice(EVENT_DATA_PREFIX.length)) as MessageStreamEvent;
+      if (event.type === 'done') {
+        return event.result;
+      }
+      if (event.type === 'error') {
+        throw new ChatApiError({
+          kind: mapStatusToErrorKind(event.status),
+          status: event.status,
+          code: event.code,
+          message: event.message,
+        });
+      }
+      onProgress(event);
+    }
   }
 }
 
@@ -243,19 +299,51 @@ export function createConversation(): Promise<ConversationSummary> {
   });
 }
 
-/** Appends a user message and returns the persisted user/assistant messages and agent run. */
+/** Renames a conversation. */
+export function renameConversation(
+  conversationId: string,
+  title: string,
+): Promise<ConversationSummary> {
+  return request<ConversationSummary>(`/conversations/${encodeURIComponent(conversationId)}`, {
+    method: 'PATCH',
+    body: { title },
+  });
+}
+
+/** Deletes a conversation with its messages; the notes imported from it are kept. */
+export function deleteConversation(conversationId: string): Promise<void> {
+  return request<void>(`/conversations/${encodeURIComponent(conversationId)}`, {
+    method: 'DELETE',
+  });
+}
+
+/** Stops the answer being written; the text written so far becomes the reply. */
+export function stopConversationAnswer(conversationId: string): Promise<void> {
+  return request<void>(`/conversations/${encodeURIComponent(conversationId)}/messages/stop`, {
+    method: 'POST',
+  });
+}
+
+/**
+ * Appends a user message and returns the persisted user/assistant messages and agent run.
+ * `onProgress` follows the answer live when chat-api streams it.
+ */
 export async function sendConversationMessage(
   conversationId: string,
   content: string,
+  onProgress: (event: MessageProgressEvent) => void = () => undefined,
 ): Promise<SendMessageResponse> {
-  const result = await request<SendMessageResponse>(
-    `/conversations/${encodeURIComponent(conversationId)}/messages`,
-    {
-      method: 'POST',
-      body: { content },
-      timeoutMs: SEND_MESSAGE_TIMEOUT_MS,
-    },
-  );
+  const response = await fetchOk(`/conversations/${encodeURIComponent(conversationId)}/messages`, {
+    method: 'POST',
+    body: { content },
+    timeoutMs: SEND_MESSAGE_TIMEOUT_MS,
+    accept: `${EVENT_STREAM_MEDIA_TYPE}, application/json`,
+  });
+  const isStream = response.headers?.get('Content-Type')?.includes(EVENT_STREAM_MEDIA_TYPE);
+  const result =
+    isStream && response.body
+      ? await readMessageStream(response.body, onProgress)
+      : await readJson<SendMessageResponse>(response);
 
   if (
     !result ||
@@ -747,13 +835,10 @@ export function disconnectGoogleCalendar(): Promise<
 export function syncGoogleCalendar(): Promise<
   GoogleCalendarEnvelope<GoogleCalendarSyncResultData>
 > {
-  return request<GoogleCalendarEnvelope<GoogleCalendarSyncResultData>>(
-    GOOGLE_CALENDAR_SYNC_PATH,
-    {
-      method: 'POST',
-      timeoutMs: SYNC_TIMEOUT_MS,
-    },
-  );
+  return request<GoogleCalendarEnvelope<GoogleCalendarSyncResultData>>(GOOGLE_CALENDAR_SYNC_PATH, {
+    method: 'POST',
+    timeoutMs: SYNC_TIMEOUT_MS,
+  });
 }
 
 /**
@@ -858,9 +943,7 @@ function isValidDocumentListItem(candidate: unknown): candidate is DocumentListI
 }
 
 /** Lists active private documents owned by the authenticated session user. */
-export async function listDocuments(
-  input: ListDocumentsInput = {},
-): Promise<DocumentListResponse> {
+export async function listDocuments(input: ListDocumentsInput = {}): Promise<DocumentListResponse> {
   const params = new URLSearchParams();
   if (input.limit !== undefined) {
     params.set('limit', String(input.limit));
@@ -990,19 +1073,24 @@ export function listMaterialShares(materialId: string): Promise<MaterialShareLis
 
 /** Grants VIEWER access on an owned SyncNotes material to a classmate by email. */
 export function shareMaterial(materialId: string, email: string): Promise<unknown> {
-  return request<unknown>(
-    `/g1/syncnotes/materials/${encodeURIComponent(materialId)}/shares`,
-    {
-      method: 'POST',
-      body: { email },
-    },
-  );
+  return request<unknown>(`/g1/syncnotes/materials/${encodeURIComponent(materialId)}/shares`, {
+    method: 'POST',
+    body: { email },
+  });
 }
 
 /** Revokes a classmate's VIEWER access from an owned SyncNotes material. */
 export function revokeMaterialShare(materialId: string, userId: string): Promise<unknown> {
   return request<unknown>(
     `/g1/syncnotes/materials/${encodeURIComponent(materialId)}/shares/${encodeURIComponent(userId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+/** Withdraws an owned note: AURA stops reading it and classmates lose access. */
+export function retireMaterial(materialId: string, version: number): Promise<void> {
+  return request<void>(
+    `/g1/syncnotes/materials/${encodeURIComponent(materialId)}?version=${version}`,
     { method: 'DELETE' },
   );
 }
@@ -1020,6 +1108,31 @@ export function generateStudyGuide(
     method: 'POST',
     body: input,
     timeoutMs: EXTRACT_EVALUATION_PLAN_TIMEOUT_MS,
+  });
+}
+
+/** Lists the student's saved study guides, newest first. */
+export function listStudyGuides(): Promise<SavedStudyGuide[]> {
+  return request<SavedStudyGuide[]>('/g1/syncnotes/study-guides', { method: 'GET' });
+}
+
+/** Reads the Markdown text of a saved study guide. */
+export async function getStudyGuideMarkdown(documentId: string): Promise<string> {
+  const response = await fetchOk(`/documents/${encodeURIComponent(documentId)}/content`, {
+    method: 'GET',
+    accept: 'text/markdown',
+  });
+  return response.text();
+}
+
+/** Creates (expectedVersion 0) or updates an institutional reference. Administrators only. */
+export function saveAcademicReference(
+  referenceId: string,
+  input: AcademicReferenceInput,
+): Promise<unknown> {
+  return request<unknown>(`/g1/syncacademia/references/${encodeURIComponent(referenceId)}`, {
+    method: 'PUT',
+    body: input,
   });
 }
 
