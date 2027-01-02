@@ -38,6 +38,7 @@ const STUDY_PURPOSES = new Set<string>([
   DocumentPurpose.PRIVATE_STUDY,
   DocumentPurpose.ACADEMIC_NOTES,
   DocumentPurpose.COURSE_MATERIAL,
+  DocumentPurpose.STUDY_GUIDE,
 ]);
 const SCHEDULE_PURPOSES = new Set<string>([DocumentPurpose.ACADEMIC_SCHEDULE_IMPORT]);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

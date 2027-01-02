@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -113,6 +114,14 @@ class InMemoryDocumentsRepository implements DocumentsRepositoryPort {
     return filtered.slice(0, input.limit + 1);
   }
 
+  async listActiveByOwnerAndPurpose(): Promise<StoredDocumentRecord[]> {
+    return [];
+  }
+
+  async listExpired(): Promise<StoredDocumentRecord[]> {
+    return [];
+  }
+
   async deleteByIdAndOwner(documentId: string, ownerId: string): Promise<boolean> {
     const record = this.records.get(documentId);
     if (!record || record.ownerId !== ownerId) {
@@ -161,6 +170,7 @@ describe('Documents list and isolation (e2e)', () => {
           ignoreEnvFile: true,
         }),
         DocumentsModule,
+        ThrottlerModule.forRoot(),
       ],
       providers: [
         {

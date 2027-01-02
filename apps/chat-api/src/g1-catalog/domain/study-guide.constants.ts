@@ -13,6 +13,9 @@ export const STUDY_GUIDE_TEMPERATURE = 0.2;
 export const STUDY_GUIDE_DEFAULT_TITLE = 'Guia de estudio';
 export const STUDY_GUIDE_MARKDOWN_EXTENSION = '.md';
 
+/** Guides are kept until the student deletes them, not for the days of an upload. */
+export const STUDY_GUIDE_RETENTION_DAYS = 3_650;
+
 /** Official Notion API limits for block creation and rich text items. */
 export const NOTION_MAX_CHILDREN_PER_REQUEST = 100;
 export const NOTION_MAX_RICH_TEXT_LENGTH = 2_000;
@@ -96,8 +99,7 @@ export const StudyGuideErrorCode = {
   STUDY_GUIDE_NOTION_UNAUTHORIZED: 'STUDY_GUIDE_NOTION_UNAUTHORIZED',
 } as const;
 
-export type StudyGuideErrorCode =
-  (typeof StudyGuideErrorCode)[keyof typeof StudyGuideErrorCode];
+export type StudyGuideErrorCode = (typeof StudyGuideErrorCode)[keyof typeof StudyGuideErrorCode];
 
 /** Human-readable error messages paired with {@link StudyGuideErrorCode}. */
 export const STUDY_GUIDE_ERROR_MESSAGES: Record<StudyGuideErrorCode, string> = {

@@ -1,12 +1,15 @@
-import { Body, Controller, HttpCode, HttpException, HttpStatus, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpException, HttpStatus, Post } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { AuthenticatedUser } from '../../auth/domain/session.types.js';
 import { CurrentUser } from '../../auth/presentation/current-user.decorator.js';
+import { LimitPerUser } from '../../common/rate-limit/limit-per-user.decorator.js';
+import { UserRateLimits } from '../../common/rate-limit/rate-limit.constants.js';
 import { SESSION_COOKIE_AUTH_NAME } from '../../common/swagger/swagger.setup.js';
 import {
   StudyGuidesService,
   type GenerateStudyGuideResult,
   type PublishStudyGuideNotionResult,
+  type SavedStudyGuide,
 } from '../application/study-guides.service.js';
 import { NotionConnectionService } from '../application/notion-connection.service.js';
 import {
@@ -37,8 +40,16 @@ export class StudyGuidesController {
     private readonly notionConnections: NotionConnectionService,
   ) {}
 
+  /** Lists the caller's saved study guides; their text is read as a private document. */
+  @Get()
+  @ApiOperation({ summary: 'List own saved study guides' })
+  async listStudyGuides(@CurrentUser() user: AuthenticatedUser): Promise<SavedStudyGuide[]> {
+    return this.studyGuidesService.listStudyGuides(user.userId);
+  }
+
   /** Generates a private Spanish Markdown study guide from 1..8 readable materials. */
   @Post()
+  @LimitPerUser(UserRateLimits.STUDY_GUIDE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Generate a consolidated study guide from SyncNotes materials' })
   async generateStudyGuide(

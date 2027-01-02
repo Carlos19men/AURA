@@ -7,7 +7,11 @@ import type { LlmProviderPort } from '../../providers/application/llm-provider.p
 import { LlmProviderError, LlmRole } from '../../providers/domain/llm-provider.types.js';
 import { LLM_PROVIDER } from '../../providers/providers.constants.js';
 import { G1CatalogError } from '../domain/g1-operation.types.js';
-import { chunkNotionBlocks, markdownToNotionBlocks, splitRichText } from '../domain/markdown-to-notion.js';
+import {
+  chunkNotionBlocks,
+  markdownToNotionBlocks,
+  splitRichText,
+} from '../domain/markdown-to-notion.js';
 import {
   NOTION_PUBLISH_TIMEOUT_MS,
   STUDY_GUIDE_DEFAULT_TITLE,
@@ -16,6 +20,7 @@ import {
   STUDY_GUIDE_MAX_TITLE_LENGTH,
   STUDY_GUIDE_MAX_TOTAL_CHARS,
   STUDY_GUIDE_MIN_MATERIALS,
+  STUDY_GUIDE_RETENTION_DAYS,
   STUDY_GUIDE_SYSTEM_PROMPT,
   STUDY_GUIDE_TEMPERATURE,
   StudyGuideError,
@@ -50,6 +55,13 @@ export interface GenerateStudyGuideResult {
   markdown: string;
   truncated: boolean;
   sources: StudyGuideSource[];
+}
+
+/** Guide saved as a private Markdown document of its owner. */
+export interface SavedStudyGuide {
+  documentId: string;
+  fileName: string;
+  createdAt: Date;
 }
 
 export interface PublishStudyGuideNotionInput {
@@ -95,13 +107,11 @@ function normalizeTitle(raw: unknown): string {
 }
 
 function buildSafeFileName(title: string): string {
-  const slug = title
-    .normalize('NFD')
-    .replace(/\p{M}+/gu, '')
-    .replace(/[^a-zA-Z0-9._-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 80);
-  const base = slug.length > 0 ? slug : 'guia-de-estudio';
+  const safeTitle = title
+    .replace(/[^\p{L}\p{M}\p{N} _-]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const base = safeTitle || STUDY_GUIDE_DEFAULT_TITLE;
   return `${base}${STUDY_GUIDE_MARKDOWN_EXTENSION}`;
 }
 
@@ -131,6 +141,19 @@ export class StudyGuidesService {
     @Inject(LLM_PROVIDER)
     private readonly llmProvider: LlmProviderPort,
   ) {}
+
+  /** Lists the guides the user generated, newest first. */
+  async listStudyGuides(ownerId: string): Promise<SavedStudyGuide[]> {
+    const documents = await this.documentsUseCase.listDocumentsByPurpose(
+      ownerId,
+      DocumentPurpose.STUDY_GUIDE,
+    );
+    return documents.map(({ documentId, fileName, createdAt }) => ({
+      documentId,
+      fileName,
+      createdAt,
+    }));
+  }
 
   /** Reads authorized materials, generates a study guide, and saves it privately. */
   async generateStudyGuide(input: GenerateStudyGuideInput): Promise<GenerateStudyGuideResult> {
@@ -176,7 +199,8 @@ export class StudyGuidesService {
     const buffer = Buffer.from(markdown, 'utf8');
     const stored = await this.documentsUseCase.uploadDocument({
       ownerId: input.user.userId,
-      purpose: DocumentPurpose.STUDY,
+      purpose: DocumentPurpose.STUDY_GUIDE,
+      retentionDays: STUDY_GUIDE_RETENTION_DAYS,
       file: {
         originalname: buildSafeFileName(title),
         mimetype: AllowedDocumentMediaType.MARKDOWN,
@@ -222,19 +246,22 @@ export class StudyGuidesService {
       Accept: 'application/json',
     };
 
-    const created = await this.notionRequest<NotionPageCreateResponse>(`${NOTION_API_BASE_URL}/pages`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        parent: { page_id: parentPageId },
-        properties: {
-          title: {
-            title: splitRichText(pageTitle),
+    const created = await this.notionRequest<NotionPageCreateResponse>(
+      `${NOTION_API_BASE_URL}/pages`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          parent: { page_id: parentPageId },
+          properties: {
+            title: {
+              title: splitRichText(pageTitle),
+            },
           },
-        },
-        children: chunks[0] ?? [],
-      }),
-    });
+          children: chunks[0] ?? [],
+        }),
+      },
+    );
 
     const pageId = typeof created.id === 'string' ? created.id : '';
     const pageUrl = typeof created.url === 'string' ? created.url : '';

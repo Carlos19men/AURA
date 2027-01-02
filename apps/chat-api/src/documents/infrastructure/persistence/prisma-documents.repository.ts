@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service.js';
+import type { DocumentPurpose } from '../../documents.constants.js';
 import type {
   DocumentsRepositoryPort,
   ListActiveDocumentsInput,
@@ -82,6 +83,25 @@ export class PrismaDocumentsRepository implements DocumentsRepositoryPort {
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: input.limit + 1,
+    });
+  }
+
+  async listActiveByOwnerAndPurpose(
+    ownerId: string,
+    purpose: DocumentPurpose,
+    now: Date,
+  ): Promise<StoredDocumentRecord[]> {
+    return this.prisma.storedDocument.findMany({
+      where: { ownerId, purpose, expiresAt: { gt: now } },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async listExpired(now: Date, limit: number): Promise<StoredDocumentRecord[]> {
+    return this.prisma.storedDocument.findMany({
+      where: { expiresAt: { lte: now } },
+      orderBy: { expiresAt: 'asc' },
+      take: limit,
     });
   }
 

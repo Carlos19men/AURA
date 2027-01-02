@@ -80,6 +80,7 @@ export const DocumentPurpose = {
   PRIVATE_STUDY: 'private_study',
   ACADEMIC_NOTES: 'academic_notes',
   COURSE_MATERIAL: 'course_material',
+  STUDY_GUIDE: 'study_guide',
 } as const;
 
 export type DocumentPurpose = (typeof DocumentPurpose)[keyof typeof DocumentPurpose];
@@ -89,6 +90,12 @@ export const DEFAULT_DOCUMENT_PURPOSE: DocumentPurpose = DocumentPurpose.STUDY;
 
 /** Ordered list of allowed document purposes. */
 export const ALLOWED_DOCUMENT_PURPOSES: readonly DocumentPurpose[] = Object.values(DocumentPurpose);
+
+/** Time between two searches for expired documents. */
+export const EXPIRED_DOCUMENTS_CLEANUP_INTERVAL_MS = 60 * 60 * 1_000;
+
+/** Expired documents deleted in each search. */
+export const EXPIRED_DOCUMENTS_CLEANUP_BATCH = 500;
 
 /** Allowed media types for private uploaded documents. */
 export const AllowedDocumentMediaType = {
@@ -177,7 +184,8 @@ export const DOCUMENT_ERROR_MESSAGES: Record<DocumentErrorCode, string> = {
   [DocumentErrorCode.DOCUMENT_SIGNATURE_MISMATCH]:
     'Uploaded file content signature or MIME type does not match its declared extension.',
   [DocumentErrorCode.DOCUMENT_NOT_FOUND]: 'Document was not found.',
-  [DocumentErrorCode.DOCUMENT_EXPIRED]: 'Document has expired and its content is no longer available.',
+  [DocumentErrorCode.DOCUMENT_EXPIRED]:
+    'Document has expired and its content is no longer available.',
   [DocumentErrorCode.DOCUMENT_STORAGE_ERROR]:
     'Failed to store or retrieve the private document securely.',
   [DocumentErrorCode.DOCUMENT_SERVICE_UNAVAILABLE]: 'Document service is not configured.',

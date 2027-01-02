@@ -1,3 +1,4 @@
+import type { DocumentPurpose } from '../documents.constants.js';
 import type {
   CreateStoredDocumentInput,
   DocumentListCursor,
@@ -22,5 +23,11 @@ export interface DocumentsRepositoryPort {
     now: Date,
   ): Promise<StoredDocumentRecord[]>;
   listActiveByOwnerPaginated(input: ListActiveDocumentsInput): Promise<StoredDocumentRecord[]>;
+  listActiveByOwnerAndPurpose(
+    ownerId: string,
+    purpose: DocumentPurpose,
+    now: Date,
+  ): Promise<StoredDocumentRecord[]>;
+  listExpired(now: Date, limit: number): Promise<StoredDocumentRecord[]>;
   deleteByIdAndOwner(documentId: string, ownerId: string): Promise<boolean>;
 }

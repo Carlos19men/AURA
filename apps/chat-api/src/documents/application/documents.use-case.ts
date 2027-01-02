@@ -23,6 +23,7 @@ import {
   DocumentErrorCode,
   MILLISECONDS_PER_DAY,
   type DocumentErrorBody,
+  type DocumentPurpose,
 } from '../documents.constants.js';
 import {
   decodeDocumentCursor,
@@ -84,6 +85,8 @@ export class DocumentsUseCase {
     ownerId: string;
     file: UploadedFileInput | undefined;
     purpose?: unknown;
+    /** Days the document is kept, when it differs from the configured retention. */
+    retentionDays?: number;
   }): Promise<PublicStoredDocument> {
     let validated;
     let purpose;
@@ -101,7 +104,8 @@ export class DocumentsUseCase {
     const storageKey = `${documentId}${validated.extension}`;
     const checksumSha256 = createHash('sha256').update(validated.buffer).digest('hex');
     const createdAt = new Date();
-    const expiresAt = new Date(createdAt.getTime() + this.getRetentionDays() * MILLISECONDS_PER_DAY);
+    const retentionDays = input.retentionDays ?? this.getRetentionDays();
+    const expiresAt = new Date(createdAt.getTime() + retentionDays * MILLISECONDS_PER_DAY);
 
     try {
       await this.storage.write({
@@ -214,6 +218,15 @@ export class DocumentsUseCase {
   /** Lists recent non-expired documents owned by the user, newest first. */
   async listRecentDocuments(ownerId: string, limit = 5): Promise<PublicStoredDocument[]> {
     const records = await this.repository.listRecentActiveByOwner(ownerId, limit, new Date());
+    return records.map(toPublicStoredDocument);
+  }
+
+  /** Lists the owner's non-expired documents with one purpose, newest first. */
+  async listDocumentsByPurpose(
+    ownerId: string,
+    purpose: DocumentPurpose,
+  ): Promise<PublicStoredDocument[]> {
+    const records = await this.repository.listActiveByOwnerAndPurpose(ownerId, purpose, new Date());
     return records.map(toPublicStoredDocument);
   }
 
