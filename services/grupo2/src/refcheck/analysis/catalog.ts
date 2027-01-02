@@ -2,9 +2,9 @@ import type { BibRecord } from './parse.js';
 
 export const sources = ['crossref', 'openalex', 'sib_local'] as const;
 export type Source = (typeof sources)[number];
-export interface RecordHit { id: string; record: BibRecord; url?: string | null }
+export interface RecordHit { id: string; record: BibRecord; url?: string | null; retrievedAt?: Date }
 export interface Search {
-  find(input: BibRecord): readonly RecordHit[];
+  find(input: BibRecord, signal: AbortSignal): readonly RecordHit[] | Promise<readonly RecordHit[]>;
 }
 export interface Snapshot {
   search: Search | null;

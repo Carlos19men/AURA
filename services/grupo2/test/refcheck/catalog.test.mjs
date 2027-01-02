@@ -48,7 +48,7 @@ test('RC-07 no database or database outage does not use the synthetic SIB', asyn
     const result = await index.search({ q: 'suelos' });
     assert.deepEqual(result.items, []);
     assert.equal(result.index.state, expected);
-    const analysis = await new LocalAnalyzer(now, undefined, list => index.snapshot(list)).analyze(entries, 'auto', async () => {});
+    const analysis = await new LocalAnalyzer(now, undefined, records => index.snapshot(records)).analyze(entries, 'auto', async () => {});
     assert.equal(analysis.results[0].matchedRecord, null);
     assert.equal(analysis.results[0].checkedSources[2].outcome, expected);
     assert.equal(analysis.sourceCoverage[2].state, expected);
