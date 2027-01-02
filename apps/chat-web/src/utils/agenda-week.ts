@@ -74,11 +74,17 @@ function formatShortDate(dateKey: string): string {
 }
 
 /** Computes the Monday-to-Sunday range in America/Caracas for a given week offset. */
-export function getCaracasWeekRange(anchorDate: Date = new Date(), weekOffset = 0): CaracasWeekRange {
+export function getCaracasWeekRange(
+  anchorDate: Date = new Date(),
+  weekOffset = 0,
+): CaracasWeekRange {
   const { year, month, day } = getDatePartsInCaracas(anchorDate);
   const todayUtcMidnight = Date.UTC(year, month - 1, day);
   const isoWeekday = new Date(todayUtcMidnight).getUTCDay() || 7;
-  const mondayMs = todayUtcMidnight - (isoWeekday - 1) * MILLIS_PER_DAY + weekOffset * DAYS_IN_WEEK * MILLIS_PER_DAY;
+  const mondayMs =
+    todayUtcMidnight -
+    (isoWeekday - 1) * MILLIS_PER_DAY +
+    weekOffset * DAYS_IN_WEEK * MILLIS_PER_DAY;
   const sundayMs = mondayMs + (DAYS_IN_WEEK - 1) * MILLIS_PER_DAY;
 
   const mondayDateKey = formatDateKey(mondayMs);

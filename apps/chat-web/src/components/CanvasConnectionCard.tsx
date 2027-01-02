@@ -12,6 +12,7 @@ import { CanvasConnectionStatus } from '../api/chat-api.types';
 import type { CanvasStatusData } from '../api/chat-api.types';
 import { CANVAS_COPY } from '../constants/copy';
 import { formatCaracasDateTime } from '../utils/agenda-week';
+import { Bone, Skeleton } from './Skeleton';
 
 interface CanvasConnectionCardProps {
   onSessionExpired: () => void;
@@ -129,7 +130,11 @@ export function CanvasConnectionCard({ onSessionExpired, onSynced }: CanvasConne
       );
       onSynced();
     } catch (error: unknown) {
-      if (error instanceof ChatApiError && error.kind === ChatApiErrorKind.UNAUTHORIZED && error.code !== G1_UPSTREAM_ERROR_CODE) {
+      if (
+        error instanceof ChatApiError &&
+        error.kind === ChatApiErrorKind.UNAUTHORIZED &&
+        error.code !== G1_UPSTREAM_ERROR_CODE
+      ) {
         onSessionExpired();
         return;
       }
@@ -168,39 +173,52 @@ export function CanvasConnectionCard({ onSessionExpired, onSynced }: CanvasConne
     : CANVAS_COPY.NEVER_SYNCED;
 
   return (
-    <section className="canvas-card" aria-label={CANVAS_COPY.TITLE}>
-      <div className="canvas-card-header">
+    <section className="section" aria-label={CANVAS_COPY.TITLE}>
+      <div className="item-header">
         <div>
-          <h2 className="canvas-card-title">{CANVAS_COPY.TITLE}</h2>
-          <p className="canvas-card-description">{CANVAS_COPY.DESCRIPTION}</p>
+          <h2 className="section-title">{CANVAS_COPY.TITLE}</h2>
+          <p className="helper-text">{CANVAS_COPY.DESCRIPTION}</p>
         </div>
         {!isLoadingStatus ? (
-          <span className={`canvas-status-badge canvas-status-${status}`}>
-            {getBadgeText(status)}
+          <span className={`badge badge-${status}`}>{getBadgeText(status)}</span>
+        ) : (
+          <span className="badge" aria-hidden="true">
+            <Bone width={9} />
           </span>
-        ) : null}
+        )}
       </div>
 
+      {isLoadingStatus ? (
+        <Skeleton label={CANVAS_COPY.LOADING}>
+          <div className="form">
+            <span className="agenda-details">
+              <Bone width={34} />
+            </span>
+            <span className="button bone" />
+          </div>
+        </Skeleton>
+      ) : null}
+
       {isUnavailable ? (
-        <p className="canvas-notice" role="status">
+        <p className="notice" role="status">
           {CANVAS_COPY.UNAVAILABLE_MESSAGE}
         </p>
       ) : null}
 
       {!isLoadingStatus && !isConnected && !isUnavailable ? (
-        <form className="canvas-form" onSubmit={handleConnect}>
-          <p className="canvas-steps">
+        <form className="form" onSubmit={handleConnect}>
+          <p className="helper-text">
             <strong>{CANVAS_COPY.STEPS_LABEL}</strong> {CANVAS_COPY.STEPS_TEXT}
           </p>
-          <p className="canvas-privacy-note">{CANVAS_COPY.PRIVACY_NOTE}</p>
-          <div className="canvas-input-row">
+          <p className="helper-text">{CANVAS_COPY.PRIVACY_NOTE}</p>
+          <div className="input-row">
             <label className="visually-hidden" htmlFor="canvas-token-input">
               {CANVAS_COPY.TOKEN_LABEL}
             </label>
             <input
               id="canvas-token-input"
               type="password"
-              className="canvas-token-input"
+              className="input"
               autoComplete="off"
               spellCheck={false}
               placeholder={CANVAS_COPY.TOKEN_PLACEHOLDER}
@@ -208,7 +226,7 @@ export function CanvasConnectionCard({ onSessionExpired, onSynced }: CanvasConne
               onChange={(event) => setTokenInput(event.target.value)}
               disabled={isBusy}
             />
-            <button type="submit" className="button" disabled={isBusy}>
+            <button type="submit" className="button button-primary" disabled={isBusy}>
               {isBusy ? CANVAS_COPY.CONNECT_BUSY : CANVAS_COPY.CONNECT_BUTTON}
             </button>
           </div>
@@ -216,8 +234,8 @@ export function CanvasConnectionCard({ onSessionExpired, onSynced }: CanvasConne
       ) : null}
 
       {!isLoadingStatus && isConnected ? (
-        <div className="canvas-connected-body">
-          <div className="canvas-meta">
+        <div className="form">
+          <div className="agenda-details">
             {canvasState?.canvasUserName ? (
               <span>
                 <strong>{CANVAS_COPY.USER_LABEL}:</strong> {canvasState.canvasUserName}
@@ -228,14 +246,19 @@ export function CanvasConnectionCard({ onSessionExpired, onSynced }: CanvasConne
             </span>
           </div>
 
-          <div className="canvas-actions">
-            <button type="button" className="button" onClick={handleSync} disabled={isBusy}>
+          <div className="actions">
+            <button
+              type="button"
+              className="button button-primary"
+              onClick={handleSync}
+              disabled={isBusy}
+            >
               {isBusy ? CANVAS_COPY.SYNC_BUSY : CANVAS_COPY.SYNC_BUTTON}
             </button>
             {!isConfirmingDisconnect ? (
               <button
                 type="button"
-                className="button button-secondary"
+                className="button button-quiet"
                 onClick={() => setIsConfirmingDisconnect(true)}
                 disabled={isBusy}
               >
@@ -245,10 +268,14 @@ export function CanvasConnectionCard({ onSessionExpired, onSynced }: CanvasConne
           </div>
 
           {isConfirmingDisconnect ? (
-            <div className="canvas-confirm-box" role="alertdialog" aria-label={CANVAS_COPY.DISCONNECT_CONFIRM_TITLE}>
-              <p className="canvas-confirm-title">{CANVAS_COPY.DISCONNECT_CONFIRM_TITLE}</p>
-              <p className="canvas-confirm-message">{CANVAS_COPY.DISCONNECT_CONFIRM_MESSAGE}</p>
-              <div className="canvas-actions">
+            <div
+              className="confirm-box"
+              role="alertdialog"
+              aria-label={CANVAS_COPY.DISCONNECT_CONFIRM_TITLE}
+            >
+              <p className="section-title">{CANVAS_COPY.DISCONNECT_CONFIRM_TITLE}</p>
+              <p className="helper-text">{CANVAS_COPY.DISCONNECT_CONFIRM_MESSAGE}</p>
+              <div className="actions">
                 <button
                   type="button"
                   className="button button-danger"
@@ -272,13 +299,13 @@ export function CanvasConnectionCard({ onSessionExpired, onSynced }: CanvasConne
       ) : null}
 
       {syncSummary ? (
-        <p className="canvas-sync-summary" role="status">
+        <p className="notice" role="status">
           {syncSummary}
         </p>
       ) : null}
 
       {errorMessage ? (
-        <p className="canvas-error" role="alert">
+        <p className="error-text" role="alert">
           {errorMessage}
         </p>
       ) : null}

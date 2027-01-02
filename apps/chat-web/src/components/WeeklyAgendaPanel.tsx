@@ -17,33 +17,60 @@ import { AGENDA_PAGE_COPY } from '../constants/copy';
 import {
   formatCaracasTime,
   formatFreeWindows,
+  getCaracasDateKey,
   getCaracasWeekRange,
   groupClassesByCaracasDay,
   hasNoConfirmedSchedule,
 } from '../utils/agenda-week';
+import { AgendaSkeleton } from './AgendaSkeleton';
 import { CanvasConnectionCard } from './CanvasConnectionCard';
+import { ErrorState } from './ErrorState';
 import { EvaluationPlanCard } from './EvaluationPlanCard';
 import { GoogleCalendarConnectionCard } from './GoogleCalendarConnectionCard';
-import { ErrorState } from './ErrorState';
-import { LoadingState } from './LoadingState';
+import { Icon } from './Icon';
+import { TabPanel, Tabs, type TabOption } from './Tabs';
+
+type AgendaTab = 'week' | 'evaluations' | 'connections';
+
+const AGENDA_TABS: readonly TabOption<AgendaTab>[] = [
+  { id: 'week', label: AGENDA_PAGE_COPY.TAB_WEEK },
+  { id: 'evaluations', label: AGENDA_PAGE_COPY.TAB_EVALUATIONS },
+  { id: 'connections', label: AGENDA_PAGE_COPY.TAB_CONNECTIONS },
+];
+
+/** Google sends the student back with this parameter; its result lives in Connections. */
+const CALENDAR_RETURN_PARAM = 'googleCalendar';
+
+function getInitialTab(): AgendaTab {
+  return new URLSearchParams(window.location.search).has(CALENDAR_RETURN_PARAM)
+    ? 'connections'
+    : 'week';
+}
 
 interface WeeklyAgendaPanelProps {
   onSessionExpired: () => void;
 }
 
 type AgendaStatus =
-  | 'loading'
-  | 'ready'
-  | 'empty_week'
-  | 'no_confirmed_schedule'
-  | 'no_periods'
-  | 'error';
+  'loading' | 'ready' | 'empty_week' | 'no_confirmed_schedule' | 'no_periods' | 'error';
 
 const MODALITY_LABELS: Record<ClassModality, string> = {
   [ClassModality.IN_PERSON]: AGENDA_PAGE_COPY.MODALITY_IN_PERSON,
   [ClassModality.ONLINE]: AGENDA_PAGE_COPY.MODALITY_ONLINE,
   [ClassModality.HYBRID]: AGENDA_PAGE_COPY.MODALITY_HYBRID,
   [ClassModality.UNKNOWN]: AGENDA_PAGE_COPY.MODALITY_UNKNOWN,
+};
+
+const STATUS_NOTICES: Partial<Record<AgendaStatus, { title?: string; message: string }>> = {
+  no_periods: { message: AGENDA_PAGE_COPY.NO_PERIODS_MESSAGE },
+  no_confirmed_schedule: {
+    title: AGENDA_PAGE_COPY.NO_SCHEDULE_TITLE,
+    message: AGENDA_PAGE_COPY.NO_SCHEDULE_MESSAGE,
+  },
+  empty_week: {
+    title: AGENDA_PAGE_COPY.EMPTY_WEEK_TITLE,
+    message: AGENDA_PAGE_COPY.EMPTY_WEEK_MESSAGE,
+  },
 };
 
 function mapAgendaErrorMessage(error: unknown): string {
@@ -59,53 +86,54 @@ function mapAgendaErrorMessage(error: unknown): string {
 }
 
 function ClassItemCard({ item }: { item: AgendaClassOccurrence }) {
-  const start = formatCaracasTime(item.startAt);
-  const end = formatCaracasTime(item.endAt);
-  const modalityLabel = MODALITY_LABELS[item.modality];
+  const details = [
+    MODALITY_LABELS[item.modality],
+    item.room ? `${AGENDA_PAGE_COPY.ROOM_LABEL}: ${item.room}` : null,
+    item.teacher ? `${AGENDA_PAGE_COPY.TEACHER_LABEL}: ${item.teacher}` : null,
+  ].filter((detail) => detail !== null);
 
   return (
-    <li className="agenda-class-card">
-      <div className="agenda-class-time">
-        <span>{`${start} – ${end}`}</span>
-        <span className="agenda-class-modality">{modalityLabel}</span>
-      </div>
-      <div className="agenda-class-body">
-        <strong className="agenda-class-title">{item.title}</strong>
-        <div className="agenda-class-meta">
-          {item.room ? <span>{`${AGENDA_PAGE_COPY.ROOM_LABEL}: ${item.room}`}</span> : null}
-          {item.teacher ? (
-            <span>{`${AGENDA_PAGE_COPY.TEACHER_LABEL}: ${item.teacher}`}</span>
-          ) : null}
-        </div>
+    <li className="agenda-item">
+      <span className="mark mark-class" aria-hidden="true" />
+      <span className="agenda-time">
+        {`${formatCaracasTime(item.startAt)} – ${formatCaracasTime(item.endAt)}`}
+      </span>
+      <div className="item-text">
+        <strong className="item-title">{item.title}</strong>
+        <span className="agenda-details">
+          {details.map((detail) => (
+            <span key={detail}>{detail}</span>
+          ))}
+        </span>
       </div>
     </li>
   );
 }
 
 function EvaluationItemCard({ item }: { item: AgendaEvaluationItem }) {
-  const dueTime = item.dueAt ? formatCaracasTime(item.dueAt) : null;
-  const title = item.title?.trim() || AGENDA_PAGE_COPY.ASSIGNMENT_FALLBACK_TITLE;
-  const pointsLabel =
-    typeof item.pointsPossible === 'number'
-      ? `${item.pointsPossible} ${AGENDA_PAGE_COPY.ASSIGNMENT_POINTS_SUFFIX}`
-      : null;
-
   return (
-    <li className="agenda-class-card agenda-assignment-card">
-      <div className="agenda-class-time">
-        {dueTime ? <span>{`${AGENDA_PAGE_COPY.ASSIGNMENT_DUE_PREFIX} ${dueTime}`}</span> : null}
-        <span className="agenda-class-modality agenda-assignment-badge">
-          {item.source?.documentId
-            ? AGENDA_PAGE_COPY.PLAN_EVALUATION_BADGE
-            : AGENDA_PAGE_COPY.ASSIGNMENT_BADGE}
-        </span>
-      </div>
-      <div className="agenda-class-body">
-        <strong className="agenda-class-title">{title}</strong>
-        <div className="agenda-class-meta">
+    <li className="agenda-item">
+      <span className="mark mark-evaluation" aria-hidden="true" />
+      <span className="agenda-time">
+        {item.dueAt
+          ? `${AGENDA_PAGE_COPY.ASSIGNMENT_DUE_PREFIX} ${formatCaracasTime(item.dueAt)}`
+          : null}
+      </span>
+      <div className="item-text">
+        <strong className="item-title">
+          {item.title?.trim() || AGENDA_PAGE_COPY.ASSIGNMENT_FALLBACK_TITLE}
+        </strong>
+        <span className="agenda-details">
           {item.courseName ? <span>{item.courseName}</span> : null}
-          {pointsLabel ? <span>{pointsLabel}</span> : null}
-        </div>
+          <span>
+            {item.source?.documentId
+              ? AGENDA_PAGE_COPY.PLAN_EVALUATION_BADGE
+              : AGENDA_PAGE_COPY.ASSIGNMENT_BADGE}
+          </span>
+          {typeof item.pointsPossible === 'number' ? (
+            <span>{`${item.pointsPossible} ${AGENDA_PAGE_COPY.ASSIGNMENT_POINTS_SUFFIX}`}</span>
+          ) : null}
+        </span>
       </div>
     </li>
   );
@@ -113,6 +141,7 @@ function EvaluationItemCard({ item }: { item: AgendaEvaluationItem }) {
 
 /** Weekly agenda panel displaying confirmed classes in America/Caracas time. */
 export function WeeklyAgendaPanel({ onSessionExpired }: WeeklyAgendaPanelProps) {
+  const [activeTab, setActiveTab] = useState<AgendaTab>(getInitialTab);
   const [periods, setPeriods] = useState<AcademicOptionItem[]>([]);
   const [selectedPeriodId, setSelectedPeriodId] = useState('');
   const [weekOffset, setWeekOffset] = useState(0);
@@ -237,45 +266,53 @@ export function WeeklyAgendaPanel({ onSessionExpired }: WeeklyAgendaPanelProps) 
     };
   }, [selectedPeriodId, weekRange.from, weekRange.to, onSessionExpired, reloadToken]);
 
+  const notice = STATUS_NOTICES[status];
+  const todayKey = getCaracasDateKey(new Date().toISOString());
+
   const handleRetry = useCallback((): void => {
     setReloadToken((token) => token + 1);
   }, []);
 
   return (
-    <section className="agenda-panel" aria-label={AGENDA_PAGE_COPY.TITLE}>
-      <div className="agenda-toolbar">
-        <div className="agenda-week-controls">
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={() => setWeekOffset((offset) => offset - 1)}
-          >
-            {AGENDA_PAGE_COPY.PREV_WEEK_BUTTON}
-          </button>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={() => setWeekOffset(0)}
-          >
-            {AGENDA_PAGE_COPY.CURRENT_WEEK_BUTTON}
-          </button>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={() => setWeekOffset((offset) => offset + 1)}
-          >
-            {AGENDA_PAGE_COPY.NEXT_WEEK_BUTTON}
-          </button>
-        </div>
+    <>
+      <Tabs
+        label={AGENDA_PAGE_COPY.TABS_LABEL}
+        options={AGENDA_TABS}
+        active={activeTab}
+        onChange={setActiveTab}
+      />
 
-        <div className="agenda-toolbar-meta">
-          <span className="agenda-week-range" aria-label={AGENDA_PAGE_COPY.WEEK_RANGE_LABEL}>
+      <TabPanel id="week" active={activeTab}>
+        <div className="agenda-toolbar">
+          <span className="agenda-range" aria-label={AGENDA_PAGE_COPY.WEEK_RANGE_LABEL}>
             {weekRange.label}
           </span>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={AGENDA_PAGE_COPY.PREV_WEEK_BUTTON}
+            title={AGENDA_PAGE_COPY.PREV_WEEK_BUTTON}
+            onClick={() => setWeekOffset((offset) => offset - 1)}
+          >
+            <Icon name="previous" />
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={AGENDA_PAGE_COPY.NEXT_WEEK_BUTTON}
+            title={AGENDA_PAGE_COPY.NEXT_WEEK_BUTTON}
+            onClick={() => setWeekOffset((offset) => offset + 1)}
+          >
+            <Icon name="next" />
+          </button>
+          <button type="button" className="button button-quiet" onClick={() => setWeekOffset(0)}>
+            {AGENDA_PAGE_COPY.CURRENT_WEEK_BUTTON}
+          </button>
           {periods.length > 1 ? (
-            <label className="agenda-period-select">
+            <label className="agenda-period">
               <span className="visually-hidden">{AGENDA_PAGE_COPY.PERIOD_LABEL}</span>
               <select
+                className="input"
                 value={selectedPeriodId}
                 onChange={(event) => setSelectedPeriodId(event.target.value)}
               >
@@ -288,70 +325,70 @@ export function WeeklyAgendaPanel({ onSessionExpired }: WeeklyAgendaPanelProps) 
             </label>
           ) : null}
         </div>
-      </div>
 
-      <p className="agenda-timezone-notice">{AGENDA_PAGE_COPY.TIME_ZONE_NOTICE}</p>
+        {status === 'loading' ? <AgendaSkeleton /> : null}
+        {status === 'error' ? <ErrorState message={errorMessage} onRetry={handleRetry} /> : null}
 
-      <CanvasConnectionCard onSessionExpired={onSessionExpired} onSynced={handleRetry} />
-      <GoogleCalendarConnectionCard onSessionExpired={onSessionExpired} />
-      <EvaluationPlanCard onSessionExpired={onSessionExpired} onChanged={handleRetry} />
+        {notice ? (
+          <div className="empty-state" role="status" aria-live="polite">
+            {notice.title ? <h2 className="section-title">{notice.title}</h2> : null}
+            <p className="helper-text">{notice.message}</p>
+          </div>
+        ) : null}
 
-      {status === 'loading' ? <LoadingState message={AGENDA_PAGE_COPY.LOADING} /> : null}
-
-      {status === 'error' ? <ErrorState message={errorMessage} onRetry={handleRetry} /> : null}
-
-      {status === 'no_periods' ? (
-        <div className="agenda-state-card" role="status" aria-live="polite">
-          <p>{AGENDA_PAGE_COPY.NO_PERIODS_MESSAGE}</p>
-        </div>
-      ) : null}
-
-      {status === 'no_confirmed_schedule' ? (
-        <div className="agenda-state-card" role="status" aria-live="polite">
-          <h2 className="agenda-state-title">{AGENDA_PAGE_COPY.NO_SCHEDULE_TITLE}</h2>
-          <p>{AGENDA_PAGE_COPY.NO_SCHEDULE_MESSAGE}</p>
-        </div>
-      ) : null}
-
-      {status === 'empty_week' ? (
-        <div className="agenda-state-card" role="status" aria-live="polite">
-          <h2 className="agenda-state-title">{AGENDA_PAGE_COPY.EMPTY_WEEK_TITLE}</h2>
-          <p>{AGENDA_PAGE_COPY.EMPTY_WEEK_MESSAGE}</p>
-        </div>
-      ) : null}
-
-      {(status === 'ready' || status === 'no_confirmed_schedule') && dayGroups.length > 0 ? (
-        <div className="agenda-days" aria-label={AGENDA_PAGE_COPY.DAY_LIST_LABEL}>
-          {dayGroups.map((group) => (
-            <section key={group.dateKey} className="agenda-day-group">
-              <h2 className="agenda-day-heading">{group.heading}</h2>
-              {group.nonTeachingDates.map((item) => (
-                <p key={item.academicDateId} className="agenda-timezone-notice">
-                  {`${AGENDA_PAGE_COPY.NON_TEACHING_DAY_PREFIX} ${item.title}`}
-                </p>
-              ))}
-              {classes.length > 0 && group.freeWindows.length > 0 ? (
-                <p className="agenda-timezone-notice">
-                  {`${AGENDA_PAGE_COPY.FREE_WINDOWS_PREFIX} ${formatFreeWindows(group.freeWindows)}`}
-                </p>
-              ) : null}
-              {group.classes.length > 0 || group.evaluations.length > 0 ? (
-                <ul className="agenda-class-list">
-                  {group.classes.map((item) => (
-                    <ClassItemCard key={item.classId} item={item} />
+        {(status === 'ready' || status === 'no_confirmed_schedule') && dayGroups.length > 0 ? (
+          <div className="agenda-days" aria-label={AGENDA_PAGE_COPY.DAY_LIST_LABEL}>
+            {dayGroups.map((group) => (
+              <section key={group.dateKey} className="agenda-day">
+                <h2
+                  className="agenda-day-heading"
+                  aria-label={group.heading}
+                  aria-current={group.dateKey === todayKey ? 'date' : undefined}
+                >
+                  <span className="agenda-day-number">{Number(group.dateKey.slice(-2))}</span>
+                  <span>{group.heading.split(',')[0]}</span>
+                </h2>
+                <div className="agenda-day-items">
+                  {group.nonTeachingDates.map((item) => (
+                    <p key={item.academicDateId} className="agenda-note">
+                      <span className="mark mark-free" aria-hidden="true" />
+                      {`${AGENDA_PAGE_COPY.NON_TEACHING_DAY_PREFIX} ${item.title}`}
+                    </p>
                   ))}
-                  {group.evaluations.map((evaluation, index) => (
-                    <EvaluationItemCard
-                      key={evaluation.evaluationId ?? `${group.dateKey}-eval-${index}`}
-                      item={evaluation}
-                    />
-                  ))}
-                </ul>
-              ) : null}
-            </section>
-          ))}
-        </div>
-      ) : null}
-    </section>
+                  {group.classes.length > 0 || group.evaluations.length > 0 ? (
+                    <ul className="agenda-list">
+                      {group.classes.map((item) => (
+                        <ClassItemCard key={item.classId} item={item} />
+                      ))}
+                      {group.evaluations.map((evaluation, index) => (
+                        <EvaluationItemCard
+                          key={evaluation.evaluationId ?? `${group.dateKey}-eval-${index}`}
+                          item={evaluation}
+                        />
+                      ))}
+                    </ul>
+                  ) : null}
+                  {classes.length > 0 && group.freeWindows.length > 0 ? (
+                    <p className="agenda-note">
+                      <span className="mark mark-free" aria-hidden="true" />
+                      {`${AGENDA_PAGE_COPY.FREE_WINDOWS_PREFIX} ${formatFreeWindows(group.freeWindows)}`}
+                    </p>
+                  ) : null}
+                </div>
+              </section>
+            ))}
+          </div>
+        ) : null}
+      </TabPanel>
+
+      <TabPanel id="evaluations" active={activeTab}>
+        <EvaluationPlanCard onSessionExpired={onSessionExpired} onChanged={handleRetry} />
+      </TabPanel>
+
+      <TabPanel id="connections" active={activeTab}>
+        <CanvasConnectionCard onSessionExpired={onSessionExpired} onSynced={handleRetry} />
+        <GoogleCalendarConnectionCard onSessionExpired={onSessionExpired} />
+      </TabPanel>
+    </>
   );
 }

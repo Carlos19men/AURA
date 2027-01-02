@@ -1,11 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  ChatMessageRole,
-  ClassModality,
-  ResourceValidationScope,
-} from '../api/chat-api.types';
+import { ChatMessageRole, ClassModality, ResourceValidationScope } from '../api/chat-api.types';
 import type {
   AgendaClassOccurrence,
   AgendaQueryResponse,

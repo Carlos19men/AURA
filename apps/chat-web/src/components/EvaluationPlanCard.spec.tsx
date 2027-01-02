@@ -116,7 +116,8 @@ describe('EvaluationPlanCard', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         if (url.endsWith('/evaluation-plans') && (!init?.method || init.method === 'GET')) {
           return jsonResponse({ data: { items: [] }, meta: {} });
         }
@@ -186,7 +187,8 @@ describe('EvaluationPlanCard', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         if (url.endsWith('/evaluation-plans') && (!init?.method || init.method === 'GET')) {
           return jsonResponse({ data: { items: [buildPlan()] }, meta: {} });
         }
@@ -200,7 +202,9 @@ describe('EvaluationPlanCard', () => {
 
     render(<EvaluationPlanCard onSessionExpired={vi.fn()} onChanged={onChanged} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: EVALUATION_PLAN_COPY.DELETE_BUTTON }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: EVALUATION_PLAN_COPY.DELETE_BUTTON }),
+    );
     expect(deleteCalled).toBe(false);
     expect(screen.getByRole('alertdialog')).toBeTruthy();
 

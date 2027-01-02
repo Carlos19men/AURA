@@ -1,10 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryAcademicResources } from '../api/chat-api-client';
-import {
-  AcademicResourceKind,
-  ResourceValidationScope,
-} from '../api/chat-api.types';
+import { AcademicResourceKind, ResourceValidationScope } from '../api/chat-api.types';
 import type { ResourceQueryResponse } from '../api/chat-api.types';
 import { CONVERSATION_COPY } from '../constants/copy';
 import { AcademicResourcesPanel } from './AcademicResourcesPanel';
@@ -78,8 +75,6 @@ describe('AcademicResourcesPanel', () => {
     mockedQueryAcademicResources.mockResolvedValueOnce(sampleResponseWithWarnings);
 
     render(<AcademicResourcesPanel onSessionExpired={vi.fn()} />);
-
-    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.RESOURCES_BUTTON }));
 
     await waitFor(() => {
       expect(screen.getByText(CONVERSATION_COPY.RESOURCES_WARNING_EXPIRED_REFERENCE)).toBeTruthy();

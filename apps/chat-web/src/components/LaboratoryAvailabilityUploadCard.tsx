@@ -1,6 +1,8 @@
 import { useId, useState } from 'react';
-import type { ChangeEvent, FormEvent } from 'react';
+import type { FormEvent } from 'react';
 import type { LaboratoryAvailabilityUploadResponse } from '../api/chat-api.types';
+import { LAB_UPLOAD_COPY } from '../constants/copy';
+import { FilePicker } from './FilePicker';
 
 interface RowError {
   row: number;
@@ -13,15 +15,14 @@ const UPLOAD_URL = '/api/g1/syncacademia/laboratory-availability';
 /** Admin-only card to upload occupied laboratory slots from an XLSX spreadsheet. */
 export function LaboratoryAvailabilityUploadCard() {
   const headingId = useId();
-  const fileInputId = useId();
   const [file, setFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [summary, setSummary] = useState<LaboratoryAvailabilityUploadResponse['data'] | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<RowError[]>([]);
 
-  const handleFileChange = (event: ChangeEvent<HTMLInputElement>): void => {
-    setFile(event.target.files?.[0] ?? null);
+  const handleFileSelect = (nextFile: File | null): void => {
+    setFile(nextFile);
     setSummary(null);
     setErrorMessage(null);
     setRowErrors([]);
@@ -59,7 +60,7 @@ export function LaboratoryAvailabilityUploadCard() {
         setErrorMessage(
           errPayload?.details?.upstreamDetail ??
             errPayload?.message ??
-            'No se pudo procesar el archivo.',
+            LAB_UPLOAD_COPY.ERROR_GENERIC,
         );
         setRowErrors(Array.isArray(errPayload?.details?.errors) ? errPayload.details.errors : []);
         return;
@@ -69,52 +70,43 @@ export function LaboratoryAvailabilityUploadCard() {
         setSummary(payload.data);
       }
     } catch {
-      setErrorMessage('Error de red al subir el archivo.');
+      setErrorMessage(LAB_UPLOAD_COPY.ERROR_NETWORK);
     } finally {
       setIsUploading(false);
     }
   };
 
   return (
-    <section className="resource-card" aria-labelledby={headingId}>
-      <h2 id={headingId} className="academic-resources-heading">
-        Disponibilidad de laboratorios
+    <section className="section" aria-labelledby={headingId}>
+      <h2 id={headingId} className="section-title">
+        {LAB_UPLOAD_COPY.TITLE}
       </h2>
-      <p className="helper-text">
-        Sube un archivo .xlsx con los bloques ocupados (columnas: laboratorio, sede, dia, desde,
-        hasta, motivo y fecha opcional).
-      </p>
+      <p className="helper-text">{LAB_UPLOAD_COPY.DESCRIPTION}</p>
 
-      <form onSubmit={(event) => void handleSubmit(event)} aria-busy={isUploading}>
-        <div className="document-upload-field">
-          <label className="message-form-label" htmlFor={fileInputId}>
-            Archivo XLSX
-          </label>
-          <input
-            id={fileInputId}
-            type="file"
-            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            onChange={handleFileChange}
-            disabled={isUploading}
-          />
-        </div>
-        <button
-          type="submit"
-          className="button button-primary"
-          disabled={!file || isUploading}
-        >
-          {isUploading ? 'Subiendo...' : 'Subir disponibilidad'}
-        </button>
+      <form className="form" onSubmit={(event) => void handleSubmit(event)} aria-busy={isUploading}>
+        <FilePicker
+          label={LAB_UPLOAD_COPY.FILE_LABEL}
+          accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          file={file}
+          onSelect={handleFileSelect}
+          disabled={isUploading}
+          isBusy={isUploading}
+        />
+        {file ? (
+          <button type="submit" className="button button-primary" disabled={isUploading}>
+            {isUploading ? LAB_UPLOAD_COPY.SUBMIT_BUSY : LAB_UPLOAD_COPY.SUBMIT_BUTTON}
+          </button>
+        ) : null}
       </form>
 
       {errorMessage ? (
-        <div role="alert" className="resources-warnings">
-          <p className="resources-warning-item">{errorMessage}</p>
+        <div role="alert" className="error-box">
+          <p>{errorMessage}</p>
           {rowErrors.length > 0 ? (
             <ul>
               {rowErrors.map((err, index) => (
                 <li key={`${err.row}-${err.field}-${index}`}>
-                  Fila {err.row} ({err.field}): {err.message}
+                  {LAB_UPLOAD_COPY.ROW_LABEL} {err.row} ({err.field}): {err.message}
                 </li>
               ))}
             </ul>
@@ -123,13 +115,18 @@ export function LaboratoryAvailabilityUploadCard() {
       ) : null}
 
       {summary ? (
-        <div aria-live="polite" className="resource-subsection">
-          <p className="resource-subsection-title">Carga completada</p>
-          <p className="resource-detail-text">
-            Filas procesadas: {summary.processedRows}. Laboratorios actualizados:{' '}
-            {summary.updatedLaboratories}. Franjas libres: {summary.freeWindowsCount}. Excepciones:{' '}
-            {summary.exceptionsCount}.
-          </p>
+        <div aria-live="polite" className="notice">
+          <strong>{LAB_UPLOAD_COPY.SUCCESS_TITLE}</strong>
+          <dl className="meta-list">
+            <dt>{LAB_UPLOAD_COPY.ROWS_LABEL}</dt>
+            <dd>{summary.processedRows}</dd>
+            <dt>{LAB_UPLOAD_COPY.LABS_LABEL}</dt>
+            <dd>{summary.updatedLaboratories}</dd>
+            <dt>{LAB_UPLOAD_COPY.WINDOWS_LABEL}</dt>
+            <dd>{summary.freeWindowsCount}</dd>
+            <dt>{LAB_UPLOAD_COPY.EXCEPTIONS_LABEL}</dt>
+            <dd>{summary.exceptionsCount}</dd>
+          </dl>
         </div>
       ) : null}
     </section>

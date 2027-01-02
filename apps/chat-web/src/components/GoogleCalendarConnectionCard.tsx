@@ -11,6 +11,7 @@ import { GoogleCalendarConnectionStatus } from '../api/chat-api.types';
 import type { GoogleCalendarStatusData } from '../api/chat-api.types';
 import { GOOGLE_CALENDAR_COPY } from '../constants/copy';
 import { formatCaracasDateTime } from '../utils/agenda-week';
+import { Bone, Skeleton } from './Skeleton';
 
 interface GoogleCalendarConnectionCardProps {
   onSessionExpired: () => void;
@@ -164,42 +165,55 @@ export function GoogleCalendarConnectionCard({
     : GOOGLE_CALENDAR_COPY.NEVER_SYNCED;
 
   return (
-    <section className="canvas-card" aria-label={GOOGLE_CALENDAR_COPY.TITLE}>
-      <div className="canvas-card-header">
+    <section className="section" aria-label={GOOGLE_CALENDAR_COPY.TITLE}>
+      <div className="item-header">
         <div>
-          <h2 className="canvas-card-title">{GOOGLE_CALENDAR_COPY.TITLE}</h2>
-          <p className="canvas-card-description">{GOOGLE_CALENDAR_COPY.DESCRIPTION}</p>
+          <h2 className="section-title">{GOOGLE_CALENDAR_COPY.TITLE}</h2>
+          <p className="helper-text">{GOOGLE_CALENDAR_COPY.DESCRIPTION}</p>
         </div>
         {!isLoadingStatus ? (
-          <span className={`canvas-status-badge canvas-status-${status}`}>
-            {getBadgeText(status)}
+          <span className={`badge badge-${status}`}>{getBadgeText(status)}</span>
+        ) : (
+          <span className="badge" aria-hidden="true">
+            <Bone width={9} />
           </span>
-        ) : null}
+        )}
       </div>
 
       {returnBanner?.kind === 'success' ? (
-        <p className="canvas-sync-summary" role="status">
+        <p className="notice" role="status">
           {returnBanner.message}
         </p>
       ) : null}
 
       {returnBanner?.kind === 'error' ? (
-        <p className="canvas-error" role="alert">
+        <p className="error-text" role="alert">
           {returnBanner.message}
         </p>
       ) : null}
 
+      {isLoadingStatus ? (
+        <Skeleton label={GOOGLE_CALENDAR_COPY.LOADING}>
+          <div className="form">
+            <span className="agenda-details">
+              <Bone width={34} />
+            </span>
+            <span className="button bone" />
+          </div>
+        </Skeleton>
+      ) : null}
+
       {isUnavailable ? (
-        <p className="canvas-notice" role="status">
+        <p className="notice" role="status">
           {GOOGLE_CALENDAR_COPY.UNAVAILABLE_MESSAGE}
         </p>
       ) : null}
 
       {!isLoadingStatus && !isConnected && !isReconnectRequired && !isUnavailable ? (
-        <div className="canvas-form">
-          <p className="canvas-privacy-note">{GOOGLE_CALENDAR_COPY.PRIVACY_NOTE}</p>
-          <div className="canvas-actions">
-            <a className="button" href={GOOGLE_CALENDAR_CONNECT_URL}>
+        <div className="form">
+          <p className="helper-text">{GOOGLE_CALENDAR_COPY.PRIVACY_NOTE}</p>
+          <div className="actions">
+            <a className="button button-primary" href={GOOGLE_CALENDAR_CONNECT_URL}>
               {GOOGLE_CALENDAR_COPY.CONNECT_BUTTON}
             </a>
           </div>
@@ -207,33 +221,38 @@ export function GoogleCalendarConnectionCard({
       ) : null}
 
       {!isLoadingStatus && (isConnected || isReconnectRequired) ? (
-        <div className="canvas-connected-body">
+        <div className="form">
           {isReconnectRequired ? (
-            <p className="canvas-notice" role="status">
+            <p className="notice" role="status">
               {GOOGLE_CALENDAR_COPY.RECONNECT_NOTICE}
             </p>
           ) : null}
 
-          <div className="canvas-meta">
+          <div className="agenda-details">
             <span>
               <strong>{GOOGLE_CALENDAR_COPY.LAST_SYNC_LABEL}:</strong> {lastSyncLabel}
             </span>
           </div>
 
-          <div className="canvas-actions">
+          <div className="actions">
             {isReconnectRequired ? (
-              <a className="button" href={GOOGLE_CALENDAR_CONNECT_URL}>
+              <a className="button button-primary" href={GOOGLE_CALENDAR_CONNECT_URL}>
                 {GOOGLE_CALENDAR_COPY.RECONNECT_BUTTON}
               </a>
             ) : (
-              <button type="button" className="button" onClick={handleSync} disabled={isBusy}>
+              <button
+                type="button"
+                className="button button-primary"
+                onClick={handleSync}
+                disabled={isBusy}
+              >
                 {isBusy ? GOOGLE_CALENDAR_COPY.SYNC_BUSY : GOOGLE_CALENDAR_COPY.SYNC_BUTTON}
               </button>
             )}
             {!isConfirmingDisconnect ? (
               <button
                 type="button"
-                className="button button-secondary"
+                className="button button-quiet"
                 onClick={() => setIsConfirmingDisconnect(true)}
                 disabled={isBusy}
               >
@@ -244,17 +263,13 @@ export function GoogleCalendarConnectionCard({
 
           {isConfirmingDisconnect ? (
             <div
-              className="canvas-confirm-box"
+              className="confirm-box"
               role="alertdialog"
               aria-label={GOOGLE_CALENDAR_COPY.DISCONNECT_CONFIRM_TITLE}
             >
-              <p className="canvas-confirm-title">
-                {GOOGLE_CALENDAR_COPY.DISCONNECT_CONFIRM_TITLE}
-              </p>
-              <p className="canvas-confirm-message">
-                {GOOGLE_CALENDAR_COPY.DISCONNECT_CONFIRM_MESSAGE}
-              </p>
-              <div className="canvas-actions">
+              <p className="section-title">{GOOGLE_CALENDAR_COPY.DISCONNECT_CONFIRM_TITLE}</p>
+              <p className="helper-text">{GOOGLE_CALENDAR_COPY.DISCONNECT_CONFIRM_MESSAGE}</p>
+              <div className="actions">
                 <button
                   type="button"
                   className="button button-danger"
@@ -280,13 +295,13 @@ export function GoogleCalendarConnectionCard({
       ) : null}
 
       {syncSummary ? (
-        <p className="canvas-sync-summary" role="status">
+        <p className="notice" role="status">
           {syncSummary}
         </p>
       ) : null}
 
       {errorMessage ? (
-        <p className="canvas-error" role="alert">
+        <p className="error-text" role="alert">
           {errorMessage}
         </p>
       ) : null}

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useId, useState } from 'react';
-import type { ChangeEvent } from 'react';
 import {
   ChatApiError,
   ChatApiErrorKind,
@@ -17,6 +16,11 @@ import type {
 } from '../api/chat-api.types';
 import { EVALUATION_PLAN_COPY } from '../constants/copy';
 import { formatCaracasDateTime } from '../utils/agenda-week';
+import { getErrorMessage } from '../utils/rate-limit';
+import { FilePicker } from './FilePicker';
+import { Icon } from './Icon';
+import { LoadingState } from './LoadingState';
+import { SkeletonRows } from './Skeleton';
 
 const ACCEPTED_PDF_TYPES = '.pdf,application/pdf';
 const MAX_EVALUATIONS = 60;
@@ -108,7 +112,6 @@ function isUnauthorized(error: unknown): boolean {
 
 /** Card allowing students to upload a course plan PDF, review extracted evaluations, and manage confirmed plans. */
 export function EvaluationPlanCard({ onSessionExpired, onChanged }: EvaluationPlanCardProps) {
-  const fileInputId = useId();
   const courseInputId = useId();
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -140,8 +143,7 @@ export function EvaluationPlanCard({ onSessionExpired, onChanged }: EvaluationPl
     void loadPlans();
   }, [loadPlans]);
 
-  const handleFileChange = (event: ChangeEvent<HTMLInputElement>): void => {
-    const file = event.target.files?.[0] ?? null;
+  const handleFileSelect = (file: File | null): void => {
     setSelectedFile(file);
     setErrorMessage(null);
   };
@@ -167,7 +169,7 @@ export function EvaluationPlanCard({ onSessionExpired, onChanged }: EvaluationPl
         onSessionExpired();
         return;
       }
-      setErrorMessage(EVALUATION_PLAN_COPY.ERROR_EXTRACT);
+      setErrorMessage(getErrorMessage(error, EVALUATION_PLAN_COPY.ERROR_EXTRACT));
     } finally {
       setIsExtracting(false);
     }
@@ -264,43 +266,44 @@ export function EvaluationPlanCard({ onSessionExpired, onChanged }: EvaluationPl
   const isConfirmDisabled = !draft || isSaving || !canConfirmDraft(draft);
 
   return (
-    <section className="canvas-card" aria-label={EVALUATION_PLAN_COPY.TITLE}>
-      <div className="canvas-card-header">
+    <section className="section" aria-label={EVALUATION_PLAN_COPY.TITLE}>
+      <div className="item-header">
         <div>
-          <h2 className="canvas-card-title">{EVALUATION_PLAN_COPY.TITLE}</h2>
-          <p className="canvas-card-description">{EVALUATION_PLAN_COPY.DESCRIPTION}</p>
+          <h2 className="section-title">{EVALUATION_PLAN_COPY.TITLE}</h2>
+          <p className="helper-text">{EVALUATION_PLAN_COPY.DESCRIPTION}</p>
         </div>
       </div>
 
-      <div className="canvas-input-row">
-        <label className="visually-hidden" htmlFor={fileInputId}>
-          {EVALUATION_PLAN_COPY.FILE_LABEL}
-        </label>
-        <input
-          id={fileInputId}
-          type="file"
-          accept={ACCEPTED_PDF_TYPES}
-          onChange={handleFileChange}
-          disabled={isExtracting || isSaving}
-        />
+      <FilePicker
+        label={EVALUATION_PLAN_COPY.FILE_LABEL}
+        accept={ACCEPTED_PDF_TYPES}
+        file={selectedFile}
+        onSelect={handleFileSelect}
+        disabled={isExtracting || isSaving}
+        isBusy={isExtracting}
+      />
+      {selectedFile && !draft ? (
         <button
           type="button"
-          className="button"
+          className="button button-primary"
           onClick={handleExtract}
-          disabled={!selectedFile || isExtracting || isSaving}
+          disabled={isExtracting || isSaving}
         >
           {isExtracting ? EVALUATION_PLAN_COPY.EXTRACT_BUSY : EVALUATION_PLAN_COPY.EXTRACT_BUTTON}
         </button>
-      </div>
+      ) : null}
+      {isExtracting ? <LoadingState message={EVALUATION_PLAN_COPY.EXTRACTING} /> : null}
 
       {draft ? (
-        <div className="canvas-connected-body">
-          <div className="canvas-input-row">
-            <label htmlFor={courseInputId}>{EVALUATION_PLAN_COPY.COURSE_NAME_LABEL}</label>
+        <div className="form">
+          <div className="input-row">
+            <label className="field-label" htmlFor={courseInputId}>
+              {EVALUATION_PLAN_COPY.COURSE_NAME_LABEL}
+            </label>
             <input
               id={courseInputId}
               type="text"
-              className="canvas-token-input"
+              className="input"
               placeholder={EVALUATION_PLAN_COPY.COURSE_NAME_PLACEHOLDER}
               value={draft.courseName}
               onChange={(event) =>
@@ -311,85 +314,93 @@ export function EvaluationPlanCard({ onSessionExpired, onChanged }: EvaluationPl
           </div>
 
           {draft.issues.length > 0 ? (
-            <ul role="status" aria-live="polite">
+            <ul className="notice" role="status" aria-live="polite">
               {draft.issues.map((issue) => (
                 <li key={issue}>{getIssueMessage(issue)}</li>
               ))}
             </ul>
           ) : null}
 
-          <table>
-            <thead>
-              <tr>
-                <th>{EVALUATION_PLAN_COPY.COLUMN_TITLE}</th>
-                <th>{EVALUATION_PLAN_COPY.COLUMN_DATE}</th>
-                <th>{EVALUATION_PLAN_COPY.COLUMN_TIME}</th>
-                <th>{EVALUATION_PLAN_COPY.COLUMN_WEIGHT}</th>
-                <th>{EVALUATION_PLAN_COPY.COLUMN_ACTIONS}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {draft.rows.map((row) => (
-                <tr key={row.key}>
-                  <td>
-                    <input
-                      type="text"
-                      aria-label={EVALUATION_PLAN_COPY.COLUMN_TITLE}
-                      value={row.title}
-                      onChange={(event) => updateRow(row.key, { title: event.target.value })}
-                      disabled={isSaving}
-                    />
-                    {row.issues.map((issue) => (
-                      <div key={issue} role="status">
-                        {getIssueMessage(issue)}
-                      </div>
-                    ))}
-                  </td>
-                  <td>
-                    <input
-                      type="date"
-                      aria-label={EVALUATION_PLAN_COPY.COLUMN_DATE}
-                      value={row.date}
-                      onChange={(event) => updateRow(row.key, { date: event.target.value })}
-                      disabled={isSaving}
-                    />
-                  </td>
-                  <td>
-                    <input
-                      type="time"
-                      aria-label={EVALUATION_PLAN_COPY.COLUMN_TIME}
-                      value={row.time}
-                      onChange={(event) => updateRow(row.key, { time: event.target.value })}
-                      disabled={isSaving}
-                    />
-                  </td>
-                  <td>
-                    <input
-                      type="number"
-                      aria-label={EVALUATION_PLAN_COPY.COLUMN_WEIGHT}
-                      min={MIN_WEIGHT}
-                      max={MAX_WEIGHT}
-                      value={row.weight}
-                      onChange={(event) => updateRow(row.key, { weight: event.target.value })}
-                      disabled={isSaving}
-                    />
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      onClick={() => removeRow(row.key)}
-                      disabled={isSaving}
-                    >
-                      {EVALUATION_PLAN_COPY.REMOVE_ROW_BUTTON}
-                    </button>
-                  </td>
+          <div className="table-wrapper">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>{EVALUATION_PLAN_COPY.COLUMN_TITLE}</th>
+                  <th>{EVALUATION_PLAN_COPY.COLUMN_DATE}</th>
+                  <th>{EVALUATION_PLAN_COPY.COLUMN_TIME}</th>
+                  <th>{EVALUATION_PLAN_COPY.COLUMN_WEIGHT}</th>
+                  <th>{EVALUATION_PLAN_COPY.COLUMN_ACTIONS}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {draft.rows.map((row) => (
+                  <tr key={row.key}>
+                    <td>
+                      <input
+                        className="input"
+                        type="text"
+                        aria-label={EVALUATION_PLAN_COPY.COLUMN_TITLE}
+                        value={row.title}
+                        onChange={(event) => updateRow(row.key, { title: event.target.value })}
+                        disabled={isSaving}
+                      />
+                      {row.issues.map((issue) => (
+                        <div key={issue} className="error-text" role="status">
+                          {getIssueMessage(issue)}
+                        </div>
+                      ))}
+                    </td>
+                    <td>
+                      <input
+                        className="input"
+                        type="date"
+                        aria-label={EVALUATION_PLAN_COPY.COLUMN_DATE}
+                        value={row.date}
+                        onChange={(event) => updateRow(row.key, { date: event.target.value })}
+                        disabled={isSaving}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        className="input"
+                        type="time"
+                        aria-label={EVALUATION_PLAN_COPY.COLUMN_TIME}
+                        value={row.time}
+                        onChange={(event) => updateRow(row.key, { time: event.target.value })}
+                        disabled={isSaving}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        className="input"
+                        type="number"
+                        aria-label={EVALUATION_PLAN_COPY.COLUMN_WEIGHT}
+                        min={MIN_WEIGHT}
+                        max={MAX_WEIGHT}
+                        value={row.weight}
+                        onChange={(event) => updateRow(row.key, { weight: event.target.value })}
+                        disabled={isSaving}
+                      />
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label={EVALUATION_PLAN_COPY.REMOVE_ROW_BUTTON}
+                        title={EVALUATION_PLAN_COPY.REMOVE_ROW_BUTTON}
+                        onClick={() => removeRow(row.key)}
+                        disabled={isSaving}
+                      >
+                        <Icon name="trash" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
-          <div className="canvas-actions">
+          <div className="actions">
             <button
               type="button"
               className="button button-secondary"
@@ -400,7 +411,7 @@ export function EvaluationPlanCard({ onSessionExpired, onChanged }: EvaluationPl
             </button>
             <button
               type="button"
-              className="button"
+              className="button button-primary"
               onClick={handleConfirm}
               disabled={isConfirmDisabled}
             >
@@ -408,7 +419,7 @@ export function EvaluationPlanCard({ onSessionExpired, onChanged }: EvaluationPl
             </button>
             <button
               type="button"
-              className="button button-secondary"
+              className="button button-quiet"
               onClick={() => setDraft(null)}
               disabled={isSaving}
             >
@@ -416,48 +427,55 @@ export function EvaluationPlanCard({ onSessionExpired, onChanged }: EvaluationPl
             </button>
           </div>
           {isConfirmDisabled && !isSaving ? (
-            <p className="canvas-privacy-note">{EVALUATION_PLAN_COPY.CONFIRM_DISABLED_HINT}</p>
+            <p className="helper-text">{EVALUATION_PLAN_COPY.CONFIRM_DISABLED_HINT}</p>
           ) : null}
         </div>
       ) : null}
 
-      <div className="canvas-connected-body">
-        <h3 className="canvas-card-title">{EVALUATION_PLAN_COPY.CONFIRMED_HEADING}</h3>
+      <div className="form">
+        <h3 className="section-title">{EVALUATION_PLAN_COPY.CONFIRMED_HEADING}</h3>
+        {isLoadingPlans ? (
+          <SkeletonRows label={EVALUATION_PLAN_COPY.CONFIRMED_LOADING} count={2} />
+        ) : null}
         {!isLoadingPlans && plans.length === 0 ? (
-          <p className="canvas-privacy-note">{EVALUATION_PLAN_COPY.CONFIRMED_EMPTY}</p>
+          <p className="helper-text">{EVALUATION_PLAN_COPY.CONFIRMED_EMPTY}</p>
         ) : null}
         {plans.length > 0 ? (
-          <ul>
+          <ul className="item-list">
             {plans.map((plan) => (
-              <li key={plan.planId}>
-                <div className="canvas-meta">
-                  <strong>{plan.courseName}</strong>
-                  <span>{`${plan.evaluations.length} ${EVALUATION_PLAN_COPY.EVALUATIONS_COUNT_SUFFIX}`}</span>
-                  <span>{formatCaracasDateTime(plan.confirmedAt)}</span>
+              <li key={plan.planId} className="item">
+                <div className="item-row">
+                  <div className="item-text">
+                    <strong className="item-title">{plan.courseName}</strong>
+                    <span className="agenda-details">
+                      <span>
+                        {`${plan.evaluations.length} ${EVALUATION_PLAN_COPY.EVALUATIONS_COUNT_SUFFIX}`}
+                      </span>
+                      <span>{formatCaracasDateTime(plan.confirmedAt)}</span>
+                    </span>
+                  </div>
                   {confirmDeleteId !== plan.planId ? (
                     <button
                       type="button"
-                      className="button button-secondary"
+                      className="icon-button"
+                      aria-label={EVALUATION_PLAN_COPY.DELETE_BUTTON}
+                      title={EVALUATION_PLAN_COPY.DELETE_BUTTON}
                       onClick={() => setConfirmDeleteId(plan.planId)}
                       disabled={deletingPlanId === plan.planId}
                     >
-                      {EVALUATION_PLAN_COPY.DELETE_BUTTON}
+                      <Icon name="trash" />
                     </button>
                   ) : null}
                 </div>
                 {confirmDeleteId === plan.planId ? (
                   <div
-                    className="canvas-confirm-box"
+                    className="confirm-box"
                     role="alertdialog"
                     aria-label={EVALUATION_PLAN_COPY.DELETE_CONFIRM_TITLE}
                   >
-                    <p className="canvas-confirm-title">
-                      {EVALUATION_PLAN_COPY.DELETE_CONFIRM_TITLE}
-                    </p>
-                    <p className="canvas-confirm-message">
-                      {EVALUATION_PLAN_COPY.DELETE_CONFIRM_MESSAGE}
-                    </p>
-                    <div className="canvas-actions">
+                    <p className="section-title">{EVALUATION_PLAN_COPY.DELETE_CONFIRM_TITLE}</p>
+                    <p className="helper-text">{EVALUATION_PLAN_COPY.DELETE_CONFIRM_MESSAGE}</p>
+                    <div className="actions">
                       <button
                         type="button"
                         className="button button-danger"
@@ -486,7 +504,7 @@ export function EvaluationPlanCard({ onSessionExpired, onChanged }: EvaluationPl
       </div>
 
       {errorMessage ? (
-        <p className="canvas-error" role="alert">
+        <p className="error-text" role="alert">
           {errorMessage}
         </p>
       ) : null}

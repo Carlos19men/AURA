@@ -1,25 +1,19 @@
-import { getResourceFreshness } from '../utils/resource-freshness';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
-import {
-  ChatApiError,
-  ChatApiErrorKind,
-  queryAcademicResources,
-} from '../api/chat-api-client';
-import {
-  AcademicResourceKind,
-  G1ErrorCode,
-  ResourceValidationScope,
-} from '../api/chat-api.types';
+import { ChatApiError, ChatApiErrorKind, queryAcademicResources } from '../api/chat-api-client';
+import { AcademicResourceKind, G1ErrorCode, ResourceValidationScope } from '../api/chat-api.types';
 import type {
   ResourceItem,
   ResourceQueryMeta,
   ResourceQueryResponse,
   ResourceWeeklyWindow,
 } from '../api/chat-api.types';
-import { CAMPUS_PANEL_COPY, CONVERSATION_COPY } from '../constants/copy';
+import { RESOURCE_KIND_LABELS, WEEKDAY_LABELS } from '../constants/academic-labels';
+import { CONVERSATION_COPY } from '../constants/copy';
+import { formatCaracasDateTime } from '../utils/agenda-week';
+import { getResourceFreshness } from '../utils/resource-freshness';
 import { ErrorState } from './ErrorState';
-import { LoadingState } from './LoadingState';
+import { Bone, Skeleton } from './Skeleton';
 
 type ResourceKindFilter = '' | AcademicResourceKind;
 
@@ -30,35 +24,23 @@ const KIND_OPTIONS: ReadonlyArray<{ value: ResourceKindFilter; label: string }> 
   { value: AcademicResourceKind.STUDY_ROOM, label: CONVERSATION_COPY.RESOURCES_KIND_STUDY_ROOM },
 ];
 
-const KIND_LABEL_BY_VALUE: Record<AcademicResourceKind, string> = {
-  [AcademicResourceKind.LABORATORY]: CONVERSATION_COPY.RESOURCES_KIND_LABORATORY,
-  [AcademicResourceKind.LIBRARY]: CONVERSATION_COPY.RESOURCES_KIND_LIBRARY,
-  [AcademicResourceKind.STUDY_ROOM]: CONVERSATION_COPY.RESOURCES_KIND_STUDY_ROOM,
+const MISSING_FIELD_LABELS: Record<string, string> = {
+  source: CONVERSATION_COPY.RESOURCES_MISSING_SOURCE,
+  weeklyWindows: CONVERSATION_COPY.RESOURCES_MISSING_WINDOWS,
+  capacity: CONVERSATION_COPY.RESOURCES_MISSING_CAPACITY,
 };
 
-const WEEKDAY_LABEL_BY_ISO: Record<number, string> = {
-  1: 'Lunes',
-  2: 'Martes',
-  3: 'Miércoles',
-  4: 'Jueves',
-  5: 'Viernes',
-  6: 'Sábado',
-  7: 'Domingo',
-};
-
-/** One line per weekday and time zone: a lab has several free slots a day. */
-function formatWeeklyWindows(windows: ResourceWeeklyWindow[]): string[] {
+/** One row per weekday: a lab has several free slots a day. */
+function groupWeeklyWindows(
+  windows: ResourceWeeklyWindow[],
+): Array<{ day: string; slots: string }> {
   const slotsByDay = new Map<string, string[]>();
   for (const window of windows) {
-    const dayLabel = WEEKDAY_LABEL_BY_ISO[window.dayOfWeek] ?? `Día ${window.dayOfWeek}`;
-    const key = `${dayLabel}|${window.timeZone}`;
-    const slots = slotsByDay.get(key) ?? [];
-    slotsByDay.set(key, [...slots, `${window.startLocalTime}–${window.endLocalTime}`]);
+    const dayLabel = WEEKDAY_LABELS[window.dayOfWeek] ?? `Día ${window.dayOfWeek}`;
+    const slots = slotsByDay.get(dayLabel) ?? [];
+    slotsByDay.set(dayLabel, [...slots, `${window.startLocalTime}–${window.endLocalTime}`]);
   }
-  return [...slotsByDay].map(([key, slots]) => {
-    const [dayLabel, timeZone] = key.split('|');
-    return `${dayLabel}: ${slots.join(', ')} (${timeZone})`;
-  });
+  return [...slotsByDay].map(([day, slots]) => ({ day, slots: slots.join(', ') }));
 }
 
 function formatValidityRange(validFrom: string, validUntil: string | null): string {
@@ -91,6 +73,8 @@ function formatCompleteness(completeness: ResourceQueryMeta['completeness']): st
     ? CONVERSATION_COPY.RESOURCES_COVERAGE_COMPLETE
     : CONVERSATION_COPY.RESOURCES_COVERAGE_PARTIAL;
 }
+
+const SKELETON_NAME_WIDTHS = [30, 22, 26];
 
 function mapResourcesErrorMessage(error: unknown): string {
   if (!(error instanceof ChatApiError)) {
@@ -129,6 +113,100 @@ function mapResourcesErrorMessage(error: unknown): string {
   return CONVERSATION_COPY.RESOURCES_ERROR_GENERIC;
 }
 
+function getFreshnessWarning(source: ResourceItem['source']): string | null {
+  const { isExpired, isStale } = getResourceFreshness(source);
+  if (isExpired) {
+    return CONVERSATION_COPY.RESOURCES_FLAG_EXPIRED;
+  }
+  return isStale ? CONVERSATION_COPY.RESOURCES_FLAG_STALE : null;
+}
+
+function formatMissingFields(fields: readonly string[]): string {
+  return fields.map((field) => MISSING_FIELD_LABELS[field] ?? field).join(', ');
+}
+
+function ResourceCard({ item }: { item: ResourceItem }) {
+  const freshnessWarning = getFreshnessWarning(item.source);
+
+  return (
+    <li className="item">
+      <div className="item-header">
+        <div className="item-text">
+          <strong className="item-title">{item.name}</strong>
+          <span className="agenda-details">
+            <span>{RESOURCE_KIND_LABELS[item.kind] ?? item.kind}</span>
+            <span>{item.campus}</span>
+            <span>{item.location}</span>
+          </span>
+        </div>
+        {freshnessWarning ? <span className="badge badge-warning">{freshnessWarning}</span> : null}
+      </div>
+
+      {item.weeklyWindows.length === 0 ? (
+        <p className="helper-text">{CONVERSATION_COPY.RESOURCES_WINDOWS_EMPTY}</p>
+      ) : (
+        <dl className="meta-list" aria-label={CONVERSATION_COPY.RESOURCES_WINDOWS_FIELD}>
+          {groupWeeklyWindows(item.weeklyWindows).map(({ day, slots }) => (
+            <Fragment key={day}>
+              <dt>{day}</dt>
+              <dd>{slots}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
+
+      {item.requiresOnSiteConfirmation ? (
+        <p className="helper-text">{CONVERSATION_COPY.RESOURCES_CONFIRMATION_NOTICE}</p>
+      ) : null}
+
+      <details className="disclosure">
+        <summary>{CONVERSATION_COPY.RESOURCES_DETAILS}</summary>
+        <dl className="meta-list">
+          {typeof item.capacity === 'number' ? (
+            <>
+              <dt>{CONVERSATION_COPY.RESOURCES_CAPACITY_FIELD}</dt>
+              <dd>{item.capacity}</dd>
+            </>
+          ) : null}
+          {item.capabilities.length > 0 ? (
+            <>
+              <dt>{CONVERSATION_COPY.RESOURCES_CAPABILITIES_FIELD}</dt>
+              <dd>{item.capabilities.join(', ').replaceAll('_', ' ')}</dd>
+            </>
+          ) : null}
+          {item.conditions.length > 0 ? (
+            <>
+              <dt>{CONVERSATION_COPY.RESOURCES_CONDITIONS_FIELD}</dt>
+              {item.conditions.map((condition) => (
+                <dd key={condition}>{condition}</dd>
+              ))}
+            </>
+          ) : null}
+          {item.knownExceptions.length > 0 ? (
+            <>
+              <dt>{CONVERSATION_COPY.RESOURCES_EXCEPTIONS_FIELD}</dt>
+              {item.knownExceptions.map((exception) => (
+                <dd key={`${exception.reason}-${exception.startAt}`}>
+                  {exception.reason} ({formatCaracasDateTime(exception.startAt)} –{' '}
+                  {formatCaracasDateTime(exception.endAt)})
+                </dd>
+              ))}
+            </>
+          ) : null}
+          <dt>{CONVERSATION_COPY.RESOURCES_SOURCE_TITLE_FIELD}</dt>
+          <dd>{item.source.title}</dd>
+          <dt>{CONVERSATION_COPY.RESOURCES_SOURCE_VERSION_FIELD}</dt>
+          <dd>v{item.source.version}</dd>
+          <dt>{CONVERSATION_COPY.RESOURCES_SOURCE_VALIDITY_FIELD}</dt>
+          <dd>{formatValidityRange(item.source.validFrom, item.source.validUntil)}</dd>
+          <dt>{CONVERSATION_COPY.RESOURCES_SOURCE_SCOPE_FIELD}</dt>
+          <dd>{formatValidationScope(item.source.validationScope)}</dd>
+        </dl>
+      </details>
+    </li>
+  );
+}
+
 /** Props for {@link AcademicResourcesPanel}. */
 export interface AcademicResourcesPanelProps {
   onSessionExpired: () => void;
@@ -144,11 +222,9 @@ export function AcademicResourcesPanel({
   onSessionExpired,
   isBlocked = false,
 }: AcademicResourcesPanelProps) {
-  const headingId = useId();
   const kindSelectId = useId();
   const campusInputId = useId();
   const capabilityInputId = useId();
-  const resultsHeadingId = useId();
 
   const [kind, setKind] = useState<ResourceKindFilter>('');
   const [campus, setCampus] = useState('');
@@ -229,6 +305,12 @@ export function AcademicResourcesPanel({
     }
   };
 
+  useEffect(() => {
+    void submitQuery();
+    // Only the first visit loads on its own; later queries wait for the button.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     void submitQuery();
@@ -240,25 +322,15 @@ export function AcademicResourcesPanel({
   const metaMissingFields = response?.meta.missingFields ?? [];
 
   return (
-    <section className="academic-resources-section" aria-labelledby={headingId}>
-      <h2 id={headingId} className="academic-resources-heading">
-        {CONVERSATION_COPY.RESOURCES_SECTION_TITLE}
-      </h2>
-      <p className="helper-text academic-resources-description">
-        {CONVERSATION_COPY.RESOURCES_SECTION_DESCRIPTION}
-      </p>
-
-      {errorMessage ? <ErrorState message={errorMessage} /> : null}
-      {isLoading ? <LoadingState message={CONVERSATION_COPY.RESOURCES_LOADING} /> : null}
-
-      <form className="academic-resources-form" onSubmit={handleSubmit} aria-busy={isLoading}>
-        <div className="document-upload-field">
-          <label className="message-form-label" htmlFor={kindSelectId}>
+    <section className="section" aria-label={CONVERSATION_COPY.RESOURCES_RESULTS_HEADING}>
+      <form className="filter-row" onSubmit={handleSubmit} aria-busy={isLoading}>
+        <div className="field">
+          <label className="field-label" htmlFor={kindSelectId}>
             {CONVERSATION_COPY.RESOURCES_KIND_LABEL}
           </label>
           <select
             id={kindSelectId}
-            className="document-upload-select"
+            className="input"
             value={kind}
             onChange={handleKindChange}
             disabled={isDisabled}
@@ -271,200 +343,100 @@ export function AcademicResourcesPanel({
           </select>
         </div>
 
-        <div className="resources-filters-grid">
-          <div className="document-upload-field">
-            <label className="message-form-label" htmlFor={campusInputId}>
-              {CONVERSATION_COPY.RESOURCES_CAMPUS_LABEL}
-            </label>
-            <input
-              id={campusInputId}
-              className="message-input"
-              type="text"
-              value={campus}
-              onChange={handleCampusChange}
-              placeholder={CONVERSATION_COPY.RESOURCES_CAMPUS_PLACEHOLDER}
-              readOnly={isDisabled}
-            />
-          </div>
-
-          <div className="document-upload-field">
-            <label className="message-form-label" htmlFor={capabilityInputId}>
-              {CONVERSATION_COPY.RESOURCES_CAPABILITY_LABEL}
-            </label>
-            <input
-              id={capabilityInputId}
-              className="message-input"
-              type="text"
-              value={capability}
-              onChange={handleCapabilityChange}
-              placeholder={CONVERSATION_COPY.RESOURCES_CAPABILITY_PLACEHOLDER}
-              readOnly={isDisabled}
-            />
-          </div>
+        <div className="field">
+          <label className="field-label" htmlFor={campusInputId}>
+            {CONVERSATION_COPY.RESOURCES_CAMPUS_LABEL}
+          </label>
+          <input
+            id={campusInputId}
+            className="input"
+            type="text"
+            value={campus}
+            onChange={handleCampusChange}
+            placeholder={CONVERSATION_COPY.RESOURCES_CAMPUS_PLACEHOLDER}
+            readOnly={isDisabled}
+          />
         </div>
 
-        <div>
-          <button type="submit" className="button button-primary" disabled={isDisabled}>
-            {isLoading
-              ? CONVERSATION_COPY.RESOURCES_BUTTON_BUSY
-              : CONVERSATION_COPY.RESOURCES_BUTTON}
-          </button>
+        <div className="field">
+          <label className="field-label" htmlFor={capabilityInputId}>
+            {CONVERSATION_COPY.RESOURCES_CAPABILITY_LABEL}
+          </label>
+          <input
+            id={capabilityInputId}
+            className="input"
+            type="text"
+            value={capability}
+            onChange={handleCapabilityChange}
+            placeholder={CONVERSATION_COPY.RESOURCES_CAPABILITY_PLACEHOLDER}
+            readOnly={isDisabled}
+          />
         </div>
+
+        <button type="submit" className="button button-primary" disabled={isDisabled}>
+          {isLoading ? CONVERSATION_COPY.RESOURCES_BUTTON_BUSY : CONVERSATION_COPY.RESOURCES_BUTTON}
+        </button>
       </form>
 
-      {response && metaWarnings.length > 0 ? (
-        <div className="resources-warnings" aria-live="polite">
-          <p className="resources-warnings-heading">
-            {CONVERSATION_COPY.RESOURCES_WARNINGS_HEADING}
-          </p>
-          {metaWarnings.map((warning, index) => (
-            <p key={`${warning}-${index}`} className="resources-warning-item">
-              {formatWarningText(warning)}
-            </p>
-          ))}
-        </div>
+      {errorMessage ? <ErrorState message={errorMessage} /> : null}
+      {isLoading ? (
+        <Skeleton label={CONVERSATION_COPY.RESOURCES_LOADING}>
+          <ul className="item-list">
+            {SKELETON_NAME_WIDTHS.map((width) => (
+              <li key={width} className="item">
+                <div className="item-text">
+                  <span className="item-title">
+                    <Bone width={width} />
+                  </span>
+                  <span className="agenda-details">
+                    <Bone width={10} />
+                    <Bone width={8} />
+                    <Bone width={14} />
+                  </span>
+                </div>
+                <span className="helper-text">
+                  <Bone width={34} />
+                </span>
+                <span className="helper-text">
+                  <Bone width={18} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Skeleton>
       ) : null}
 
-      {response ? (
-        <div className="resources-results-container" aria-live="polite">
-          <h3 id={resultsHeadingId} className="resources-results-heading">
-            {CONVERSATION_COPY.RESOURCES_RESULTS_HEADING}
-          </h3>
-
-          <div className="resources-coverage">
-            <dl className="document-upload-meta-list">
-              <div className="document-upload-meta-row">
-                <dt>{CONVERSATION_COPY.RESOURCES_COVERAGE_LABEL}</dt>
-                <dd>{formatCompleteness(response.meta.completeness)}</dd>
-              </div>
-              {metaMissingFields.length > 0 ? (
-                <div className="document-upload-meta-row">
-                  <dt>{CONVERSATION_COPY.RESOURCES_MISSING_FIELDS_LABEL}</dt>
-                  <dd>{metaMissingFields.join(', ')}</dd>
-                </div>
-              ) : null}
-            </dl>
-          </div>
+      {response && !isLoading ? (
+        <div className="result" aria-live="polite">
+          {metaWarnings.length > 0 ? (
+            <div className="notice">
+              <strong>{CONVERSATION_COPY.RESOURCES_WARNINGS_HEADING}</strong>
+              {metaWarnings.map((warning) => (
+                <p key={warning}>{formatWarningText(warning)}</p>
+              ))}
+            </div>
+          ) : null}
 
           {items.length === 0 ? (
             <p className="helper-text">{CONVERSATION_COPY.RESOURCES_EMPTY}</p>
           ) : (
-            <ul className="resources-list" aria-labelledby={resultsHeadingId}>
+            <ul className="item-list" aria-label={CONVERSATION_COPY.RESOURCES_RESULTS_HEADING}>
               {items.map((item) => (
-                <li key={item.resourceId} className="resource-card">
-                  <div className="resource-card-header">
-                    <span className="resource-card-name">{item.name}</span>
-                    {getResourceFreshness(item.source).isExpired ? (
-                      <span className="resource-flag">{CAMPUS_PANEL_COPY.WARNING_EXPIRED_REFERENCE}</span>
-                    ) : getResourceFreshness(item.source).isStale ? (
-                      <span className="resource-flag">{CAMPUS_PANEL_COPY.WARNING_STALE_REVIEW}</span>
-                    ) : null}
-                    <span className="resource-kind-badge">
-                      {KIND_LABEL_BY_VALUE[item.kind] ?? item.kind}
-                    </span>
-                  </div>
-
-                  <dl className="document-upload-meta-list">
-                    <div className="document-upload-meta-row">
-                      <dt>{CONVERSATION_COPY.RESOURCES_CAMPUS_FIELD}</dt>
-                      <dd>{item.campus}</dd>
-                    </div>
-                    <div className="document-upload-meta-row">
-                      <dt>{CONVERSATION_COPY.RESOURCES_LOCATION_FIELD}</dt>
-                      <dd>{item.location}</dd>
-                    </div>
-                    {typeof item.capacity === 'number' ? (
-                      <div className="document-upload-meta-row">
-                        <dt>{CONVERSATION_COPY.RESOURCES_CAPACITY_FIELD}</dt>
-                        <dd>{item.capacity}</dd>
-                      </div>
-                    ) : null}
-                    {item.capabilities.length > 0 ? (
-                      <div className="document-upload-meta-row">
-                        <dt>{CONVERSATION_COPY.RESOURCES_CAPABILITIES_FIELD}</dt>
-                        <dd>{item.capabilities.join(', ')}</dd>
-                      </div>
-                    ) : null}
-                  </dl>
-
-                  <div className="resource-subsection">
-                    <p className="resource-subsection-title">
-                      {CONVERSATION_COPY.RESOURCES_WINDOWS_FIELD}
-                    </p>
-                    {item.weeklyWindows.length === 0 ? (
-                      <p className="resource-detail-text">
-                        {CONVERSATION_COPY.RESOURCES_WINDOWS_EMPTY}
-                      </p>
-                    ) : (
-                      formatWeeklyWindows(item.weeklyWindows).map((line) => (
-                        <p key={`${item.resourceId}-${line}`} className="resource-detail-text">
-                          {line}
-                        </p>
-                      ))
-                    )}
-                  </div>
-
-                  {item.conditions.length > 0 ? (
-                    <div className="resource-subsection">
-                      <p className="resource-subsection-title">
-                        {CONVERSATION_COPY.RESOURCES_CONDITIONS_FIELD}
-                      </p>
-                      {item.conditions.map((condition, index) => (
-                        <p key={`${item.resourceId}-cond-${index}`} className="resource-detail-text">
-                          {condition}
-                        </p>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  {item.knownExceptions.length > 0 ? (
-                    <div className="resource-subsection">
-                      <p className="resource-subsection-title">
-                        {CONVERSATION_COPY.RESOURCES_EXCEPTIONS_FIELD}
-                      </p>
-                      {item.knownExceptions.map((exception, index) => (
-                        <p key={`${item.resourceId}-exc-${index}`} className="resource-detail-text">
-                          {exception.reason} ({exception.startAt} – {exception.endAt})
-                        </p>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  {item.requiresOnSiteConfirmation ? (
-                    <p className="resource-confirmation-notice">
-                      {CONVERSATION_COPY.RESOURCES_CONFIRMATION_NOTICE}
-                    </p>
-                  ) : null}
-
-                  <div className="resource-source">
-                    <p className="resource-subsection-title">
-                      {CONVERSATION_COPY.RESOURCES_SOURCE_HEADING}
-                    </p>
-                    <dl className="document-upload-meta-list">
-                      <div className="document-upload-meta-row">
-                        <dt>{CONVERSATION_COPY.RESOURCES_SOURCE_TITLE_FIELD}</dt>
-                        <dd>{item.source.title}</dd>
-                      </div>
-                      <div className="document-upload-meta-row">
-                        <dt>{CONVERSATION_COPY.RESOURCES_SOURCE_VERSION_FIELD}</dt>
-                        <dd>v{item.source.version}</dd>
-                      </div>
-                      <div className="document-upload-meta-row">
-                        <dt>{CONVERSATION_COPY.RESOURCES_SOURCE_VALIDITY_FIELD}</dt>
-                        <dd>
-                          {formatValidityRange(item.source.validFrom, item.source.validUntil)}
-                        </dd>
-                      </div>
-                      <div className="document-upload-meta-row">
-                        <dt>{CONVERSATION_COPY.RESOURCES_SOURCE_SCOPE_FIELD}</dt>
-                        <dd>{formatValidationScope(item.source.validationScope)}</dd>
-                      </div>
-                    </dl>
-                  </div>
-                </li>
+                <ResourceCard key={item.resourceId} item={item} />
               ))}
             </ul>
           )}
+
+          <dl className="meta-list">
+            <dt>{CONVERSATION_COPY.RESOURCES_COVERAGE_LABEL}</dt>
+            <dd>{formatCompleteness(response.meta.completeness)}</dd>
+            {metaMissingFields.length > 0 ? (
+              <>
+                <dt>{CONVERSATION_COPY.RESOURCES_MISSING_FIELDS_LABEL}</dt>
+                <dd>{formatMissingFields(metaMissingFields)}</dd>
+              </>
+            ) : null}
+          </dl>
         </div>
       ) : null}
     </section>

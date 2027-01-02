@@ -2,10 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GOOGLE_CALENDAR_CONNECT_URL } from '../api/chat-api-client';
 import { GoogleCalendarConnectionStatus } from '../api/chat-api.types';
-import type {
-  GoogleCalendarStatusData,
-  GoogleCalendarSyncResultData,
-} from '../api/chat-api.types';
+import type { GoogleCalendarStatusData, GoogleCalendarSyncResultData } from '../api/chat-api.types';
 import { GOOGLE_CALENDAR_COPY } from '../constants/copy';
 import { formatCaracasDateTime } from '../utils/agenda-week';
 import { GoogleCalendarConnectionCard } from './GoogleCalendarConnectionCard';
@@ -123,10 +120,7 @@ describe('GoogleCalendarConnectionCard', () => {
             ),
           );
         }
-        if (
-          url.endsWith('/integrations/google-calendar/sync') &&
-          init?.method === 'POST'
-        ) {
+        if (url.endsWith('/integrations/google-calendar/sync') && init?.method === 'POST') {
           return jsonResponse(buildEnvelope(syncResult));
         }
         return jsonResponse({}, 404);
@@ -167,10 +161,7 @@ describe('GoogleCalendarConnectionCard', () => {
             ),
           );
         }
-        if (
-          url.endsWith('/integrations/google-calendar/connection') &&
-          init?.method === 'DELETE'
-        ) {
+        if (url.endsWith('/integrations/google-calendar/connection') && init?.method === 'DELETE') {
           deleteCalled = true;
           return jsonResponse(buildEnvelope(buildStatus()));
         }

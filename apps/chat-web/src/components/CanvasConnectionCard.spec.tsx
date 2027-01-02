@@ -92,7 +92,8 @@ describe('CanvasConnectionCard', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         if (url.endsWith('/integrations/canvas/status')) {
           return jsonResponse(buildEnvelope(buildStatus()));
         }
@@ -129,7 +130,8 @@ describe('CanvasConnectionCard', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         if (url.endsWith('/integrations/canvas/status')) {
           return jsonResponse(
             buildEnvelope(
@@ -164,7 +166,8 @@ describe('CanvasConnectionCard', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         if (url.endsWith('/integrations/canvas/status')) {
           return jsonResponse(
             buildEnvelope(
@@ -215,7 +218,8 @@ describe('CanvasConnectionCard', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
-        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         if (url.includes('/integrations/canvas/status')) {
           return jsonResponse(buildEnvelope(buildStatus()));
         }

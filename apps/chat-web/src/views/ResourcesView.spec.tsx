@@ -8,12 +8,7 @@ import {
 } from '../api/chat-api.types';
 import type { ConversationDetail, ResourceQueryResponse } from '../api/chat-api.types';
 import { AppRoutes } from '../App';
-import {
-  APP_COPY,
-  CONVERSATION_COPY,
-  RESOURCES_PAGE_COPY,
-  SIDEBAR_COPY,
-} from '../constants/copy';
+import { APP_COPY, CONVERSATION_COPY, RESOURCES_PAGE_COPY, SIDEBAR_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
 import { createFakeChatApi } from '../test-utils/fake-chat-api';
 
@@ -73,14 +68,11 @@ describe('ResourcesView (CHAT-11 / AUR-73)', () => {
     });
     fireEvent.click(resourcesNavButton);
 
-    expect(
-      screen.getByRole('heading', { level: 1, name: RESOURCES_PAGE_COPY.TITLE }),
-    ).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: RESOURCES_PAGE_COPY.TITLE })).toBeTruthy();
     expect(screen.getByText(RESOURCES_PAGE_COPY.SUBTITLE)).toBeTruthy();
     expect(resourcesNavButton.getAttribute('aria-current')).toBe('page');
 
-    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.RESOURCES_BUTTON }));
-
+    // The list loads on its own, without pressing the search button.
     await screen.findByText('Laboratorio de Computación 1');
     expect(screen.getByText('Biblioteca Central')).toBeTruthy();
     expect(api.calls.at(-1)).toMatchObject({
@@ -89,9 +81,7 @@ describe('ResourcesView (CHAT-11 / AUR-73)', () => {
       credentials: 'same-origin',
     });
 
-    const backLink = screen.getByRole('link', { name: RESOURCES_PAGE_COPY.BACK_TO_CHAT });
-    expect(backLink.getAttribute('href')).toBe(ROUTES.CONVERSATION);
-    fireEvent.click(backLink);
+    fireEvent.click(screen.getByRole('button', { name: SIDEBAR_COPY.CHAT_BUTTON }));
 
     await screen.findByLabelText(CONVERSATION_COPY.FORM_LABEL);
     expect(container.querySelectorAll('form')).toHaveLength(1);
@@ -134,21 +124,22 @@ describe('ResourcesView (CHAT-11 / AUR-73)', () => {
     vi.stubGlobal('fetch', api.fetch);
 
     const { container } = renderAtRoute(ROUTES.RESOURCES);
-    await screen.findByRole('button', { name: CONVERSATION_COPY.RESOURCES_BUTTON });
+    await screen.findByText('Laboratorio de Computación 1');
 
     api.setNextResourcesMode('unverified-warning');
     fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.RESOURCES_BUTTON }));
 
-    await screen.findByText('Laboratorio de Computación 1');
+    await screen.findByText(CONVERSATION_COPY.RESOURCES_COVERAGE_PARTIAL);
+    expect(screen.getByText('Laboratorio de Computación 1')).toBeTruthy();
     expect(screen.getByText(CONVERSATION_COPY.RESOURCES_COVERAGE_LABEL)).toBeTruthy();
     expect(screen.getByText(CONVERSATION_COPY.RESOURCES_COVERAGE_PARTIAL)).toBeTruthy();
     expect(screen.getByText(CONVERSATION_COPY.RESOURCES_MISSING_FIELDS_LABEL)).toBeTruthy();
-    expect(screen.getByText('source')).toBeTruthy();
+    expect(screen.getByText(CONVERSATION_COPY.RESOURCES_MISSING_SOURCE)).toBeTruthy();
     expect(screen.getByText(CONVERSATION_COPY.RESOURCES_WARNINGS_HEADING)).toBeTruthy();
     expect(screen.getByText(CONVERSATION_COPY.RESOURCES_WARNING_UNVERIFIED_SOURCE)).toBeTruthy();
-    expect(container.querySelectorAll('.academic-resources-section a')).toHaveLength(0);
+    expect(container.querySelectorAll('.section a')).toHaveLength(0);
 
-    // Multiple missingFields and an unknown future warning code render verbatim as plain text.
+    // Missing fields are translated; an unknown future warning code renders as plain text.
     const partialPayload: ResourceQueryResponse = {
       data: {
         items: [
@@ -206,7 +197,7 @@ describe('ResourcesView (CHAT-11 / AUR-73)', () => {
 
     await screen.findByText('Sala de Estudio Norte');
     expect(screen.getByText(CONVERSATION_COPY.RESOURCES_COVERAGE_PARTIAL)).toBeTruthy();
-    expect(screen.getByText('weeklyWindows, capacity')).toBeTruthy();
+    expect(screen.getByText('horarios, capacidad')).toBeTruthy();
     expect(screen.getByText('UPSTREAM_WARNING_CODE')).toBeTruthy();
     expect(
       screen.getByText(`2026-01-01 (${CONVERSATION_COPY.RESOURCES_SOURCE_VALIDITY_OPEN})`),
@@ -222,6 +213,8 @@ describe('ResourcesView (CHAT-11 / AUR-73)', () => {
     const queryButton = await screen.findByRole('button', {
       name: CONVERSATION_COPY.RESOURCES_BUTTON,
     });
+
+    await screen.findByText('Laboratorio de Computación 1');
 
     // 1. Filter with no results.
     fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.RESOURCES_CAMPUS_LABEL), {
@@ -272,7 +265,11 @@ describe('ResourcesView (CHAT-11 / AUR-73)', () => {
 
     renderAtRoute(ROUTES.RESOURCES);
 
-    expect(screen.getByRole('status').textContent).toBe(APP_COPY.LOADING_MESSAGES);
+    // The fixed part of the page is there from the start; only the results load.
+    expect(
+      screen.getByRole('button', { name: CONVERSATION_COPY.RESOURCES_BUTTON_BUSY }),
+    ).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe(CONVERSATION_COPY.RESOURCES_LOADING);
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain(CONVERSATION_COPY.LOAD_ERROR);
@@ -302,6 +299,7 @@ describe('ResourcesView (CHAT-11 / AUR-73)', () => {
       name: CONVERSATION_COPY.RESOURCES_BUTTON,
     });
 
+    await screen.findByText('Laboratorio de Computación 1');
     api.setNextResourcesMode('unauthorized');
     fireEvent.click(queryButton);
 
