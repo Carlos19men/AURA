@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Logger } from '@nestjs/common';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Jobs } from '../../src/operations/jobs.js';
@@ -236,6 +237,24 @@ describe('RC-08 · retention', () => {
     background.start();
     await vi.waitFor(() => { expect(purge).toHaveBeenCalledTimes(2); });
     await background.onModuleDestroy();
+  });
+
+  it('does not lock a deletion while it clears expired records', async () => {
+    const auditId = await audit(student);
+    await share(student, auditId, TUTOR);
+    await jobs.transaction(async db => {
+      await db.$executeRaw`UPDATE grupo2.receipts SET expires=${NOW} WHERE subject=${student}`;
+      await db.$executeRaw`UPDATE grupo2.outbox SET occurred_at=${new Date(+NOW - 8 * DAY)} WHERE recipient=${student}`;
+    });
+    // Holds the event as a deletion does, then asks for the receipts that the purge cleared first.
+    await jobs.transaction(async db => {
+      await db.$executeRaw`DELETE FROM grupo2.outbox WHERE recipient=${student}`;
+      const purging = jobs.purge();
+      purging.catch(() => undefined);
+      await sleep(300);
+      await db.$executeRaw`DELETE FROM grupo2.receipts WHERE subject=${student}`;
+      return { purging };
+    }).then(({ purging }) => purging);
   });
 
   it('deletes an audit when it expires and not before', async () => {

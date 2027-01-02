@@ -156,11 +156,10 @@ export class Jobs {
 
   async purge() {
     const now=this.clock();
-    return this.database.run(async db => {
-      await db.$executeRaw`DELETE FROM grupo2.receipts WHERE expires<=${now}`;
-      await db.$executeRaw`DELETE FROM grupo2.confirmations WHERE expires<=${now}`;
-      await db.$executeRaw`DELETE FROM grupo2.outbox WHERE occurred_at<=${new Date(now.getTime()-week)}`;
-      return db.$executeRaw`DELETE FROM grupo2.jobs WHERE expires<=${now}`;
-    });
+    // One transaction per table: holding two at once can deadlock with a deletion that takes them in another order.
+    await this.database.run(db => db.$executeRaw`DELETE FROM grupo2.receipts WHERE expires<=${now}`);
+    await this.database.run(db => db.$executeRaw`DELETE FROM grupo2.confirmations WHERE expires<=${now}`);
+    await this.database.run(db => db.$executeRaw`DELETE FROM grupo2.outbox WHERE occurred_at<=${new Date(now.getTime()-week)}`);
+    return this.database.run(db => db.$executeRaw`DELETE FROM grupo2.jobs WHERE expires<=${now}`);
   }
 }
