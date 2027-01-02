@@ -3,7 +3,7 @@ import { fold, type BibRecord } from '../analysis/parse.js';
 /** Public metadata of one work. Lists keep every variant the provider gives, because authors cite any of them. */
 export interface Work {
   id: string;
-  url: string;
+  url: string | null;
   titles: string[];
   authors: Author[];
   years: number[];

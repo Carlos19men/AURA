@@ -14,9 +14,11 @@ interface Item {
 
 function work(item: Item | null): Work[] {
   // Without an identifier this is not an answer, and it must not look like an absence.
-  const url = typeof item?.id === 'string' ? printable(item.id) : '';
-  const id = url.replace(/^.*\//, '');
+  const rawId = typeof item?.id === 'string' ? printable(item.id) : '';
+  const id = rawId.replace(/^.*\//, '');
   if (!item || !id) throw new SyntaxError('Unexpected answer');
+  // The provider may supply just the work ID. Only a public OpenAlex link belongs in Candidate.url.
+  const url = /^https:\/\/openalex\.org\/[\w.~-]+$/i.test(rawId) ? rawId : null;
   const title = text(item.display_name);
   if (!title) return [];
   const [first, last] = [plain(item.biblio?.first_page), plain(item.biblio?.last_page)];

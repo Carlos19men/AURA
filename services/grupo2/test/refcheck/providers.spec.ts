@@ -99,6 +99,15 @@ describe('RC-06 · Crossref', () => {
 });
 
 describe('RC-06 · OpenAlex', () => {
+  it('keeps an opaque work ID without presenting it as a public URI', async () => {
+    web.interrupt = url => url.hostname.includes('openalex') ? json({ results: [{ ...maps, id: 'W1' }] }) : undefined;
+    const citation = 'Paz Ríos, B. (2020). Mapas de Caracas. Cartas, 2, 5-9.';
+    for (let i = 0; i < 2; i++) {
+      expect(await only(citation)).toMatchObject({ status: 'verified', matchedRecord: { source: 'openalex', sourceRecordId: 'W1', url: null } });
+    }
+    expect(web.to('openalex')).toHaveLength(1);
+  });
+
   it('answers when Crossref has nothing and understands a compound surname', async () => {
     const result = await only('Paz Ríos, B. (2020). Mapas de Caracas. Cartas, 2, 5-9.');
     expect(result).toMatchObject({ status: 'verified', discrepancies: [], matchedRecord: {
