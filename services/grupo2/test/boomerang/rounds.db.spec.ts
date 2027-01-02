@@ -126,6 +126,31 @@ it('BM-04 · each member sees only their two legs and their own response', async
   expect((await get('boomerang_listar_intercambios', 'intercambios', 'a', 'USER', 'boomerang:write')).status).toBe(403);
 });
 
+it('BM-04 · every page names the occupations of the student in its own snapshot', async () => {
+  const version = async (query = '', who = 'a') => (await list(query, who)).headers.get('x-occupancy-version');
+  const before = await version();
+  expect(before).toMatch(/^[0-9a-f]{64}$/);
+  // The same whatever the page, the filter or an empty list.
+  for (const query of ['?limit=1', '?state=scheduled', '?state=confirmed', '?state=completed']) expect(await version(query), query).toBe(before);
+  expect(await version('', 'other')).not.toBe(before);
+  const change = (state: string, sql: 'version' | 'session') => jobs.transaction(db => sql === 'version'
+    ? db.$executeRaw`UPDATE grupo2.exchanges SET version=version+1 WHERE id=${exchange(state)}`
+    : db.$executeRaw`UPDATE grupo2.sessions SET state='completed' WHERE id=${session(state, 'a')}`);
+  // A proposal does not take time yet.
+  await change('proposed', 'version');
+  expect(await version()).toBe(before);
+  await change('scheduled', 'version');
+  const after = await version('?state=confirmed');
+  expect(after).not.toBe(before);
+  await change('scheduled', 'session');
+  expect(await version()).not.toBe(after);
+  await jobs.transaction(async db => {
+    await db.$executeRaw`UPDATE grupo2.exchanges SET version=version-1 WHERE id IN (${exchange('proposed')},${exchange('scheduled')})`;
+    await db.$executeRaw`UPDATE grupo2.sessions SET state='scheduled' WHERE id=${session('scheduled', 'a')}`;
+  });
+  expect(await version()).toBe(before);
+});
+
 it('BM-04 · paginates tied timestamps exactly once and binds cursors to student and filter', async () => {
   const page = async (query: string) => (await list('?limit=1' + query)).body.data as ExchangePage;
   const first = await page('');
