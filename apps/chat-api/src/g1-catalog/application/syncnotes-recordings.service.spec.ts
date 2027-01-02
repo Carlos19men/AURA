@@ -1,15 +1,14 @@
-import { writeFile } from 'node:fs/promises';
+import { access, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { access } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
 import type { ConfigService } from '@nestjs/config';
 import type { DocumentsUseCase } from '../../documents/application/documents.use-case.js';
 import type { GeminiFilesClient } from '../infrastructure/gemini-files.client.js';
+import { MemoryRecordingJobQueue } from '../infrastructure/memory-recording-job-queue.js';
 import {
   RecordingErrorCode,
-  RecordingJobStatus,
   SyncnotesRecordingError,
 } from '../domain/syncnotes-recording.constants.js';
 import { SyncnotesRecordingsService } from './syncnotes-recordings.service.js';
@@ -36,20 +35,25 @@ describe('SyncnotesRecordingsService', () => {
         mimeType: 'audio/mpeg',
       }),
       waitUntilActive: vi.fn().mockResolvedValue(undefined),
-      generateFromFile: vi.fn().mockResolvedValue({ text: 'Transcripción', finishReason: 'STOP' }),
+      generateFromFile: vi
+        .fn()
+        .mockResolvedValue({ text: 'Transcripción', finishReason: 'STOP' }),
       generateText: vi.fn().mockResolvedValue({ text: '## Resumen ejecutivo\nResumen' }),
       deleteFile: vi.fn().mockResolvedValue(undefined),
     } as unknown as GeminiFilesClient;
     const documentsUseCase = {
-      uploadDocument: vi.fn().mockResolvedValue({ documentId: 'doc-1', fileName: 'clase.md' }),
+      uploadDocument: vi
+        .fn()
+        .mockResolvedValue({ documentId: 'doc-1', fileName: 'clase.md' }),
     } as unknown as DocumentsUseCase;
     const service = new SyncnotesRecordingsService(
       geminiFilesClient,
       documentsUseCase,
       createConfigService(),
+      new MemoryRecordingJobQueue(),
     );
 
-    const { recordingId } = service.startRecordingJob({
+    const { recordingId } = await service.startRecordingJob({
       ownerId: 'owner-1',
       tempFilePath: tempPath,
       originalName: 'clase.mp3',
@@ -57,15 +61,12 @@ describe('SyncnotesRecordingsService', () => {
       sizeBytes: 4,
     });
 
-    expect(() => service.getJobStatus(recordingId, 'other-user')).toThrow(SyncnotesRecordingError);
-    try {
-      service.getJobStatus(recordingId, 'other-user');
-    } catch (error) {
-      expect((error as SyncnotesRecordingError).code).toBe(RecordingErrorCode.RECORDING_NOT_FOUND);
-    }
+    await expect(service.getJobStatus(recordingId, 'other-user')).rejects.toMatchObject({
+      code: RecordingErrorCode.RECORDING_NOT_FOUND,
+    });
   });
 
-  it('should delete temp and remote files when transcription fails', async () => {
+  it('should delete temp and remote files when final attempt fails', async () => {
     const tempPath = join(tmpdir(), `aura-fail-${randomUUID()}.mp3`);
     await writeFile(tempPath, Buffer.from([0x49, 0x44, 0x33, 0x03]));
     const deleteFile = vi.fn().mockResolvedValue(undefined);
@@ -78,7 +79,9 @@ describe('SyncnotesRecordingsService', () => {
       waitUntilActive: vi.fn().mockResolvedValue(undefined),
       generateFromFile: vi
         .fn()
-        .mockRejectedValue(new SyncnotesRecordingError(RecordingErrorCode.RECORDING_PROCESSING_FAILED)),
+        .mockRejectedValue(
+          new SyncnotesRecordingError(RecordingErrorCode.RECORDING_PROCESSING_FAILED),
+        ),
       generateText: vi.fn(),
       deleteFile,
     } as unknown as GeminiFilesClient;
@@ -89,21 +92,22 @@ describe('SyncnotesRecordingsService', () => {
       geminiFilesClient,
       documentsUseCase,
       createConfigService(),
+      new MemoryRecordingJobQueue(),
     );
 
     const job = {
       recordingId: 'rec-fail',
       ownerId: 'owner-1',
-      status: RecordingJobStatus.PROCESSING,
       tempFilePath: tempPath,
       originalName: 'clase.mp3',
       mimeType: 'audio/mpeg',
       sizeBytes: 4,
+      vocabulary: [],
     };
 
-    await service.processJob(job, 'test-key');
-
-    expect(job.status).toBe(RecordingJobStatus.FAILED);
+    await expect(service.processJob(job, true)).rejects.toMatchObject({
+      code: RecordingErrorCode.RECORDING_PROCESSING_FAILED,
+    });
     expect(deleteFile).toHaveBeenCalledWith('files/fail-1', 'test-key');
     await expect(access(tempPath)).rejects.toThrow();
   });

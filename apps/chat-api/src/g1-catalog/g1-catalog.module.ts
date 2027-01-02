@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { EnvKey } from '../common/constants/app.constants.js';
 import { DelegatedIdentityService } from '../auth/application/delegated-identity.service.js';
 import { DocumentsModule } from '../documents/documents.module.js';
 import { ProvidersModule } from '../providers/providers.module.js';
@@ -18,10 +20,29 @@ import { SyncnotesLinksService } from './application/syncnotes-links.service.js'
 import { SyncnotesRecordingsService } from './application/syncnotes-recordings.service.js';
 import { StudyGuidesService } from './application/study-guides.service.js';
 import { GeminiFilesClient } from './infrastructure/gemini-files.client.js';
+import {
+  RECORDING_JOB_QUEUE,
+  type RecordingJobQueue,
+} from './domain/recording-job-queue.port.js';
+import { BullRecordingJobQueue } from './infrastructure/bull-recording-job-queue.js';
+import { MemoryRecordingJobQueue } from './infrastructure/memory-recording-job-queue.js';
 import { StudyGuidesController } from './presentation/study-guides.controller.js';
 import { SyncnotesLinksController } from './presentation/syncnotes-links.controller.js';
 import { SyncnotesMaterialsController } from './presentation/syncnotes-materials.controller.js';
 import { SyncnotesRecordingsController } from './presentation/syncnotes-recordings.controller.js';
+
+/**
+ * Selects BullMQ when REDIS_URL is set, otherwise the in-memory queue.
+ */
+export function createRecordingJobQueue(
+  configService: ConfigService,
+): RecordingJobQueue {
+  const redisUrl = configService.get<string>(EnvKey.REDIS_URL)?.trim();
+  if (redisUrl && redisUrl.length > 0) {
+    return new BullRecordingJobQueue(redisUrl);
+  }
+  return new MemoryRecordingJobQueue();
+}
 
 /**
  * NestJS module providing the closed Grupo 1 operations catalog and HTTP adapter.
@@ -54,6 +75,11 @@ import { SyncnotesRecordingsController } from './presentation/syncnotes-recordin
     GoogleCalendarOAuthStateService,
     StudyGuidesService,
     SyncnotesLinksService,
+    {
+      provide: RECORDING_JOB_QUEUE,
+      useFactory: createRecordingJobQueue,
+      inject: [ConfigService],
+    },
     SyncnotesRecordingsService,
   ],
   exports: [G1HttpAdapter, G1CatalogExecutorService],

@@ -17,6 +17,7 @@ import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { AuthenticatedUser } from '../../auth/domain/session.types.js';
 import { CurrentUser } from '../../auth/presentation/current-user.decorator.js';
 import { SESSION_COOKIE_AUTH_NAME } from '../../common/swagger/swagger.setup.js';
+import { EnvKey } from '../../common/constants/app.constants.js';
 import {
   SyncnotesRecordingsService,
   type RecordingJobStatusResponse,
@@ -69,7 +70,7 @@ export class SyncnotesRecordingsController {
   @HttpCode(HttpStatus.ACCEPTED)
   @UseInterceptors(
     FileInterceptor(RECORDING_UPLOAD_FIELD_NAME, {
-      dest: tmpdir(),
+      dest: process.env[EnvKey.RECORDINGS_TEMP_DIR]?.trim() || tmpdir(),
       limits: {
         fileSize: RECORDING_MAX_FILE_BYTES,
         files: 1,
@@ -105,7 +106,7 @@ export class SyncnotesRecordingsController {
         throw new SyncnotesRecordingError(RecordingErrorCode.RECORDING_SIGNATURE_MISMATCH);
       }
 
-      return this.recordingsService.startRecordingJob({
+      return await this.recordingsService.startRecordingJob({
         ownerId: user.userId,
         tempFilePath: file.path,
         originalName: file.originalname,
@@ -125,12 +126,12 @@ export class SyncnotesRecordingsController {
   @Get(G1_SYNCNOTES_RECORDING_DETAIL_ROUTE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get the status and result of a recording transcription job' })
-  getRecordingStatus(
+  async getRecordingStatus(
     @Param('recordingId') recordingId: string,
     @CurrentUser() user: AuthenticatedUser,
-  ): RecordingJobStatusResponse {
+  ): Promise<RecordingJobStatusResponse> {
     try {
-      return this.recordingsService.getJobStatus(recordingId, user.userId);
+      return await this.recordingsService.getJobStatus(recordingId, user.userId);
     } catch (error) {
       if (error instanceof SyncnotesRecordingError) {
         throw new HttpException({ code: error.code, message: error.message }, error.httpStatus);

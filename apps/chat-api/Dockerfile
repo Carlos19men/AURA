@@ -13,7 +13,7 @@ RUN npm run build --workspace chat-api
 
 WORKDIR /app/apps/chat-api
 
-RUN mkdir -p /app/data/documents && chown -R node:node /app/data
+RUN mkdir -p /app/data/documents /app/data/recordings && chown -R node:node /app/data
 
 USER node
 

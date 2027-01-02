@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { unlink } from 'node:fs/promises';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   DEFAULT_GEMINI_MODEL,
@@ -12,9 +12,15 @@ import {
   DocumentPurpose,
 } from '../../documents/documents.constants.js';
 import {
+  RECORDING_JOB_QUEUE,
+  type RecordingJobData,
+  type RecordingJobQueue,
+  type RecordingJobResult,
+  type RecordingJobStatusResponse,
+} from '../domain/recording-job-queue.port.js';
+import {
   RECORDING_TRANSCRIPT_MAX_OUTPUT_TOKENS,
   RecordingErrorCode,
-  RecordingJobStatus,
   SyncnotesRecordingError,
 } from '../domain/syncnotes-recording.constants.js';
 import {
@@ -22,6 +28,8 @@ import {
   combineNotesWithTranscript,
 } from '../domain/syncnotes-recording.validator.js';
 import { GeminiFilesClient } from '../infrastructure/gemini-files.client.js';
+
+export type { RecordingJobStatusResponse } from '../domain/recording-job-queue.port.js';
 
 const FINISH_REASON_MAX_TOKENS = 'MAX_TOKENS';
 
@@ -45,97 +53,81 @@ const STRUCTURE_NOTES_PROMPT_PREFIX =
   'elimina muletillas, repeticiones y digresiones. Escribe apuntes claros en Markdown con exactamente estas secciones:\n' +
   '## Resumen ejecutivo\n## Glosario\n## Posibles preguntas de examen\n## Apuntes\n\nTranscripción:\n';
 
-interface RecordingJobRecord {
-  recordingId: string;
-  ownerId: string;
-  status: RecordingJobStatus;
-  errorCode?: RecordingErrorCode;
-  documentId?: string;
-  fileName?: string;
-  markdown?: string;
-  truncated?: boolean;
-  tempFilePath: string;
-  originalName: string;
-  mimeType: string;
-  sizeBytes: number;
-  vocabulary: string[];
-}
-
-export interface RecordingJobStatusResponse {
-  status: RecordingJobStatus;
-  errorCode?: RecordingErrorCode;
-  documentId?: string;
-  fileName?: string;
-  markdown?: string;
-  truncated?: boolean;
-}
-
 /**
- * Coordinates background audio transcription and structured note generation.
- * Stores job state in memory (single instance, lost on restart).
+ * Coordinates background audio transcription and structured note generation
+ * through the configured {@link RecordingJobQueue} port.
  */
 @Injectable()
 export class SyncnotesRecordingsService {
-  // ponytail: in-memory job store (single instance, lost on restart)
-  private readonly jobs = new Map<string, RecordingJobRecord>();
-
   constructor(
     private readonly geminiFilesClient: GeminiFilesClient,
     private readonly documentsUseCase: DocumentsUseCase,
     private readonly configService: ConfigService,
-  ) {}
+    @Inject(RECORDING_JOB_QUEUE)
+    private readonly jobQueue: RecordingJobQueue,
+  ) {
+    this.jobQueue.setProcessor((data, isFinalAttempt) =>
+      this.processJob(data, isFinalAttempt),
+    );
+  }
 
-  startRecordingJob(input: {
+  async startRecordingJob(input: {
     ownerId: string;
     tempFilePath: string;
     originalName: string;
     mimeType: string;
     sizeBytes: number;
     vocabulary?: string[];
-  }): { recordingId: string } {
-    if (this.hasRunningJob(input.ownerId)) {
-      void unlink(input.tempFilePath).catch(() => undefined);
+  }): Promise<{ recordingId: string }> {
+    const hasRunning = await this.jobQueue.hasRunningJob(input.ownerId);
+    if (hasRunning) {
+      await unlink(input.tempFilePath).catch(() => undefined);
       throw new SyncnotesRecordingError(RecordingErrorCode.RECORDING_JOB_IN_PROGRESS);
     }
 
     const apiKey = this.getApiKey();
     if (!apiKey) {
-      void unlink(input.tempFilePath).catch(() => undefined);
+      await unlink(input.tempFilePath).catch(() => undefined);
       throw new SyncnotesRecordingError(RecordingErrorCode.RECORDING_LLM_NOT_CONFIGURED);
     }
 
     const recordingId = randomUUID();
-    const job: RecordingJobRecord = {
+    const jobData: RecordingJobData = {
       recordingId,
       ownerId: input.ownerId,
-      status: RecordingJobStatus.PROCESSING,
       tempFilePath: input.tempFilePath,
       originalName: input.originalName,
       mimeType: input.mimeType,
       sizeBytes: input.sizeBytes,
       vocabulary: input.vocabulary ?? [],
     };
-    this.jobs.set(recordingId, job);
-    void this.processJob(job, apiKey);
+    await this.jobQueue.enqueue(jobData);
     return { recordingId };
   }
 
-  getJobStatus(recordingId: string, ownerId: string): RecordingJobStatusResponse {
-    const job = this.jobs.get(recordingId);
-    if (!job || job.ownerId !== ownerId) {
+  async getJobStatus(
+    recordingId: string,
+    ownerId: string,
+  ): Promise<RecordingJobStatusResponse> {
+    const status = await this.jobQueue.getStatus(recordingId, ownerId);
+    if (!status) {
       throw new SyncnotesRecordingError(RecordingErrorCode.RECORDING_NOT_FOUND);
     }
-    return {
-      status: job.status,
-      ...(job.errorCode ? { errorCode: job.errorCode } : {}),
-      ...(job.documentId ? { documentId: job.documentId } : {}),
-      ...(job.fileName ? { fileName: job.fileName } : {}),
-      ...(job.markdown ? { markdown: job.markdown } : {}),
-      ...(job.truncated !== undefined ? { truncated: job.truncated } : {}),
-    };
+    return status;
   }
 
-  async processJob(job: RecordingJobRecord, apiKey: string): Promise<void> {
+  async processJob(
+    job: RecordingJobData,
+    isFinalAttempt = true,
+  ): Promise<RecordingJobResult> {
+    const apiKey = this.getApiKey();
+    if (!apiKey) {
+      if (isFinalAttempt) {
+        await unlink(job.tempFilePath).catch(() => undefined);
+      }
+      throw new SyncnotesRecordingError(RecordingErrorCode.RECORDING_LLM_NOT_CONFIGURED);
+    }
+
     let remoteFileName: string | null = null;
     try {
       const model = this.getModel();
@@ -182,32 +174,28 @@ export class SyncnotesRecordingsService {
         },
       });
 
-      job.status = RecordingJobStatus.SUCCEEDED;
-      job.documentId = stored.documentId;
-      job.fileName = stored.fileName;
-      job.markdown = markdown;
-      job.truncated = truncated;
+      await unlink(job.tempFilePath).catch(() => undefined);
+      return {
+        documentId: stored.documentId,
+        fileName: stored.fileName,
+        markdown,
+        truncated,
+      };
     } catch (error) {
-      job.status = RecordingJobStatus.FAILED;
-      job.errorCode =
-        error instanceof SyncnotesRecordingError
-          ? error.code
-          : RecordingErrorCode.RECORDING_PROCESSING_FAILED;
+      if (isFinalAttempt) {
+        await unlink(job.tempFilePath).catch(() => undefined);
+      }
+      if (error instanceof SyncnotesRecordingError) {
+        throw error;
+      }
+      throw new SyncnotesRecordingError(RecordingErrorCode.RECORDING_PROCESSING_FAILED);
     } finally {
       if (remoteFileName) {
-        await this.geminiFilesClient.deleteFile(remoteFileName, apiKey).catch(() => undefined);
-      }
-      await unlink(job.tempFilePath).catch(() => undefined);
-    }
-  }
-
-  private hasRunningJob(ownerId: string): boolean {
-    for (const job of this.jobs.values()) {
-      if (job.ownerId === ownerId && job.status === RecordingJobStatus.PROCESSING) {
-        return true;
+        await this.geminiFilesClient
+          .deleteFile(remoteFileName, apiKey)
+          .catch(() => undefined);
       }
     }
-    return false;
   }
 
   private getApiKey(): string | null {
