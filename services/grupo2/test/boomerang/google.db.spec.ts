@@ -180,6 +180,19 @@ it('BM-07 · a limit reached while waiting to publish does not schedule', async 
   expect(await x.read()).toMatchObject({ state: 'cancelled', cancelReason: 'scheduling_failed' });
 });
 
+it('BM-07 · an event that someone moved is not taken for the session, and is removed at the limit', async () => {
+  const x = await halfKnown();
+  Object.assign([...google.events.values()][1]!, { start: { dateTime: at(97).toISOString() }, end: { dateTime: at(98).toISOString() } });
+  await drain();
+  expect(await x.read()).toMatchObject({ state: 'confirmed', sessions: [{ meetingUrl: null }, { meetingUrl: null }] });
+  clock.now = at(24);
+  await drain();
+  later(1);
+  await drain();
+  expect(await x.read()).toMatchObject({ state: 'cancelled', cancelReason: 'scheduling_failed' });
+  expect(states()).toEqual(['cancelled', 'cancelled']);
+});
+
 it('BM-07 · someone who cancels while Google limits the creation is never invited', async () => {
   const x = await confirmed();
   google.interrupt = async r => {

@@ -74,6 +74,34 @@ it('BM-07 · asks for permission right before each change, and a refusal changes
   expect(methods()).toEqual(['POST']);
 });
 
+it.each([
+  ['moved', { start: { dateTime: '2027-01-01T12:00:00Z' }, end: { dateTime: '2027-01-01T13:00:00Z' } }],
+  ['shortened', { end: { dateTime: '2026-12-31T12:30:00Z' } }],
+  ['left without a member', { attendees: [{ email: 'a@example.invalid' }] }],
+  ['shared with someone else', { attendees: [{ email: 'a@example.invalid' }, { email: 'b@example.invalid' }, { email: 'c@example.invalid' }] }],
+])('BM-07 · an event that was %s is not the session, found or repeated', async (_name, change) => {
+  await meetings.create(meeting, turn());
+  Object.assign(google.events.get('g2abc')!, change);
+  await expect(meetings.find(meeting, turn())).rejects.toMatchObject({ code: 'STATE_CONFLICT' });
+  await expect(meetings.create(meeting, turn())).rejects.toMatchObject({ code: 'STATE_CONFLICT' });
+});
+
+it('BM-07 · the same hour and people match however Google writes them', async () => {
+  await meetings.create(meeting, turn());
+  Object.assign(google.events.get('g2abc')!, { start: { dateTime: '2026-12-31T08:00:00-04:00' },
+    attendees: [{ email: 'B@example.invalid', responseStatus: 'declined' }, { email: 'a@example.invalid' }, { email: 'tutoring@example.invalid', organizer: true }] });
+  await expect(meetings.find(meeting, turn())).resolves.toEqual({ link });
+});
+
+it('BM-07 · an event cancelled while its link was pending does not show that link', async () => {
+  google.links = ['pending'];
+  google.interrupt = () => {
+    if (google.requests.at(-1)!.method !== 'GET') return;
+    return { status: 200, body: { ...google.events.get('g2abc'), status: 'cancelled', conferenceData: { entryPoints: [{ entryPointType: 'video', uri: link }] } } };
+  };
+  await expect(meetings.create(meeting, turn())).resolves.toEqual({ link: null });
+});
+
 it('BM-07 · waits for a link in progress and asks again with a new identifier if it failed', async () => {
   google.links = ['pending'];
   await expect(meetings.create(meeting, turn())).resolves.toEqual({ link });

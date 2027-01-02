@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { ProblemException } from '../../shared/problem.js';
 import type { Meeting, MeetingEvent, Meetings, Turn } from '../scheduling/meetings.js';
 import { type Access, authorized, call, record, unavailable, untilAbort } from './google.js';
 
@@ -14,6 +15,16 @@ type Organizer = (signal: AbortSignal) => Promise<(Access & { calendarId: string
 type Address = (owner: string, signal: AbortSignal) => Promise<string | null>;
 
 const conference = () => ({ conferenceData: { createRequest: { requestId: randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } } });
+
+const instant = (time: unknown) => Date.parse(String(record(time).dateTime));
+
+/** Whether the event is still the session that the members accepted. Someone may have changed it in Google. */
+function matches(body: unknown, { startAt, endAt }: Meeting, addresses: string[]) {
+  const { status, start, end, attendees } = record(body);
+  const invited = (Array.isArray(attendees) ? attendees : []).map(record).filter(a => a.organizer !== true).map(a => String(a.email).toLowerCase());
+  return status !== 'cancelled' && instant(start) === +startAt && instant(end) === +endAt
+    && invited.sort().join() === addresses.map(a => a.toLowerCase()).sort().join();
+}
 
 /** The link once it exists, and how its creation is going. */
 function meet(body: unknown) {
@@ -37,7 +48,9 @@ export class GoogleMeetings implements Meetings {
     if (status === 404) return null;
     // Google keeps deleted events, and their identifier cannot be used again.
     if (status !== 200 || record(body).status === 'cancelled') throw unavailable();
-    return this.ready(access, meeting, body, turn);
+    const addresses = await this.addresses(meeting, signal);
+    if (!matches(body, meeting, addresses)) throw new ProblemException('STATE_CONFLICT');
+    return this.ready(access, meeting, addresses, body, turn);
   }
 
   async create(meeting: Meeting, turn: Turn): Promise<MeetingEvent> {
@@ -59,7 +72,7 @@ export class GoogleMeetings implements Meetings {
       if (event) return event;
     }
     if (status !== 200) throw unavailable();
-    return this.ready(access, meeting, body, turn);
+    return this.ready(access, meeting, addresses, body, turn);
   }
 
   async remove(eventId: string, signal: AbortSignal) {
@@ -90,7 +103,7 @@ export class GoogleMeetings implements Meetings {
   }
 
   /** The event exists from here on, so a link that is still missing is not an error. */
-  private async ready(access: Access & { calendarId: string }, meeting: Meeting, event: unknown, { signal, check }: Turn) {
+  private async ready(access: Access & { calendarId: string }, meeting: Meeting, addresses: string[], event: unknown, { signal, check }: Turn) {
     if (meeting.modality === 'in_person') return { link: null };
     let current = meet(event);
     const path = this.path(access, meeting.eventId);
@@ -101,13 +114,14 @@ export class GoogleMeetings implements Meetings {
           // Google ignores a repeated request, so each one has its own identifier.
           await check();
           const { status, body } = await call(access, { method: 'PATCH', path, query: { conferenceDataVersion: '1' }, body: conference(), repeatable: false }, signal);
-          if (status !== 200) break;
+          if (status !== 200 || !matches(body, meeting, addresses)) break;
           current = meet(body);
           if (current.link) break;
         }
         await sleep(pause, undefined, { signal });
         const { status, body } = await call(access, { method: 'GET', path }, signal);
-        if (status !== 200) break;
+        // A cancelled event can keep its link.
+        if (status !== 200 || !matches(body, meeting, addresses)) break;
         current = meet(body);
       }
     } catch {
