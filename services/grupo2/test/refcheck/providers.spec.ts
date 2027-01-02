@@ -330,6 +330,16 @@ describe('RC-06 · second review', () => {
       expect([...cache.saved.keys()].filter(key => key.startsWith(host))).toEqual([]);
     });
 
+  it('rejects a scalar journal title instead of storing its first letter as a discrepancy', async () => {
+    vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+    const item = { DOI: '10.9999/red', title: ['Redes del Orinoco'], author: [{ given: 'Ana María', family: 'Vega' }],
+      issued: { 'date-parts': [[2022]] }, 'container-title': 'Datos', volume: '4', page: '10–18' };
+    web.interrupt = url => url.hostname.includes('crossref') ? json({ message: { items: [item] } }) : undefined;
+    await expect(only(redes)).rejects.toMatchObject(unavailable);
+    expect(web.to('crossref')).toHaveLength(4);
+    expect([...cache.saved.keys()].filter(key => key.startsWith('crossref'))).toEqual([]);
+  });
+
   it.each([
     ['crossref', { DOI: '  ', title: ['Fuentes del Delta'] }],
     ['crossref', { DOI: '\u0000', title: ['Fuentes del Delta'] }],

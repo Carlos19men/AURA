@@ -9,7 +9,7 @@ interface Item {
   DOI?: unknown; title?: unknown; 'original-title'?: unknown; subtitle?: unknown;
   author?: ({ family?: unknown; given?: unknown; name?: unknown } | null)[];
   issued?: Dated; 'published-print'?: Dated; 'published-online'?: Dated;
-  'container-title'?: unknown[]; publisher?: unknown; volume?: unknown; page?: unknown; ISBN?: unknown[];
+  'container-title'?: unknown; publisher?: unknown; volume?: unknown; page?: unknown; ISBN?: unknown[];
 }
 type Dated = { 'date-parts'?: unknown[][] };
 
@@ -19,6 +19,7 @@ function work(item: Item | null): Work[] {
   if (!item || !doi) throw new SyntaxError('Unexpected answer');
   const main = [...texts(item.title), ...texts(item['original-title'])];
   const [subtitle] = texts(item.subtitle);
+  const [container] = texts(item['container-title']);
   // A registered work that still has no title cannot be compared.
   if (!main.length) return [];
   const titles = subtitle ? [...main, `${main[0]}: ${subtitle}`] : main;
@@ -29,7 +30,7 @@ function work(item: Item | null): Work[] {
   const years = [item.issued, item['published-print'], item['published-online']].map(date => date?.['date-parts']?.[0]?.[0]).filter(isYear);
   return [{
     id: doi, url: encodeURI(`https://doi.org/${doi}`), titles: [...new Set(titles)], authors, years: [...new Set(years)],
-    container: plain(item['container-title']?.[0]) ?? plain(item.publisher),
+    container: container ?? plain(item.publisher),
     volume: plain(item.volume), pages: plain(item.page)?.replace(/[–—]/g, '-') ?? null, doi,
     isbns: (item.ISBN ?? []).map(isbn => String(isbn).replace(/^.*\//, '').replace(/[ -]/g, '').toUpperCase()),
   }];
