@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ProblemException } from '../../shared/problem.js';
+import { Refused } from '../scheduling/meetings.js';
 
 /** What the platform lends for one Google account. Only its transport holds the credentials (D04). */
 export interface Access {
@@ -83,11 +84,13 @@ export async function call(access: Access, request: Request, signal: AbortSignal
     if (reply && !rateLimited(reply.status, reply.body)) {
       const { status, body } = reply;
       if ([200, 204, 404, 409, 410].includes(status)) return { status, body };
-      if (status === 401 || (status === 403 && !JSON.stringify(body).includes('"quotaExceeded"'))) throw denied();
-      if (status < 500) throw unavailable();
+      if (status === 401 || (status === 403 && !JSON.stringify(body).includes('"quotaExceeded"'))) throw new Refused('EXTERNAL_AUTHORIZATION_REQUIRED');
+      if (status < 500) throw new Refused('DEPENDENCY_UNAVAILABLE');
     }
     const pause = Math.max(reply?.pauseMs || 0, 250 * 2 ** attempt * (1 + Math.random()));
-    if (attempt === retries || pause > longestPauseMs || request.repeatable === false) throw unavailable();
+    if (attempt === retries || pause > longestPauseMs || request.repeatable === false) {
+      throw reply && reply.status < 500 ? new Refused('DEPENDENCY_UNAVAILABLE') : unavailable();
+    }
     await sleep(pause, undefined, { signal }).catch(() => { throw unavailable(); });
   }
 }

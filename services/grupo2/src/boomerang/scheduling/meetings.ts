@@ -1,4 +1,5 @@
 import { unavailable } from '../../operations/database.js';
+import { ProblemException } from '../../shared/problem.js';
 
 export interface Meeting {
   sessionId: string;
@@ -14,6 +15,9 @@ export interface Meeting {
 /** An online session is not ready until its link exists. */
 export interface MeetingEvent { link: string | null }
 
+/** The provider answered and made no change. After any other failure of `create` the event may exist. */
+export class Refused extends ProblemException {}
+
 /** One attempt of the worker. */
 export interface Turn {
   signal: AbortSignal;
@@ -25,8 +29,9 @@ export interface Turn {
 export interface Meetings {
   /** Rejects when the event exists but no longer matches the session. */
   find: (meeting: Meeting, turn: Turn) => Promise<MeetingEvent | null>;
+  /** Rejects with `Refused` when the event certainly was not created. */
   create: (meeting: Meeting, turn: Turn) => Promise<MeetingEvent>;
-  /** `missing` when a calendar that does answer has no such event, because creation may have stopped halfway. */
+  /** `missing` when a calendar that does answer has no such event, because creation may have stopped halfway or still be on its way. */
   remove: (eventId: string, signal: AbortSignal) => Promise<'removed' | 'missing'>;
 }
 

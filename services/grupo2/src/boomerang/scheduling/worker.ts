@@ -10,19 +10,23 @@ import { calculateAvailability } from '../availability/windows.js';
 import { CALENDAR_CONNECTIONS, type CalendarConnections } from '../calendar.js';
 import { advance, dissolve, lockExchange, membersOf } from '../exchanges/transitions.js';
 import { marginMs } from '../rounds/repository.js';
-import { type Meeting, type MeetingEvent, MEETINGS, type Meetings } from './meetings.js';
+import { type Meeting, type MeetingEvent, MEETINGS, type Meetings, Refused } from './meetings.js';
 
 const retryMs = 60_000;
 // Shorter than the retry. Nobody else touches these events until this attempt has ended.
 const timeoutMs = 20_000;
 const giveUpMs = 24 * 3600_000;
 
-interface Event { eventId: string; state: string }
+/** `sent` when Google may have received the creation and never confirmed it. */
+interface Event { eventId: string; state: string; sent: boolean }
 /**
  * `turn` is the time this process wrote when it took the task. Another value means that someone else has it.
- * `requested` has the sessions whose event Google may have created, even if the answer never came.
+ * `refused` has the sessions whose event Google declined to create.
  */
-interface Attempt { id: string; turn: Date; meetings: Meeting[]; ends: number; requested: Set<string> }
+interface Attempt { id: string; turn: Date; meetings: Meeting[]; ends: number; refused: string[] }
+
+/** When the attempt with this turn began. It marks the invitations that it was the first to send. */
+const startOf = (turn: Date) => new Date(+turn - retryMs);
 
 const ownersOf = (meetings: Meeting[]) => [...new Set(meetings.flatMap(m => m.attendees))];
 
@@ -101,7 +105,7 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
       if (row.state === 'cancelled') {
         const [started] = await db.$queryRaw<{ since: Date }[]>`UPDATE grupo2.exchanges
           SET removal_started_at=coalesce(removal_started_at,${now}) WHERE id=${row.id} RETURNING removal_started_at AS since`;
-        const events = await db.$queryRaw<Event[]>`SELECT event_id AS "eventId", event_state AS state FROM grupo2.sessions
+        const events = await db.$queryRaw<Event[]>`SELECT event_id AS "eventId", event_state AS state, event_sent_at IS NOT NULL AS sent FROM grupo2.sessions
           WHERE exchange_id=${row.id} AND state='cancelled' AND event_state<>'removed' ORDER BY id`;
         return { ...row, turn, since: started!.since, events, meetings: [] };
       }
@@ -123,7 +127,7 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
     const first = Math.min(...meetings.map(m => +m.startAt));
     const limit = Math.min(+(confirmedAt ?? this.clock()) + giveUpMs, first - marginMs);
     // A late confirmation still gets one attempt, as long as no session has started.
-    const attempt: Attempt = { id, turn, meetings, ends: retry ? limit : first, requested: new Set() };
+    const attempt: Attempt = { id, turn, meetings, ends: retry ? limit : first, refused: [] };
     const events = new Map<string, MeetingEvent>();
     let ready = false;
     let reason = 'NOT_READY';
@@ -137,18 +141,12 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
       const exchange = await lockExchange(db, id);
       await db.$executeRaw`UPDATE grupo2.sessions SET event_state='created' WHERE exchange_id=${id}
         AND event_state IN ('requested','removed') AND id IN (SELECT jsonb_array_elements_text(${JSON.stringify([...events.keys()])}::jsonb))`;
+      // Only this attempt's own mark: an earlier one may still be on its way.
+      await db.$executeRaw`UPDATE grupo2.sessions SET event_sent_at=NULL WHERE exchange_id=${id} AND event_sent_at=${startOf(turn)}
+        AND id IN (SELECT jsonb_array_elements_text(${JSON.stringify(attempt.refused)}::jsonb))`;
       if (exchange?.state === 'cancelled' && events.size) {
-        // The cancellation asked for the removal, but it may have ended before these events existed.
-        await db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=coalesce(next_attempt_at,${this.clock()}) WHERE id=${id}`;
-      }
-      const uncertain = [...attempt.requested].filter(sessionId => !events.has(sessionId));
-      if (exchange?.state === 'cancelled' && uncertain.length) {
-        // A removal may have looked for them too early. Ask again once Google has had time to finish.
-        // The new turn is later than any other, so a removal that is still running can no longer decide.
-        await db.$executeRaw`UPDATE grupo2.sessions SET event_state='requested' WHERE exchange_id=${id}
-          AND event_state='removed' AND id IN (SELECT jsonb_array_elements_text(${JSON.stringify(uncertain)}::jsonb))`;
-        await db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=
-          greatest(next_attempt_at,${new Date(+this.clock() + retryMs)}::timestamptz)+interval '1 millisecond' WHERE id=${id}`;
+        // The removal may have looked for these events before they existed. Now they are known, so it starts again at once.
+        await db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=${this.clock()} WHERE id=${id}`;
       }
       if (exchange?.state !== 'confirmed' || !await this.holds(db, attempt)) return;
       // Someone may have withdrawn the permission while this waited for the exchange.
@@ -191,11 +189,13 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
     const missing = meetings.filter(m => !events.has(m.sessionId));
     for (const [i, meeting] of missing.entries()) {
       // A clash in a later session must be known before the first invitation.
-      const check = async () => {
-        await this.assertAllowed(attempt, signal, missing.slice(i));
-        attempt.requested.add(meeting.sessionId);
-      };
-      events.set(meeting.sessionId, await this.meetings.create(meeting, { signal, check }));
+      const check = () => this.assertAllowed(attempt, signal, missing.slice(i), meeting.sessionId);
+      try {
+        events.set(meeting.sessionId, await this.meetings.create(meeting, { signal, check }));
+      } catch (error) {
+        if (error instanceof Refused) attempt.refused.push(meeting.sessionId);
+        throw error;
+      }
     }
     if (!meetings.every(m => m.modality === 'in_person' || events.get(m.sessionId)?.link)) return false;
     await this.assertAllowed(attempt, signal);
@@ -206,9 +206,10 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
    * Google invites at once, so this runs before every change and before publishing the links. Each calendar is read
    * again even without a new event, because that is what proves the permission. An existing event already fills its
    * own hour, so only `missing` must be free. The session never moves, and a clash waits for the next attempt.
+   * `sending` is the session whose invitation goes out right after this.
    */
-  private async assertAllowed(attempt: Attempt, signal: AbortSignal, missing: Meeting[] = []) {
-    const { id, meetings, ends } = attempt;
+  private async assertAllowed(attempt: Attempt, signal: AbortSignal, missing: Meeting[] = [], sending?: string) {
+    const { id, turn, meetings, ends } = attempt;
     if (meetings.some(m => m.attendees.length !== 2)) throw new ProblemException('RESOURCE_NOT_FOUND');
     await this.assertPermitted(meetings);
     await Promise.all(ownersOf(meetings).map(async owner => {
@@ -224,12 +225,14 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
     }));
     // Again, because reading the calendars takes time.
     await this.assertPermitted(meetings);
-    // Last, because a cancellation is final as soon as it is saved.
-    const current = await this.jobs.transaction(async db => {
-      const [row] = await db.$queryRaw<{ state: string }[]>`SELECT state FROM grupo2.exchanges WHERE id=${id}`;
-      return row?.state === 'confirmed' && await this.holds(db, attempt);
-    });
-    if (!current || +this.clock() >= ends) throw new ProblemException('STATE_CONFLICT');
+    if (+this.clock() >= ends) throw new ProblemException('STATE_CONFLICT');
+    // Last, because a cancellation is final as soon as it is saved. One that arrives later finds the mark and looks for the event.
+    const current = await this.jobs.transaction(async db => sending
+      // Someone who holds the exchange is changing it, so this does not wait.
+      ? await db.$executeRaw`UPDATE grupo2.sessions SET event_sent_at=coalesce(event_sent_at,${startOf(turn)}) WHERE id=${sending} AND exchange_id IN (
+          SELECT id FROM grupo2.exchanges WHERE id=${id} AND state='confirmed' AND next_attempt_at=${turn} FOR UPDATE SKIP LOCKED)` === 1
+      : (await db.$queryRaw<unknown[]>`SELECT 1::int AS n FROM grupo2.exchanges WHERE id=${id} AND state='confirmed' AND next_attempt_at=${turn}`).length === 1);
+    if (!current) throw new ProblemException('STATE_CONFLICT');
   }
 
   /** The last known state of each permission. It never calls Google, so it can run while the exchange is locked. */
@@ -240,17 +243,16 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
 
   private async remove({ id, turn, since, events }: { id: string; turn: Date; since: Date; events: Event[] }) {
     const signal = AbortSignal.timeout(timeoutMs);
-    const outcomes = { removed: [] as string[], missing: [] as string[] };
-    // An invitation sent just before the cancellation can still arrive, so an early absence proves nothing.
-    const settled = +since + retryMs;
-    const conclusive = +this.clock() >= settled;
+    const removed: string[] = [];
     let reason = '';
-    for (const { eventId, state } of events) {
+    for (const { eventId, state, sent } of events) {
       try {
         const outcome = await this.meetings.remove(eventId, signal);
         // Google keeps deleted events. One it had confirmed cannot be unknown, unless this is another calendar.
         if (outcome === 'missing' && state === 'created') throw new ProblemException('RESOURCE_NOT_FOUND');
-        outcomes[outcome].push(eventId);
+        // An invitation that was sent can still arrive, so its absence proves nothing.
+        if (outcome === 'missing' && sent) reason ||= 'UNCONFIRMED';
+        else removed.push(eventId);
       } catch (error) {
         reason = reasonOf(error);
       }
@@ -258,13 +260,8 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
     await this.jobs.transaction(async db => {
       await lockExchange(db, id);
       await db.$executeRaw`UPDATE grupo2.sessions SET event_state='removed' WHERE exchange_id=${id}
-        AND event_id IN (SELECT jsonb_array_elements_text(${JSON.stringify(outcomes.removed)}::jsonb))`;
+        AND event_id IN (SELECT jsonb_array_elements_text(${JSON.stringify(removed)}::jsonb))`;
       if (!await this.holds(db, { id, turn })) return;
-      if (conclusive) {
-        // A late creation may have confirmed an event that was missing a moment ago.
-        await db.$executeRaw`UPDATE grupo2.sessions SET event_state='removed' WHERE exchange_id=${id} AND event_state='requested'
-          AND event_id IN (SELECT jsonb_array_elements_text(${JSON.stringify(outcomes.missing)}::jsonb))`;
-      }
       const now = this.clock();
       const limit = +since + giveUpMs;
       if (reason && +now >= limit) {
@@ -272,12 +269,11 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
         await db.$executeRaw`UPDATE grupo2.sessions SET event_state='remove_failed'
           WHERE exchange_id=${id} AND state='cancelled' AND event_state<>'removed'`;
       } else if (reason) Logger.warn(`exchange=${id} calendar events were not removed reason=${reason}`, ExchangeWorker.name);
-      const [left] = await db.$queryRaw<{ state: string }[]>`SELECT event_state AS state FROM grupo2.sessions
-        WHERE exchange_id=${id} AND state='cancelled' AND event_state IN ('requested','created') ORDER BY event_state LIMIT 1`;
+      const left = await db.$queryRaw<unknown[]>`SELECT 1::int AS n FROM grupo2.sessions
+        WHERE exchange_id=${id} AND state='cancelled' AND event_state IN ('requested','created') LIMIT 1`;
       // Each pause is as long as the time since the first attempt, so a long outage gets few attempts.
       const pause = Math.max(retryMs, +now - +since);
-      const again = reason ? Math.min(limit, +now + pause) : left?.state === 'created' ? +now : Math.max(+now, settled);
-      const next = left ? new Date(again) : null;
+      const next = left.length ? new Date(reason ? Math.min(limit, +now + pause) : +now) : null;
       await db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=${next} WHERE id=${id}`;
     });
   }

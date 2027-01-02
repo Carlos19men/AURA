@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ProblemException } from '../../shared/problem.js';
-import type { Meeting, MeetingEvent, Meetings, Turn } from '../scheduling/meetings.js';
+import { type Meeting, type MeetingEvent, type Meetings, Refused, type Turn } from '../scheduling/meetings.js';
 import { type Access, authorized, call, record, unavailable, untilAbort } from './google.js';
 
 const scope = 'https://www.googleapis.com/auth/calendar.events.owned';
@@ -68,7 +68,8 @@ export class GoogleMeetings implements Meetings {
       },
     }, signal);
     if (status === 409) {
-      const event = await this.find(meeting, turn);
+      // The event exists, so a refusal of this search says nothing about it.
+      const event = await this.find(meeting, turn).catch((error: unknown) => { throw error instanceof Refused ? unavailable() : error; });
       if (event) return event;
     }
     if (status !== 200) throw unavailable();

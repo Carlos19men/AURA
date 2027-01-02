@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { FREE_BUSY } from '../../src/boomerang/availability/adapters.js';
 import { GoogleFreeBusy } from '../../src/boomerang/providers/freebusy.js';
@@ -66,11 +67,8 @@ it('BM-07 · an outage after the first event ends without any event left', async
   later(1);
   await drain();
   expect(states()).toEqual(['cancelled']);
-  // The second one was asked for and never confirmed, so it is looked for once more.
+  // Google may still create the second one after that answer, so it stays in doubt.
   expect((await x.events()).map(e => e.state)).toEqual(['removed', 'requested']);
-  later(1);
-  await drain();
-  expect((await x.events()).map(e => e.state)).toEqual(['removed', 'removed']);
 });
 
 it('BM-07 · nothing is created while a member has withdrawn the permission', async () => {
@@ -257,7 +255,89 @@ it('BM-07 · a cancellation accepted during the last check of the permission pre
   }
   expect(cancelled).toBe(true);
   expect(creations()).toEqual([]);
-  expect(await x.stored()).toMatchObject({ state: 'cancelled' });
+  // Nothing was sent, so one search is enough.
+  later(1);
+  await drain();
+  expect((await x.events()).map(e => e.state)).toEqual(['removed', 'removed']);
+  expect(await x.stored()).toMatchObject({ state: 'cancelled', next_attempt_at: null });
+});
+
+/** Follows the exchange through each of its attempts until `until`. */
+async function follow(x: Awaited<ReturnType<typeof confirmed>>, until: Date) {
+  let attempts = 0;
+  for (;;) {
+    const { next_attempt_at: next } = await x.stored();
+    if (!next || +(next as Date) > +until) return attempts;
+    clock.now = new Date(Math.max(+clock.now, +(next as Date)));
+    await drain();
+    attempts++;
+  }
+}
+
+it('BM-07 · an invitation that Google applies after its real time limit and two searches is still removed', async () => {
+  const x = await confirmed();
+  const post = gate();
+  google.interrupt = async r => { if (isCreation(r)) await post.wait; };
+  const creating = worker.tick();
+  await expect.poll(() => creations().length).toBe(1);
+  await x.cancel(0, { expectedVersion: 1, reason: null });
+  // The request ends on its own after five seconds.
+  await creating;
+  for (let i = 0; i < 3; i++) { later(1); await drain(); }
+  expect(google.requests.filter(r => r.method === 'DELETE').length).toBeGreaterThanOrEqual(2);
+  expect((await x.events()).map(e => e.state)).toEqual(['requested', 'removed']);
+  post.open();
+  await expect.poll(states).toEqual(['confirmed']);
+  await follow(x, at(25));
+  expect(states()).toEqual(['cancelled']);
+  expect((await x.events()).map(e => e.state)).toEqual(['removed', 'removed']);
+  expect(await x.stored()).toMatchObject({ next_attempt_at: null });
+}, 15_000);
+
+it('BM-07 · an invitation that nobody can confirm is searched for a day with long pauses and then reported', async () => {
+  const x = await confirmed();
+  google.interrupt = r => isCreation(r) ? 'lose' : undefined;
+  await drain();
+  google.events.clear();
+  await x.cancel(0, { expectedVersion: 1, reason: null });
+  const error = vi.spyOn(Logger, 'error').mockImplementation(() => undefined);
+  expect(await follow(x, at(23))).toBeLessThan(14);
+  expect(error).not.toHaveBeenCalled();
+  await follow(x, at(30));
+  expect(error.mock.calls.map(([text]) => text as string)).toEqual([`exchange=${x.id} calendar events must be removed by hand reason=UNCONFIRMED`]);
+  error.mockRestore();
+  expect((await x.events()).map(e => e.state)).toEqual(['remove_failed', 'removed']);
+  expect(await x.stored()).toMatchObject({ next_attempt_at: null });
+});
+
+it.each([
+  ['refuses it', googleError(429, 'rateLimitExceeded'), 'removed'],
+  ['fails', googleError(503, 'backendError'), 'requested'],
+])('BM-07 · an invitation is only in doubt if Google may have created it: %s', async (_name, answer, state) => {
+  const x = await confirmed();
+  google.interrupt = r => isCreation(r) ? answer : undefined;
+  await drain();
+  google.interrupt = () => undefined;
+  await x.cancel(0, { expectedVersion: 1, reason: null });
+  later(1);
+  await drain();
+  expect((await x.events())[0]!.state).toBe(state);
+});
+
+it('BM-07 · a refusal does not clear the doubt about an earlier invitation', async () => {
+  const x = await confirmed();
+  google.interrupt = r => isCreation(r) ? 'lose' : undefined;
+  await drain();
+  // Google has not applied the first one yet.
+  google.events.clear();
+  google.interrupt = r => isCreation(r) ? googleError(429, 'rateLimitExceeded') : undefined;
+  later(1);
+  await drain();
+  expect(creations()).toHaveLength(2);
+  await x.cancel(0, { expectedVersion: 1, reason: null });
+  later(1);
+  await drain();
+  expect((await x.events()).map(e => e.state)).toEqual(['requested', 'removed']);
 });
 
 it('BM-07 · an invitation is removed although the process that asked for it stopped', async () => {

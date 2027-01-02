@@ -306,6 +306,7 @@ model TutoringSession {
   state String
   eventId String? @unique @map("event_id")
   eventState String? @map("event_state")
+  eventSentAt DateTime? @map("event_sent_at") @db.Timestamptz(3)
 
   @@unique([exchangeId, teacherId])
   @@unique([exchangeId, learnerId])

@@ -201,7 +201,7 @@ Pruebas: [exchanges.db.spec.ts](test/boomerang/exchanges.db.spec.ts) para las de
 
 ### Google Calendar y Meet · BM-07
 
-Aplicar primero la [décima](prisma/migrations/202701020001_calendar_events/migration.sql) y la [undécima migración](prisma/migrations/202701020002_removal_start/migration.sql). Solo añaden columnas opcionales: el identificador y el estado del evento de cada sesión, y el inicio de la retirada.
+Aplicar primero la [décima](prisma/migrations/202701020001_calendar_events/migration.sql), la [undécima](prisma/migrations/202701020002_removal_start/migration.sql) y la [duodécima migración](prisma/migrations/202701020004_event_sent/migration.sql). Solo añaden columnas opcionales: el identificador, el estado y el envío del evento de cada sesión, y el inicio de la retirada.
 
 **Sin conexión real hasta resolver D04.** El modo local conserva los dobles y el integrado responde 503. El servicio no guarda credenciales. Los adaptadores de [`src/boomerang/providers`](src/boomerang/providers) reciben de la plataforma cuentas prestadas con permiso, vencimiento y señal de revocación.
 
@@ -233,14 +233,17 @@ Los límites y la cancelación son los de BM-05. Los vencimientos de propuestas 
 
 | `sessions.event_state` | Significado |
 | --- | --- |
-| `requested` | Se pidió o se iba a pedir. El evento puede existir |
+| `requested` | Se pidió o se iba a pedir. Si `event_sent_at` tiene valor, el evento puede existir o aparecer después |
 | `created` | Google confirmó el evento |
 | `removed` | Retirado, o nunca existió |
-| `remove_failed` | No se pudo retirar en 24 h desde el primer intento. Requiere conciliación |
+| `remove_failed` | No se pudo retirar, o no se pudo confirmar, en 24 h desde el primer intento. Requiere conciliación |
 
-**Creación incierta.** Una petición enviada justo antes de cancelar puede llegar tarde, así que no encontrar un evento `requested` no basta. Se busca de nuevo un minuto después, más de lo que dura un intento, y solo entonces pasa a `removed`. Si el intento que lo pidió termina más tarde sin respuesta, la búsqueda se repite.
+**Creación incierta.** Justo antes de enviar cada invitación se comprueban en una misma sentencia el estado y el turno, y se anota el envío en `event_sent_at`. Una cancelación guardada antes impide el envío. Si llega después, encuentra la anotación:
 
-**Conciliación.** Las pausas entre intentos de retirada crecen desde un minuto. El último intento es a las 24 h del primero y, si falla, registra un error con el intercambio y el motivo. Una vez resuelta la causa, pedir un nuevo intento:
+- **No se envió, o Google la rechazó.** Basta una búsqueda.
+- **Se envió y no hubo respuesta clara.** La invitación puede aparecer más tarde, así que no encontrarla no prueba nada. Se sigue buscando durante 24 h, con las pausas de abajo.
+
+**Conciliación.** Las pausas entre intentos de retirada crecen desde un minuto. El último intento es a las 24 h del primero y, si falla, registra un error con el intercambio y el motivo. El motivo `UNCONFIRMED` indica que nunca se encontró: conviene buscarla a mano en el calendario organizador. Una vez resuelta la causa, pedir un nuevo intento:
 
 ```sql
 UPDATE grupo2.exchanges SET next_attempt_at = now(), removal_started_at = NULL
