@@ -2,7 +2,7 @@
 
 API del Grupo 2. Un solo proceso NestJS con dos módulos de negocio: RefCheck, que verifica referencias, y Boomerang, que organiza intercambios de tutorías.
 
-**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. RC-04 añade la resolución y la exportación. RC-05 añade el cruce de citas. RC-07 incorpora fuentes, búsqueda y mantenimiento del catálogo. BM-01 añade perfil y temas, y BM-02 la consulta de disponibilidad. RC-03 incorpora historial, detalle y referencias. BM-04 y BM-05 cubren rondas e intercambios. BM-08 incorpora las valoraciones y las consultas de balance y puntos. Hay 29 de 35 operaciones con controlador. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
+**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. RC-04 añade la resolución y la exportación. RC-05 añade el cruce de citas. RC-07 incorpora fuentes, búsqueda y mantenimiento del catálogo. BM-01 añade perfil y temas, y BM-02 la consulta de disponibilidad. RC-03 incorpora historial, detalle y referencias. BM-04 y BM-05 cubren rondas e intercambios. BM-08 incorpora las valoraciones y las consultas de balance y puntos. RC-08 añade la compartición con el tutor y los borrados. Hay 33 de 35 operaciones con controlador. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
 
 ## Arranque local
 
@@ -29,6 +29,10 @@ En PowerShell, definir antes la variable con `$env:GRUPO2_MODE = 'local'`.
 | `DATABASE_URL` | Sí, salvo con `GRUPO2_MODE=local` | — | `postgresql://usuario:clave@localhost:5432/ejemplo` |
 | `AURA_DELEGATED_TOKEN_SECRET` | Sí, salvo con `GRUPO2_MODE=local`, que la ignora | — | Mínimo 32 bytes, entregada por plataforma |
 | `AURA_DELEGATED_TOKEN_ISSUER` | No | `aura.chat-api` | `aura.chat-api` |
+| `REFCHECK_PROVIDERS` | No | `off` | `public` consulta Crossref y OpenAlex reales |
+| `CROSSREF_MAILTO` | No, pero recomendada con `public` | — | `equipo@example.org`. Crossref la recibe en cada consulta |
+| `OPENALEX_API_KEY` | No, pero recomendada con `public` | — | Clave gratuita del equipo |
+| `GROBID_URL` | No | — | `http://localhost:8070/`, con la barra final |
 
 El proceso no arranca si la configuración es inválida. Indica todas las variables con problemas y nunca muestra sus valores. El modo por defecto es `integrated` para que un despliegue sin configurar falle en lugar de activar dobles de prueba.
 
@@ -63,15 +67,39 @@ npm run test:db -w grupo2-api
 
 - **Segmentación provisional.** Cada párrafo es una entrada, como define el contrato. Una lista copiada de un PDF con líneas partidas genera entradas de más. Solo se descarta el encabezado; lo que no parece una referencia se conserva para el informe.
 - **Texto pegado.** Se guarda en `audit_inputs` hasta que termina el trabajo. Después solo quedan las entradas, en `audit_references`.
-- **Un trabajo a la vez por proceso.** Una auditoría lenta retrasa las siguientes. Al cerrar, el proceso espera a que termine la actual. Revisarlo al conectar proveedores reales en RC-07.
+- **Un trabajo a la vez por proceso.** Una auditoría lenta retrasa las siguientes. Al cerrar, el proceso espera a que termine la actual. Crossref y OpenAlex limitan la suma de todos los procesos, así que no conviene añadir más.
 
 ### Análisis de referencias · RC-02
 
-El analizador local usa ejemplos inventados de Crossref y OpenAlex. El tercer paso consulta las fichas activas del proyecto. El SIB sintético solo se usa en pruebas unitarias. No establece que una obra real exista o respalde una afirmación. En modo integrado no se registran los dobles y el inicio devuelve 503.
+El analizador local usa ejemplos inventados de Crossref y OpenAlex. El tercer paso consulta las fichas activas del proyecto. El SIB sintético solo se usa en pruebas unitarias. No establece que una obra real exista o respalde una afirmación. En modo integrado no se registran los dobles. Sin `REFCHECK_PROVIDERS=public`, el inicio devuelve 503.
 
 Cada entrada conserva su posición, ID y texto. Se interpretan hasta 4096 caracteres por entrada. La regla `synthetic-v1` pondera título (68 %), autores (22 %) y año (10 %). Un DOI o ISBN coincidente y compatible con el título prima sobre la puntuación textual. El umbral de aceptación es 0,90 y el de duda 0,55. Empates a menos de 0,05 entre obras distintas requieren revisión. Son reglas de prueba pendientes de calibración.
 
 Un DOI erróneo tiene prioridad sobre duplicidad. Solo un candidato inequívoco puede establecer un duplicado. Le siguen falta de coincidencia, duda y discrepancia frente a verificación. Una entrada sin campos útiles queda fuera de cobertura. La caída de una fuente obligatoria interrumpe el análisis. El índice local puede quedar indisponible.
+
+### Crossref, OpenAlex y GROBID · RC-06
+
+Con `REFCHECK_PROVIDERS=public` el análisis consulta índices reales. Aplicar antes la [migración de la caché](prisma/migrations/202701020010_lookup_cache/migration.sql). Cada referencia sigue estos pasos:
+
+1. **Campos.** GROBID recibe solo esa referencia y se le pide no consultar a terceros. Si falta, falla o devuelve un título que no está en el texto, se usa el intérprete propio. Tras un fallo descansa cinco minutos.
+2. **Crossref.** Busca por DOI. Si no hay DOI, no existe o lleva a otra obra, busca por título, dos apellidos y año. Se entiende que lleva a otra obra si el título no coincide o si solo se parece y además difieren los autores y el año. Los nombres completos y las iniciales compatibles cuentan como el mismo autor. Una entrada con solo ISBN se busca por ISBN.
+3. **OpenAlex.** No busca por ISBN, así que en ese caso figura como `not_queried`. Se omite si Crossref confirma el identificador o si coinciden exactamente título, autores y año.
+4. **Catálogo local.** Con la misma regla.
+
+- **Datos enviados.** El DOI, el ISBN o el título, los apellidos y el año. De un enlace se envía solo el identificador de su ruta, sin los parámetros ni el fragmento. Nunca el documento ni la identidad del estudiante. Cada línea pegada se trata como una referencia: si alguien pega otro texto, sus primeras palabras pueden enviarse como título.
+- **Caché.** La tabla `lookup_cache` guarda metadatos públicos bajo un hash de la consulta. Una obra encontrada dura 30 días. Una ausencia, o unos resultados que no se parecen a la entrada, un día. `retrievedAt` es la fecha de la consulta original.
+- **Fallos.** Hasta cuatro intentos por consulta, de 10 s cada uno, con espera creciente. Ante un 429 o un `Retry-After` se detienen todas las consultas a ese índice. Si pide más de 60 s, las auditorías fallan enseguida, sin volver a llamar hasta que pase ese tiempo, con un máximo de 24 h. Si el índice sigue caído, el trabajo falla con `DEPENDENCY_UNAVAILABLE` y no se publica ningún diagnóstico. Solo un 404 al buscar por DOI o una lista vacía significan que no hay coincidencia. Un elemento sin identificador, con el identificador en blanco o con un título de otro tipo cuenta como fallo y no se guarda. Lo mismo ocurre con cualquier otro dato que llegue con una forma inesperada, porque leerlo como ausente mostraría una discrepancia falsa. Una obra registrada sin título sí es válida.
+- **ISBN.** Un ISBN-10 válido equivale al ISBN-13 que empieza por 978. Cualquier otra diferencia se informa con el valor del índice.
+- **Estado.** `GET /fuentes` informa de la última consulta de este proceso y no gasta cuota.
+
+| Proveedor | Límite aplicado | Cuota |
+| --- | --- | --- |
+| [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/access-and-authentication/) | 3 por segundo y 3 a la vez con `CROSSREF_MAILTO`. Sin ella, 1 y 1 | Sin tope diario publicado |
+| [OpenAlex](https://developers.openalex.org/guides/authentication) | 5 por segundo y 3 a la vez | 1 USD al día con clave y 0,10 sin ella. Una búsqueda costó 0,001 |
+
+**Prueba real, 2 de enero de 2027, sin dirección ni clave.** Se consultaron ocho referencias: siete públicas y una inventada. Seis se identificaron, una quedó en `doubtful` con candidatos y la inventada, en `not_found`. Hubo 13 peticiones en 15 s. Una búsqueda en Crossref tardó unos 2,5 s. A ese ritmo, sin `CROSSREF_MAILTO` una lista de más de unas 200 obras nuevas supera los 600 s y el trabajo vence. GROBID solo se probó con respuestas simuladas según el formato de la versión 0.9.1.
+
+**Límites conocidos.** El puntaje sigue siendo `synthetic-v1`. Una lista abreviada con «et al.» aparece como discrepancia de autores. Un DOI que no esté en ninguno de los dos índices, como algunos de DataCite, se informa como `wrong_doi` y requiere revisión. Lo mismo ocurre si el índice registra el DOI sin título. No hay un tope de consultas por trabajo: lo limitan los 600 s y las 300 referencias.
 
 ### Cruce de citas local · RC-05
 
@@ -87,7 +115,7 @@ Enviar al POST existente como `student-a` con `refcheck:write` y una clave de id
 
 Sondear `statusUrl`. Con el ID de auditoría en `resultRefs` y permiso `refcheck:read`, consultar `GET /api/v1/refcheck/auditorias/{auditId}/citas`. Se espera `[3]` dos veces y la segunda referencia sin citar. Una lista pegada devuelve `applicable=false`. El modo local sigue usando una selección simulada.
 
-El adaptador [GoogleDocuments](src/refcheck/documents/google.ts) recibe de plataforma una función que verifica el propietario, la conexión y el archivo seleccionado mediante Picker. El permiso incluye vigencia, señal de revocación y transporte autorizado. El adaptador solicita el documento por ID en Google Docs, sin redirecciones ni sugerencias, y recorre las pestañas, tablas y párrafos en memoria. Limita el JSON a 16 MiB y el texto a un millón de caracteres. Una segunda sección de referencias se rechaza por ambigüedad. El lector integrado queda desactivado hasta conectar Picker y el custodio de credenciales. RC-08 cubre la compartición.
+El adaptador [GoogleDocuments](src/refcheck/documents/google.ts) recibe de plataforma una función que verifica el propietario, la conexión y el archivo seleccionado mediante Picker. El permiso incluye vigencia, señal de revocación y transporte autorizado. El adaptador solicita el documento por ID en Google Docs, sin redirecciones ni sugerencias, y recorre las pestañas, tablas y párrafos en memoria. Limita el JSON a 16 MiB y el texto a un millón de caracteres. Una segunda sección de referencias se rechaza por ambigüedad. El lector integrado queda desactivado hasta conectar Picker y el custodio de credenciales. La compartición se describe en RC-08.
 
 Se reconocen listas y rangos IEEE (`[1, 2]`, `[1–3]`, `[1]–[3]`), grupos APA separados por punto y coma, coautores y páginas. Las posiciones de un rango cuentan para el tope de 5000. Una lista IEEE con una o más posiciones ausentes se informa una vez por aparición, tal como está escrita. En APA se compara primero autor y año y luego se distinguen los coautores. Si solo se extrajo un autor y la coincidencia es única, se señala como provisional. Un marcador ambiguo queda sin vincular. El cruce devuelve `meta.completeness=partial` si encuentra ambigüedades, formatos que no puede resolver, truncamiento o un análisis de documento anterior a esta versión. No se conservan párrafos del cuerpo. El lector rechaza más de un millón de caracteres o la ausencia de una sección de referencias.
 
@@ -110,7 +138,7 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 
 `test/refcheck/resolution.test.mjs` fija los ejemplos Pérez, entrada sin resolver, Díaz y duplicado. Los perfiles locales `g2-apa7-es-v1` y `g2-ieee-es-v1` usan campos CSL-JSON y producen texto plano. El primero ordena alfabéticamente en español y el segundo respeta la posición original. Los registros verificados o elegidos aportan sus metadatos. Para el resto se usan los campos escritos o la línea original si no pudo extraerse título. Ninguna salida modifica el documento.
 
-**Pendiente de validación con Grupo 3 y plataforma.** Los perfiles locales cubren los campos de `BibRecord`. Faltan las hojas CSL oficiales y su motor, la ratificación de edición y orden, la vista previa y descarga en la interfaz, la autorización integrada y la lectura compartida de RC-08. Las auditorías antiguas de RC-01 sin diagnóstico requieren repetir el análisis.
+**Pendiente de validación con Grupo 3 y plataforma.** Los perfiles locales cubren los campos de `BibRecord`. Faltan las hojas CSL oficiales y su motor, la ratificación de edición y orden, la vista previa y descarga en la interfaz y la autorización integrada. Las auditorías antiguas de RC-01 sin diagnóstico requieren repetir el análisis.
 
 ### Catálogo local y tesis · RC-07
 
@@ -334,7 +362,7 @@ Las tres consultas requieren `boomerang:read` y un perfil existente. En el lista
 
 ### Historial, detalle y referencias · RC-03
 
-Cuatro consultas del propietario con `refcheck:read`. Una auditoría ajena o vencida responde 404.
+Cuatro consultas con `refcheck:read` para el propietario o un destinatario con acceso vigente. Cualquier otra auditoría responde 404.
 
 | Ruta | Orden y comportamiento |
 | --- | --- |
@@ -347,9 +375,46 @@ Cuatro consultas del propietario con `refcheck:read`. Una auditoría ajena o ven
 - **Cursor ajeno.** Un cursor de otro estudiante, otra auditoría u otros filtros responde 422.
 - **Auditorías de RC-01 sin diagnóstico.** El historial las omite y lo avisa. El detalle y las referencias responden 503, igual que la exportación. Solo existen en bases locales anteriores a RC-02.
 
-**Pendiente de RC-08.** `relation=shared_with_me` devuelve una página vacía `partial` con un aviso. `shares` es siempre `[]` y `access` siempre `owner`. Las cuatro consultas filtran por propietario en `src/refcheck/audits/audits.ts`. Ahí se añade la lectura del destinatario.
-
 **Revertir RC-02 y RC-05.** Detener nuevas admisiones y vaciar la cola de documentos antes de volver al ejecutor de RC-01, que requiere texto. Conservar copia de las columnas nuevas. Quitarlas perdería diagnósticos y marcadores.
+
+### Compartir, revocar y eliminar · RC-08
+
+Aplicar antes las migraciones [`audit_shares`](prisma/migrations/202701020020_audit_shares/migration.sql) y [`deletion_log`](prisma/migrations/202701020021_deletion_log/migration.sql). Solo añaden objetos nuevos.
+
+| Ruta bajo `/api/v1/refcheck` | Comportamiento |
+| --- | --- |
+| `POST /auditorias/{auditId}/comparticiones` | Concede lectura a un correo `@ucab.edu.ve` o `@est.ucab.edu.ve` entre 1 y 90 días, sin pasar del vencimiento de la auditoría. |
+| `DELETE /auditorias/{auditId}/comparticiones/{shareId}` | Retira el acceso desde la lectura siguiente. Si ya había terminado, devuelve su estado. |
+| `DELETE /auditorias/{auditId}?expectedVersion=1` | Borra la auditoría, sus comparticiones y los recibos que copian su contenido. |
+| `DELETE /auditorias` | Borra todo lo anterior, detiene la auditoría en curso e intenta retirar los permisos de documentos. Hasta cinco por hora. |
+
+Las cuatro exigen ser propietario, `Idempotency-Key` y `X-Confirmation-Id`.
+
+**Quién lee.** La función `grupo2.readable_audits` contiene la única regla de acceso, y las seis consultas se unen a ella. El destinatario ve el informe al día, con las correcciones posteriores, pero nunca a los demás destinatarios. `relation=shared_with_me` lista lo que recibió.
+
+- **El enlace no da acceso.** Hay que iniciar sesión con el correo que recibió la concesión. El servicio no envía correos: el estudiante entrega el enlace.
+- **Cinco destinatarios activos.** Compartir con el mismo correo renueva la concesión y conserva su ID, también cuando ya hay cinco. Reactivar una revocada o vencida necesita un lugar libre. El sexto recibe 409.
+- **Versión.** Compartir o revocar no cambia la versión de la auditoría.
+
+**El borrado es inmediato e irreversible.** No hay papelera. Restaurar una copia de seguridad recuperaría lo borrado, así que después habría que repetir los borrados.
+
+- **Auditoría en curso.** Su trabajo termina `failed` con `STATE_CONFLICT` y ya no puede publicar. Los trabajos conservan identificadores y estado durante sus siete días.
+- **Permisos de documentos.** Se retiran después de borrar los datos. `externalAuthorizationsRevoked` es `true` solo si el custodio lo confirma en 1,5 s. Si no, es `false` y se reintenta cada hora durante 30 días, empezando por quien lleva más tiempo esperando y hasta diez segundos por pasada. Después se registra un error. El custodio recibe la fecha del borrado para no retirar permisos posteriores.
+- **Repetir la misma clave.** No borra nada más y da siempre la misma respuesta. Si se repite mientras se consulta al custodio, espera su resultado hasta 2 s. Si la primera llamada se interrumpió, queda en `false`. Una confirmación posterior se anota en `deletion_log` y no cambia esa respuesta.
+- **Repetir el inicio de una auditoría borrada.** Con la misma clave, durante 24 horas, devuelve la operación original y no crea otra auditoría. Ese recibo no guarda texto ni destinatarios.
+- **Qué queda.** `deletion_log` guarda durante 30 días el tipo, la solicitud, la fecha y los conteos. El identificador del estudiante solo permanece mientras falte confirmar la retirada de permisos. Los recibos mínimos del borrado y de los inicios duran 24 horas.
+
+**Limpieza cada hora.** El ejecutor de auditorías borra las vencidas, el correo de los destinatarios 30 días después de terminar su acceso y los registros de borrado de más de 30 días. Si un paso falla, se registra y los demás continúan.
+
+**Pendiente de plataforma**
+
+- **Correo verificado (D02).** La credencial no lo trae. `VERIFIED_EMAILS` es el punto de conexión. En modo integrado está vacío: compartir responde 503 y nadie lee como destinatario. Si el servicio de correos falla o tarda más de 1,5 s, el propietario lee sus auditorías, pero cualquier otra responde 503, incluida una propia ya borrada. En local, `tutor-a` tiene `tutor.demo@ucab.edu.ve`.
+- **Custodio de Google (D04).** `DOCUMENT_CUSTODIAN` también está vacío en modo integrado: el borrado total devuelve `externalAuthorizationsRevoked: false` y no queda nada por reintentar. El doble local ignora la fecha: tras borrar los datos de `student-a`, su documento de demostración responde 403 hasta reiniciar el servicio.
+- **Informe visual.** Falta comprobarlo con las cuentas del estudiante y del tutor, y acordar si se exporta el informe además de la bibliografía.
+
+Pruebas: [shares.db.spec.ts](test/refcheck/shares.db.spec.ts) y [retention.db.spec.ts](test/refcheck/retention.db.spec.ts).
+
+**Revertir.** La versión anterior ignora ambas tablas, pero no limpia los datos vencidos. Para retirar los objetos, detener antes el servicio y eliminar `deletion_log`, `readable_audits` y `audit_shares`, en ese orden. Se pierden las concesiones y los permisos pendientes de retirar.
 
 ## Comprobaciones
 
@@ -454,7 +519,7 @@ La base técnica incluye el proceso, la migración y el ejecutor. Los adaptadore
 | Proceso NestJS modular | `src/refcheck` y `src/boomerang` no se importan entre sí; lo común vive en `src/shared` | Un despliegue cuesta menos que dos, y la frontera permite separarlos después | API-03 |
 | PostgreSQL con Prisma | Datos de G2, sin tablas compartidas con otros grupos | Mismo motor y herramienta que G1 y G3 | API-04 |
 | Ejecutor recuperable | Trabajos largos fuera de la solicitud HTTP | Los contratos responden 202 y permiten consultar el estado | API-04 |
-| Adaptador de GROBID | Segmentar referencias en un proceso externo | Aísla una dependencia pesada; exige alternativa local | RC-06 |
+| Adaptador de GROBID | Separar los campos de cada referencia en un proceso externo | Aísla una dependencia pesada. Si falta, se usa el intérprete propio | RC-06 |
 | Adaptador de OR-Tools | Optimizar rondas con datos seudónimos | Aísla el cálculo y su runtime | BM-06 |
 
 Dependencias externas previstas, todas sin conectar: identidad de plataforma, Google Docs y Calendar, Crossref, OpenAlex y el catálogo de la Biblioteca UCAB. Puerto, esquema de base de datos, imagen de contenedor y coste de despliegue están por acordar con plataforma.

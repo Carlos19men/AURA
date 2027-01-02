@@ -2,7 +2,7 @@ import { fingerprint } from '../../shared/fingerprint.js';
 import { ProblemException } from '../../shared/problem.js';
 import type { Clock } from '../../shared/clock.js';
 import type { Entry, StyleHint } from '../intake/analyzer.js';
-import { catalog, sources, type Catalog, type Snapshot, type Source } from './catalog.js';
+import { catalog, sources, type Catalog, type RecordHit, type Snapshot, type Source } from './catalog.js';
 import { fold, parse, type BibRecord } from './parse.js';
 
 export const scoring = { calibrationVersion: 'synthetic-v1', verifiedThreshold: 0.9, doubtfulThreshold: 0.55 };
@@ -22,12 +22,20 @@ function similarity(a: string, b: string) {
 
 const authors = (r: BibRecord) => r.authors.join('; ');
 const sameId = (p: BibRecord, r: BibRecord) => p.doi && r.doi ? p.doi === r.doi : Boolean(p.isbn && p.isbn === r.isbn);
-function score(p: BibRecord, r: BibRecord) {
+const surnames = (r: BibRecord) => r.authors.flatMap(name => fold(name.split(',')[0] ?? '').split(' ')).filter(Boolean);
+/** Other authors and another year, under a title that is only similar. */
+function isAnother(p: BibRecord, r: BibRecord) {
+  const [written, official] = [surnames(p), surnames(r)];
+  return fold(p.title ?? '') !== fold(r.title ?? '') && p.year !== null && r.year !== null && p.year !== r.year
+    && written.length > 0 && official.length > 0 && !written.some(name => official.includes(name));
+}
+
+export function score(p: BibRecord, r: BibRecord) {
   const title = similarity(p.title ?? '', r.title ?? '');
   const author = similarity(authors(p), authors(r));
   const exact = sameId(p, r);
-  if (exact && (!p.title || title >= 0.8)) return p.year && r.year && p.year !== r.year ? 0.97 : 1;
-  // An identifier on its own cannot overrule a contradictory title.
+  if (exact && (!p.title || (title >= 0.8 && !isAnother(p, r)))) return p.year && r.year && p.year !== r.year ? 0.97 : 1;
+  // An identifier on its own cannot overrule a contradictory entry.
   return Math.round(100 * (0.68 * title + 0.22 * author + (p.year && p.year === r.year ? 0.1 : 0))) / 100;
 }
 
@@ -47,9 +55,34 @@ export function differences(p: BibRecord, candidate: Candidate): {
   });
 }
 
-function diagnose(entry: Entry, provider: Catalog, stamp: string, seen: Map<string, string>, snapshot?: Snapshot) {
-  const parsed = parse(entry.rawText);
-  const searchable = Boolean(parsed.title || parsed.doi || parsed.isbn);
+/** The written DOI decides between works that look the same, unless the rest of the entry contradicts it. */
+const isConfirmed = (p: BibRecord, hit: Candidate) =>
+  p.doi !== null && p.doi === hit.record.doi && hit.matchProbability >= scoring.verifiedThreshold;
+
+/** Keeps the strongest hit for each identified work, then caps the student's choices. */
+function distinct(hits: Candidate[], parsed: BibRecord) {
+  const ranked = hits.toSorted((a, b) => Number(isConfirmed(parsed, b)) - Number(isConfirmed(parsed, a)) || b.matchProbability - a.matchProbability || a.candidateId.localeCompare(b.candidateId));
+  const candidates: Candidate[] = [];
+  for (const hit of ranked) {
+    const same = (other: Candidate) => sameId(hit.record, other.record) || hit.candidateId === other.candidateId;
+    if (!candidates.some(same)) candidates.push(hit);
+    if (candidates.length === 5) break;
+  }
+  return candidates;
+}
+
+function isSettled(hits: Candidate[], parsed: BibRecord) {
+  const [best, next] = distinct(hits, parsed);
+  if (best && isConfirmed(parsed, best)) return true;
+  if (!best || best.matchProbability < scoring.verifiedThreshold) return false;
+  return !next || best.matchProbability - next.matchProbability >= 0.05;
+}
+
+const isSearchable = (p: BibRecord) => Boolean(p.title || p.doi || p.isbn);
+
+/** Asks each source in order until one settles which work it is. */
+async function search(parsed: BibRecord, provider: Catalog, clock: Clock, signal: AbortSignal, snapshot?: Snapshot) {
+  const searchable = isSearchable(parsed);
   const ranked: Candidate[] = [];
   const checkedSources: Check[] = [];
   let resolvedDoi = false;
@@ -66,15 +99,20 @@ function diagnose(entry: Entry, provider: Catalog, stamp: string, seen: Map<stri
       continue;
     }
     let matched = false;
-    let hits: ReturnType<typeof index.find>;
+    let hits: readonly RecordHit[] | null;
     try {
-      hits = index.find(parsed);
+      hits = await index.find(parsed, signal);
     } catch {
+      signal.throwIfAborted();
       if (source !== 'sib_local') throw new ProblemException('DEPENDENCY_UNAVAILABLE');
       checkedSources.push({ source, outcome: 'unavailable' });
       continue;
     }
-    for (const { id, record, url } of hits) {
+    if (!hits) {
+      checkedSources.push({ source, outcome: 'not_queried' });
+      continue;
+    }
+    for (const { id, record, url, retrievedAt } of hits) {
       const probability = score(parsed, record);
       if (probability < scoring.doubtfulThreshold) continue;
       if (parsed.doi && parsed.doi === record.doi) resolvedDoi = true;
@@ -82,23 +120,22 @@ function diagnose(entry: Entry, provider: Catalog, stamp: string, seen: Map<stri
       const key = source + '-' + id;
       const candidateId = key.length > 128 ? source + ':' + fingerprint(id) : key;
       ranked.push({ candidateId, source, sourceRecordId: id, record,
-        matchProbability: probability, url: url ?? null, retrievedAt: stamp });
+        matchProbability: probability, url: url ?? null, retrievedAt: (retrievedAt ?? clock()).toISOString() });
       const exact = parsed.doi ? parsed.doi === record.doi : sameId(parsed, record);
       if (exact && probability >= scoring.verifiedThreshold) resolved = true;
     }
+    // Anything short of the same title, authors and year can still have a closer match in the next source.
+    if (!parsed.doi && !parsed.isbn && isSettled(ranked, parsed) && ranked.some(hit => hit.matchProbability === 1)) resolved = true;
     checkedSources.push({ source, outcome: matched ? 'matched' : 'no_match' });
   }
-  ranked.sort((a, b) => b.matchProbability - a.matchProbability || a.candidateId.localeCompare(b.candidateId));
-  // Keep the strongest hit for each identified work before capping the student's choices.
-  const candidates: Candidate[] = [];
-  for (const hit of ranked) {
-    if (!candidates.some(other => sameId(hit.record, other.record))) candidates.push(hit);
-    if (candidates.length === 5) break;
-  }
+  return { candidates: distinct(ranked, parsed), checkedSources, resolvedDoi };
+}
+
+function diagnose(entry: Entry, parsed: BibRecord, found: Awaited<ReturnType<typeof search>>, seen: Map<string, string>) {
+  const { candidates, checkedSources, resolvedDoi } = found;
+  const searchable = isSearchable(parsed);
   const best = candidates[0];
-  const next = candidates[1];
-  const ambiguous = best && next && best.matchProbability - next.matchProbability < 0.05;
-  const matchedRecord = best && best.matchProbability >= scoring.verifiedThreshold && !ambiguous ? best : null;
+  const matchedRecord = best && isSettled(candidates, parsed) ? best : null;
   const discrepancies = matchedRecord ? differences(parsed, matchedRecord) : [];
   const wrongDoi = Boolean(parsed.doi && (!resolvedDoi || (matchedRecord && matchedRecord.record.doi !== parsed.doi)));
   if (wrongDoi && !discrepancies.some(d => d.field === 'doi')) {
@@ -122,29 +159,73 @@ function diagnose(entry: Entry, provider: Catalog, stamp: string, seen: Map<stri
     needsManualReview: status !== 'verified' && status !== 'duplicate' };
 }
 
+// More than any provider allows at once, so a slow one does not hold back the others.
+const parallel = 6;
+const heartbeatMs = 10_000;
+
+/** Runs the work in parallel and keeps the order. The first failure stops the rest. */
+async function inParallel<T, R>(items: T[], stop: AbortController, run: (item: T, signal: AbortSignal) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(parallel, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      stop.signal.throwIfAborted();
+      try {
+        results[i] = await run(items[i]!, stop.signal);
+      } catch (error) {
+        stop.abort(error);
+        throw error;
+      }
+    }
+  }));
+  return results;
+}
+
 export class LocalAnalyzer {
   constructor(private readonly clock: Clock, private readonly provider: Catalog = catalog,
-    private readonly readIndex?: (entries: Entry[]) => Promise<Snapshot>) {}
+    private readonly readIndex?: (records: BibRecord[]) => Promise<Snapshot>,
+    private readonly read: (text: string, signal: AbortSignal) => BibRecord | Promise<BibRecord> = parse) {}
 
   async analyze(entries: Entry[], hint: StyleHint, report: (completed: number) => Promise<void>) {
-    const snapshot = await this.readIndex?.(entries);
-    const provider = snapshot ? { ...this.provider, sib_local: snapshot.search } : this.provider;
+    const stop = new AbortController();
+    let completed = 0;
+    let lastReport = this.clock().getTime();
+    let reporting = Promise.resolve();
+    // One at a time, because the queue rejects progress that goes back.
+    const renew = () => {
+      lastReport = this.clock().getTime();
+      const done = completed;
+      reporting = reporting.then(() => report(done));
+      return reporting;
+    };
+    // A provider can be slower than the reservation of the job. Losing the job stops the calls.
+    const heartbeat = setInterval(() => { renew().catch((error: unknown) => stop.abort(error)); }, heartbeatMs);
+    try {
+      const parsed = await inParallel(entries, stop, async ({ rawText }, signal) => this.read(rawText, signal));
+      const snapshot = await this.readIndex?.(parsed);
+      const provider = snapshot ? { ...this.provider, sib_local: snapshot.search } : this.provider;
+      const found = await inParallel(parsed, stop, async (record, signal) => {
+        const result = await search(record, provider, this.clock, signal, snapshot);
+        completed++;
+        if (completed % 10 === 0 || completed === entries.length || this.clock().getTime() - lastReport >= heartbeatMs) await renew();
+        return result;
+      });
+      return this.summarize(entries, parsed, found, hint, provider, snapshot);
+    } finally {
+      clearInterval(heartbeat);
+    }
+  }
+
+  private summarize(entries: Entry[], parsed: BibRecord[], found: Awaited<ReturnType<typeof search>>[], hint: StyleHint,
+    provider: Catalog, snapshot?: Snapshot) {
     const seen = new Map<string, string>();
     const byStatus: Record<Status, number> = {
       verified: 0, with_discrepancies: 0, wrong_doi: 0, doubtful: 0, not_found: 0, unverifiable: 0, duplicate: 0,
     };
-    const results: ReturnType<typeof diagnose>[] = [];
-    let lastReport = this.clock().getTime();
-    for (const entry of entries) {
-      const now = this.clock();
-      const result = diagnose(entry, provider, now.toISOString(), seen, snapshot);
-      byStatus[result.status]++;
-      results.push(result);
-      if (results.length % 10 === 0 || results.length === entries.length || now.getTime() - lastReport >= 10_000) {
-        await report(results.length);
-        lastReport = now.getTime();
-      }
-    }
+    // In order, because a repeated work points to its first appearance.
+    const results = entries.map((entry, i) => diagnose(entry, parsed[i]!, found[i]!, seen));
+    for (const { status } of results) byStatus[status]++;
     const sourceCoverage = sources.map(source => {
       const available = provider[source] && !results.some(result =>
         result.checkedSources.some(check => check.source === source && check.outcome === 'unavailable'));

@@ -13,6 +13,14 @@ export interface AppConfig {
   weeklyRound?: string;
   optimizerPython?: string;
   token: TokenSettings;
+  /** Undefined until someone turns on the real reference lookups. */
+  lookups?: LookupSettings;
+}
+
+export interface LookupSettings {
+  mailto: string | undefined;
+  openAlexKey: string | undefined;
+  grobidUrl: string | undefined;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -40,6 +48,15 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   const secret = read('AURA_DELEGATED_TOKEN_SECRET');
   const issuer = read('AURA_DELEGATED_TOKEN_ISSUER') ?? 'aura.chat-api';
 
+  const providers = read('REFCHECK_PROVIDERS') ?? 'off';
+  const mailto = read('CROSSREF_MAILTO');
+  const openAlexKey = read('OPENALEX_API_KEY');
+  const grobidUrl = read('GROBID_URL');
+
+  if (providers !== 'off' && providers !== 'public') problems.push('REFCHECK_PROVIDERS must be one of: off, public');
+  if (mailto !== undefined && !/^[^\s@]+@[^\s@]+$/.test(mailto)) problems.push('CROSSREF_MAILTO must be an email address');
+  // The path is added to this address, so a missing final slash would drop its last part.
+  if (grobidUrl !== undefined && !(/^https?:\/\/.*\/$/.test(grobidUrl) && URL.canParse(grobidUrl))) problems.push('GROBID_URL must be an HTTP URL ending in /');
   if (!isMode(mode)) problems.push(`GRUPO2_MODE must be one of: ${MODES.join(', ')}`);
   if (optimizerPython && !isAbsolute(optimizerPython)) problems.push('GRUPO2_ORTOOLS_PYTHON must be an absolute path');
   if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) problems.push('PORT must be an integer from 1 to 65535');
@@ -54,5 +71,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
 
   if (problems.length > 0 || !isMode(mode)) throw new Error(`Invalid configuration:\n- ${problems.join('\n- ')}`);
   const token = mode === 'local' || secret === undefined ? LOCAL_TOKEN : { secret, issuer };
-  return { mode, host, port: Number(port), databaseUrl, token, weeklyRound, optimizerPython };
+  const lookups = providers === 'public' ? { mailto, openAlexKey, grobidUrl } : undefined;
+  return { mode, host, port: Number(port), databaseUrl, token, lookups, weeklyRound, optimizerPython };
 }

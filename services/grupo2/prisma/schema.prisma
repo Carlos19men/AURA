@@ -152,6 +152,7 @@ model Audit {
   updated                   DateTime         @db.Timestamptz(3)
   expires                   DateTime         @db.Timestamptz(3)
   references                AuditReference[]
+  shares                    AuditShare[]
 
   @@index([owner, updated, id])
   @@index([expires])
@@ -169,6 +170,37 @@ model AuditReference {
 
   @@id([auditId, position])
   @@map("audit_references")
+  @@schema("grupo2")
+}
+
+model AuditShare {
+  id        String    @id
+  auditId   String    @map("audit_id")
+  audit     Audit     @relation(fields: [auditId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  recipient String
+  created   DateTime  @db.Timestamptz(3)
+  expires   DateTime  @db.Timestamptz(3)
+  revoked   DateTime? @db.Timestamptz(3)
+
+  @@unique([auditId, recipient])
+  @@index([recipient])
+  @@map("audit_shares")
+  @@schema("grupo2")
+}
+
+model DeletionLog {
+  id              String   @id
+  kind            String
+  requestId       String   @map("request_id")
+  deletedAudits   Int      @map("deleted_audits")
+  revokedShares   Int      @map("revoked_shares")
+  externalRevoked Boolean  @map("external_revoked")
+  revokeOwner     String?  @map("revoke_owner")
+  occurred        DateTime @db.Timestamptz(3)
+  attempted       DateTime @db.Timestamptz(3)
+
+  @@index([occurred])
+  @@map("deletion_log")
   @@schema("grupo2")
 }
 
@@ -315,6 +347,19 @@ model TutoringSession {
   @@unique([exchangeId, learnerId])
   @@index([startAt])
   @@map("sessions")
+  @@schema("grupo2")
+}
+
+model LookupCache {
+  source  String
+  digest  String
+  works   Json     @db.JsonB
+  fetched DateTime @db.Timestamptz(3)
+  expires DateTime @db.Timestamptz(3)
+
+  @@id([source, digest])
+  @@index([expires])
+  @@map("lookup_cache")
   @@schema("grupo2")
 }
 

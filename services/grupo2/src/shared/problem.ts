@@ -76,3 +76,9 @@ export class ProblemFilter implements ExceptionFilter {
     );
   }
 }
+
+/** What a log may say about a failure. Its message can carry user data. */
+export function failureType(error: unknown) {
+  if (error instanceof ProblemException) return error.code;
+  return error instanceof Error ? error.name : typeof error;
+}

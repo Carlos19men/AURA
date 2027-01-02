@@ -5,8 +5,7 @@ import { CLOCK, type Clock } from '../../shared/clock.js';
 import { APP_CONFIG, type AppConfig } from '../../shared/config.js';
 import { ProblemException } from '../../shared/problem.js';
 import type { RecordHit, Snapshot } from '../analysis/catalog.js';
-import { parse } from '../analysis/parse.js';
-import type { Entry } from '../intake/analyzer.js';
+import type { BibRecord } from '../analysis/parse.js';
 import { filters, keys, pagination, prepare, present, type Row, type Upsert } from './records.js';
 
 type Index = {
@@ -35,8 +34,8 @@ async function metadata(db: Sql) {
   return { index, revision: row.revision };
 }
 
-async function candidates(db: Sql, entries: Entry[]) {
-  const tokens = [...new Set(entries.flatMap(entry => keys(parse(entry.rawText))))];
+async function candidates(db: Sql, records: BibRecord[]) {
+  const tokens = [...new Set(records.flatMap(keys))];
   const hits = await db.$queryRaw<RecordHit[]>`
     SELECT id, record, source_url AS url FROM grupo2.local_records
     WHERE state='active' AND match_keys && ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(tokens)}::jsonb))
@@ -49,7 +48,7 @@ async function candidates(db: Sql, entries: Entry[]) {
       lookup.set(key, list);
     }
   }
-  return { find: (record: RecordHit['record']) => [...new Set(keys(record).flatMap(key => lookup.get(key) ?? []))] };
+  return { find: (record: BibRecord) => [...new Set(keys(record).flatMap(key => lookup.get(key) ?? []))] };
 }
 
 @Injectable()
@@ -77,12 +76,12 @@ export class LocalIndex {
     return this.read(async (_, index) => index, index => index);
   }
 
-  snapshot(entries: Entry[]): Promise<Snapshot> {
+  snapshot(records: BibRecord[]): Promise<Snapshot> {
     const absent = (index: Index): Snapshot =>
       ({ search: null, dataAsOf: null, missing: index.state === 'not_configured' ? 'not_configured' : 'unavailable' });
     return this.read<Snapshot>(async (db, index) => {
       if (index.state !== 'available') return absent(index);
-      return { search: await candidates(db, entries), dataAsOf: index.dataAsOf, missing: null };
+      return { search: await candidates(db, records), dataAsOf: index.dataAsOf, missing: null };
     }, absent);
   }
 
