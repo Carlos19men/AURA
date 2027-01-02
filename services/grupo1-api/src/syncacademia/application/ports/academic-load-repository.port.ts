@@ -63,6 +63,7 @@ export interface ConfirmAcademicLoadInput {
   expectedVersion: number;
   classes: readonly ConfirmedClassInput[];
   actorId: string;
+  correlationId: string;
   idempotencyKey: string;
   requestHash: string;
   confirmedAt: Date;

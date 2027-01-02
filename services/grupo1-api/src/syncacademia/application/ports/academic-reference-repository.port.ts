@@ -46,6 +46,7 @@ export interface UpsertEvaluationPersistenceInput extends PersistedReferenceSour
   kind: string;
   weightPercent: number | null;
   state: AcademicEvaluationState;
+  correlationId: string;
   idempotencyKey: string;
   requestHash: string;
   idempotencyExpiresAt: Date;
@@ -61,6 +62,7 @@ export interface UpsertAcademicDatePersistenceInput extends PersistedReferenceSo
   endAt: Date;
   campus: string;
   nonTeaching: boolean;
+  correlationId: string;
   idempotencyKey: string;
   requestHash: string;
   idempotencyExpiresAt: Date;

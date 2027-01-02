@@ -12,6 +12,8 @@ export default defineConfig({
       G1_AUTH_MODE: 'local_double',
       // Las pruebas nunca llaman al proveedor real, aunque la clave esté exportada.
       GEMINI_API_KEY: '',
+      // Las pruebas envían los eventos académicos de forma explícita.
+      SYNCACADEMIA_EVENT_DISPATCH_INTERVAL_MS: '0',
     },
     // Las suites de persistencia comparten la base PostgreSQL local y limpian
     // sus datos; ejecutarlas en paralelo provoca carreras entre suites.

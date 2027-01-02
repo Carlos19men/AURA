@@ -3,6 +3,7 @@ import { PlatformDelegatedTokenVerifierService } from '../common/auth/platform-d
 import { ChatApiConfirmationVerifierAdapter } from '../common/confirmation/chat-api-confirmation-verifier.adapter.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { AcademicCatalogService } from './application/academic-catalog.service.js';
+import { AcademicEventDispatcherService } from './application/academic-event-dispatcher.service.js';
 import { AcademicReferencesService } from './application/academic-references.service.js';
 import { AcademicResourcesService } from './application/academic-resources.service.js';
 import { AgendaService } from './application/agenda.service.js';
@@ -16,6 +17,8 @@ import { ImportDraftService } from './application/import-draft.service.js';
 import { ImportOperationRunnerService } from './application/import-operation-runner.service.js';
 import { PdfValidationService } from './application/pdf-validation.service.js';
 import { ACADEMIC_CATALOG_REPOSITORY_PORT } from './application/ports/academic-catalog-repository.port.js';
+import { ACADEMIC_EVENT_OUTBOX_PORT } from './application/ports/academic-event-outbox.port.js';
+import { ACADEMIC_EVENT_TRANSPORT_PORT } from './application/ports/academic-event-transport.port.js';
 import { ACADEMIC_LOAD_REPOSITORY_PORT } from './application/ports/academic-load-repository.port.js';
 import { ACADEMIC_REFERENCE_REPOSITORY_PORT } from './application/ports/academic-reference-repository.port.js';
 import { ACADEMIC_RESOURCE_REPOSITORY_PORT } from './application/ports/academic-resource-repository.port.js';
@@ -49,9 +52,11 @@ import { LocalConfirmationVerifierAdapter } from './infrastructure/adapters/loca
 import { LocalDocumentStorageAdapter } from './infrastructure/adapters/local-document-storage.adapter.js';
 import { LocalImportJobExecutorAdapter } from './infrastructure/adapters/local-import-job-executor.adapter.js';
 import { PlatformActorContextAdapter } from './infrastructure/adapters/platform-actor-context.adapter.js';
+import { createAcademicEventTransport } from './infrastructure/adapters/redis-academic-event-transport.adapter.js';
 import { SyncacademiaConfirmationVerifierAdapter } from './infrastructure/adapters/syncacademia-confirmation-verifier.adapter.js';
 import { PdfValidationConfig } from './infrastructure/config/pdf-validation.config.js';
 import { PrismaAcademicCatalogRepository } from './infrastructure/persistence/prisma-academic-catalog.repository.js';
+import { PrismaAcademicEventOutboxRepository } from './infrastructure/persistence/prisma-academic-event-outbox.repository.js';
 import { PrismaAcademicLoadRepository } from './infrastructure/persistence/prisma-academic-load.repository.js';
 import { PrismaAcademicReferenceRepository } from './infrastructure/persistence/prisma-academic-reference.repository.js';
 import { PrismaAcademicResourceRepository } from './infrastructure/persistence/prisma-academic-resource.repository.js';
@@ -124,6 +129,8 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     LocalImportJobExecutorAdapter,
     CanvasHttpClientAdapter,
     GoogleCalendarHttpClientAdapter,
+    AcademicEventDispatcherService,
+    PrismaAcademicEventOutboxRepository,
     PrismaAcademicReferenceRepository,
     PrismaAcademicLoadRepository,
     PrismaAcademicResourceRepository,
@@ -136,6 +143,14 @@ import { SyncacademiaController } from './presentation/syncacademia.controller.j
     PrismaAcademicCatalogRepository,
     PrismaResourceCatalogRepository,
     PrismaScheduleImportRepository,
+    {
+      provide: ACADEMIC_EVENT_OUTBOX_PORT,
+      useExisting: PrismaAcademicEventOutboxRepository,
+    },
+    {
+      provide: ACADEMIC_EVENT_TRANSPORT_PORT,
+      useFactory: createAcademicEventTransport,
+    },
     {
       provide: ACADEMIC_LOAD_REPOSITORY_PORT,
       useExisting: PrismaAcademicLoadRepository,
