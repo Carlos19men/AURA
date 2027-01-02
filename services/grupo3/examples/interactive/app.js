@@ -731,6 +731,7 @@ function sourceDetails(finding) {
 }
 function report({ data, meta, refCheck }) {
   const { findings, claims, operationId } = data;
+  const support = meta.warnings.find((w) => w.startsWith('Respaldo sin determinar'));
   const canCite = findings.some((finding) => finding.match === 'matched');
   const hasPapers = findings.some((f) => papers.some((p) => f.recordUrl === 'https://doi.org/' + p.doi));
   const source = refCheck
@@ -765,7 +766,7 @@ function report({ data, meta, refCheck }) {
           .join('')}
         ${!findings.length ? '<p>No se encontraron referencias con datos suficientes para comparar.</p>' : ''}
         ${meta.warnings
-          .filter((w) => !w.startsWith('Respaldo sin determinar'))
+          .filter((w) => w !== support)
           .map((w) => hint(w))
           .join('')}
       </section>
@@ -775,7 +776,7 @@ function report({ data, meta, refCheck }) {
           ${
             claims.length
               ? `<ol class="claims">${claims.map((c) => `<li>${escape(c)}</li>`).join('')}</ol>
-            ${hint('Respaldo sin determinar. Para comprobar cada afirmación hace falta leer un pasaje de la fuente.', 'warning')}`
+            ${hint(support ?? 'Respaldo sin determinar.', 'warning')}`
               : '<p>No se identificaron afirmaciones con citas.</p>'
           }
         </section>
@@ -785,7 +786,7 @@ function report({ data, meta, refCheck }) {
             ${canCite ? '<button data-format="apa7">APA 7</button><button data-format="ieee">IEEE</button>' : ''}</div>
           <p class="caption" id="omissions">${
             canCite
-              ? 'Las bibliografías omiten las referencias sin coincidencia única o sin datos suficientes.'
+              ? 'APA 7 ordena por autor, año y título. IEEE sigue el orden de aparición. Se indican las omisiones y los duplicados.'
               : 'Puede descargar el informe. Para generar una bibliografía se necesita al menos una referencia con coincidencia única.'
           }</p>
         </section>

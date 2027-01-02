@@ -8,7 +8,7 @@ const unknown = { state: 'undetermined' } as const;
 const sentences = new Intl.Segmenter('es', { granularity: 'sentence' });
 const normalize = (text: string) => text.normalize('NFC').trim().replace(/\s+/g, ' ');
 
-// A-05 experiment only. The caller supplies an authorized reader. A literal match locates
+// A-05. The caller supplies an authorized reader. A literal match locates
 // a candidate for human review. It never changes a finding or certifies a claim.
 export async function inspectPassage(
   draft: Extraction,

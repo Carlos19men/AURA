@@ -12,9 +12,19 @@ RF-VA-01 and RF-VA-02. Extract main claims and citations from a private draft. Q
 
 RF-VA-03 and RF-VA-04. Record correction or retraction notices available at checkedAt. none_reported describes source coverage only. Use unknown when evidence is missing. Proposed publication indicators are journal 75, conference 60, preprint 35 and other 20. Use null for unknown or unmatched records. Publication type alone cannot establish peer review or truth.
 
-RF-VA-05. Offer up to three related studies per citation with a reason for comparison. No candidates means an empty list. Do not infer disagreement from citation links. RF-VA-06. Render matched records in source order using basic APA 7 or IEEE formatting. Flag omitted unresolved entries in metadata. Never invent missing fields.
+RF-VA-05. Offer up to three related studies per citation with a reason for comparison. No candidates means an empty list. Do not infer disagreement from citation links.
 
-RNF-VA-02. Use only free open access to OpenAlex or Crossref subject to usage limits. Capture fresh metadata during each audit. If one lookup fails after fallback, mark unavailable and return partial coverage with missing fields. If all required providers fail, fail the job with 503. No live refresh on export. RefCheck overlap needs Group 2 review. No implicit SyncNotes access, external publication or institutional certification.
+A-05. G3 uses human assessment for this release. A claim must point unambiguously to a citation and the same identified work. An accessible passage needs a verifiable location and enough context for the reader. A metadata match, a suggested study or a literal sentence alone cannot establish scientific support. The chat warning and report keep support undetermined. The private lookup helper can locate a candidate for an authorized reader. It stores no passage text. There is no automated verdict or new response field.
+
+RF-VA-06. Each service exports its own results. VeritasAcademia sorts basic APA 7 by author, year and title, using Spanish collation. IEEE follows first appearance. Keep a single complete record per canonical DOI or OpenAlex work ID. Identify omitted duplicate positions separately from the count of unresolved or incomplete citations in `meta.warnings`. Number correction and withdrawal notices against the final export. Never invent missing fields.
+
+RNF-VA-02. Use only free open access to OpenAlex or Crossref subject to usage limits. Capture fresh metadata during each audit. If one lookup fails after fallback, mark unavailable and return partial coverage with missing fields. If all required providers fail, fail the job with 503. No live refresh on export. Optional reuse follows the A-03 rules below. No implicit SyncNotes access, external publication or institutional certification.
+
+### Optional RefCheck reuse (A-03)
+
+The body stays `Draft`. AURA binds a separate, revocable `refcheck:read` grant to the same owner, document, purpose, completed operation, audit and approved revision. Verify these before reading pages of up to 50 references. Accept only a single verified DOI per work, without discrepancies or duplicate matches. Revalidate permission and revision after pagination and immediately before releasing the result.
+
+Use the earliest expiry of consent, audit and completion proof throughout the review. A later renewal cannot extend a running job. If any check fails, discard the linked result. An independent review requires new approval. The [G2 agreement and examples](https://github.com/Carlos19men/AURA/blob/52c49349619b233b7497722d441f506c9a622828/services/grupo2/README.md#casos-para-el-grupo-3) cover the service boundary. Platform still controls delegation and enablement.
 
 ## 3. Operations
 

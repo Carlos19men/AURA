@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { VeritasReview } from '../src/veritas/review.js';
 import { keyFromCitation } from '../src/veritas/documents.js';
-import { renderFindings } from '../src/veritas/report.js';
+import { renderFindings, reviewWarnings } from '../src/veritas/report.js';
+import { textExport } from '../src/veritas/export.js';
 import { inspectPassage } from '../src/veritas/passage.js';
 
 const review = new VeritasReview();
@@ -119,4 +120,20 @@ it('rejects a repeated DOI even when the second citation was omitted from the re
   const read = vi.fn(async () => passage);
   expect(await inspectPassage(draft, result, 0, read)).toEqual({ state: 'undetermined' });
   expect(read).not.toHaveBeenCalled();
+});
+
+it('keeps the same human evidence check in the claim view and saved report even after locating a passage', async () => {
+  const { draft, result } = await sample();
+  const rule = reviewWarnings(result).find((line) => line.startsWith('Respaldo sin determinar'));
+  expect(rule).toMatch(/cita.*obra.*ubicación.*pasaje.*contexto/);
+  expect(rule!.length).toBeLessThanOrEqual(128);
+  for (const candidate of [null, passage]) {
+    await inspectPassage(draft, result, 0, async () => candidate);
+    const { data, meta } = textExport(result, 'report');
+    expect(meta.warnings).toContain(rule);
+    expect(data.content).toContain(rule);
+    expect(data.content).toContain(claim);
+    expect(data.content).not.toContain(text);
+    expect(data.content).not.toContain(passage.locator);
+  }
 });

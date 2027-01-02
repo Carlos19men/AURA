@@ -5,7 +5,21 @@ import { renderFindings, reviewWarnings } from './report.js';
 
 export type Style = 'report' | 'apa7' | 'ieee';
 
-// Plain-text subset for complete records. Preserve source order per the Group 3 proposal.
+// Match RefCheck's Spanish ordering. Distinct identifiers keep their input order on ties.
+const collator = new Intl.Collator('es', { sensitivity: 'base', numeric: true });
+const authorKey = (work: Work) => work.authors.map((a) => a.family + ' ' + a.given).join(', ');
+function apaOrder(a: Work, b: Work) {
+  return (
+    collator.compare(authorKey(a), authorKey(b)) || a.year! - b.year! || collator.compare(a.title, b.title)
+  );
+}
+
+function warnPositions(warnings: string[], label: string, positions: number[]) {
+  // Up to 100 references. Each notice must fit the 128-character metadata limit.
+  for (let i = 0; i < positions.length; i += 20)
+    warnings.push(label + ' · ' + positions.slice(i, i + 20).join(', '));
+}
+
 function entry(work: Work, style: 'apa7' | 'ieee', number: number) {
   const names = work.authors.map((author) => {
     const initials = author.given
@@ -52,21 +66,31 @@ export function textExport(result: ReviewResult, style: Style) {
   if (style === 'report') {
     content = renderFindings(result);
   } else {
-    const rows: string[] = [];
-    const notices = { corrected: [] as number[], retracted: [] as number[] };
-    for (const work of result.records) {
+    // The provider normalizes each DOI or OpenAlex identifier to one canonical URL.
+    const unique = new Map<string, Work>();
+    const duplicates: number[] = [];
+    const notices = { corrected: new Set<string>(), retracted: new Set<string>() };
+    for (const [i, work] of result.records.entries()) {
       if (!work?.authors.length || !work.year || !work.title.trim()) continue;
-      rows.push(entry(work, style, rows.length + 1));
-      if (work.notice === 'corrected' || work.notice === 'retracted') notices[work.notice].push(rows.length);
+      if (work.notice === 'corrected' || work.notice === 'retracted') notices[work.notice].add(work.url);
+      if (unique.has(work.url)) duplicates.push(result.citationPositions?.[i] ?? i + 1);
+      else unique.set(work.url, work);
     }
-    // Refer to the exported order. Keep each warning under the 128-character limit.
+    const works = [...unique.values()];
+    if (style === 'apa7') works.sort(apaOrder);
+    const rows = works.map((work, i) => entry(work, style, i + 1));
     for (const kind of ['corrected', 'retracted'] as const) {
+      const positions = works.flatMap((work, i) => (notices[kind].has(work.url) ? [i + 1] : []));
       const label = kind === 'corrected' ? 'Corrección' : 'Retiro';
-      const positions = notices[kind];
-      for (let i = 0; i < positions.length; i += 20)
-        warnings.push(label + ' · Posición en la bibliografía · ' + positions.slice(i, i + 20).join(', '));
+      warnPositions(warnings, label + ' · Posición en la bibliografía', positions);
     }
-    const omitted = result.citationCount - rows.length;
+    const source = result.citationPositions || result.citationCount === result.records.length;
+    warnPositions(
+      warnings,
+      'Duplicadas omitidas · Posición en ' + (source ? 'el borrador' : 'la revisión'),
+      duplicates,
+    );
+    const omitted = result.citationCount - rows.length - duplicates.length;
     if (omitted) {
       warnings.push('Referencias omitidas por falta de datos o de una coincidencia única · ' + omitted);
       if (missing.length < 100) missing.push('bibliography');

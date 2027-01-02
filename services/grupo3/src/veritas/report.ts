@@ -24,7 +24,8 @@ const messages = new Map([
   ['CLAIM_LIMIT', 'Solo se muestran las primeras 200 afirmaciones.'],
   ['CHECK_EXTRACTION', 'La extracción necesita revisión manual.'],
 ]);
-const support = 'Respaldo sin determinar. Se requiere un pasaje comprobable.';
+const support =
+  'Respaldo sin determinar. Compruebe la cita, la obra y la ubicación del pasaje. Valore la afirmación en su contexto.';
 const explain = (warning: string) => messages.get(warning) ?? warning;
 
 // The chat can show results without the student downloading the text report.

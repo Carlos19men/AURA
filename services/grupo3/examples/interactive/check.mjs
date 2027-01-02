@@ -191,7 +191,9 @@ test('interactive demo over loopback', async (t) => {
     assert.equal(report.data.findings[1].match, 'ambiguous');
     assert.deepEqual(report.data.findings[1].alternatives, []);
     const text = (await call(path + '/report')).data.content;
-    assert.match(text, /Respaldo sin determinar/);
+    const rule = report.meta.warnings.find((line) => line.startsWith('Respaldo sin determinar'));
+    assert.match(rule, /cita.*obra.*ubicación.*pasaje.*contexto/);
+    assert.ok(text.includes(rule));
     assert.ok(text.includes(comparison.title) && text.includes(comparison.reason));
     for (const style of ['apa7', 'ieee']) {
       const result = await call(path + '/' + style);

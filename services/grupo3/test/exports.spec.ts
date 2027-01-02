@@ -27,7 +27,7 @@ const send = vi.fn(async (url: URL) => {
   });
 });
 
-it('preserves source order, accents and omissions in both plain-text bibliographies without new lookups', async () => {
+it('sorts APA 7 by author and keeps IEEE in first appearance order without new lookups', async () => {
   const result = await review.analyze(base, refs, send);
   const calls = send.mock.calls.length;
   const apa = textExport(result, 'apa7'),
@@ -38,10 +38,10 @@ it('preserves source order, accents and omissions in both plain-text bibliograph
     expect(file.data.filename).toMatch(/\.txt$/);
     expect(Buffer.from(file.data.content).toString('utf8')).toBe(file.data.content);
   }
-  expect(apa.data.content).toMatch(/^Pérez, A\. \(2025\)\. Memoria\./);
+  expect(apa.data.content).toMatch(/^Díaz, L\. \(2025\)\. Métodos\./);
   expect(ieee.data.content).toMatch(/^\[1\] A\. Pérez/);
   expect(ieee.data.content).toContain('[2] L. Díaz');
-  expect(apa.data.content.indexOf('Pérez')).toBeLessThan(apa.data.content.indexOf('Díaz'));
+  expect(apa.data.content.indexOf('Díaz')).toBeLessThan(apa.data.content.indexOf('Pérez'));
   expect(apa.data.content).not.toContain('Ausente');
   expect(apa.meta.warnings.join(' ')).toContain('1');
   expect(report.data.content).toContain('Comparación de métodos');
@@ -90,9 +90,16 @@ it('numbers editorial notices after omissions and respects the warning bounds fo
   const withdrawn = { ...last, notice: 'retracted' as const };
   for (const style of ['apa7', 'ieee'] as const) {
     const partial = textExport({ ...result, records: [null, corrected, withdrawn] }, style);
-    expect(partial.meta.warnings.join(' ')).toMatch(/Corrección.*1.*Retiro.*2/);
+    expect(partial.meta.warnings.join(' ')).toMatch(
+      style === 'apa7' ? /Corrección.*2.*Retiro.*1/ : /Corrección.*1.*Retiro.*2/,
+    );
     expect(partial.data.content).not.toMatch(/Corrección|Retiro/);
-    const all = textExport({ ...result, citationCount: 100, records: Array(100).fill(withdrawn) }, style);
+    const records = Array.from({ length: 100 }, (_, i) => ({
+      ...withdrawn,
+      doi: '10.5555/' + i,
+      url: 'https://doi.org/10.5555/' + i,
+    }));
+    const all = textExport({ ...result, citationCount: 100, records }, style);
     expect(meta(all.meta), JSON.stringify(meta.errors)).toBe(true);
     const positions = all.meta.warnings
       .filter((w) => w.startsWith('Retiro'))
@@ -129,4 +136,70 @@ it('keeps support undetermined in download metadata even for a matched paper', a
   const noClaims = textExport({ ...result, claims: [] }, 'report');
   expect(noClaims.meta.warnings.join(' ')).not.toContain('Respaldo sin determinar');
   expect(noClaims.data.content).not.toContain('Respaldo sin determinar');
+});
+
+it('uses Spanish author order, year and title without merging distinct works or sorting the review', async () => {
+  const result = await review.analyze(base, refs, send);
+  const template = result.records[0]!;
+  const book = (id: number, family: string, year: number, title: string) => ({
+    ...template,
+    doi: '10.5555/' + id,
+    url: 'https://doi.org/10.5555/' + id,
+    authors: [{ family, given: 'Ana' }],
+    year,
+    title,
+  });
+  const records = [
+    book(1, 'Ñúñez', 2020, 'Métodos'),
+    book(2, 'Núñez', 2022, 'Zonas'),
+    book(3, 'Núñez', 2022, 'Árboles'),
+    book(4, 'Núñez', 2021, 'Tiempo'),
+    book(5, 'Núñez', 2022, 'Árboles'),
+  ];
+  const input = { ...result, records, citationCount: records.length };
+  const original = structuredClone(input);
+  const ids = (style: 'apa7' | 'ieee') =>
+    textExport(input, style)
+      .data.content.match(/10\.5555\/\d+/g)
+      ?.map((id) => Number(id.split('/')[1]));
+  expect(ids('apa7')).toEqual([4, 3, 5, 2, 1]);
+  expect(ids('ieee')).toEqual([1, 2, 3, 4, 5]);
+  expect(input).toEqual(original);
+});
+
+it('counts unresolved citations separately and identifies the original positions of omitted duplicates', async () => {
+  const input = { ...base, citations: ['Pérez', 'Unknown', 'Díaz', 'Pérez again', 'No record'] };
+  const result = await review.analyze(input, [refs[0]!, null, refs[2]!, refs[0]!, refs[1]!], send);
+  for (const style of ['apa7', 'ieee'] as const) {
+    const file = textExport(result, style);
+    expect(file.data.content.match(/Pérez/g)).toHaveLength(1);
+    expect(file.data.content.match(/Díaz/g)).toHaveLength(1);
+    expect(file.data.content.trim().split('\n')).toHaveLength(2);
+    expect(file.meta.warnings.join(' ')).toMatch(/Referencias omitidas[^0-9]+2/);
+    expect(file.meta.warnings.join(' ')).toMatch(/Duplicadas omitidas[^0-9]+4/);
+    expect(file.meta.missingFields).toContain('bibliography');
+  }
+  expect(result.findings).toHaveLength(4);
+  expect(textExport(result, 'report').data.content).toContain('Pérez again');
+});
+
+it('preserves a withdrawal on a later copy and reports all repeated positions within the metadata limits', async () => {
+  const result = await review.analyze(base, refs, send);
+  const first = result.records[0]!;
+  const records = Array.from({ length: 100 }, (_, i) =>
+    i === 99 ? { ...first, notice: 'retracted' as const } : first,
+  );
+  const input = { ...result, records, citationCount: 100, partial: false, missingFields: [] };
+  for (const style of ['apa7', 'ieee'] as const) {
+    const file = textExport(input, style);
+    expect(file.data.content.match(/Pérez/g)).toHaveLength(1);
+    expect(contract('veritas', 'Meta')(file.meta)).toBe(true);
+    expect(file.meta.completeness).toBe('complete');
+    expect(file.meta.warnings.join(' ')).toMatch(/Retiro.*1/);
+    expect(file.meta.warnings.join(' ')).not.toContain('Referencias omitidas por falta');
+    const repeated = file.meta.warnings.filter((w) => w.startsWith('Duplicadas omitidas'));
+    expect(repeated.join(' ').match(/\d+/g)?.map(Number)).toEqual(
+      Array.from({ length: 99 }, (_, i) => i + 2),
+    );
+  }
 });

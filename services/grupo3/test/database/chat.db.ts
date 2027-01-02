@@ -155,6 +155,9 @@ it('runs all seven tools with their individual scopes and reopens the selected p
     { match: 'ambiguous' },
   ]);
   const report = await reopen((await call('veritas_export', { ...id, style: 'report' })).data);
+  const rule = result.meta.warnings.find((line: string) => line.startsWith('Respaldo sin determinar'));
+  expect(rule).toMatch(/cita.*obra.*ubicación.*pasaje.*contexto/);
+  expect(report).toContain(rule);
   for (const label of ['Corrección', 'Retiro', 'Varias candidatas', 'Respaldo sin determinar', 'retención'])
     expect(report).toContain(label);
   for (const style of ['apa7', 'ieee']) {
