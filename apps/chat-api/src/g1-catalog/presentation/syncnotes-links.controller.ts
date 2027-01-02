@@ -2,6 +2,8 @@ import { Body, Controller, HttpCode, HttpException, HttpStatus, Post } from '@ne
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { AuthenticatedUser } from '../../auth/domain/session.types.js';
 import { CurrentUser } from '../../auth/presentation/current-user.decorator.js';
+import { LimitPerUser } from '../../common/rate-limit/limit-per-user.decorator.js';
+import { UserRateLimits } from '../../common/rate-limit/rate-limit.constants.js';
 import { SESSION_COOKIE_AUTH_NAME } from '../../common/swagger/swagger.setup.js';
 import {
   SyncnotesLinksService,
@@ -30,6 +32,7 @@ export class SyncnotesLinksController {
   ) {}
 
   @Post()
+  @LimitPerUser(UserRateLimits.IMPORT)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Register a shared Google Doc or Notion page link as Markdown' })
   async registerLink(

@@ -16,6 +16,8 @@ import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { ValidationError } from 'class-validator';
 import type { AuthenticatedUser } from '../../auth/domain/session.types.js';
 import { CurrentUser } from '../../auth/presentation/current-user.decorator.js';
+import { LimitPerUser } from '../../common/rate-limit/limit-per-user.decorator.js';
+import { UserRateLimits } from '../../common/rate-limit/rate-limit.constants.js';
 import { SESSION_COOKIE_AUTH_NAME } from '../../common/swagger/swagger.setup.js';
 import { EvaluationPlanExtractionService } from '../application/evaluation-plan-extraction.service.js';
 import { G1CatalogExecutorService } from '../application/g1-catalog-executor.service.js';
@@ -31,10 +33,7 @@ import {
   G1CatalogErrorCode,
   G1OperationId,
 } from '../g1-catalog.constants.js';
-import {
-  ConfirmEvaluationPlanDto,
-  ExtractEvaluationPlanDto,
-} from './dto/evaluation-plans.dto.js';
+import { ConfirmEvaluationPlanDto, ExtractEvaluationPlanDto } from './dto/evaluation-plans.dto.js';
 
 function flattenValidationErrors(errors: ValidationError[]): string[] {
   const messages: string[] = [];
@@ -89,6 +88,7 @@ export class SyncacademiaEvaluationPlansController {
 
   /** Extracts draft evaluations from an owned uploaded PDF without persisting them. */
   @Post(G1_SYNCACADEMIA_EVALUATION_PLANS_EXTRACT_ROUTE)
+  @LimitPerUser(UserRateLimits.EVALUATION_PLAN)
   @HttpCode(HttpStatus.OK)
   @UsePipes(createEvaluationPlansValidationPipe())
   @ApiOperation({ summary: 'Extract evaluation plan draft from an uploaded PDF' })

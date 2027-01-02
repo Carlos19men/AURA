@@ -42,6 +42,8 @@ import type { ValidationError } from 'class-validator';
 import type { Response } from 'express';
 import type { AuthenticatedUser } from '../../auth/domain/session.types.js';
 import { CurrentUser } from '../../auth/presentation/current-user.decorator.js';
+import { LimitPerUser } from '../../common/rate-limit/limit-per-user.decorator.js';
+import { UserRateLimits } from '../../common/rate-limit/rate-limit.constants.js';
 import { SESSION_COOKIE_AUTH_NAME } from '../../common/swagger/swagger.setup.js';
 import { DocumentsUseCase } from '../application/documents.use-case.js';
 import {
@@ -120,6 +122,7 @@ export class DocumentsController {
 
   /** Uploads and validates a private PDF, XLSX, or Markdown document owned by the authenticated session user. */
   @Post()
+  @LimitPerUser(UserRateLimits.UPLOAD)
   @HttpCode(HttpStatus.CREATED)
   @UseInterceptors(FileInterceptor(DOCUMENT_UPLOAD_FIELD_NAME))
   @UsePipes(createDocumentsValidationPipe())

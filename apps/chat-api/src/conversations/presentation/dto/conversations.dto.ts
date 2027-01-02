@@ -69,6 +69,21 @@ export class CreateConversationDto {
   title?: string | null;
 }
 
+/** Request payload to rename an owned conversation. */
+export class RenameConversationDto {
+  @ApiProperty({
+    description: 'New title for the conversation.',
+    example: 'Repaso de serverless',
+    minLength: 1,
+    maxLength: CONVERSATION_TITLE_MAX_LENGTH,
+  })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(CONVERSATION_TITLE_MAX_LENGTH)
+  title!: string;
+}
+
 /** Request payload to append a user message to an existing owned conversation. */
 export class SendMessageDto {
   @ApiProperty({
@@ -77,9 +92,7 @@ export class SendMessageDto {
     minLength: MESSAGE_CONTENT_MIN_LENGTH,
     maxLength: MESSAGE_CONTENT_MAX_LENGTH,
   })
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsNotEmpty()
   @MaxLength(MESSAGE_CONTENT_MAX_LENGTH)
@@ -94,9 +107,7 @@ export class ConsultNotesDto {
     minLength: SYNCNOTES_QUESTION_MIN_LENGTH,
     maxLength: SYNCNOTES_QUESTION_MAX_LENGTH,
   })
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsNotEmpty()
   @MinLength(SYNCNOTES_QUESTION_MIN_LENGTH)
@@ -110,9 +121,7 @@ export class ConsultNotesDto {
     maxLength: G1ValidationBounds.MAX_ID_LENGTH,
   })
   @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @Validate(SafeOpaqueIdConstraint)
   subjectId?: string;
@@ -124,9 +133,7 @@ export class ConsultNotesDto {
     maxLength: G1ValidationBounds.MAX_ID_LENGTH,
   })
   @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @Validate(SafeOpaqueIdConstraint)
   periodId?: string;
@@ -138,9 +145,7 @@ export class ConsultNotesDto {
     maxLength: G1ValidationBounds.MAX_ID_LENGTH,
   })
   @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @Validate(SafeOpaqueIdConstraint)
   materialId?: string;
@@ -163,9 +168,7 @@ export class ConsultNotesDto {
     maxLength: G1ValidationBounds.MAX_ID_LENGTH,
   })
   @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MaxLength(G1ValidationBounds.MAX_ID_LENGTH)
   nrc?: string;
@@ -175,9 +178,7 @@ export class ConsultNotesDto {
     maxLength: G1ValidationBounds.MAX_ID_LENGTH,
   })
   @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MaxLength(G1ValidationBounds.MAX_ID_LENGTH)
   teacherName?: string;
@@ -199,9 +200,7 @@ export class ConsultNotesDto {
     maxLength: G1ValidationBounds.MAX_ID_LENGTH,
   })
   @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MaxLength(G1ValidationBounds.MAX_ID_LENGTH)
   topic?: string;
@@ -210,9 +209,7 @@ export class ConsultNotesDto {
     description: 'Optional inclusive lower bound ISO date on material createdAt.',
   })
   @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   createdFrom?: string;
 
@@ -220,9 +217,7 @@ export class ConsultNotesDto {
     description: 'Optional inclusive upper bound ISO date on material createdAt.',
   })
   @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   createdTo?: string;
 }
@@ -234,9 +229,7 @@ export class CreateNotesImportDto {
     format: 'uuid',
     example: '550e8400-e29b-41d4-a716-446655440001',
   })
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsUUID()
   documentId!: string;
 
@@ -246,9 +239,7 @@ export class CreateNotesImportDto {
     minLength: G1ValidationBounds.MIN_ID_LENGTH,
     maxLength: G1ValidationBounds.MAX_ID_LENGTH,
   })
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @Validate(SafeOpaqueIdConstraint)
   subjectId!: string;
@@ -259,9 +250,7 @@ export class CreateNotesImportDto {
     minLength: G1ValidationBounds.MIN_ID_LENGTH,
     maxLength: G1ValidationBounds.MAX_ID_LENGTH,
   })
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @Validate(SafeOpaqueIdConstraint)
   periodId!: string;
@@ -273,9 +262,7 @@ export class CreateNotesImportDto {
     example: 'study',
   })
   @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsIn(SYNCNOTES_ALLOWED_PURPOSES)
   purpose?: string;
@@ -285,9 +272,7 @@ export class CreateNotesImportDto {
     maxLength: G1ValidationBounds.MAX_ID_LENGTH,
   })
   @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MaxLength(G1ValidationBounds.MAX_ID_LENGTH)
   nrc?: string;
@@ -297,9 +282,7 @@ export class CreateNotesImportDto {
     maxLength: G1ValidationBounds.MAX_ID_LENGTH,
   })
   @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MaxLength(G1ValidationBounds.MAX_ID_LENGTH)
   teacherName?: string;
@@ -321,9 +304,7 @@ export class CreateNotesImportDto {
     maxLength: G1ValidationBounds.MAX_ID_LENGTH,
   })
   @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MaxLength(G1ValidationBounds.MAX_ID_LENGTH)
   topic?: string;
@@ -569,7 +550,8 @@ export class ConversationMessageDto {
   content!: string;
 
   @ApiProperty({
-    description: 'Monotonic 1-based sequence number defining message order within the conversation.',
+    description:
+      'Monotonic 1-based sequence number defining message order within the conversation.',
     example: 1,
     minimum: 1,
   })
