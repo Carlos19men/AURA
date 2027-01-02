@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { selectRound } from '../../dist/boomerang/rounds/selection.js';
 import { planRound, planRoundForJob } from '../../dist/boomerang/rounds/plan.js';
+import { checkedSelection, optimizeRound, solverInput } from '../../dist/boomerang/rounds/optimizer.js';
 
 const capacity = (ids, n = 1, priority = '') => new Map([...ids].map(id => [id, {
   queuePriority: priority.includes(id), remaining: new Map([['a', n], ['b', 1]]),
@@ -11,6 +15,119 @@ const option = (id, ids, start, quality = 1, exchangeKey = id, week = 'a') => ({
   members: [...ids].map(id => ({ id, slots: [[start, start + 60]], weeks: [week] })),
 });
 const ids = result => result.selected.map(o => o.id);
+
+test('BM-06 · pass only local ordinals, capacity, quality and time to the solver', () => {
+  const people = capacity('BA', 2, 'A');
+  const candidate = { ...option('private', 'AB', 120, 10), sessions: [{ campusId: 'private' }] };
+  candidate.members[0].weeks.push('b', 'a');
+  assert.deepEqual(solverInput([candidate], people), {
+    people: [{ priority: true, remaining: [2, 1] }, { priority: false, remaining: [2, 1] }],
+    options: [{ key: 0, quality: 10, members: [
+      { person: 0, weeks: [0, 1], slots: [[120, 180]] }, { person: 1, weeks: [0], slots: [[120, 180]] },
+    ] }],
+  });
+});
+
+test('BM-06 · a solver reply must fit the original indivisible exchanges and weekly limits', () => {
+  const people = capacity('ABC', 2, 'C');
+  const options = [
+    option('a', 'AB', 120, 3, 'same'), option('b', 'AB', 180, 2, 'same'),
+    option('c', 'AC', 179), option('d', 'AC', 180), option('e', 'AB', 240),
+  ];
+  const check = (selected, solution = 'optimal') => checkedSelection({ selected, solution }, options, people);
+  for (const invalid of [[], [-1], [7], [0.5], ['0'], [0, 0], [3, 0], [0, 1], [0, 2], [0, 3, 4]]) {
+    assert.throws(() => check(invalid), /DEPENDENCY_UNAVAILABLE/);
+  }
+  assert.throws(() => check([0], 'unknown'), /DEPENDENCY_UNAVAILABLE/);
+  assert.throws(() => check([], 'feasible_time_limit'), /PROCESSING_DEADLINE_EXCEEDED/);
+  assert.deepEqual(check([0, 3], 'feasible_time_limit'), {
+    selected: [options[0], options[3]], matchedParticipants: 3, prioritizedParticipants: 1,
+    solution: 'feasible_time_limit', quality: 4,
+  });
+});
+
+test('BM-06 · distinguish no candidates, loss of lease, timeout and missing CP-SAT', async () => {
+  const roster = capacity('AB');
+  const windows = new Map([...roster.keys()].map(id => [id, [[0, 450]]]));
+  const input = { roster, windows, horizon: [0, 450], responseDeadline: 100, marginMs: 20, now: 10 };
+  const lease = { now: () => 10, renew: async () => true };
+  const python = process.execPath + '.missing';
+  const options = [option('a', 'AB', 120)];
+  const empty = await planRoundForJob([], input, lease, python);
+  assert.equal(empty.solution, 'optimal');
+  assert.deepEqual(empty.selected, []);
+  await assert.rejects(planRoundForJob(options, input, lease, python), /DEPENDENCY_UNAVAILABLE/);
+  await assert.rejects(planRoundForJob(options, input, { ...lease, renew: async () => false }, python), /STATE_CONFLICT/);
+  await assert.rejects(optimizeRound(python, options, roster, async () => {}, 0), /PROCESSING_DEADLINE_EXCEEDED/);
+});
+
+const python = process.env.GRUPO2_BENCHMARK_PYTHON;
+test('BM-06 · give each independent group a chance when one times out', { skip: !python }, async () => {
+  const suite = fileURLToPath(new URL('./solver_test.py', import.meta.url));
+  await promisify(execFile)(python, ['-I', '-B', suite], { windowsHide: true, timeout: 60_000 });
+});
+
+test('BM-06 · compare CP-SAT to the reference including ties, two weeks and priority', { skip: !python }, async () => {
+  const roster = capacity('ABCDEFGH', 1, 'B');
+  const windows = new Map([...roster.keys()].map(id => [id, [[0, 500]]]));
+  const input = { roster, windows, horizon: [0, 500], responseDeadline: 100, marginMs: 20, now: 10 };
+  const options = [
+    option('b', 'AC', 120, 1000), option('c', 'AB', 120, 8, 'ab'), option('a', 'AB', 180, 8, 'ab'),
+    option('d', 'DEF', 180, 11), option('e', 'DE', 120, 10), option('f', 'GH', 120, 7),
+    option('g', 'FG', 240, 3, 'fg', 'b'), option('h', 'FH', 240, 4, 'fh', 'b'),
+  ];
+  options[3].members[0].slots.push([240, 300]);
+  const reference = planRound(options, input);
+  assert.deepEqual(ids(reference), ['a', 'd', 'f', 'h']);
+  const lease = { now: () => 10, renew: async () => true };
+  for (const choices of [options, options.toReversed()]) {
+    assert.deepEqual(await planRoundForJob(choices, input, lease, python), reference);
+  }
+  let calls = 0;
+  await assert.rejects(planRoundForJob(options, input, { ...lease, renew: async () => ++calls === 1 }, python), /STATE_CONFLICT/);
+});
+
+test('BM-06 · reproduce 528 alternatives per group and certify the capacity bound', { skip: !python }, async () => {
+  const { CycleMatcher } = await import('../../dist/boomerang/matching/matcher.js');
+  const { optionFor, weekOf } = await import('../../dist/boomerang/rounds/candidates.js');
+  const hour = 3600_000, day = 24 * hour, now = Date.parse('2026-12-28T12:00:00Z');
+  const subject = (subjectId, topicIds = []) => ({ subjectId, topicIds, neededBy: null });
+  const weeks = [0, 7, 14].map(d => weekOf(now + d * day));
+  for (const groups of [1, 25]) {
+    const profiles = Array.from({ length: 20 * groups }, (_, i) => {
+      const group = Math.floor(i / 20), n = i % 20;
+      const math = 'm' + group, art = 'a' + group;
+      return {
+        id: 'p' + String(i).padStart(3, '0'), version: 1, minutes: 60, maximum: 3, role: 'exchange',
+        modalities: ['online'], campuses: [], priority: false,
+        offers: [n < 10 ? subject(math, n < 4 ? ['a'] : []) : subject(art)],
+        needs: [n < 10 ? subject(art) : subject(math, n < 13 ? ['b'] : ['a'])],
+      };
+    });
+    const people = new Map(profiles.map(p => [p.id, p]));
+    const windows = new Map(profiles.map(p => [p.id, Array.from({ length: 6 }, (_, i) =>
+      [now + (3 + i) * day + 2 * hour, now + (3 + i) * day + 8 * hour])]));
+    const input = {
+      profiles, windows, venues: new Map(profiles.map(p => [p.id, new Map([[null, windows.get(p.id)]])])),
+      roster: new Map(profiles.map(p => [p.id, { queuePriority: false, remaining: new Map(weeks.map(w => [w, 3])) }])),
+      horizon: [now, now + 14 * day], responseDeadline: now + 2 * day, marginMs: 2 * hour, now, renew: async () => true,
+    };
+    const start = performance.now();
+    const options = (await new CycleMatcher().generate(input)).map(p => optionFor(p, people));
+    const ready = performance.now();
+    const result = await planRoundForJob(options, input, { now: () => now, renew: input.renew }, python);
+    const optimizationMs = performance.now() - ready;
+    // 10 x 10 possible pairs minus 4 x 3 topic mismatches, six days each.
+    // Each person has at most three places in week one and two starts in week two.
+    assert.equal(options.length, groups * 528);
+    assert.equal(result.solution, 'optimal');
+    assert.equal(result.matchedParticipants, profiles.length);
+    assert.equal(result.selected.length, groups * 50);
+    assert.equal(result.quality, groups * 50 * 375);
+    assert.ok(optimizationMs < 600_000);
+    console.info('BM-06', { seed: 0, people: profiles.length, options: options.length, generationMs: ready - start, optimizationMs });
+  }
+});
 
 test('BM-04 · use the latest windows and leave time to confirm every session in a proposal', () => {
   const roster = capacity('ABCDE', 2);

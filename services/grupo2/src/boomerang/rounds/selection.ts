@@ -161,20 +161,9 @@ export function selectRound<T extends RoundOption>(
   return step.value;
 }
 
-// Provisional objective (D08): distinct people,
-// then distinct priority people, then total quality. Sorted depth-first traversal keeps
-// the lexicographically first list of option IDs on ties. No timetable is split.
-export function* searchRound<T extends RoundOption>(
-  options: readonly T[],
-  capacity: ReadonlyMap<string, Capacity>,
-  { now = () => performance.now(), budgetMs = 600_000 } = {},
-) {
-  if (!(budgetMs > 0 && budgetMs <= 600_000) || capacity.size > 500) throw new RangeError('ROUND_LIMIT');
-  const deadline = now() + budgetMs;
+// The reference search and CP-SAT must agree on ordering and valid options.
+export function* validatedOptions<T extends RoundOption>(options: readonly T[]) {
   const ordered = [...options].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  const remaining = Array.from({ length: ordered.length + 1 }, () => 0);
-  const afterChoice = Array.from({ length: ordered.length }, (_, i) => i + 1);
-  const reachable = new Set<string>();
   for (const [i, option] of ordered.entries()) {
     if (i && i % 128 === 0) yield;
     const ids = new Set(option.members.map(m => m.id));
@@ -186,6 +175,23 @@ export function* searchRound<T extends RoundOption>(
       throw new Error('INVALID_ROUND_OPTION');
     }
   }
+  return ordered;
+}
+
+// Provisional objective (D08): distinct people,
+// then distinct priority people, then total quality. Sorted depth-first traversal keeps
+// the lexicographically first list of option IDs on ties. No timetable is split.
+export function* searchRound<T extends RoundOption>(
+  options: readonly T[],
+  capacity: ReadonlyMap<string, Capacity>,
+  { now = () => performance.now(), budgetMs = 600_000 } = {},
+) {
+  if (!(budgetMs > 0 && budgetMs <= 600_000) || capacity.size > 500) throw new RangeError('ROUND_LIMIT');
+  const deadline = now() + budgetMs;
+  const ordered = yield* validatedOptions(options);
+  const remaining = Array.from({ length: ordered.length + 1 }, () => 0);
+  const afterChoice = Array.from({ length: ordered.length }, (_, i) => i + 1);
+  const reachable = new Set<string>();
   for (let i = ordered.length - 1; i >= 0; i--) {
     if (i && i % 256 === 0) yield;
     for (const member of ordered[i]!.members) reachable.add(member.id);

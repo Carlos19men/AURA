@@ -6,7 +6,18 @@ import { ProblemException } from '../../shared/problem.js';
 
 // The round repository saves the reason and snapshot in this transaction,
 // outside the generic job. No calendar or other network calls while holding the lock.
-type Prepare = (db: Sql, jobId: string, note: string | null) => Promise<void>;
+export type Prepare = (db: Sql, jobId: string, note: string | null) => Promise<void>;
+
+// Keep the original lock key so older manual workers also serialize with the scheduler.
+// Jobs.enqueue already inserted the manual job in this transaction. Ignore only that row.
+export async function reserveRound(db: Sql, clock: Clock, manualId: string | null) {
+  await db.$queryRaw`SELECT 1::int FROM pg_advisory_xact_lock(hashtextextended('grupo2:manual-round', 0))`;
+  const now = clock();
+  const active = await db.$queryRaw<{ id: string }[]>`SELECT id FROM grupo2.jobs
+    WHERE kind='boomerang_iniciar_ronda' AND id IS DISTINCT FROM ${manualId}::text
+      AND status IN ('queued','processing') AND deadline>${now} LIMIT 1`;
+  return active.length ? null : now;
+}
 
 export async function enqueueManualRound(jobs: Jobs, call: Call, clock: Clock, prepare: Prepare) {
   if (call.operationId !== 'boomerang_iniciar_ronda' || call.actor.role !== 'ADMIN' ||
@@ -20,11 +31,7 @@ export async function enqueueManualRound(jobs: Jobs, call: Call, clock: Clock, p
   // Jobs checks the idempotency receipt first. Replays never enter this callback.
   // The worker must report the final population via Jobs.renew before publication.
   return jobs.enqueue(call, null, async (db, jobId) => {
-    await db.$queryRaw`SELECT 1::int FROM pg_advisory_xact_lock(hashtextextended('grupo2:manual-round', 0))`;
-    const active = await db.$queryRaw<{ id: string }[]>`SELECT id FROM grupo2.jobs
-      WHERE kind='boomerang_iniciar_ronda' AND id<>${jobId}
-        AND status IN ('queued','processing') AND deadline>${clock()} LIMIT 1`;
-    if (active.length) throw new ProblemException('STATE_CONFLICT');
+    if (!await reserveRound(db, clock, jobId)) throw new ProblemException('STATE_CONFLICT');
     await prepare(db, jobId, note);
   });
 }
