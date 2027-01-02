@@ -31,6 +31,7 @@ type SessionRow = {
   campus_id: string | null;
   room_text: string | null;
   meeting_url: string | null;
+  my_rating: { held: boolean; rating: number | null; recorded_at: string } | null;
   state: string;
 };
 
@@ -58,7 +59,7 @@ const badCursor = () => new ProblemException('INVALID_OR_INSUFFICIENT_INPUT', {
 });
 
 // The position is public. Neither the subject nor the filter needs to appear in the cursor.
-function paging(call: Call, secret: string, fallback: number) {
+export function paging(call: Call, secret: string, fallback: number) {
   const { actor, operationId, input: { query } } = call;
   if (!actor.permissions.has('boomerang:read')) throw new ProblemException('ACCESS_DENIED');
   const limit = Number(query.limit ?? fallback);
@@ -116,7 +117,11 @@ function exchange(row: ExchangeRow) {
         teacher: participant(session.teacher_id), learner: participant(session.learner_id),
         subjectId: session.subject_id, topicIds: session.topic_ids, timeZone: 'America/Caracas',
         startAt: new Date(session.start_at).toISOString(), endAt: new Date(session.end_at).toISOString(),
-        modality: session.modality, state: session.state, myRating: null,
+        modality: session.modality, state: session.state,
+        myRating: session.my_rating ? {
+          sessionId: session.id, held: session.my_rating.held, rating: session.my_rating.rating,
+          recordedAt: new Date(session.my_rating.recorded_at).toISOString(),
+        } : null,
         location: arranged && session.modality === 'in_person' && session.campus_id
           ? { campusId: session.campus_id, roomText: session.room_text, roomAvailabilityGuaranteed: false } : null,
         meetingUrl: arranged && session.modality === 'online' ? session.meeting_url : null,
@@ -142,8 +147,10 @@ function ownRows(db: Sql, owner: string, { exchangeId, state, at, id, limit }: F
       ORDER BY e.updated DESC, e.id DESC LIMIT ${limit}
     )
     SELECT mine.*, members.participants, members.pending,
-      (SELECT jsonb_agg(to_jsonb(s) ORDER BY s.start_at, s.id)
-       FROM grupo2.sessions s WHERE s.exchange_id = mine.id
+      (SELECT jsonb_agg(to_jsonb(s) || jsonb_build_object('my_rating', to_jsonb(r)) ORDER BY s.start_at, s.id)
+       FROM grupo2.sessions s
+       LEFT JOIN grupo2.ratings r ON r.session_id=s.id AND r.participant_id=mine.participant_id
+       WHERE s.exchange_id = mine.id
          AND mine.participant_id IN (s.teacher_id, s.learner_id)) AS sessions
     FROM mine
     CROSS JOIN LATERAL (
