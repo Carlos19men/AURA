@@ -127,6 +127,32 @@ it('BM-07 · a permission withdrawn during the last invitation prevents publishi
   expect(await x.read()).toMatchObject({ state: 'confirmed', sessions: [{ meetingUrl: null }, { meetingUrl: null }] });
 });
 
+it('BM-07 · an event that appears while its removal is running is removed too', async () => {
+  const x = await confirmed();
+  const gate = () => { let open = () => {}; const wait = new Promise<void>(resolve => { open = resolve; }); return { open, wait }; };
+  const [post, removal] = [gate(), gate()];
+  let deletions = 0;
+  google.interrupt = async r => {
+    if (isCreation(r)) await post.wait;
+    if (r.method === 'DELETE' && ++deletions === 2) await removal.wait;
+  };
+  const creating = worker.tick();
+  await expect.poll(() => creations().length).toBe(1);
+  await x.cancel(0, { expectedVersion: 1, reason: null });
+  later(1);
+  const removing = worker.tick();
+  await expect.poll(() => deletions).toBe(2);
+  post.open();
+  await creating;
+  expect(states()).toEqual(['confirmed']);
+  removal.open();
+  await removing;
+  await drain();
+  expect(states()).toEqual(['cancelled']);
+  expect((await x.events()).map(e => e.state)).toEqual(['removed', 'removed']);
+  expect(await x.stored()).toMatchObject({ next_attempt_at: null });
+});
+
 it('BM-07 · a limit reached while reading calendars ends without invitations', async () => {
   const x = await confirmed();
   google.interrupt = r => isCreation(r) ? googleError(503, 'backendError') : undefined;

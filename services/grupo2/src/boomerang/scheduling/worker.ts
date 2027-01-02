@@ -203,35 +203,40 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
     if (!current || +this.clock() >= ends) throw new ProblemException('STATE_CONFLICT');
   }
 
-  private async remove({ id, since, events }: { id: string; since: Date; events: Event[] }) {
+  private async remove({ id, turn, since, events }: { id: string; turn: Date; since: Date; events: Event[] }) {
     const signal = AbortSignal.timeout(timeoutMs);
-    const removed: string[] = [];
+    const outcomes = { removed: [] as string[], missing: [] as string[] };
     let reason = '';
     for (const { eventId, state } of events) {
       try {
         const outcome = await this.meetings.remove(eventId, signal);
         // Google keeps deleted events. One it had confirmed cannot be unknown, unless this is another calendar.
         if (outcome === 'missing' && state === 'created') throw new ProblemException('RESOURCE_NOT_FOUND');
-        removed.push(eventId);
+        outcomes[outcome].push(eventId);
       } catch (error) {
         reason = reasonOf(error);
       }
     }
-    const now = this.clock();
-    const limit = +since + giveUpMs;
-    const giveUp = Boolean(reason) && +now >= limit;
-    if (giveUp) Logger.error(`exchange=${id} calendar events must be removed by hand reason=${reason}`, ExchangeWorker.name);
-    else if (reason) Logger.warn(`exchange=${id} calendar events were not removed reason=${reason}`, ExchangeWorker.name);
     await this.jobs.transaction(async db => {
+      await lockExchange(db, id);
+      // A late creation may have confirmed an event that was missing a moment ago.
       await db.$executeRaw`UPDATE grupo2.sessions SET event_state='removed' WHERE exchange_id=${id}
-        AND event_id IN (SELECT jsonb_array_elements_text(${JSON.stringify(removed)}::jsonb))`;
-      if (giveUp) {
+        AND (event_id IN (SELECT jsonb_array_elements_text(${JSON.stringify(outcomes.removed)}::jsonb))
+          OR event_state='requested' AND event_id IN (SELECT jsonb_array_elements_text(${JSON.stringify(outcomes.missing)}::jsonb)))`;
+      if (!await this.holds(db, { id, turn })) return;
+      const now = this.clock();
+      const limit = +since + giveUpMs;
+      if (reason && +now >= limit) {
+        Logger.error(`exchange=${id} calendar events must be removed by hand reason=${reason}`, ExchangeWorker.name);
         await db.$executeRaw`UPDATE grupo2.sessions SET event_state='remove_failed'
           WHERE exchange_id=${id} AND state='cancelled' AND event_state<>'removed'`;
-      }
+      } else if (reason) Logger.warn(`exchange=${id} calendar events were not removed reason=${reason}`, ExchangeWorker.name);
+      const [left] = await db.$queryRaw<{ id: string }[]>`SELECT id FROM grupo2.sessions
+        WHERE exchange_id=${id} AND state='cancelled' AND event_state IN ('requested','created') LIMIT 1`;
       // Each pause is as long as the time since the first attempt, so a long outage gets few attempts.
-      const next = !reason || giveUp ? null : new Date(Math.min(limit, +now + Math.max(retryMs, +now - +since)));
-      await db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=${next} WHERE id=${id} AND state='cancelled'`;
+      const pause = Math.max(retryMs, +now - +since);
+      const next = left ? new Date(reason ? Math.min(limit, +now + pause) : +now) : null;
+      await db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=${next} WHERE id=${id}`;
     });
   }
 }
