@@ -41,6 +41,11 @@ import type {
   GenerateStudyGuideResponse,
   PublishStudyGuideNotionInput,
   PublishStudyGuideNotionResponse,
+  ConfirmedAcademicLoadResponse,
+  ConfirmScheduleImportInput,
+  ScheduleDraftResponse,
+  ScheduleImportSummary,
+  ScheduleOperationStatusResponse,
   MessageProgressEvent,
   MessageStreamEvent,
   NotesImportInput,
@@ -1145,4 +1150,60 @@ export function publishStudyGuideToNotion(
     body: input,
     timeoutMs: REQUEST_TIMEOUT_MS,
   });
+}
+
+const SCHEDULE_IMPORTS_PATH = '/g1/syncacademia/schedule-imports';
+
+/** Starts an asynchronous schedule PDF import in Grupo 1. */
+export async function startScheduleImport(input: {
+  documentId: string;
+  periodId: string;
+  conversationId?: string;
+}): Promise<ScheduleImportSummary> {
+  const response = await request<{ data: ScheduleImportSummary }>(SCHEDULE_IMPORTS_PATH, {
+    method: 'POST',
+    body: input,
+  });
+  return response.data;
+}
+
+/** Recovers the student's most recent tracked schedule import reference. */
+export async function getLatestScheduleImport(): Promise<ScheduleImportSummary | null> {
+  const response = await request<{ data: ScheduleImportSummary | null }>(
+    `${SCHEDULE_IMPORTS_PATH}/latest`,
+    { method: 'GET' },
+  );
+  return response.data;
+}
+
+/** Polls the current status of a schedule import operation in Grupo 1. */
+export function getScheduleOperationStatus(
+  operationId: string,
+): Promise<ScheduleOperationStatusResponse> {
+  return request<ScheduleOperationStatusResponse>(
+    `${SCHEDULE_IMPORTS_PATH}/${encodeURIComponent(operationId)}/status`,
+    { method: 'GET' },
+  );
+}
+
+/** Fetches the editable draft extracted for a schedule import. */
+export function getScheduleImportDraft(importId: string): Promise<ScheduleDraftResponse> {
+  return request<ScheduleDraftResponse>(
+    `${SCHEDULE_IMPORTS_PATH}/${encodeURIComponent(importId)}/draft`,
+    { method: 'GET' },
+  );
+}
+
+/** Explicitly confirms a reviewed and corrected schedule draft with CHAT-18 verification. */
+export function confirmScheduleImport(
+  importId: string,
+  input: ConfirmScheduleImportInput,
+): Promise<ConfirmedAcademicLoadResponse> {
+  return request<ConfirmedAcademicLoadResponse>(
+    `${SCHEDULE_IMPORTS_PATH}/${encodeURIComponent(importId)}/confirm`,
+    {
+      method: 'POST',
+      body: input,
+    },
+  );
 }

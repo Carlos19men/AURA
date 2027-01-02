@@ -74,9 +74,11 @@ describe('G1 closed operations catalog and validators', () => {
 
     expect(agentTools.map((op) => op.operationId).sort()).toEqual(
       [
+        G1OperationId.SYNCACADEMIA_CONFIRMAR_HORARIO,
         G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
         G1OperationId.SYNCACADEMIA_CONSULTAR_CATALOGO,
         G1OperationId.SYNCACADEMIA_CONSULTAR_EVALUACION,
+        G1OperationId.SYNCACADEMIA_CONSULTAR_EXTRACCION,
         G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
         G1OperationId.SYNCACADEMIA_IMPORTAR_HORARIO,
         G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
@@ -93,6 +95,7 @@ describe('G1 closed operations catalog and validators', () => {
         G1OperationId.SYNCACADEMIA_CONFIRMAR_PLAN_EVALUACION,
         G1OperationId.SYNCACADEMIA_AUTORIZACION_GOOGLE_CALENDAR,
         G1OperationId.SYNCACADEMIA_CONECTAR_GOOGLE_CALENDAR,
+        G1OperationId.SYNCACADEMIA_CONSULTAR_OPERACION,
         G1OperationId.SYNCACADEMIA_DESCONECTAR_CANVAS,
         G1OperationId.SYNCACADEMIA_DESCONECTAR_GOOGLE_CALENDAR,
         G1OperationId.SYNCACADEMIA_ELIMINAR_PLAN_EVALUACION,

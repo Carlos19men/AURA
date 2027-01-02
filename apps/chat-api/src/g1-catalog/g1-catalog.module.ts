@@ -8,6 +8,7 @@ import { ProvidersModule } from '../providers/providers.module.js';
 import { EvaluationPlanExtractionService } from './application/evaluation-plan-extraction.service.js';
 import { G1CatalogExecutorService } from './application/g1-catalog-executor.service.js';
 import { GoogleCalendarOAuthStateService } from './application/google-calendar-oauth-state.service.js';
+import { ScheduleImportService } from './application/schedule-import.service.js';
 import { G1HttpAdapter } from './infrastructure/g1-http.adapter.js';
 import { GoogleCalendarCallbackController } from './presentation/google-calendar-callback.controller.js';
 import { SyncacademiaAgendaController } from './presentation/syncacademia-agenda.controller.js';
@@ -26,6 +27,7 @@ import { BullRecordingJobQueue } from './infrastructure/bull-recording-job-queue
 import { MemoryRecordingJobQueue } from './infrastructure/memory-recording-job-queue.js';
 import { NotionConnectionService } from './application/notion-connection.service.js';
 import { SyncacademiaReferencesController } from './presentation/syncacademia-references.controller.js';
+import { SyncacademiaScheduleController } from './presentation/syncacademia-schedule.controller.js';
 import { NotionConnectionController } from './presentation/notion-connection.controller.js';
 import { StudyGuidesController } from './presentation/study-guides.controller.js';
 import { SyncnotesLinksController } from './presentation/syncnotes-links.controller.js';
@@ -61,6 +63,7 @@ export function createRecordingJobQueue(configService: ConfigService): Recording
     SyncacademiaLaboratoryAvailabilityController,
     SyncacademiaReferencesController,
     SyncacademiaResourcesController,
+    SyncacademiaScheduleController,
     NotionConnectionController,
     StudyGuidesController,
     SyncnotesLinksController,
@@ -75,6 +78,7 @@ export function createRecordingJobQueue(configService: ConfigService): Recording
     GeminiFilesClient,
     GoogleCalendarOAuthStateService,
     NotionConnectionService,
+    ScheduleImportService,
     StudyGuidesService,
     SyncnotesLinksService,
     {

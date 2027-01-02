@@ -27,6 +27,14 @@ import {
   validateSyncacademiaGetEvaluationOutput,
 } from './syncacademia-evaluation.validators.js';
 import {
+  validateSyncacademiaConfirmScheduleInput,
+  validateSyncacademiaConfirmScheduleOutput,
+  validateSyncacademiaGetDraftInput,
+  validateSyncacademiaGetDraftOutput,
+  validateSyncacademiaGetOperationInput,
+  validateSyncacademiaGetOperationOutput,
+} from './syncacademia-schedule.validators.js';
+import {
   validateCanvasConnectInput,
   validateCanvasEmptyInput,
   validateCanvasStatusOutput,
@@ -190,8 +198,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       summary: 'Poll status of an asynchronous SyncAcademia operation (internal platform only).',
       category: G1OperationCategory.INTERNAL_PLATFORM,
       agentExposed: false,
-      enabled: false,
-      implementationStatus: G1ImplementationStatus.PENDING_G1,
+      enabled: true,
+      implementationStatus: G1ImplementationStatus.IMPLEMENTED,
       effect: G1OperationEffect.QUERY,
       requiredScopes: [DelegatedScope.SYNCACADEMIA_READ],
       allowedRoles: USER_AND_ADMIN_ROLES,
@@ -200,6 +208,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       timeoutMs: 3_000,
       expectedSuccessStatus: 200,
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      validateInput: validateSyncacademiaGetOperationInput,
+      validateOutput: validateSyncacademiaGetOperationOutput,
     }),
 
     [G1OperationId.SYNCACADEMIA_CONSULTAR_EXTRACCION]: Object.freeze({
@@ -211,8 +221,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       summary: 'Inspect extracted schedule draft before confirmation.',
       category: G1OperationCategory.AGENT_TOOL,
       agentExposed: true,
-      enabled: false,
-      implementationStatus: G1ImplementationStatus.PENDING_G1,
+      enabled: true,
+      implementationStatus: G1ImplementationStatus.IMPLEMENTED,
       effect: G1OperationEffect.QUERY,
       requiredScopes: [DelegatedScope.SYNCACADEMIA_READ],
       allowedRoles: USER_AND_ADMIN_ROLES,
@@ -221,6 +231,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       timeoutMs: 3_000,
       expectedSuccessStatus: 200,
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      validateInput: validateSyncacademiaGetDraftInput,
+      validateOutput: validateSyncacademiaGetDraftOutput,
     }),
 
     [G1OperationId.SYNCACADEMIA_CONFIRMAR_HORARIO]: Object.freeze({
@@ -232,8 +244,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       summary: 'Confirm reviewed schedule draft with explicit user confirmation.',
       category: G1OperationCategory.AGENT_TOOL,
       agentExposed: true,
-      enabled: false,
-      implementationStatus: G1ImplementationStatus.PENDING_G1,
+      enabled: true,
+      implementationStatus: G1ImplementationStatus.IMPLEMENTED,
       effect: G1OperationEffect.WRITE,
       requiredScopes: [DelegatedScope.SYNCACADEMIA_WRITE],
       allowedRoles: USER_AND_ADMIN_ROLES,
@@ -242,6 +254,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       timeoutMs: 3_000,
       expectedSuccessStatus: 200,
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      validateInput: validateSyncacademiaConfirmScheduleInput,
+      validateOutput: validateSyncacademiaConfirmScheduleOutput,
     }),
 
     [G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA]: Object.freeze({

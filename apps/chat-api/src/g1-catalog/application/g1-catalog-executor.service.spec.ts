@@ -139,8 +139,8 @@ describe('G1CatalogExecutorService', () => {
     const adminOps = executor.listAdminOperations();
 
     expect(allOps).toHaveLength(37);
-    expect(agentTools).toHaveLength(10);
-    expect(internalOps).toHaveLength(17);
+    expect(agentTools).toHaveLength(12);
+    expect(internalOps).toHaveLength(18);
     expect(adminOps).toHaveLength(2);
 
     for (const tool of agentTools) {
@@ -233,7 +233,7 @@ describe('G1CatalogExecutorService', () => {
   it('should reject disabled operations and enforce confirmation, idempotency, and input validation', async () => {
     await expect(
       executor.execute({
-        operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_EXTRACCION,
+        operationId: G1OperationId.SYNCNOTES_COMPARTIR_MATERIAL,
         callerContext: G1CallerContext.AGENT,
         user: STUDENT_USER,
       }),

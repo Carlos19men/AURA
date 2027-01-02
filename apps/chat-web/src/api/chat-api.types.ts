@@ -714,3 +714,121 @@ export interface ApiErrorPayload {
   message?: string;
   details?: Record<string, unknown>;
 }
+
+/** Tracked schedule import reference stored by chat-api for reload recovery. */
+export interface ScheduleImportSummary {
+  operationId: string;
+  documentId: string;
+  documentName: string;
+  status: string;
+  statusUrl: string;
+  errorCode: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+  periodId?: string;
+}
+
+/** Editable class row inside an extracted schedule draft. */
+export interface ScheduleDraftClass {
+  subjectId: string | null;
+  courseOfferingId: string | null;
+  title: string;
+  dayOfWeek: number | null;
+  startLocalTime: string | null;
+  endLocalTime: string | null;
+  timeZone: string;
+  startsOn: string | null;
+  endsOn: string | null;
+  room: string | null;
+  teacher: string | null;
+  modality: ClassModality;
+}
+
+/** Extraction issue pointing to a missing or doubtful schedule draft field. */
+export interface ScheduleDraftIssue {
+  path: string;
+  message: string;
+}
+
+/** Editable schedule draft returned by Grupo 1. */
+export interface ScheduleDraft {
+  importId: string;
+  version: number;
+  periodId: string;
+  documentId: string;
+  classes: ScheduleDraftClass[];
+  issues: ScheduleDraftIssue[];
+}
+
+/** Operation status envelope returned when polling a schedule import. */
+export interface ScheduleOperationStatusResponse {
+  data: {
+    operationId: string;
+    status: 'queued' | 'processing' | 'needs_input' | 'succeeded' | 'failed';
+    channel: string;
+    progress: number;
+    confirmed: boolean;
+    resultRefs: Array<{ kind: string; id: string; version: number }>;
+    errorCode: string | null;
+    errorMessage: string | null;
+  };
+  meta: {
+    requestId: string;
+    generatedAt: string;
+    completeness: string;
+    warnings: string[];
+    missingFields: string[];
+  };
+}
+
+/** Schedule draft envelope returned when reading an import draft. */
+export interface ScheduleDraftResponse {
+  data: ScheduleDraft;
+  meta: {
+    requestId: string;
+    generatedAt: string;
+    completeness: string;
+    warnings: string[];
+    missingFields: string[];
+  };
+}
+
+/** Confirmed class entry submitted to Grupo 1. */
+export interface ConfirmedScheduleClassInput {
+  subjectId: string;
+  courseOfferingId: string | null;
+  title: string;
+  dayOfWeek: number;
+  startLocalTime: string;
+  endLocalTime: string;
+  timeZone: string;
+  startsOn: string;
+  endsOn: string;
+  room: string | null;
+  teacher: string | null;
+  modality: ClassModality;
+}
+
+/** Payload sent when explicitly confirming a reviewed schedule draft. */
+export interface ConfirmScheduleImportInput {
+  expectedVersion: number;
+  classes: ConfirmedScheduleClassInput[];
+}
+
+/** Confirmed academic load envelope returned after confirming a schedule. */
+export interface ConfirmedAcademicLoadResponse {
+  data: {
+    loadId: string;
+    periodId: string;
+    version: number;
+    confirmedAt: string;
+  };
+  meta: {
+    requestId: string;
+    generatedAt: string;
+    completeness: string;
+    warnings: string[];
+    missingFields: string[];
+  };
+}
