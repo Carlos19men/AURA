@@ -24,7 +24,7 @@ function downloadMarkdownFile(fileName: string, markdown: string): void {
 }
 
 /** Lets students select owned and shared notes to generate and publish a Markdown study guide. */
-export function StudyGuideSection() {
+export function StudyGuideSection({ refreshKey = 0 }: { refreshKey?: number }) {
   const headingId = useId();
   const titleInputId = useId();
   const notionUrlId = useId();
@@ -61,7 +61,7 @@ export function StudyGuideSection() {
 
   useEffect(() => {
     void loadMaterials();
-  }, [loadMaterials]);
+  }, [loadMaterials, refreshKey]);
 
   const toggleMaterial = (materialId: string): void => {
     setGenerateError(null);

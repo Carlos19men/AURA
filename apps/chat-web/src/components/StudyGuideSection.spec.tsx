@@ -19,6 +19,19 @@ describe('StudyGuideSection', () => {
     vi.clearAllMocks();
   });
 
+  it('should reload the notes when a new import finishes', async () => {
+    vi.mocked(listSyncnotesMaterials).mockResolvedValueOnce({ items: [] });
+    vi.mocked(listSyncnotesMaterials).mockResolvedValueOnce({
+      items: [{ materialId: 'mat-9', title: 'Recién', ownedByMe: true, contributorName: 'Yo' }],
+    });
+
+    const { rerender } = render(<StudyGuideSection refreshKey={0} />);
+    await waitFor(() => expect(listSyncnotesMaterials).toHaveBeenCalled());
+    rerender(<StudyGuideSection refreshKey={1} />);
+
+    expect(await screen.findByRole('checkbox', { name: /Recién/ })).toBeTruthy();
+  });
+
   it('should generate and render a study guide when materials are selected', async () => {
     vi.mocked(listSyncnotesMaterials).mockResolvedValueOnce({
       items: [

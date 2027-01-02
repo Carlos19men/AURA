@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ChatApiError, ChatApiErrorKind, getNotesImportOptions } from '../api/chat-api-client';
+import { NotesImportStatus } from '../api/chat-api.types';
 import type { AcademicOptionItem, SubjectOptionItem } from '../api/chat-api.types';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/LoadingState';
@@ -72,6 +73,11 @@ export function NotesView() {
     }
     void loadImportOptions();
   }, [isReady, loadImportOptions]);
+
+  // Each finished import adds a note the study guide can use.
+  const completedImports = conversation.imports.filter(
+    (item) => item.status === NotesImportStatus.SUCCEEDED,
+  ).length;
 
   const isSessionExpiredWithConsultDraft =
     effectiveSessionExpired && loadStatus !== LoadStatus.LOADING && consultDraft.length > 0;
@@ -156,7 +162,7 @@ export function NotesView() {
 
       <SharedMaterialsSection />
 
-      <StudyGuideSection />
+      <StudyGuideSection refreshKey={completedImports} />
 
       {showConsultationForm ? (
         <>
