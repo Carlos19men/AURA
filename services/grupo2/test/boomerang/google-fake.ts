@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { Access } from '../../src/boomerang/providers/google.js';
 
 export const FREE_BUSY_SCOPE = 'https://www.googleapis.com/auth/calendar.freebusy';
+export const EVENTS_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned';
 interface Answer { status: number; body?: unknown; headers?: Record<string, string> }
 type Received = { method: string; path: string; query: Record<string, string>; body: Record<string, unknown>; account: string };
 
@@ -15,6 +16,9 @@ export const googleError = (status: number, reason: string): Answer => ({ status
 export async function startGoogle() {
   const google = {
     requests: [] as Received[],
+    events: new Map<string, Record<string, unknown>>(),
+    /** What Google answers when it is asked for a link, in order. Then it always succeeds at once. */
+    links: [] as ('pending' | 'failure')[],
     busy: new Map<string, { start: string; end: string }[]>(),
     interrupt: (_request: Received): Answer | 'lose' | void => undefined,
     /** A lent account whose transport can only reach this server. */
@@ -33,13 +37,40 @@ export async function startGoogle() {
     close: () => new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); }),
   };
 
-  function answer({ path, body, account }: Received): Answer {
+  function answer({ method, path, body, account }: Received): Answer {
     if (path === '/calendar/v3/freeBusy') {
       const [from, to] = [String(body.timeMin), String(body.timeMax)];
       const busy = (google.busy.get(account) ?? []).filter(x => x.start < to && x.end > from);
       return { status: 200, body: { kind: 'calendar#freeBusy', timeMin: from, timeMax: to, calendars: { primary: { busy } } } };
     }
-    return googleError(404, 'notFound');
+    const [, calendar, id] = /^\/calendar\/v3\/calendars\/([^/]+)\/events(?:\/([^/]+))?$/.exec(path) ?? [];
+    if (!calendar) return googleError(404, 'notFound');
+    if (method === 'POST') {
+      if (google.events.has(String(body.id))) return googleError(409, 'duplicate');
+      const event = { status: 'confirmed', ...body, ...link(body) };
+      google.events.set(String(body.id), event);
+      return { status: 200, body: event };
+    }
+    const event = google.events.get(id!);
+    if (!event) return googleError(404, 'notFound');
+    if (method === 'DELETE') {
+      if (event.status === 'cancelled') return googleError(410, 'deleted');
+      event.status = 'cancelled';
+      return { status: 204 };
+    }
+    if (method === 'PATCH') Object.assign(event, link(body));
+    const shown = structuredClone(event);
+    // The link is ready the next time someone looks.
+    if (method === 'GET' && pending(event)) Object.assign(event, { conferenceData: made(id!) });
+    return { status: 200, body: shown };
+  }
+  const made = (id: string) => ({ createRequest: { status: { statusCode: 'success' } },
+    entryPoints: [{ entryPointType: 'phone', uri: 'tel:+0' }, { entryPointType: 'video', uri: 'https://meet.example.invalid/' + id.slice(0, 8) }] });
+  const pending = (event: Record<string, unknown>) => JSON.stringify(event).includes('"statusCode":"pending"');
+  function link(body: Record<string, unknown>) {
+    if (!body.conferenceData) return {};
+    const statusCode = google.links.shift();
+    return { conferenceData: statusCode ? { createRequest: { status: { statusCode } } } : made(typeof body.id === 'string' ? body.id : 'patched-link') };
   }
 
   const read = async (request: IncomingMessage) => {
@@ -54,6 +85,7 @@ export async function startGoogle() {
         body: await read(request), account: String(request.headers['x-account']) };
       google.requests.push(received);
       const planned = google.interrupt(received);
+      // A lost answer still applies the change.
       const { status, body, headers } = typeof planned === 'object' ? planned : answer(received);
       if (planned === 'lose') return response.destroy();
       response.writeHead(status, { 'content-type': 'application/json', ...headers });
