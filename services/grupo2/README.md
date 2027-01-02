@@ -209,15 +209,16 @@ Las cuatro exigen ser propietario, `Idempotency-Key` y `X-Confirmation-Id`.
 **El borrado es inmediato e irreversible.** No hay papelera. Restaurar una copia de seguridad recuperaría lo borrado, así que después habría que repetir los borrados.
 
 - **Auditoría en curso.** Su trabajo termina `failed` con `STATE_CONFLICT` y ya no puede publicar. Los trabajos conservan identificadores y estado durante sus siete días.
-- **Permisos de documentos.** Se retiran después de borrar los datos. `externalAuthorizationsRevoked` es `true` solo si el custodio lo confirma en 1,5 s. Si no, es `false` y se reintenta cada hora durante 30 días. Después se registra un error. Solo se retiran los permisos anteriores al borrado.
+- **Permisos de documentos.** Se retiran después de borrar los datos. `externalAuthorizationsRevoked` es `true` solo si el custodio lo confirma en 1,5 s. Si no, es `false` y se reintenta cada hora durante 30 días, empezando por quien lleva más tiempo esperando y hasta diez segundos por pasada. Después se registra un error. El custodio recibe la fecha del borrado para no retirar permisos posteriores.
+- **Repetir la misma clave.** No borra nada más. Si se repite mientras se consulta al custodio, responde `false`; después de confirmarse, `true`.
 - **Qué queda.** `deletion_log` guarda durante 30 días el tipo, la solicitud, la fecha y los conteos. El identificador del estudiante solo permanece mientras falte confirmar la retirada de permisos. El recibo mínimo dura 24 horas.
 
-**Limpieza cada hora.** El ejecutor de auditorías borra las vencidas, el correo de los destinatarios 30 días después de terminar su acceso y los registros de borrado de más de 30 días.
+**Limpieza cada hora.** El ejecutor de auditorías borra las vencidas, el correo de los destinatarios 30 días después de terminar su acceso y los registros de borrado de más de 30 días. Si un paso falla, se registra y los demás continúan.
 
 **Pendiente de plataforma**
 
-- **Correo verificado (D02).** La credencial no lo trae. `VERIFIED_EMAILS` es el punto de conexión. En modo integrado está vacío: compartir responde 503 y nadie lee como destinatario. En local, `tutor-a` tiene `tutor.demo@ucab.edu.ve`.
-- **Custodio de Google (D04).** `DOCUMENT_CUSTODIAN` también está vacío en modo integrado, y el borrado total devuelve `externalAuthorizationsRevoked: false`.
+- **Correo verificado (D02).** La credencial no lo trae. `VERIFIED_EMAILS` es el punto de conexión. En modo integrado está vacío: compartir responde 503 y nadie lee como destinatario. Si el servicio de correos falla o tarda más de 1,5 s, el propietario lee sus auditorías, pero cualquier otra responde 503, incluida una propia ya borrada. En local, `tutor-a` tiene `tutor.demo@ucab.edu.ve`.
+- **Custodio de Google (D04).** `DOCUMENT_CUSTODIAN` también está vacío en modo integrado: el borrado total devuelve `externalAuthorizationsRevoked: false` y no queda nada por reintentar. El doble local ignora la fecha: tras borrar los datos de `student-a`, su documento de demostración responde 403 hasta reiniciar el servicio.
 - **Informe visual.** Falta comprobarlo con las cuentas del estudiante y del tutor, y acordar si se exporta el informe además de la bibliografía.
 
 Pruebas: [shares.db.spec.ts](test/refcheck/shares.db.spec.ts) y [retention.db.spec.ts](test/refcheck/retention.db.spec.ts).
