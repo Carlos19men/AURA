@@ -111,13 +111,13 @@ export class AuditReader {
     const shared = relation === 'shared_with_me';
     const email = shared ? await this.access.emailOf(subject) : null;
     if (shared && !email) return new PartialResult({ items: [], page: { nextCursor: null } }, [NO_VERIFIED_EMAIL]);
-    const now = this.clock();
+    let now = this.clock();
 
     const rows = await this.jobs.transaction((db) => db.$queryRaw<AuditRow[]>`
       SELECT a.id, a.owner, a.label, a.version, a.source_kind, a.citation_applicable, a.citations_without_reference, a.uncited_references,
         a.created, a.updated, a.expires, a.analysis, x.access, CASE WHEN x.access='owner' THEN
         (SELECT jsonb_agg(s ORDER BY s.created, s.id) FROM grupo2.audit_shares s WHERE s.audit_id=a.id) END AS shares
-      FROM grupo2.readable_audits(${subject}::text,${email}::text,${now}::timestamptz) x JOIN grupo2.audits a ON a.id=x.audit_id
+      FROM grupo2.readable_audits(${subject}::text,${email}::text,${now = this.clock()}::timestamptz) x JOIN grupo2.audits a ON a.id=x.audit_id
       WHERE x.access=${shared ? 'shared_read' : 'owner'}
         AND (${id}::text IS NULL OR (a.updated, a.id) < (${updated}::timestamptz, ${id}::text))
       ORDER BY a.updated DESC, a.id DESC LIMIT ${limit + 1}`);
@@ -130,12 +130,13 @@ export class AuditReader {
   }
 
   async detail(call: Call) {
-    const now = this.clock();
+    // Read with each query: a share can end while the address of its recipient is being verified.
+    let now = this.clock();
     const [row] = await this.access.read(call, (db, { subject, email }) => db.$queryRaw<AuditRow[]>`
       SELECT a.id, a.owner, a.label, a.version, a.source_kind, a.citation_applicable, a.citations_without_reference, a.uncited_references,
         a.created, a.updated, a.expires, a.analysis, x.access, CASE WHEN x.access='owner' THEN
         (SELECT jsonb_agg(s ORDER BY s.created, s.id) FROM grupo2.audit_shares s WHERE s.audit_id=a.id) END AS shares
-      FROM grupo2.readable_audits(${subject}::text,${email}::text,${now}::timestamptz) x JOIN grupo2.audits a ON a.id=x.audit_id
+      FROM grupo2.readable_audits(${subject}::text,${email}::text,${now = this.clock()}::timestamptz) x JOIN grupo2.audits a ON a.id=x.audit_id
       WHERE a.id=${call.input.path.auditId}`);
     if (!row) throw new ProblemException('RESOURCE_NOT_FOUND');
     if (!isDiagnosed(row)) return unavailable();

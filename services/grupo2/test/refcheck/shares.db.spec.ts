@@ -125,6 +125,25 @@ describe('RC-08 · reading a shared audit', () => {
     }
   });
 
+  it('closes every read when the share ends while the address is being verified', async () => {
+    const auditId = await audit(student);
+    await share(student, auditId, address, { expiresInDays: 1 });
+    const reads = await readsOf(auditId);
+    const verify = emails.of.bind(emails);
+    // The owner corrects the report once the share is over.
+    vi.spyOn(emails, 'of').mockImplementation(async subject => {
+      clock.now = new Date(+NOW + DAY);
+      await jobs.transaction(db => db.$executeRaw`UPDATE grupo2.audits SET version=2, updated=${clock.now} WHERE id=${auditId}`);
+      return verify(subject);
+    });
+    for (const [id, path] of reads) {
+      clock.now = new Date(+NOW + DAY - 1);
+      expect([id, (await get(id, path, tutor)).status]).toEqual([id, 404]);
+    }
+    clock.now = new Date(+NOW + DAY - 1);
+    expect((await listed(tutor)).items).toEqual([]);
+  });
+
   it('does not wait for an address service that hangs', async () => {
     const auditId = await audit(student);
     vi.spyOn(emails, 'of').mockReturnValue(new Promise(() => undefined));
