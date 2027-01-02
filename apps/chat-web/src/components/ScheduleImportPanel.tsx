@@ -64,6 +64,8 @@ export function ScheduleImportPanel({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isConfirming, setIsConfirming] = useState(false);
   const pollTimerRef = useRef<number | null>(null);
+  const selectedPeriodIdRef = useRef(selectedPeriodId);
+  selectedPeriodIdRef.current = selectedPeriodId;
 
   const stopPolling = useCallback(() => {
     if (pollTimerRef.current !== null) {
@@ -115,7 +117,7 @@ export function ScheduleImportPanel({
           const ref = resultRefs[0];
           setConfirmedLoad({
             loadId: ref?.id ?? operationId,
-            periodId: selectedPeriodId || '',
+            periodId: selectedPeriodIdRef.current || '',
             version: ref?.version ?? 1,
             confirmedAt: response.meta.generatedAt,
           });
@@ -144,7 +146,7 @@ export function ScheduleImportPanel({
         handleApiError(error);
       }
     },
-    [handleApiError, loadDraft, selectedPeriodId, stopPolling],
+    [handleApiError, loadDraft, stopPolling],
   );
 
   useEffect(() => {
