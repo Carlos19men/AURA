@@ -274,6 +274,40 @@ async function follow(x: Awaited<ReturnType<typeof confirmed>>, until: Date) {
   }
 }
 
+it.each(['revocation', 'deadline'])('BM-07 · %s while marking the invitation blocks the POST', async change => {
+  const x = await confirmed();
+  if (change === 'deadline') {
+    google.interrupt = r => isCreation(r) ? googleError(429, 'rateLimitExceeded') : undefined;
+    await drain();
+    google.requests.length = 0;
+    clock.now = new Date(+at(24) - 1);
+  }
+  let blocking: Promise<unknown> | undefined;
+  google.interrupt = async r => {
+    if (!r.path.endsWith('/freeBusy') || blocking || google.requests.filter(q => q.path.endsWith('/freeBusy')).length < 4) return;
+    const locked = gate();
+    blocking = jobs.transaction(async db => {
+      await db.$queryRaw`SELECT id FROM grupo2.sessions WHERE exchange_id=${x.id} FOR UPDATE`;
+      locked.open();
+      // The exchange is free, but recording the invitation is waiting for the session.
+      await expect.poll(async () => (await jobs.transaction(other => other.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n
+        FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%SET event_sent_at=coalesce%'`))[0]!.n).toBeGreaterThan(0);
+      expect(creations()).toHaveLength(0);
+      if (change === 'revocation') connections.set(x.people[0] + '-private', 'revoked');
+      else clock.now = new Date(+at(24) + 1);
+    });
+    await locked.wait;
+  };
+  await worker.tick();
+  expect(blocking).toBeDefined();
+  await blocking;
+  expect(creations()).toHaveLength(0);
+  expect(await x.read()).toMatchObject({ state: change === 'deadline' ? 'cancelled' : 'confirmed' });
+  const marked = await jobs.transaction(db => db.$queryRaw<unknown[]>`SELECT id FROM grupo2.sessions
+    WHERE exchange_id=${x.id} AND event_sent_at IS NOT NULL`);
+  expect(marked).toHaveLength(0);
+});
+
 it('BM-07 · an invitation that Google applies after its real time limit and two searches is still removed', async () => {
   const x = await confirmed();
   const post = gate();

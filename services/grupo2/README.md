@@ -203,6 +203,16 @@ Pruebas: [exchanges.db.spec.ts](test/boomerang/exchanges.db.spec.ts) para las de
 
 Aplicar primero la [décima](prisma/migrations/202701020001_calendar_events/migration.sql), la [undécima](prisma/migrations/202701020002_removal_start/migration.sql) y la [duodécima migración](prisma/migrations/202701020004_event_sent/migration.sql). Solo añaden columnas opcionales: el identificador, el estado y el envío del evento de cada sesión, y el inicio de la retirada.
 
+**Si el entorno ya agendó con una versión anterior de BM-07**, detener sus trabajadores antes de aplicar la duodécima migración. Después, y antes de iniciar los nuevos, contar las sesiones heredadas:
+
+```sql
+SELECT count(*) AS pendientes_previos
+FROM grupo2.sessions
+WHERE event_state = 'requested' AND event_id IS NOT NULL AND event_sent_at IS NULL;
+```
+
+Esas filas no dicen si la invitación salió, y el trabajador nuevo las trataría como nunca enviadas. Si hay alguna, preparar una migración de datos revisada que las marque como enviadas, con `coalesce(exchanges.confirmed_at, CURRENT_TIMESTAMP)` como fecha estimada. No rellenar las que cree el trabajador nuevo. Una instalación sin actividad anterior no necesita este paso.
+
 **Sin conexión real hasta resolver D04.** El modo local conserva los dobles y el integrado responde 503. El servicio no guarda credenciales. Los adaptadores de [`src/boomerang/providers`](src/boomerang/providers) reciben de la plataforma cuentas prestadas con permiso, vencimiento y señal de revocación.
 
 | Adaptador | Cuenta | Permiso | Uso |
@@ -222,7 +232,7 @@ Para conectarlos, plataforma debe entregar la cuenta de cada estudiante, la orga
 **Comprobación previa.** Se repite al empezar, justo antes de cada cambio en Google y antes de publicar los enlaces. Exige que:
 
 - el intercambio siga `confirmed`, este ejecutor conserve el turno y no haya vencido el plazo;
-- todos los integrantes conserven el permiso, lo que se prueba leyendo su calendario. El estado local del permiso se mira otra vez después de esas lecturas;
+- todos los integrantes conserven el permiso, lo que se prueba leyendo su calendario. El estado local del permiso se mira otra vez después de esas lecturas y, al crear un evento, también después de anotar el envío, porque esa escritura puede esperar por otra transacción. Si falla, la anotación se deshace;
 - las sesiones sin evento sigan libres. Si alguien ocupó la hora, no se crea nada más ni se mueve la sesión.
 
 Al publicar, con el intercambio ya bloqueado, se vuelve a mirar el estado local del permiso, sin llamar a Google. Si alguien lo retiró, los enlaces no se muestran y los eventos se retiran al vencer el plazo.
