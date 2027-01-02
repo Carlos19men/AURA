@@ -5,13 +5,14 @@ import type { Access } from '../../src/boomerang/providers/google.js';
 export const FREE_BUSY_SCOPE = 'https://www.googleapis.com/auth/calendar.freebusy';
 export const EVENTS_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned';
 interface Answer { status: number; body?: unknown; headers?: Record<string, string> }
+type Interruption = Answer | 'lose' | void;
 type Received = { method: string; path: string; query: Record<string, string>; body: Record<string, unknown>; account: string };
 
 export const googleError = (status: number, reason: string): Answer => ({ status, body: { error: { code: status, errors: [{ reason }], message: 'private detail' } } });
 
 /**
  * Google Calendar over loopback, with its documented answers. `interrupt` runs before each request: what it returns
- * replaces the answer, and `lose` applies the change but cuts the connection.
+ * replaces the answer, a promise holds the request back, and `lose` applies the change but cuts the connection.
  */
 export async function startGoogle() {
   const google = {
@@ -20,7 +21,7 @@ export async function startGoogle() {
     /** What Google answers when it is asked for a link, in order. Then it always succeeds at once. */
     links: [] as ('pending' | 'failure')[],
     busy: new Map<string, { start: string; end: string }[]>(),
-    interrupt: (_request: Received): Answer | 'lose' | void => undefined,
+    interrupt: (_request: Received): Interruption | Promise<Interruption> => undefined,
     /** A lent account whose transport can only reach this server. */
     access(account: string, scope: string) {
       const consent = new AbortController();
@@ -85,7 +86,7 @@ export async function startGoogle() {
       const received = { method: request.method!, path: url.pathname, query: Object.fromEntries(url.searchParams),
         body: await read(request), account: String(request.headers['x-account']) };
       google.requests.push(received);
-      const planned = google.interrupt(received);
+      const planned = await google.interrupt(received);
       // A lost answer still applies the change.
       const { status, body, headers } = typeof planned === 'object' ? planned : answer(received);
       if (planned === 'lose') return response.destroy();

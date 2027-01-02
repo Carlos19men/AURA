@@ -10,9 +10,9 @@ import { at, DEADLINE, startExchanges } from './exchange-fixture.js';
 const existing = new Map<string, Meeting>();
 const calendar = { create: localMeetings.create, removed: [] as string[], fails: null as string | null };
 const meetings: Meetings = {
-  find: (meeting, signal) => existing.has(meeting.eventId) ? localMeetings.create(meeting, signal) : Promise.resolve(null),
-  create: async (meeting, signal) => {
-    const event = await calendar.create(meeting, signal);
+  find: (meeting, turn) => existing.has(meeting.eventId) ? localMeetings.create(meeting, turn) : Promise.resolve(null),
+  create: async (meeting, turn) => {
+    const event = await calendar.create(meeting, turn);
     if (existing.has(meeting.eventId)) throw new Error('duplicated');
     existing.set(meeting.eventId, meeting);
     return event;
@@ -77,7 +77,7 @@ it('BM-07 · a slow calendar does not delay an overdue answer', async () => {
   const waiting = new Promise<void>(resolve => { release = resolve; });
   let asked = false;
   const own = await startExchanges(builder => builder.overrideProvider(MEETINGS).useValue({ ...localMeetings,
-    create: async (meeting, signal) => { asked = true; await waiting; return localMeetings.create(meeting, signal); } } satisfies Meetings));
+    create: async (meeting, turn) => { asked = true; await waiting; return localMeetings.create(meeting, turn); } } satisfies Meetings));
   try {
     own.clock.now = NOW;
     const slow = await own.exchange({ state: 'confirmed', answers: accepted });
@@ -129,7 +129,7 @@ describe('BM-05 · the worker returns late', () => {
     await drain();
     expect(await x.read()).toMatchObject({ state: 'confirmed' });
     let calls = 0;
-    calendar.create = (meeting, signal) => { calls++; return localMeetings.create(meeting, signal); };
+    calendar.create = (meeting, turn) => { calls++; return localMeetings.create(meeting, turn); };
     clock.now = new Date(+at(limit) - 1 + minute);
     await drain();
     expect(calls).toBe(0);
@@ -224,12 +224,12 @@ describe('BM-05 · calendar', () => {
   it('removes what an attempt in progress created if someone cancels meanwhile', async () => {
     const x = await confirmed();
     let early: boolean | undefined;
-    calendar.create = async (meeting, signal) => {
+    calendar.create = async (meeting, turn) => {
       if (early === undefined) {
         await x.cancel(1, { expectedVersion: 1, reason: null });
         early = await worker.tick();
       }
-      return localMeetings.create(meeting, signal);
+      return localMeetings.create(meeting, turn);
     };
     expect(await worker.tick()).toBe(true);
     // Another process found nothing to remove yet, because this attempt had not ended.
@@ -243,16 +243,16 @@ describe('BM-05 · calendar', () => {
   it('names each event before asking for it and completes the rest without repeating it', async () => {
     const x = await confirmed();
     const asked: Meeting[] = [];
-    calendar.create = async (meeting, signal) => {
+    calendar.create = async (meeting, turn) => {
       asked.push(meeting);
       expect((await x.events()).map(e => e.state)).toEqual(['requested', 'requested']);
       if (asked.length === 2) throw new Error('private detail');
-      return localMeetings.create(meeting, signal);
+      return localMeetings.create(meeting, turn);
     };
     await drain();
     expect(await x.read()).toMatchObject({ state: 'confirmed', sessions: [{ state: 'proposed', meetingUrl: null }, { state: 'proposed', meetingUrl: null }] });
     expect((await x.events()).map(e => e.state)).toEqual(['created', 'requested']);
-    calendar.create = (meeting, signal) => { asked.push(meeting); return localMeetings.create(meeting, signal); };
+    calendar.create = (meeting, turn) => { asked.push(meeting); return localMeetings.create(meeting, turn); };
     clock.now = new Date(+NOW + minute);
     await drain();
     expect(await x.read()).toMatchObject({ state: 'scheduled' });
@@ -292,10 +292,10 @@ describe('BM-05 · calendar', () => {
 
   it('does not take its own event for other plans after losing the answer', async () => {
     const x = await confirmed({ starts: [72, 75] });
-    calendar.create = async (meeting, signal) => {
+    calendar.create = async (meeting, turn) => {
       existing.set(meeting.eventId, meeting);
       for (const owner of meeting.attendees) plans.set(owner, [{ startAt: meeting.startAt.toISOString(), endAt: meeting.endAt.toISOString() }]);
-      await localMeetings.create(meeting, signal);
+      await localMeetings.create(meeting, turn);
       throw new Error('private detail');
     };
     await drain();
@@ -365,7 +365,7 @@ describe('BM-05 · calendar', () => {
   it('removes events created after their own removal, when an attempt outlived its turn', async () => {
     const x = await confirmed();
     let stalled = false;
-    calendar.create = async (meeting, signal) => {
+    calendar.create = async (meeting, turn) => {
       if (!stalled) {
         stalled = true;
         await x.cancel(1, { expectedVersion: 1, reason: null });
@@ -373,7 +373,8 @@ describe('BM-05 · calendar', () => {
         await worker.tick();
         expect((await x.events()).map(e => e.state)).toEqual(['removed', 'removed']);
       }
-      return localMeetings.create(meeting, signal);
+      // This request was already on its way.
+      return localMeetings.create(meeting, { ...turn, check: () => Promise.resolve() });
     };
     await worker.tick();
     expect(existing.size).toBeGreaterThan(0);
@@ -385,10 +386,10 @@ describe('BM-05 · calendar', () => {
   it('sends no more invitations once someone cancels', async () => {
     const x = await confirmed();
     let created = 0;
-    calendar.create = async (meeting, signal) => {
+    calendar.create = async (meeting, turn) => {
       created++;
       await x.cancel(1, { expectedVersion: 1, reason: null });
-      return localMeetings.create(meeting, signal);
+      return localMeetings.create(meeting, turn);
     };
     await worker.tick();
     expect(created).toBe(1);

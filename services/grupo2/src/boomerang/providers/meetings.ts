@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { Meeting, MeetingEvent, Meetings } from '../scheduling/meetings.js';
+import type { Meeting, MeetingEvent, Meetings, Turn } from '../scheduling/meetings.js';
 import { type Access, authorized, call, record, unavailable, untilAbort } from './google.js';
 
 const scope = 'https://www.googleapis.com/auth/calendar.events.owned';
 const timeZone = 'America/Caracas';
 // Google prepares the link after answering. What is left waits for the worker's next attempt.
-const linkPausesMs = [500, 1000, 2000];
+const defaultPausesMs = [500, 1000, 2000];
 
 /** The dedicated account that owns the events. It is never a student's. */
 type Organizer = (signal: AbortSignal) => Promise<(Access & { calendarId: string }) | null>;
@@ -28,39 +28,38 @@ function meet(body: unknown) {
 
 /** Events of the sessions in the organizer's calendar. Google sends the invitations and the cancellations. */
 export class GoogleMeetings implements Meetings {
-  constructor(private readonly organizer: Organizer, private readonly address: Address) {}
+  constructor(private readonly organizer: Organizer, private readonly address: Address, private readonly linkPausesMs = defaultPausesMs) {}
 
-  async find(meeting: Meeting, signal: AbortSignal): Promise<MeetingEvent | null> {
+  async find(meeting: Meeting, turn: Turn): Promise<MeetingEvent | null> {
+    const { signal } = turn;
     const access = await this.access(signal);
     const { status, body } = await call(access, { method: 'GET', path: this.path(access, meeting.eventId) }, signal);
     if (status === 404) return null;
     // Google keeps deleted events, and their identifier cannot be used again.
     if (status !== 200 || record(body).status === 'cancelled') throw unavailable();
-    return this.ready(access, meeting, body, signal);
+    return this.ready(access, meeting, body, turn);
   }
 
-  async create(meeting: Meeting, signal: AbortSignal): Promise<MeetingEvent> {
+  async create(meeting: Meeting, turn: Turn): Promise<MeetingEvent> {
+    const { signal } = turn;
     const access = await this.access(signal);
-    const attendees = await Promise.all(meeting.attendees.map(async owner => {
-      const email = await untilAbort(signal, () => this.address(owner, signal)).catch(() => null);
-      if (!email || !/^[^\s@]+@[^\s@]+$/.test(email)) throw unavailable();
-      return { email };
-    }));
+    const addresses = await this.addresses(meeting, signal);
+    await turn.check();
     const online = meeting.modality === 'online';
     const { status, body } = await call(access, {
       method: 'POST', path: this.path(access), query: { conferenceDataVersion: '1', sendUpdates: 'all' }, repeatable: false,
       body: {
-        id: meeting.eventId, summary: 'Tutoría de Boomerang', visibility: 'private', guestsCanInviteOthers: false, attendees,
+        id: meeting.eventId, summary: 'Tutoría de Boomerang', visibility: 'private', guestsCanInviteOthers: false, attendees: addresses.map(email => ({ email })),
         start: { dateTime: meeting.startAt.toISOString(), timeZone }, end: { dateTime: meeting.endAt.toISOString(), timeZone },
         ...(online ? conference() : { location: meeting.campusId, description: 'La sede no implica una reserva de aula.' }),
       },
     }, signal);
     if (status === 409) {
-      const event = await this.find(meeting, signal);
+      const event = await this.find(meeting, turn);
       if (event) return event;
     }
     if (status !== 200) throw unavailable();
-    return this.ready(access, meeting, body, signal);
+    return this.ready(access, meeting, body, turn);
   }
 
   async remove(eventId: string, signal: AbortSignal) {
@@ -74,6 +73,14 @@ export class GoogleMeetings implements Meetings {
     return 'missing';
   }
 
+  private addresses({ attendees }: Meeting, signal: AbortSignal) {
+    return Promise.all(attendees.map(async owner => {
+      const email = await untilAbort(signal, () => this.address(owner, signal)).catch(() => null);
+      if (!email || !/^[^\s@]+@[^\s@]+$/.test(email)) throw unavailable();
+      return email;
+    }));
+  }
+
   private async access(signal: AbortSignal) {
     return authorized(await untilAbort(signal, () => this.organizer(signal)).catch(() => { throw unavailable(); }), scope);
   }
@@ -83,16 +90,17 @@ export class GoogleMeetings implements Meetings {
   }
 
   /** The event exists from here on, so a link that is still missing is not an error. */
-  private async ready(access: Access & { calendarId: string }, { modality, eventId }: Meeting, event: unknown, signal: AbortSignal) {
-    if (modality === 'in_person') return { link: null };
+  private async ready(access: Access & { calendarId: string }, meeting: Meeting, event: unknown, { signal, check }: Turn) {
+    if (meeting.modality === 'in_person') return { link: null };
     let current = meet(event);
-    const path = this.path(access, eventId);
+    const path = this.path(access, meeting.eventId);
     try {
-      for (const pause of linkPausesMs) {
+      for (const pause of this.linkPausesMs) {
         if (current.link) break;
         if (current.status !== 'pending') {
           // Google ignores a repeated request, so each one has its own identifier.
-          const { status, body } = await call(access, { method: 'PATCH', path, query: { conferenceDataVersion: '1' }, body: conference() }, signal);
+          await check();
+          const { status, body } = await call(access, { method: 'PATCH', path, query: { conferenceDataVersion: '1' }, body: conference(), repeatable: false }, signal);
           if (status !== 200) break;
           current = meet(body);
           if (current.link) break;

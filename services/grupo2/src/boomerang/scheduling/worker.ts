@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
+import type { Sql } from '../../operations/database.js';
 import { Jobs } from '../../operations/jobs.js';
 import { CLOCK, type Clock } from '../../shared/clock.js';
 import { APP_CONFIG, type AppConfig } from '../../shared/config.js';
@@ -17,6 +18,8 @@ const timeoutMs = 20_000;
 const giveUpMs = 24 * 3600_000;
 
 interface Event { eventId: string; state: string }
+/** `turn` is the time this process wrote when it took the task. Another value means that someone else has it. */
+interface Attempt { id: string; turn: Date; meetings: Meeting[]; ends: number }
 
 // The provider's message can carry personal data, so only the code is logged.
 const reasonOf = (error: unknown) => error instanceof ProblemException ? error.code : 'UNEXPECTED';
@@ -79,6 +82,7 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
 
   private async calendar() {
     const now = this.clock();
+    const turn = new Date(+now + retryMs);
     const task = await this.jobs.transaction(async db => {
       // The confirmation asks for the first attempt at its own time. Any later time is a retry.
       // MATERIALIZED, because a repeated subquery would claim several rows.
@@ -86,7 +90,7 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
         WITH due AS MATERIALIZED (
           SELECT id, next_attempt_at FROM grupo2.exchanges WHERE next_attempt_at<=${now}
           ORDER BY next_attempt_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
-        UPDATE grupo2.exchanges x SET next_attempt_at=${new Date(+now + retryMs)} FROM due
+        UPDATE grupo2.exchanges x SET next_attempt_at=${turn} FROM due
         WHERE x.id=due.id RETURNING x.id, x.state, x.confirmed_at AS "confirmedAt", due.next_attempt_at>x.confirmed_at AS retry`;
       if (!row) return null;
       if (row.state === 'cancelled') {
@@ -94,7 +98,7 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
           SET removal_started_at=coalesce(removal_started_at,${now}) WHERE id=${row.id} RETURNING removal_started_at AS since`;
         const events = await db.$queryRaw<Event[]>`SELECT event_id AS "eventId", event_state AS state FROM grupo2.sessions
           WHERE exchange_id=${row.id} AND state='cancelled' AND event_state<>'removed' ORDER BY id`;
-        return { ...row, since: started!.since, events, meetings: [] };
+        return { ...row, turn, since: started!.since, events, meetings: [] };
       }
       // Before any request, so that a process that stops halfway leaves the name of what it may have created.
       await db.$executeRaw`UPDATE grupo2.sessions SET event_id='g2'||encode(sha256(convert_to(id,'UTF8')),'hex'), event_state='requested'
@@ -103,27 +107,26 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
           end_at AS "endAt", modality, campus_id AS "campusId",
           ARRAY(SELECT p.owner FROM grupo2.profiles p WHERE p.participant_id IN (s.teacher_id,s.learner_id) ORDER BY p.owner) AS attendees
         FROM grupo2.sessions s WHERE exchange_id=${row.id} AND state='proposed' ORDER BY start_at,id`;
-      return { ...row, since: now, events: [], meetings };
+      return { ...row, turn, since: now, events: [], meetings };
     });
     if (!task) return false;
     await (task.state === 'cancelled' ? this.remove(task) : this.create(task));
     return true;
   }
 
-  private async create({ id, meetings, confirmedAt, retry }: { id: string; meetings: Meeting[]; confirmedAt: Date | null; retry: boolean }) {
+  private async create({ id, turn, meetings, confirmedAt, retry }: { id: string; turn: Date; meetings: Meeting[]; confirmedAt: Date | null; retry: boolean }) {
     const first = Math.min(...meetings.map(m => +m.startAt));
     const limit = Math.min(+(confirmedAt ?? this.clock()) + giveUpMs, first - marginMs);
-    const events = new Map<string, MeetingEvent>();
-    let reason = 'NOT_READY';
     // A late confirmation still gets one attempt, as long as no session has started.
-    if (+this.clock() < (retry ? limit : first)) {
-      try {
-        await this.arrange(id, meetings, events, AbortSignal.timeout(timeoutMs));
-      } catch (error) {
-        reason = reasonOf(error);
-      }
+    const attempt: Attempt = { id, turn, meetings, ends: retry ? limit : first };
+    const events = new Map<string, MeetingEvent>();
+    let ready = false;
+    let reason = 'NOT_READY';
+    try {
+      ready = await this.arrange(attempt, events, AbortSignal.timeout(timeoutMs));
+    } catch (error) {
+      reason = reasonOf(error);
     }
-    const ready = meetings.every(m => events.has(m.sessionId) && (m.modality === 'in_person' || events.get(m.sessionId)?.link));
     if (!ready) Logger.warn(`exchange=${id} calendar events were not created reason=${reason}`, ExchangeWorker.name);
     await this.jobs.transaction(async db => {
       const exchange = await lockExchange(db, id);
@@ -133,9 +136,9 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
         // The cancellation asked for the removal, but it may have ended before these events existed.
         await db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=coalesce(next_attempt_at,${this.clock()}) WHERE id=${id}`;
       }
-      if (exchange?.state !== 'confirmed') return;
+      if (exchange?.state !== 'confirmed' || !await this.holds(db, attempt)) return;
       const cause = { now: this.clock(), correlationId: null };
-      if (ready) {
+      if (ready && +cause.now < attempt.ends) {
         for (const [sessionId, { link }] of events) {
           await db.$executeRaw`UPDATE grupo2.sessions SET state='scheduled', meeting_url=${link} WHERE id=${sessionId}`;
         }
@@ -148,34 +151,43 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
     });
   }
 
-  /** Fills `events` as it goes, because those created before a failure exist too. */
-  private async arrange(id: string, meetings: Meeting[], events: Map<string, MeetingEvent>, signal: AbortSignal) {
-    // The answer of an earlier attempt may have been lost, so look before creating.
-    for (const meeting of meetings) {
-      const event = await this.meetings.find(meeting, signal);
-      if (event) events.set(meeting.sessionId, event);
-    }
-    // An existing event already fills its own hour in both calendars, so only the missing ones are checked.
-    const missing = meetings.filter(m => !events.has(m.sessionId));
-    await this.assertFree(missing, signal);
-    for (const meeting of missing) {
-      // Google invites at once, so look for a cancellation before each event.
-      const [current] = await this.jobs.transaction(db => db.$queryRaw<{ state: string }[]>`SELECT state FROM grupo2.exchanges WHERE id=${id}`);
-      if (current?.state !== 'confirmed') throw new ProblemException('STATE_CONFLICT');
-      events.set(meeting.sessionId, await this.meetings.create(meeting, signal));
-    }
+  private async holds(db: Sql, { id, turn }: Pick<Attempt, 'id' | 'turn'>) {
+    const [row] = await db.$queryRaw<{ held: boolean | null }[]>`SELECT next_attempt_at=${turn} AS held FROM grupo2.exchanges WHERE id=${id}`;
+    return row?.held === true;
   }
 
-  /** Calendars may have changed since the round. The session never moves, so a clash waits for the next attempt. */
-  private async assertFree(meetings: Meeting[], signal: AbortSignal) {
-    const people = new Map<string, Meeting[]>();
+  /** True when every event is ready. Fills `events` as it goes, because those created before a failure exist too. */
+  private async arrange(attempt: Attempt, events: Map<string, MeetingEvent>, signal: AbortSignal) {
+    const { meetings } = attempt;
+    await this.assertAllowed(attempt, signal);
+    // The answer of an earlier attempt may have been lost, so look before creating.
     for (const meeting of meetings) {
-      if (meeting.attendees.length !== 2) throw new ProblemException('RESOURCE_NOT_FOUND');
-      for (const owner of meeting.attendees) people.set(owner, [...people.get(owner) ?? [], meeting]);
+      const event = await this.meetings.find(meeting, { signal, check: () => this.assertAllowed(attempt, signal) });
+      if (event) events.set(meeting.sessionId, event);
     }
-    await Promise.all([...people].map(async ([owner, own]) => {
+    const missing = meetings.filter(m => !events.has(m.sessionId));
+    for (const [i, meeting] of missing.entries()) {
+      // A clash in a later session must be known before the first invitation.
+      events.set(meeting.sessionId, await this.meetings.create(meeting, { signal, check: () => this.assertAllowed(attempt, signal, missing.slice(i)) }));
+    }
+    if (!meetings.every(m => m.modality === 'in_person' || events.get(m.sessionId)?.link)) return false;
+    await this.assertAllowed(attempt, signal);
+    return true;
+  }
+
+  /**
+   * Google invites at once, so this runs before every change and before publishing the links. Each calendar is read
+   * again even without a new event, because that is what proves the permission. An existing event already fills its
+   * own hour, so only `missing` must be free. The session never moves, and a clash waits for the next attempt.
+   */
+  private async assertAllowed(attempt: Attempt, signal: AbortSignal, missing: Meeting[] = []) {
+    const { id, meetings, ends } = attempt;
+    if (meetings.some(m => m.attendees.length !== 2)) throw new ProblemException('RESOURCE_NOT_FOUND');
+    await Promise.all([...new Set(meetings.flatMap(m => m.attendees))].map(async owner => {
       if ((await this.connections.of(owner)).state === 'revoked') throw new ProblemException('EXTERNAL_AUTHORIZATION_REQUIRED');
-      const [from, to] = [Math.min(...own.map(m => +m.startAt)), Math.max(...own.map(m => +m.endAt))];
+      const own = missing.filter(m => m.attendees.includes(owner));
+      const asked = own.length ? own : meetings.slice(0, 1);
+      const [from, to] = [Math.min(...asked.map(m => +m.startAt)), Math.max(...asked.map(m => +m.endAt))];
       const reading = await this.freeBusy(owner, { from: new Date(from).toISOString(), to: new Date(to).toISOString() }, signal);
       for (const { startAt, endAt } of own) {
         const hour = [{ startAt: startAt.toISOString(), endAt: endAt.toISOString() }];
@@ -183,6 +195,12 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
         if (!windows.length) throw new ProblemException('STATE_CONFLICT');
       }
     }));
+    // Last, because reading the calendars takes time.
+    const current = await this.jobs.transaction(async db => {
+      const [row] = await db.$queryRaw<{ state: string }[]>`SELECT state FROM grupo2.exchanges WHERE id=${id}`;
+      return row?.state === 'confirmed' && await this.holds(db, attempt);
+    });
+    if (!current || +this.clock() >= ends) throw new ProblemException('STATE_CONFLICT');
   }
 
   private async remove({ id, since, events }: { id: string; since: Date; events: Event[] }) {

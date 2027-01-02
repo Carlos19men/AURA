@@ -14,10 +14,18 @@ export interface Meeting {
 /** An online session is not ready until its link exists. */
 export interface MeetingEvent { link: string | null }
 
+/** One attempt of the worker. */
+export interface Turn {
+  signal: AbortSignal;
+  /** Throws when the change is no longer allowed. An adapter calls it right before every change it makes. */
+  check: () => Promise<void>;
+}
+
 /** Calendar events of the sessions, named by `eventId`. An adapter never receives subjects or topics. */
 export interface Meetings {
-  find: (meeting: Meeting, signal: AbortSignal) => Promise<MeetingEvent | null>;
-  create: (meeting: Meeting, signal: AbortSignal) => Promise<MeetingEvent>;
+  /** Rejects when the event exists but no longer matches the session. */
+  find: (meeting: Meeting, turn: Turn) => Promise<MeetingEvent | null>;
+  create: (meeting: Meeting, turn: Turn) => Promise<MeetingEvent>;
   /** `missing` when a calendar that does answer has no such event, because creation may have stopped halfway. */
   remove: (eventId: string, signal: AbortSignal) => Promise<'removed' | 'missing'>;
 }
@@ -30,6 +38,9 @@ export const noMeetings: Meetings = { find: async () => unavailable(), create: a
 /** Local double. The domain is reserved, so a link never opens. */
 export const localMeetings: Meetings = {
   find: () => Promise.resolve(null),
-  create: ({ sessionId, modality }) => Promise.resolve({ link: modality === 'online' ? 'https://meet.example.invalid/' + sessionId : null }),
+  create: async ({ sessionId, modality }, { check }) => {
+    await check();
+    return { link: modality === 'online' ? 'https://meet.example.invalid/' + sessionId : null };
+  },
   remove: () => Promise.resolve('removed'),
 };

@@ -14,7 +14,7 @@ interface Request {
   path: string;
   query?: Record<string, string>;
   body?: unknown;
-  /** False when a lost answer may hide a change that must be looked up before asking again. */
+  /** False when the caller must look again, and check that the change is still allowed, before repeating it. */
   repeatable?: boolean;
 }
 
@@ -80,15 +80,14 @@ export async function call(access: Access, request: Request, signal: AbortSignal
     const reply = await once(access, request, signal).catch(() => null);
     if (revoked(access)) throw denied();
     if (signal.aborted) throw unavailable();
-    const limited = reply !== null && rateLimited(reply.status, reply.body);
-    if (reply && !limited) {
+    if (reply && !rateLimited(reply.status, reply.body)) {
       const { status, body } = reply;
       if ([200, 204, 404, 409, 410].includes(status)) return { status, body };
       if (status === 401 || (status === 403 && !JSON.stringify(body).includes('"quotaExceeded"'))) throw denied();
       if (status < 500) throw unavailable();
     }
     const pause = Math.max(reply?.pauseMs || 0, 250 * 2 ** attempt * (1 + Math.random()));
-    if (attempt === retries || pause > longestPauseMs || (!limited && request.repeatable === false)) throw unavailable();
+    if (attempt === retries || pause > longestPauseMs || request.repeatable === false) throw unavailable();
     await sleep(pause, undefined, { signal }).catch(() => { throw unavailable(); });
   }
 }

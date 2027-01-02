@@ -2,6 +2,7 @@ import { afterAll, beforeEach, expect, it } from 'vitest';
 import { FREE_BUSY } from '../../src/boomerang/availability/adapters.js';
 import { GoogleFreeBusy } from '../../src/boomerang/providers/freebusy.js';
 import { GoogleMeetings } from '../../src/boomerang/providers/meetings.js';
+import { CALENDAR_CONNECTIONS, type LocalCalendarConnections } from '../../src/boomerang/calendar.js';
 import { MEETINGS } from '../../src/boomerang/scheduling/meetings.js';
 import { NOW } from '../http/harness.js';
 import { at, startExchanges } from './exchange-fixture.js';
@@ -13,10 +14,13 @@ const withdrawn = new Set<string>();
 const freeBusy = new GoogleFreeBusy(owner => Promise.resolve(withdrawn.has(owner) ? null : Object.assign(google.access(owner, FREE_BUSY_SCOPE), { owner })), () => NOW);
 const meetings = new GoogleMeetings(() => Promise.resolve(Object.assign(google.access('organizer', EVENTS_SCOPE), { calendarId: 'tutoring' })),
   owner => Promise.resolve(owner + '@example.invalid'));
-const { clock, worker, exchange, close } = await startExchanges(builder => builder
+const { app, clock, jobs, worker, exchange, close } = await startExchanges(builder => builder
   .overrideProvider(FREE_BUSY).useValue(freeBusy.read.bind(freeBusy)).overrideProvider(MEETINGS).useValue(meetings));
+const connections: LocalCalendarConnections = app.get(CALENDAR_CONNECTIONS);
 afterAll(async () => { await close(); await google.close(); });
-beforeEach(() => {
+beforeEach(async () => {
+  // An earlier test may leave an exchange waiting for its next attempt.
+  await jobs.transaction(db => db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=NULL WHERE next_attempt_at IS NOT NULL`);
   clock.now = NOW;
   withdrawn.clear();
   google.requests.length = 0;
@@ -75,4 +79,115 @@ it('BM-07 · nothing is created while a member has withdrawn the permission', as
   later(1);
   await drain();
   expect(await x.read()).toMatchObject({ state: 'scheduled' });
+});
+
+const isCreation = (r: typeof google.requests[number]) => r.method === 'POST' && r.path.endsWith('/events');
+/** The second event exists in Google, but its answer never came. */
+async function halfKnown() {
+  const x = await confirmed();
+  google.interrupt = r => isCreation(r) && creations().length === 2 ? 'lose' : undefined;
+  await drain();
+  expect(await x.read()).toMatchObject({ state: 'confirmed' });
+  expect(google.events.size).toBe(2);
+  google.interrupt = () => undefined;
+  google.requests.length = 0;
+  later(1);
+  return x;
+}
+
+it.each([
+  ['the platform no longer lends the account', (owner: string) => withdrawn.add(owner)],
+  ['the connection is known to be revoked', (owner: string) => connections.set(owner, 'revoked')],
+])('BM-07 · events that already exist are not published when %s', async (_name, revoke) => {
+  const x = await halfKnown();
+  revoke(x.people[0] + '-private');
+  await drain();
+  expect(await x.read()).toMatchObject({ state: 'confirmed', sessions: [{ meetingUrl: null }, { meetingUrl: null }] });
+  expect(google.requests.filter(r => !['GET', 'POST'].includes(r.method) || isCreation(r))).toEqual([]);
+  withdrawn.clear();
+  connections.set(x.people[0] + '-private', 'connected');
+  later(1);
+  await drain();
+  expect(await x.read()).toMatchObject({ state: 'scheduled' });
+});
+
+it('BM-07 · a permission withdrawn during the first invitation stops the second', async () => {
+  const x = await confirmed();
+  google.interrupt = r => { if (isCreation(r)) withdrawn.add(x.people[1] + '-private'); };
+  await drain();
+  expect(creations()).toHaveLength(1);
+  expect(await x.read()).toMatchObject({ state: 'confirmed' });
+});
+
+it('BM-07 · a permission withdrawn during the last invitation prevents publishing the links', async () => {
+  const x = await confirmed();
+  google.interrupt = r => { if (isCreation(r) && creations().length === 2) withdrawn.add(x.people[1] + '-private'); };
+  await drain();
+  expect(google.events.size).toBe(2);
+  expect(await x.read()).toMatchObject({ state: 'confirmed', sessions: [{ meetingUrl: null }, { meetingUrl: null }] });
+});
+
+it('BM-07 · a limit reached while reading calendars ends without invitations', async () => {
+  const x = await confirmed();
+  google.interrupt = r => isCreation(r) ? googleError(503, 'backendError') : undefined;
+  await drain();
+  google.requests.length = 0;
+  clock.now = new Date(+at(24) - 1);
+  google.interrupt = r => { if (r.path.endsWith('/freeBusy') && +clock.now < +at(24)) clock.now = new Date(+at(24) + 1); };
+  await drain();
+  expect(creations()).toEqual([]);
+  expect(await x.read()).toMatchObject({ state: 'cancelled', cancelReason: 'scheduling_failed' });
+});
+
+it('BM-07 · a limit reached during the last invitation does not publish the exchange', async () => {
+  const x = await confirmed();
+  google.interrupt = r => isCreation(r) ? googleError(503, 'backendError') : undefined;
+  await drain();
+  clock.now = new Date(+at(24) - 1);
+  google.requests.length = 0;
+  google.interrupt = r => { if (isCreation(r) && creations().length === 2) clock.now = new Date(+at(24) + 1); };
+  await drain();
+  expect(await x.read()).toMatchObject({ state: 'cancelled', cancelReason: 'scheduling_failed' });
+  later(1);
+  await drain();
+  expect(states()).toEqual(['cancelled', 'cancelled']);
+});
+
+it('BM-07 · a limit reached while waiting to publish does not schedule', async () => {
+  const x = await confirmed();
+  google.interrupt = r => isCreation(r) ? googleError(503, 'backendError') : undefined;
+  await drain();
+  clock.now = new Date(+at(24) - 1);
+  google.requests.length = 0;
+  let blocking: Promise<unknown> | undefined;
+  google.interrupt = async r => {
+    if (!r.path.endsWith('/freeBusy') || creations().length < 2 || blocking) return;
+    // The last check still passes. Someone else holds the exchange until the limit is over.
+    let locked = () => {};
+    const ready = new Promise<void>(resolve => { locked = resolve; });
+    blocking = jobs.transaction(async db => {
+      await db.$queryRaw`SELECT id FROM grupo2.exchanges WHERE id=${x.id} FOR UPDATE`;
+      locked();
+      await expect.poll(async () => (await jobs.transaction(other => other.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n
+        FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`))[0]!.n).toBeGreaterThan(0);
+      clock.now = new Date(+at(24) + 1);
+    });
+    await ready;
+  };
+  await worker.tick();
+  expect(blocking).toBeDefined();
+  await blocking;
+  expect(await x.read()).toMatchObject({ state: 'cancelled', cancelReason: 'scheduling_failed' });
+});
+
+it('BM-07 · someone who cancels while Google limits the creation is never invited', async () => {
+  const x = await confirmed();
+  google.interrupt = async r => {
+    if (!isCreation(r) || creations().length > 1) return;
+    await x.cancel(0, { expectedVersion: 1, reason: null });
+    return googleError(429, 'rateLimitExceeded');
+  };
+  await drain();
+  expect(creations()).toHaveLength(1);
+  expect(google.events.size).toBe(0);
 });
