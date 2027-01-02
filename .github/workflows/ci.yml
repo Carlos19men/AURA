@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17-alpine
+        image: pgvector/pgvector:pg17
         env:
           POSTGRES_PASSWORD: ci-only
         ports: ['5432:5432']
@@ -130,5 +130,5 @@ jobs:
           for tag in "$GITHUB_SHA" "$GITHUB_REF_NAME"; do
             export AURA_IMAGE_TAG="$tag"
             docker compose -f infra/docker/compose.yaml build
-            docker compose -f infra/docker/compose.yaml push grupo1-api chat-api chat-web
+            docker compose -f infra/docker/compose.yaml push postgres grupo1-api chat-api chat-web
           done

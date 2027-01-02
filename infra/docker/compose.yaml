@@ -1,6 +1,9 @@
 services:
+  # PostgreSQL with pgvector, on the same Alpine base so existing volumes stay valid.
   postgres:
-    image: postgres:17-alpine
+    image: ${AURA_IMAGE_PREFIX:-aura}/postgres:${AURA_IMAGE_TAG:-local}
+    build:
+      context: postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-aura_platform}

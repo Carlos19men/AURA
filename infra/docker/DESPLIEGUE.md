@@ -2,6 +2,10 @@
 
 Estado: las imágenes se construyen y el sistema corre completo con Docker Compose. **No hay despliegue en la nube**: falta elegir proveedor y cuenta.
 
+## Base vectorial
+
+Los embeddings de los apuntes se guardan en PostgreSQL con `pgvector` (columna `content_blocks.embedding`). `compose.yaml` construye esa imagen; si usas un PostgreSQL propio para `grupo1-api`, necesita la extensión instalada (por ejemplo, la imagen `pgvector/pgvector:pg17`).
+
 ## Arrancar en un servidor con Docker
 
 ```bash
