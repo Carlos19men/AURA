@@ -151,7 +151,10 @@ como `ownerId` o `role` en el cuerpo JSON:
 - `GET /conversations/:conversationId`: devuelve el detalle y los mensajes ordenados por `sequence`
   ascendente (`200 OK`), o `404` (`CONVERSATION_NOT_FOUND`) si no existe o pertenece a otro usuario.
 - `POST /conversations/:conversationId/messages`: persiste un mensaje con rol `USER` y procesa la
-  respuesta del asistente, o responde `404` si la conversación no pertenece al usuario.
+  respuesta del asistente, o responde `404` si la conversación no pertenece al usuario. Con
+  `Accept: text/event-stream` la respuesta llega en vivo como eventos `data: {json}`: `thinking`,
+  `tool` (qué se consulta y su estado), `delta` (texto nuevo) y uno final, `done` (el mismo JSON de
+  siempre en `result`) o `error` (`status`, `code`, `message`).
 - **Swagger / OpenAPI**: documentación interactiva en `GET /docs` (JSON en `/docs-json`) con DTOs,
   estados HTTP, esquema de cookie `aura_session` y códigos de error. No se publica con
   `NODE_ENV=production`.
