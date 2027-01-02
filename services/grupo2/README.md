@@ -2,7 +2,7 @@
 
 API del Grupo 2. Un solo proceso NestJS con dos módulos de negocio: RefCheck, que verifica referencias, y Boomerang, que organiza intercambios de tutorías.
 
-**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. RC-04 añade la resolución y la exportación. RC-05 añade el cruce de citas. RC-07 incorpora fuentes, búsqueda y mantenimiento del catálogo. BM-01 añade perfil y temas, y BM-02 la consulta de disponibilidad. RC-03 incorpora historial, detalle y referencias. Las otras 17 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
+**Estado de H0.** API-03 y API-05 aportan el arranque y los controles. API-04 incorpora las dos consultas de trabajos de los [contratos](../../contracts/grupo2/) y RC-01, el inicio de auditorías. RC-04 añade la resolución y la exportación. RC-05 añade el cruce de citas. RC-07 incorpora fuentes, búsqueda y mantenimiento del catálogo. BM-01 añade perfil y temas, y BM-02 la consulta de disponibilidad. RC-03 incorpora historial, detalle y referencias. RC-08 añade la compartición con el tutor y los borrados. Las otras 13 operaciones se incorporan en sus fichas. Consultar las decisiones de API-02 y [seguridad](SEGURIDAD.md).
 
 ## Arranque local
 
@@ -85,7 +85,7 @@ Enviar al POST existente como `student-a` con `refcheck:write` y una clave de id
 
 Sondear `statusUrl`. Con el ID de auditoría en `resultRefs` y permiso `refcheck:read`, consultar `GET /api/v1/refcheck/auditorias/{auditId}/citas`. Se espera `[3]` dos veces y la segunda referencia sin citar. Una lista pegada devuelve `applicable=false`. El modo local sigue usando una selección simulada.
 
-El adaptador [GoogleDocuments](src/refcheck/documents/google.ts) recibe de plataforma una función que verifica el propietario, la conexión y el archivo seleccionado mediante Picker. El permiso incluye vigencia, señal de revocación y transporte autorizado. El adaptador solicita el documento por ID en Google Docs, sin redirecciones ni sugerencias, y recorre las pestañas, tablas y párrafos en memoria. Limita el JSON a 16 MiB y el texto a un millón de caracteres. Una segunda sección de referencias se rechaza por ambigüedad. El lector integrado queda desactivado hasta conectar Picker y el custodio de credenciales. RC-08 cubre la compartición.
+El adaptador [GoogleDocuments](src/refcheck/documents/google.ts) recibe de plataforma una función que verifica el propietario, la conexión y el archivo seleccionado mediante Picker. El permiso incluye vigencia, señal de revocación y transporte autorizado. El adaptador solicita el documento por ID en Google Docs, sin redirecciones ni sugerencias, y recorre las pestañas, tablas y párrafos en memoria. Limita el JSON a 16 MiB y el texto a un millón de caracteres. Una segunda sección de referencias se rechaza por ambigüedad. El lector integrado queda desactivado hasta conectar Picker y el custodio de credenciales. La compartición se describe en RC-08.
 
 Se reconocen listas y rangos IEEE (`[1, 2]`, `[1–3]`, `[1]–[3]`), grupos APA separados por punto y coma, coautores y páginas. Las posiciones de un rango cuentan para el tope de 5000. Una lista IEEE con una o más posiciones ausentes se informa una vez por aparición, tal como está escrita. En APA se compara primero autor y año y luego se distinguen los coautores. Si solo se extrajo un autor y la coincidencia es única, se señala como provisional. Un marcador ambiguo queda sin vincular. El cruce devuelve `meta.completeness=partial` si encuentra ambigüedades, formatos que no puede resolver, truncamiento o un análisis de documento anterior a esta versión. No se conservan párrafos del cuerpo. El lector rechaza más de un millón de caracteres o la ausencia de una sección de referencias.
 
@@ -108,7 +108,7 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 
 `test/refcheck/resolution.test.mjs` fija los ejemplos Pérez, entrada sin resolver, Díaz y duplicado. Los perfiles locales `g2-apa7-es-v1` y `g2-ieee-es-v1` usan campos CSL-JSON y producen texto plano. El primero ordena alfabéticamente en español y el segundo respeta la posición original. Los registros verificados o elegidos aportan sus metadatos. Para el resto se usan los campos escritos o la línea original si no pudo extraerse título. Ninguna salida modifica el documento.
 
-**Pendiente de validación con Grupo 3 y plataforma.** Los perfiles locales cubren los campos de `BibRecord`. Faltan las hojas CSL oficiales y su motor, la ratificación de edición y orden, la vista previa y descarga en la interfaz, la autorización integrada y la lectura compartida de RC-08. Las auditorías antiguas de RC-01 sin diagnóstico requieren repetir el análisis.
+**Pendiente de validación con Grupo 3 y plataforma.** Los perfiles locales cubren los campos de `BibRecord`. Faltan las hojas CSL oficiales y su motor, la ratificación de edición y orden, la vista previa y descarga en la interfaz y la autorización integrada. Las auditorías antiguas de RC-01 sin diagnóstico requieren repetir el análisis.
 
 ### Catálogo local y tesis · RC-07
 
@@ -133,7 +133,7 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 | INT-01 contrasta el simulador con el lector de VeritasAcademia por HTTP local | Rige el primer vencimiento entre permiso, operación terminada y auditoría. Para ampliar la vigencia haría falta un comprobante verificable acordado con AURA |
 | A-04 comprueba ambas consultas de intercambios por HTTP con el lector y la vista previa de ChronoStudy | Falta repetir con cancelación por API y disponibilidad completa de Calendar |
 
-Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Para las rutas con persistencia, aplicar las ocho migraciones y ejecutar `npm run test:db -w grupo2-api` en una base desechable sin otros consumidores. Los saldos aún no tienen rutas públicas.
+Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Para las rutas con persistencia, aplicar todas las migraciones y ejecutar `npm run test:db -w grupo2-api` en una base desechable sin otros consumidores. Los saldos aún no tienen rutas públicas.
 
 ### Rondas manuales e intercambios · BM-04
 
@@ -172,7 +172,7 @@ Para revertir, parar trabajadores y entregas y respaldar el catálogo y los even
 
 ### Historial, detalle y referencias · RC-03
 
-Cuatro consultas del propietario con `refcheck:read`. Una auditoría ajena o vencida responde 404.
+Cuatro consultas con `refcheck:read` para el propietario o un destinatario con acceso vigente. Cualquier otra auditoría responde 404.
 
 | Ruta | Orden y comportamiento |
 | --- | --- |
@@ -185,9 +185,44 @@ Cuatro consultas del propietario con `refcheck:read`. Una auditoría ajena o ven
 - **Cursor ajeno.** Un cursor de otro estudiante, otra auditoría u otros filtros responde 422.
 - **Auditorías de RC-01 sin diagnóstico.** El historial las omite y lo avisa. El detalle y las referencias responden 503, igual que la exportación. Solo existen en bases locales anteriores a RC-02.
 
-**Pendiente de RC-08.** `relation=shared_with_me` devuelve una página vacía `partial` con un aviso. `shares` es siempre `[]` y `access` siempre `owner`. Las cuatro consultas filtran por propietario en `src/refcheck/audits/audits.ts`. Ahí se añade la lectura del destinatario.
-
 **Revertir RC-02 y RC-05.** Detener nuevas admisiones y vaciar la cola de documentos antes de volver al ejecutor de RC-01, que requiere texto. Conservar copia de las columnas nuevas. Quitarlas perdería diagnósticos y marcadores.
+
+### Compartir, revocar y eliminar · RC-08
+
+Aplicar antes las migraciones [`audit_shares`](prisma/migrations/202701020020_audit_shares/migration.sql) y [`deletion_log`](prisma/migrations/202701020021_deletion_log/migration.sql). Solo añaden objetos nuevos.
+
+| Ruta bajo `/api/v1/refcheck` | Comportamiento |
+| --- | --- |
+| `POST /auditorias/{auditId}/comparticiones` | Concede lectura a un correo `@ucab.edu.ve` o `@est.ucab.edu.ve` entre 1 y 90 días, sin pasar del vencimiento de la auditoría. |
+| `DELETE /auditorias/{auditId}/comparticiones/{shareId}` | Retira el acceso desde la lectura siguiente. Si ya había terminado, devuelve su estado. |
+| `DELETE /auditorias/{auditId}?expectedVersion=1` | Borra la auditoría, sus comparticiones y los recibos que copian su contenido. |
+| `DELETE /auditorias` | Borra todo lo anterior, detiene la auditoría en curso e intenta retirar los permisos de documentos. Hasta cinco por hora. |
+
+Las cuatro exigen ser propietario, `Idempotency-Key` y `X-Confirmation-Id`.
+
+**Quién lee.** La función `grupo2.readable_audits` contiene la única regla de acceso, y las seis consultas se unen a ella. El destinatario ve el informe al día, con las correcciones posteriores, pero nunca a los demás destinatarios. `relation=shared_with_me` lista lo que recibió.
+
+- **El enlace no da acceso.** Hay que iniciar sesión con el correo que recibió la concesión. El servicio no envía correos: el estudiante entrega el enlace.
+- **Cinco destinatarios activos.** Compartir con el mismo correo renueva la concesión y conserva su ID, también cuando ya hay cinco. Reactivar una revocada o vencida necesita un lugar libre. El sexto recibe 409.
+- **Versión.** Compartir o revocar no cambia la versión de la auditoría.
+
+**El borrado es inmediato e irreversible.** No hay papelera. Restaurar una copia de seguridad recuperaría lo borrado, así que después habría que repetir los borrados.
+
+- **Auditoría en curso.** Su trabajo termina `failed` con `STATE_CONFLICT` y ya no puede publicar. Los trabajos conservan identificadores y estado durante sus siete días.
+- **Permisos de documentos.** Se retiran después de borrar los datos. `externalAuthorizationsRevoked` es `true` solo si el custodio lo confirma en 1,5 s. Si no, es `false` y se reintenta cada hora durante 30 días. Después se registra un error. Solo se retiran los permisos anteriores al borrado.
+- **Qué queda.** `deletion_log` guarda durante 30 días el tipo, la solicitud, la fecha y los conteos. El identificador del estudiante solo permanece mientras falte confirmar la retirada de permisos. El recibo mínimo dura 24 horas.
+
+**Limpieza cada hora.** El ejecutor de auditorías borra las vencidas, el correo de los destinatarios 30 días después de terminar su acceso y los registros de borrado de más de 30 días.
+
+**Pendiente de plataforma**
+
+- **Correo verificado (D02).** La credencial no lo trae. `VERIFIED_EMAILS` es el punto de conexión. En modo integrado está vacío: compartir responde 503 y nadie lee como destinatario. En local, `tutor-a` tiene `tutor.demo@ucab.edu.ve`.
+- **Custodio de Google (D04).** `DOCUMENT_CUSTODIAN` también está vacío en modo integrado, y el borrado total devuelve `externalAuthorizationsRevoked: false`.
+- **Informe visual.** Falta comprobarlo con las cuentas del estudiante y del tutor, y acordar si se exporta el informe además de la bibliografía.
+
+Pruebas: [shares.db.spec.ts](test/refcheck/shares.db.spec.ts) y [retention.db.spec.ts](test/refcheck/retention.db.spec.ts).
+
+**Revertir.** La versión anterior ignora ambas tablas, pero no limpia los datos vencidos. Para retirar los objetos, detener antes el servicio y eliminar `deletion_log`, `readable_audits` y `audit_shares`, en ese orden. Se pierden las concesiones y los permisos pendientes de retirar.
 
 ## Comprobaciones
 
