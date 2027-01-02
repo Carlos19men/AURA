@@ -1,0 +1,32 @@
+# Opt-in: store documents in S3-compatible object storage instead of the local volume.
+services:
+  object-storage:
+    image: chrislusf/seaweedfs:4.60
+    restart: unless-stopped
+    command: server -s3 -s3.config=/etc/seaweedfs/s3.json -dir=/data
+    configs:
+      - source: s3-identities
+        target: /etc/seaweedfs/s3.json
+    volumes:
+      - object-data:/data
+
+  chat-api:
+    environment:
+      S3_BUCKET: aura-documents
+      S3_ENDPOINT: http://object-storage:8333
+      AWS_REGION: us-east-1
+      # Throwaway keys of the local emulator; use real credentials in the cloud.
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+    depends_on:
+      object-storage:
+        condition: service_started
+
+configs:
+  s3-identities:
+    content: |
+      {"identities":[{"name":"aura","credentials":[{"accessKey":"local","secretKey":"local"}],
+        "actions":["Admin","Read","Write","List","Tagging"]}]}
+
+volumes:
+  object-data:

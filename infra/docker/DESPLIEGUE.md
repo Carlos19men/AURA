@@ -33,8 +33,18 @@ docker compose -f infra/docker/compose.yaml --env-file .env pull
 docker compose -f infra/docker/compose.yaml --env-file .env up -d --no-build
 ```
 
+## Documentos en almacenamiento de objetos (opcional)
+
+Por defecto los documentos van a un volumen local. Con `S3_BUCKET` definido, `chat-api` usa cualquier servicio compatible con S3 (`S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`). Para probarlo gratis con SeaweedFS:
+
+```bash
+docker compose -f infra/docker/compose.yaml -f infra/docker/compose.s3.yaml --env-file .env up -d --build
+```
+
+Activarlo no copia los documentos que ya estaban en el volumen.
+
 ## Límites conocidos
 
 - La cola de transcripciones (Redis) sobrevive reinicios, pero el audio pendiente está en un volumen local: varias instancias de `chat-api` deben compartirlo.
-- Los documentos se guardan en un volumen local (`chat-document-data`); con varias instancias haría falta almacenamiento de objetos.
+- Con varias instancias de `chat-api`, activar el almacenamiento de objetos.
 - Las grabaciones de hasta 200 MB exigen que el proxy inverso acepte ese tamaño.
