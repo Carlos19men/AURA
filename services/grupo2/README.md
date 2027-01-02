@@ -280,14 +280,16 @@ El lector y el planificador de ChronoStudy consultan la API real de Boomerang. L
 | Paso de confirmado a agendado entre páginas | Lectura completa. Si la tutoría aparece en ambas listas, `503 MANUAL_ENTRY_AVAILABLE` y la siguiente lectura es correcta |
 | Sesiones terminadas o canceladas, o tutoría a la misma hora que la clase | No restan tiempo de nuevo |
 | Sin ventanas sugeridas | Se conserva el horario personal. El plan manual de 31 días no consulta Boomerang |
-| Cancelación o última aceptación durante la lectura, también al revalidar una vista aprobada | `409 RECONFIRM_TUTORING`. Tras cancelar, la vista nueva libera la tutoría y conserva la clase |
+| Cancelación o última aceptación antes de cualquiera de las consultas, al revalidar una vista aprobada | `409 RECONFIRM_TUTORING`. Tras cancelar, la vista nueva libera la tutoría y conserva la clase |
 | La comprobación final no responde | `503 MANUAL_ENTRY_AVAILABLE` |
 | Permiso retirado durante la lectura | `403` y ninguna consulta más |
 
 **Comprobación final.** Las consultas del lector no forman una sola instantánea. Un cambio entre ellas puede dejar la misma huella con datos antiguos. Por eso el adaptador del ensayo, antes de entregar la vista y dentro del mismo límite de 5 s:
 
-1. Relee con `GET /intercambios/{exchangeId}` cada intercambio que ocupa la ventana y compara estado y versión.
-2. Relee la primera página de `confirmed` y `scheduled`, donde aparece primero lo más reciente, para detectar una tutoría confirmada durante la lectura.
+1. Relee todas las páginas de `scheduled` y después las de `confirmed`. Si aparece una tutoría nueva en la ventana, o una ya vista con otro estado o versión, pide reconfirmar.
+2. Al final relee con `GET /intercambios/{exchangeId}` cada tutoría que había visto en la ventana y compara estado y versión. Así distingue una cancelación de un simple cambio de página.
+
+El orden importa. Una tutoría cancelada desaparece de las listas, por lo que la consulta por identificador debe ser la última.
 
 **Pendiente en G3.** Su lector real aún no hace esta comprobación y puede aceptar una vista obsoleta. El cambio se acuerda con ese grupo. Un cambio posterior a la última lectura solo se detecta en la siguiente revalidación.
 

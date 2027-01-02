@@ -133,12 +133,16 @@ async function student(exchanges) {
       if (reply.status !== 200) throw new Error('Boomerang answered ' + reply.status);
       return (await reply.json()).data;
     };
-    for (const [id, before] of seen) if (revision(await current('intercambios/' + id)) !== before) return false;
-    for (const state of ['confirmed', 'scheduled']) {
-      // The latest change comes first, so a new confirmation is on the first page.
-      const { items } = await current(`intercambios?state=${state}&limit=50`);
-      if (items.some(x => occupies(x) && seen.get(x.exchangeId) !== revision(x))) return false;
+    // A new confirmation enters the list of confirmed exchanges, so that one goes last.
+    for (const state of ['scheduled', 'confirmed']) {
+      for (let next = ''; next !== null;) {
+        const { items, page } = await current(`intercambios?state=${state}&limit=50${next}`);
+        if (items.some(x => occupies(x) && seen.get(x.exchangeId) !== revision(x))) return false;
+        next = page.nextCursor && '&cursor=' + encodeURIComponent(page.nextCursor);
+      }
     }
+    // The lists only show what is still there. Asking by ID tells a cancellation from a change of page.
+    for (const [id, before] of seen) if (revision(await current('intercambios/' + id)) !== before) return false;
     return true;
   }
   const preview = async stamp => {
@@ -268,7 +272,7 @@ async function changesWhilePaging() {
     if (consistent) assert.deepEqual((await s.preview()).busy, occupied);
     else await assert.rejects(s.preview(), manual);
     assert.deepEqual(s.calls, ['disponibilidad', 'intercambios:confirmed', 'intercambios:confirmed', 'intercambios:scheduled',
-      ...(consistent ? ['detalle', 'intercambios:confirmed', 'intercambios:scheduled'] : [])]);
+      ...(consistent ? ['intercambios:scheduled', 'intercambios:confirmed', 'intercambios:confirmed', 'detalle'] : [])]);
     s.hooks.before = async () => {};
     assert.deepEqual((await s.preview()).busy, occupied);
   }
@@ -292,15 +296,37 @@ async function changesWhilePaging() {
   }
   assert.ok(took < 5000);
 
-  // The opposite change: the last acceptance arrives after the list of confirmed exchanges was read.
-  const s = await student([{ state: 'proposed', sessions: [[120, 180, 'proposed']] }]);
-  const { stamp } = await s.preview();
-  s.calls.length = 0;
-  s.hooks.before = async calls => { if (calls.length === 3) await s.accept(s.ids[0], 1); };
-  await assert.rejects(s.preview(stamp), reconfirm);
-  s.hooks.before = async () => {};
-  assert.deepEqual((await s.preview()).busy, occupied);
-  return `cambio de estado entre páginas, cancelación y confirmación durante la lectura · 51 intercambios leídos en ${Math.round(took)} ms`;
+  // The same cancellation just before each request of a second reading, with one page of exchanges and with two.
+  let moments = 0;
+  for (const open of [() => student([{ state: 'confirmed', sessions: [[120, 180, 'proposed']] }]), () => busyStudent(1), () => busyStudent(2)]) {
+    for (let request = 1, last = 1; request <= last; request++) {
+      const s = await open();
+      const { stamp } = await s.preview();
+      last = s.calls.length;
+      s.calls.length = 0;
+      s.hooks.before = async calls => { if (calls.length === request) await s.cancel(s.ids[0], 1); };
+      await assert.rejects(s.preview(stamp), reconfirm, `Cancelled before request ${request} of ${last}`);
+      s.hooks.before = async () => {};
+      const fresh = await s.plan();
+      assert.deepEqual(fresh.busy, [lesson]);
+      assert.equal(minutes(fresh.plan), 80);
+      moments++;
+    }
+  }
+
+  // The opposite change, just before each request: the last acceptance arrives.
+  for (let request = 1, last = 1; request <= last; request++) {
+    const s = await student([{ state: 'proposed', sessions: [[120, 180, 'proposed']] }]);
+    const { stamp } = await s.preview();
+    last = s.calls.length;
+    s.calls.length = 0;
+    s.hooks.before = async calls => { if (calls.length === request) await s.accept(s.ids[0], 1); };
+    await assert.rejects(s.preview(stamp), reconfirm, `Confirmed before request ${request} of ${last}`);
+    s.hooks.before = async () => {};
+    assert.deepEqual((await s.preview()).busy, occupied);
+    moments++;
+  }
+  return `cambio de estado entre páginas, cancelación o confirmación en ${moments} momentos de la lectura · 51 intercambios leídos en ${Math.round(took)} ms`;
 }
 
 async function uncheckedVersion() {
