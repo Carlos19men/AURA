@@ -11,7 +11,8 @@ const missingMs = day;
 
 export interface Lookup { works: Work[]; fetched: Date }
 export interface WorkCache {
-  get(source: string, key: string): Promise<Lookup | null>;
+  /** An answer that is not `useful` counts as an absence, so it is only served for a day. */
+  get(source: string, key: string, useful: (works: Work[]) => boolean): Promise<Lookup | null>;
   put(source: string, key: string, works: Work[]): Promise<Lookup>;
 }
 
@@ -19,11 +20,12 @@ export interface WorkCache {
 export class LookupCache implements WorkCache {
   constructor(@Inject(Jobs) private readonly jobs: Jobs, @Inject(CLOCK) private readonly clock: Clock) {}
 
-  async get(source: string, key: string) {
+  async get(source: string, key: string, useful: (works: Work[]) => boolean) {
     const [row] = await this.jobs.transaction(db => db.$queryRaw<Lookup[]>`
       SELECT works, fetched FROM grupo2.lookup_cache
       WHERE source=${source} AND digest=${fingerprint(key)} AND expires>${this.clock()}`);
-    return row ?? null;
+    if (!row || (+this.clock() - +row.fetched >= missingMs && !useful(row.works))) return null;
+    return row;
   }
 
   async put(source: string, key: string, works: Work[]) {

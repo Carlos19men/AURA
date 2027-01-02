@@ -29,7 +29,7 @@ export class CachedSource implements Search {
     const { doi, isbn, title } = input;
     const sets: RecordSet[] = [];
     if (doi) {
-      const set = await this.once(`doi:${doi}`, () => this.provider.byDoi(doi, signal));
+      const set = await this.once(`doi:${doi}`, () => this.provider.byDoi(doi, signal), works => works.length > 0);
       sets.push(set);
       if (set.works.some(work => close(work, input))) return hits(sets, input);
     }
@@ -39,20 +39,22 @@ export class CachedSource implements Search {
       // Two surnames tell works apart, and citation styles cut long lists.
       const authors = input.authors.slice(0, 2).map(name => name.split(',')[0]!.trim());
       const key = ['text', fold(title), ...authors.map(fold), input.year ?? ''].join('|');
-      sets.push(await this.once(key, async () =>
-        (await this.provider.byText({ title, authors, year: input.year }, signal)).filter(work => close(work, text))));
+      const resembles = (work: Work) => close(work, text);
+      const { works, fetched } = await this.once(key, () => this.provider.byText({ title, authors, year: input.year }, signal), all => all.some(resembles));
+      // Filtered after reading, because entries that share the search can list more authors.
+      sets.push({ works: works.filter(resembles), fetched });
     } else if (isbn) {
       const { provider } = this;
-      if (provider.byIsbn) sets.push(await this.once(`isbn:${isbn}`, () => provider.byIsbn!(isbn, signal)));
+      if (provider.byIsbn) sets.push(await this.once(`isbn:${isbn}`, () => provider.byIsbn!(isbn, signal), works => works.length > 0));
     }
     return hits(sets, input);
   }
 
-  private once(key: string, load: () => Promise<Work[]>) {
+  private once(key: string, load: () => Promise<Work[]>, useful: (works: Work[]) => boolean) {
     const running = this.pending.get(key);
     if (running) return running;
     const { name } = this.provider.client;
-    const lookup = (async () => await this.cache.get(name, key) ?? this.cache.put(name, key, await load()))()
+    const lookup = (async () => await this.cache.get(name, key, useful) ?? this.cache.put(name, key, await load()))()
       .finally(() => this.pending.delete(key));
     this.pending.set(key, lookup);
     return lookup;

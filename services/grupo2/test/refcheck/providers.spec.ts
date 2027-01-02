@@ -103,10 +103,17 @@ describe('RC-06 · quotas and cache', () => {
     expect(web.calls).toHaveLength(1);
   });
 
-  it('saves unrelated results as an absence, which expires sooner', async () => {
-    web.interrupt = url => url.hostname.includes('openalex') ? json({ results: [maps] }) : undefined;
-    await only('Ávila, J. (2018). Colecciones emergentes.');
-    expect([...cache.saved.values()].map(({ works }) => works)).toEqual([[], []]);
+  it('a shortened list of authors does not hide the work from who cites them all', async () => {
+    const family = ['Vega', 'Paz', 'Ríos', 'Díaz', 'León', 'Mora'];
+    const item = { DOI: '10.9999/abiertas', title: ['Redes abiertas y digitales para la Venezuela actual'], author: family.map(name => ({ family: name, given: 'Ana' })), issued: { 'date-parts': [[2022]] } };
+    web.interrupt = url => url.hostname.includes('crossref') ? json({ message: { items: [item] } }) : undefined;
+    const rows = ['Vega, A., Paz, A., et al. (2022). Redes digitales.',
+      'Vega, A., Paz, A., Ríos, A., Díaz, A., León, A., & Mora, A. (2022). Redes digitales.'];
+    const alone = await only(rows[1]!);
+    expect(alone).toMatchObject({ status: 'doubtful', candidates: [{ sourceRecordId: '10.9999/abiertas' }] });
+    cache.saved.clear();
+    expect((await only(rows[0]!)).candidates).toEqual([]);
+    expect((await only(rows[1]!)).candidates).toEqual(alone.candidates);
   });
 
   it.each([[{ ...settings }, 3, 333], [{ ...settings, mailto: undefined as unknown as string }, 1, 1000]])(
