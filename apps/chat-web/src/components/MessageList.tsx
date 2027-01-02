@@ -1,6 +1,7 @@
 import { ChatMessageRole, NotesAnswerStatus } from '../api/chat-api.types';
 import type { ConversationMessage, MessageCitation } from '../api/chat-api.types';
 import { CONVERSATION_COPY } from '../constants/copy';
+import { useAcademicLabels } from '../hooks/useAcademicLabels';
 import { MessageMarkdown } from './MessageMarkdown';
 
 const MESSAGE_ITEM_CLASS: Record<ChatMessageRole, string> = {
@@ -17,17 +18,27 @@ const MESSAGE_AUTHOR_LABEL: Record<ChatMessageRole, string> = {
   [ChatMessageRole.TOOL]: CONVERSATION_COPY.AUTHOR_SYSTEM,
 };
 
-function formatCitationMetadata(citation: MessageCitation): string[] {
+/** Avoids repetitions such as "Período: Período 2026-1". */
+function withFieldLabel(field: string, value: string): string {
+  return value.startsWith(field) ? value : `${field}: ${value}`;
+}
+
+function formatCitationMetadata(
+  citation: MessageCitation,
+  labels: ReadonlyMap<string, string>,
+): string[] {
   const metadata: string[] = [];
 
   if (citation.locator) {
     metadata.push(`${CONVERSATION_COPY.CITATION_LOCATOR_LABEL}: ${citation.locator}`);
   }
   if (citation.subjectId) {
-    metadata.push(`${CONVERSATION_COPY.CITATION_SUBJECT_LABEL}: ${citation.subjectId}`);
+    const subject = labels.get(citation.subjectId) ?? citation.subjectId;
+    metadata.push(withFieldLabel(CONVERSATION_COPY.CITATION_SUBJECT_LABEL, subject));
   }
   if (citation.periodId) {
-    metadata.push(`${CONVERSATION_COPY.CITATION_PERIOD_LABEL}: ${citation.periodId}`);
+    const period = labels.get(citation.periodId) ?? citation.periodId;
+    metadata.push(withFieldLabel(CONVERSATION_COPY.CITATION_PERIOD_LABEL, period));
   }
   if (typeof citation.versionNumber === 'number') {
     metadata.push(`${CONVERSATION_COPY.CITATION_VERSION_LABEL}: v${citation.versionNumber}`);
@@ -67,6 +78,8 @@ export interface MessageListProps {
 
 /** Renders persisted conversation messages styled by role, with safe Markdown for assistant responses. */
 export function MessageList({ messages }: MessageListProps) {
+  const labels = useAcademicLabels(messages.some((message) => message.citations?.length));
+
   if (messages.length === 0) {
     return <p className="helper-text">{CONVERSATION_COPY.EMPTY}</p>;
   }
@@ -119,7 +132,7 @@ export function MessageList({ messages }: MessageListProps) {
                   <h3 className="visually-hidden">{CONVERSATION_COPY.CITATIONS_HEADING}</h3>
                   <div className="source-chips">
                     {groupByMaterial(citations).map(({ citation, count }, index) => {
-                      const metadata = formatCitationMetadata(citation);
+                      const metadata = formatCitationMetadata(citation, labels);
                       const label = citation.title || citation.materialId;
 
                       return (
@@ -166,7 +179,9 @@ export function MessageList({ messages }: MessageListProps) {
                   className="message-limitations"
                   aria-label={CONVERSATION_COPY.LIMITATIONS_HEADING}
                 >
-                  <h3 className="message-section-heading">{CONVERSATION_COPY.LIMITATIONS_HEADING}</h3>
+                  <h3 className="message-section-heading">
+                    {CONVERSATION_COPY.LIMITATIONS_HEADING}
+                  </h3>
                   {limitations.map((limitation, index) => (
                     <p key={`${message.id}-lim-${index}`} className="message-limitation-item">
                       {limitation}

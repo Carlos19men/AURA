@@ -1,9 +1,16 @@
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatMessageRole } from '../api/chat-api.types';
 import type { ConversationMessage } from '../api/chat-api.types';
 import { MessageList } from './MessageList';
 import { CONVERSATION_COPY } from '../constants/copy';
+
+vi.mock('../api/chat-api-client', () => ({
+  getNotesImportOptions: vi.fn().mockResolvedValue({
+    subjects: [{ id: 'subject-general', label: 'General', periodId: 'period-2026-1' }],
+    periods: [{ id: 'period-2026-1', label: 'Período 2026-1' }],
+  }),
+}));
 
 const TIMESTAMP = '2026-12-30T00:00:00.000Z';
 const SAFE_URL = 'https://example.com/docs';
@@ -116,5 +123,22 @@ describe('MessageList citations', () => {
     );
     expect(screen.getAllByText('Informe')).toHaveLength(1);
     expect(screen.getByText(`3 ${CONVERSATION_COPY.CITATION_FRAGMENTS}`)).toBeTruthy();
+  });
+
+  it('should name the subject and period instead of showing their identifiers', async () => {
+    const citation = {
+      materialId: 'm1',
+      title: 'Informe',
+      subjectId: 'subject-general',
+      periodId: 'period-2026-1',
+    };
+    render(
+      <MessageList
+        messages={[
+          { id: 'a1', role: 'ASSISTANT', content: 'Respuesta', citations: [citation] } as never,
+        ]}
+      />,
+    );
+    expect(await screen.findByText(/Materia: General · Período 2026-1/)).toBeTruthy();
   });
 });
