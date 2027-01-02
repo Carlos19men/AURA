@@ -267,3 +267,25 @@ describe('RC-06 · GROBID', () => {
     expect((await only(redes, options)).parsed.title).toBe('Redes del Orinoco');
   });
 });
+
+describe('RC-06 · second review', () => {
+  it.each([
+    ['https://doi.org/10.9999/red?tracking=PRIVATE-123#section', '10.9999/red'],
+    ['http://dx.doi.org/10.9999%2Fred?a=PRIVATE', '10.9999/red'],
+    ['https://www.doi.org/10.9999/red#PRIVATE', '10.9999/red'],
+    ['https://example.org/article/10.9999/red?session=PRIVATE', '10.9999/red'],
+    ['doi.org/10.9999/red?tracking=PRIVATE', '10.9999/red'],
+    ['(https://doi.org/10.9999/red?tracking=PRIVATE).', '10.9999/red'],
+    ['https://doi.org/10.1002/(SICI)1097-4571(199806)49:8%3C693::AID-ASI4%3E3.0.CO;2-O?a=PRIVATE', '10.1002/(sici)1097-4571(199806)49:8<693::aid-asi4>3.0.co;2-o'],
+    ['https://doi.org/10.9999/100%red#PRIVATE', '10.9999/100%red'],
+    // Outside a URL these characters belong to the DOI.
+    ['doi:10.1002/(sici)1097-4571(199806)49:8#3c693::aid-asi4#3e3.0.co;2-o', '10.1002/(sici)1097-4571(199806)49:8#3c693::aid-asi4#3e3.0.co;2-o'],
+    ['10.9999/a?b', '10.9999/a?b'],
+  ])('sends only the identifier of a DOI: %s', async (written, doi) => {
+    const result = await only(`${redes} ${written}`);
+    expect(result.parsed.doi).toBe(doi);
+    expect(result.parsed.container).toBe('Datos');
+    expect(decodeURIComponent(web.calls[0]!.pathname)).toBe(`/works/${doi}`);
+    expect(web.calls.map(String).join()).not.toContain('PRIVATE');
+  });
+});

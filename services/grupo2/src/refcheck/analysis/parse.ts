@@ -16,9 +16,24 @@ const year = /\b(?:1[5-9]\d{2}|20\d{2}|2100)[a-z]?\b/i;
 const pages = /\b(\d+)\s*[-–—]\s*(\d+)\b/;
 const author = (value: string) => value.trim().replace(/^((?:\p{L}\.\s*){1,5})([^,]+)$/u, '$2, $1').trim();
 
+const links = /(?:https?:\/\/|\b(?:dx\.|www\.)?doi\.org\/)[^\s"<>]+/gi;
+
+/** The DOI in the path of a link. The query and the fragment are not part of it, and can carry private data. */
+function linkedDoi(link: string) {
+  const path = link.replace(/[?#].*$/, '');
+  let decoded = path;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    // Someone wrote a "%" that does not encode anything.
+  }
+  return /\b10\.\d{4,9}\/[^\s"]+/.exec(decoded)?.[0];
+}
+
 /** A DOI can contain brackets, but not close one that it never opened, as in "(doi:10.1/a)". */
 function readDoi(text: string) {
-  let doi = /\b10\.\d{4,9}\/[^\s"<>]+/i.exec(text)?.[0].replace(/[.,;:]+$/, '');
+  const linked = text.match(links)?.map(linkedDoi).find(Boolean);
+  let doi = (linked ?? /\b10\.\d{4,9}\/[^\s"<>]+/.exec(text.replace(links, ''))?.[0])?.replace(/[.,;:]+$/, '');
   while (doi?.endsWith(')') && doi.split(')').length > doi.split('(').length) doi = doi.slice(0, -1).replace(/[.,;:]+$/, '');
   return doi?.toLowerCase() ?? null;
 }
@@ -41,7 +56,7 @@ export function parse(input: string): BibRecord {
   const raw = input.slice(0, 4096).replace(/[\uD800-\uDBFF]$/u, '');
   const doi = readDoi(raw);
   const text = raw.replace(/^\s*\[\d+\]\s*/, '')
-    .replace(/(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)?10\.\d{4,9}\/[^\s]+/gi, '')
+    .replace(links, '').replace(/(?:doi:\s*)?10\.\d{4,9}\/[^\s]+/gi, '')
     .replace(/\bISBN(?:-1[03])?:?\s*[\dX][\dX -]{8,23}[\dX]/gi, '').trim();
   const quoted = /["“]([^"”]+)["”]/.exec(text);
   const date = /\((\d{4}[a-z]?|s\.\s*f\.|n\.\s*d\.)\)/i.exec(text);
