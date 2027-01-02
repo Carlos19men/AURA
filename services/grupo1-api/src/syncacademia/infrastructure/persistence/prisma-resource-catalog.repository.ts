@@ -8,6 +8,7 @@ import {
 } from '@prisma/client';
 import { UUID_V1_TO_V5_PATTERN } from '../../../common/constants/http.constants.js';
 import { PrismaService } from '../../../prisma/prisma.service.js';
+import { AcademicEventType } from '../../academic-event.constants.js';
 import {
   ResourceWriteStatus,
   type ReferenceIdempotencyRecord,
@@ -21,6 +22,7 @@ import {
   NEW_REFERENCE_VERSION,
   RESOURCE_SOURCE_ORIGIN,
 } from '../../resource-catalog.constants.js';
+import { recordAcademicEvent } from './academic-event-outbox.writer.js';
 
 const KIND_TO_RESOURCE_TYPE: Record<
   AcademicResourceKind,
@@ -89,6 +91,15 @@ export class PrismaResourceCatalogRepository implements ResourceCatalogRepositor
         });
         await this.replaceAvailability(tx, input, written.id, sourceId);
         await this.saveIdempotencyKey(tx, input, updatedAt);
+        await recordAcademicEvent(tx, {
+          eventType: AcademicEventType.RESOURCE_UPDATED,
+          resourceId: input.referenceId,
+          resourceVersion: input.nextVersion,
+          correlationId: input.correlationId,
+          ownerExternalId: null,
+          operationId: null,
+          occurredAt: updatedAt,
+        });
 
         return {
           status: ResourceWriteStatus.SAVED,

@@ -1,4 +1,6 @@
 :root {
+  --color-scrollbar: rgba(64, 180, 229, 0.6); /* UCAB blue, softened */
+  --color-scrollbar-hover: var(--color-primary);
   /* UCAB colours: the three lozenges of the isotype plus a deep blue for actions. */
   --color-ucab-yellow: #ffc526;
   --color-ucab-blue: #40b4e5;

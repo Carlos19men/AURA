@@ -41,7 +41,7 @@ Las siguientes capacidades **no están implementadas** en `api/grupo1` y requier
 6. **Notion:** `syncnotes_publicar_producto` está reservada (`enabled: false`, `RESERVED`) sin conector en [g1-operations.catalog.ts](../apps/chat-api/src/g1-catalog/domain/g1-operations.catalog.ts).
 7. **Google Docs:** `syncnotes_publicar_producto` está reservada (`enabled: false`, `RESERVED`) sin conector en [g1-operations.catalog.ts](../apps/chat-api/src/g1-catalog/domain/g1-operations.catalog.ts).
 8. **Compartir apuntes:** `syncnotes_compartir_material` sigue `enabled: false` (`PENDING_G1`) en [g1-operations.catalog.ts](../apps/chat-api/src/g1-catalog/domain/g1-operations.catalog.ts); todo material nace privado por defecto.
-9. **Eventos entre servicios:** los contratos AsyncAPI están en [grupo1.asyncapi.json](../contracts/grupo1/grupo1.asyncapi.json) y existe un publicador lógico en [domain-event-publisher.service.ts](../services/grupo1-api/src/syncnotes/infrastructure/domain-event-publisher.service.ts), pero no hay broker de mensajería configurado en [compose.yaml](../infra/docker/compose.yaml).
+9. **Eventos entre servicios:** G1 registra y publica los eventos de [grupo1.asyncapi.json](../contracts/grupo1/grupo1.asyncapi.json) sobre materiales de SyncNotes y sobre carga, evaluaciones, calendario y recursos de SyncAcademia ([detalle](../services/grupo1-api/README.md#11-syncacademia-eventos-académicos-versionados-sa-16--aur-41)). El transporte local es Redis Streams; faltan los consumidores de G3 y que plataforma apruebe broker, permisos y bindings.
 
 ## Planes anteriores
 

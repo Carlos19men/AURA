@@ -54,6 +54,7 @@ interface PersistResourceParams {
   referenceId: string;
   command: UpsertResourceReferenceCommand;
   actorId: string;
+  correlationId: string;
   idempotencyKey: string;
   requestHash: string;
   now: Date;
@@ -118,6 +119,7 @@ export class ResourceCatalogService {
       referenceId,
       command,
       actorId: actor.actorId,
+      correlationId: actor.correlationId,
       idempotencyKey,
       requestHash,
       now,
@@ -354,6 +356,7 @@ export class ResourceCatalogService {
       validUntil: record.source.validUntil,
       reviewedAt: now,
       reviewedBy: actorId,
+      correlationId: params.correlationId,
       idempotencyKey,
       requestHash,
       idempotencyExpiresAt: new Date(

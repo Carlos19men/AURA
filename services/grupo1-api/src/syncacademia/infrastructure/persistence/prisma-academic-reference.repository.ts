@@ -5,6 +5,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service.js';
+import { AcademicEventType } from '../../academic-event.constants.js';
 import {
   AcademicReferenceWriteStatus,
   type AcademicReferenceRepositoryPort,
@@ -18,6 +19,7 @@ import type { ReferenceIdempotencyRecord } from '../../application/ports/resourc
 import { ReferenceSourceOrigin } from '../../academic-reference.constants.js';
 import { AcademicEvaluationState } from '../../domain/syncacademia.enums.js';
 import { NEW_REFERENCE_VERSION } from '../../resource-catalog.constants.js';
+import { recordAcademicEvent } from './academic-event-outbox.writer.js';
 
 const PRISMA_UNIQUE_VIOLATION_CODE = 'P2002';
 
@@ -98,6 +100,15 @@ export class PrismaAcademicReferenceRepository
           select: { updatedAt: true },
         });
         await this.saveIdempotencyKey(tx, input, updatedAt);
+        await recordAcademicEvent(tx, {
+          eventType: AcademicEventType.EVALUATION_UPDATED,
+          resourceId: input.referenceId,
+          resourceVersion: input.nextVersion,
+          correlationId: input.correlationId,
+          ownerExternalId: null,
+          operationId: null,
+          occurredAt: updatedAt,
+        });
 
         return {
           status: AcademicReferenceWriteStatus.SAVED,
@@ -134,6 +145,15 @@ export class PrismaAcademicReferenceRepository
           select: { updatedAt: true },
         });
         await this.saveIdempotencyKey(tx, input, updatedAt);
+        await recordAcademicEvent(tx, {
+          eventType: AcademicEventType.CALENDAR_UPDATED,
+          resourceId: input.referenceId,
+          resourceVersion: input.nextVersion,
+          correlationId: input.correlationId,
+          ownerExternalId: null,
+          operationId: null,
+          occurredAt: updatedAt,
+        });
 
         return {
           status: AcademicReferenceWriteStatus.SAVED,

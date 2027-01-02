@@ -50,6 +50,7 @@ export interface UpsertResourcePersistenceInput {
   validUntil: string | null;
   reviewedAt: Date;
   reviewedBy: string;
+  correlationId: string;
   idempotencyKey: string;
   requestHash: string;
   idempotencyExpiresAt: Date;

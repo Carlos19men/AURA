@@ -204,6 +204,7 @@ export class ScheduleConfirmationService {
       expectedVersion: command.expectedVersion,
       classes: normalizedClasses,
       actorId: actor.actorId,
+      correlationId: actor.correlationId,
       idempotencyKey,
       requestHash,
       confirmedAt,

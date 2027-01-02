@@ -104,6 +104,8 @@ Plantilla completa en [.env.example](.env.example). Valores por defecto definido
 | `SYNCNOTES_MAX_CONCURRENT_OPERATIONS` | `4` | Concurrencia máxima del worker local. |
 | `SYNCNOTES_CLEANUP_BATCH_SIZE` | `100` | Tamaño de lote para limpieza de temporales/artefactos vencidos. |
 | `SYNCNOTES_CLEANUP_INTERVAL_MS` | `0` | Intervalo de limpieza periódica (`0` desactiva el timer automático). |
+| `SYNCACADEMIA_EVENT_DISPATCH_INTERVAL_MS` | `2000` | Frecuencia con la que se envían los eventos académicos pendientes (`0` desactiva el envío y la limpieza). |
+| `REDIS_URL` | *(opcional)* | Transporte local de eventos (Redis Streams). Sin ella, los eventos académicos quedan registrados sin enviarse. |
 | `G1_AUTH_MODE` | `local_double` (plantilla: `integrated`) | Modo de autenticación: `integrated` / `platform_auth` exige JWT delegado firmado desde `chat-api`; `local_double` solo para pruebas locales aisladas. |
 | `AURA_DELEGATED_TOKEN_SECRET` | *(requerida en `integrated`)* | Secreto compartido HS256 (mínimo 32 caracteres) para verificar JWT delegados de `chat-api`; nunca versionar un secreto real. |
 | `AURA_DELEGATED_TOKEN_ISSUER` | `aura.chat-api` | Emisor esperado (`iss`) de los JWT delegados. |
@@ -366,3 +368,39 @@ Un administrador crea o actualiza laboratorios, bibliotecas y salas de estudio. 
 - **Uso actual:** `DELETE /api/v1/syncnotes/materials/:materialId` verifica el código contra
   `chat-api` antes de cualquier escritura. Una versión desactualizada responde `409` sin gastar el código (`403` inválido/ajeno/sin aprobar, `409` ya usado,
   `410` vencido, `503` servicio no disponible). Reutilizable directamente por `SA-09`.
+
+---
+
+## 11. SyncAcademia: eventos académicos versionados (`SA-16` / `AUR-41`)
+
+Cada cambio persistido se anuncia con una referencia y su versión, según
+[grupo1.asyncapi.json](../../contracts/grupo1/grupo1.asyncapi.json).
+
+| Evento | Se registra al | `resourceId` | `ownerId` / `operationId` |
+| --- | --- | --- | --- |
+| `syncacademia.carga.actualizada.v1` | Confirmar un horario | `loadId` | Estudiante / importación confirmada |
+| `syncacademia.evaluacion.actualizada.v1` | Crear o corregir una evaluación | `evaluationId` | `null` / `null` |
+| `syncacademia.calendario.actualizado.v1` | Crear o corregir una fecha académica | `academicDateId` | `null` / `null` |
+| `syncacademia.recurso.actualizado.v1` | Crear o corregir un recurso | `resourceId` | `null` / `null` |
+
+- **Registro:** el evento se guarda en `academic_event_outbox` dentro de la misma transacción que el
+  cambio. Si el cambio se rechaza o se repite con la misma clave de idempotencia, no hay evento nuevo.
+- **Envío:** ocurre después de confirmar la transacción y fuera de la petición HTTP. Si el broker falla,
+  se reintenta durante 24 horas con el mismo `eventId`; luego queda `FAILED`. El registro se borra a los 7 días.
+- **Consumo:** la entrega es "al menos una vez". El consumidor descarta los `eventId` repetidos y, por
+  cada `type` y `resourceId`, las versiones menores que la última vista. Cada carga nueva tiene su propio
+  `loadId`, así que su versión no se compara con la de la carga anterior.
+- **ChronoStudy:** el evento solo marca su copia como desactualizada; los datos se vuelven a pedir por HTTP
+  con autorización. No ordena recalcular el plan.
+- **Privacidad:** solo viajan identificadores. Un `X-Correlation-Id` con aspecto de credencial se reemplaza.
+- **Transporte:** `ACADEMIC_EVENT_TRANSPORT_PORT` usa Redis Streams si existe `REDIS_URL`. Es una propuesta
+  local: broker, permisos y bindings siguen pendientes de plataforma y G3, y las pruebas usan mensajes sintéticos.
+
+### Cambios que todavía no generan evento
+
+La sincronización de Canvas y los planes de evaluación personales cambian la agenda del estudiante, pero el
+contrato no declara un evento para ellos y sus registros no guardan versión. Publicarlos como
+`evaluacion.actualizada` sería incorrecto, porque ese evento apunta a una evaluación consultable en
+`GET /evaluaciones/{evaluationId}`. Hasta acordarlo con G3, ChronoStudy debe consultar la agenda antes de
+recalcular. La propuesta mínima es un evento por estudiante y sincronización, con una versión que aumente en
+cada una, `ownerId` del estudiante y `operationId` de la sincronización.

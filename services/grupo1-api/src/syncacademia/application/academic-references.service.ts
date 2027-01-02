@@ -131,6 +131,7 @@ export class AcademicReferencesService {
       referenceId,
       command,
       actorId: actor.actorId,
+      correlationId: actor.correlationId,
       idempotencyKey,
       requestHash,
       now,
@@ -263,6 +264,7 @@ export class AcademicReferencesService {
     referenceId: string;
     command: UpsertAcademicReferenceCommand;
     actorId: string;
+    correlationId: string;
     idempotencyKey: string;
     requestHash: string;
     now: Date;
@@ -305,6 +307,7 @@ export class AcademicReferencesService {
             weightPercent: command.record.weightPercent,
             state: command.record.state,
             ...sourceData,
+            correlationId: params.correlationId,
             idempotencyKey,
             requestHash,
             idempotencyExpiresAt,
@@ -319,6 +322,7 @@ export class AcademicReferencesService {
             campus: command.record.campus.trim(),
             nonTeaching: command.record.nonTeaching,
             ...sourceData,
+            correlationId: params.correlationId,
             idempotencyKey,
             requestHash,
             idempotencyExpiresAt,
