@@ -299,6 +299,9 @@ model TutoringSession {
   topicIds String[] @map("topic_ids")
   startAt DateTime @map("start_at") @db.Timestamptz(3)
   endAt DateTime @map("end_at") @db.Timestamptz(3)
+  pointsDueAt DateTime? @map("points_due_at") @db.Timestamptz(3)
+  ratings SessionRating[]
+  credits PointsEntry[]
   modality String
   campusId String? @map("campus_id")
   roomText String? @map("room_text")
@@ -312,5 +315,33 @@ model TutoringSession {
   @@unique([exchangeId, learnerId])
   @@index([startAt])
   @@map("sessions")
+  @@schema("grupo2")
+}
+
+model SessionRating {
+  sessionId String @map("session_id")
+  participantId String @map("participant_id")
+  session TutoringSession @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  held Boolean
+  rating Int?
+  recordedAt DateTime @map("recorded_at") @db.Timestamptz(3)
+
+  @@id([sessionId, participantId])
+  @@map("ratings")
+  @@schema("grupo2")
+}
+
+model PointsEntry {
+  entryId String @id @map("entry_id")
+  sessionId String @map("session_id")
+  participantId String @map("participant_id")
+  session TutoringSession @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  points Int
+  rulesVersion String @map("rules_version")
+  occurredAt DateTime @map("occurred_at") @db.Timestamptz(3)
+
+  @@unique([sessionId, participantId])
+  @@index([participantId, occurredAt(sort: Desc), entryId(sort: Desc)], map: "points_history")
+  @@map("points_entries")
   @@schema("grupo2")
 }

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { ProblemException } from '../../shared/problem.js';
 
-const ratingWindow = 7 * 24 * 60 * 60 * 1000;
+export const ratingWindow = 7 * 24 * 60 * 60 * 1000;
 
 // The caller supplies confirmed reports with the actor from verified context.
 type Report = { actorId: string; held: boolean; rating: number | null; recordedAt: string };
@@ -10,7 +10,7 @@ export type SessionSnapshot = {
   startAt: string; endAt: string; state: 'completed' | 'not_held' | 'cancelled';
   reports: readonly Report[];
 };
-type Rules = { rulesVersion: string; pointsPerTaughtMinute: number; pointsPerMaterialContribution: null };
+export type Rules = { rulesVersion: string; pointsPerTaughtMinute: number; pointsPerMaterialContribution: null };
 type Entry = {
   entryId: string; kind: 'session_taught'; points: number; source: { kind: 'session'; id: string };
   rulesVersion: string; occurredAt: string;

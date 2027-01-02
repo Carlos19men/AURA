@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path';
 import type { TokenSettings } from './identity.js';
 
 const MODES = ['local', 'integrated'] as const;
@@ -9,6 +10,8 @@ export interface AppConfig {
   host: string;
   port: number;
   databaseUrl: string | undefined;
+  weeklyRound?: string;
+  optimizerPython?: string;
   token: TokenSettings;
 }
 
@@ -32,10 +35,13 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   const port = read('PORT') ?? '3002';
   const host = read('HOST') ?? '127.0.0.1';
   const databaseUrl = read('DATABASE_URL');
+  const weeklyRound = read('GRUPO2_WEEKLY_ROUND');
+  const optimizerPython = read('GRUPO2_ORTOOLS_PYTHON');
   const secret = read('AURA_DELEGATED_TOKEN_SECRET');
   const issuer = read('AURA_DELEGATED_TOKEN_ISSUER') ?? 'aura.chat-api';
 
   if (!isMode(mode)) problems.push(`GRUPO2_MODE must be one of: ${MODES.join(', ')}`);
+  if (optimizerPython && !isAbsolute(optimizerPython)) problems.push('GRUPO2_ORTOOLS_PYTHON must be an absolute path');
   if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) problems.push('PORT must be an integer from 1 to 65535');
   if (mode === 'local' && !['127.0.0.1', '::1', 'localhost'].includes(host)) problems.push('HOST must be a loopback address when GRUPO2_MODE=local');
   if (databaseUrl === undefined && mode !== 'local') problems.push('DATABASE_URL is required unless GRUPO2_MODE=local');
@@ -48,5 +54,5 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
 
   if (problems.length > 0 || !isMode(mode)) throw new Error(`Invalid configuration:\n- ${problems.join('\n- ')}`);
   const token = mode === 'local' || secret === undefined ? LOCAL_TOKEN : { secret, issuer };
-  return { mode, host, port: Number(port), databaseUrl, token };
+  return { mode, host, port: Number(port), databaseUrl, token, weeklyRound, optimizerPython };
 }

@@ -3,6 +3,7 @@ import type { TestingModuleBuilder } from '@nestjs/testing';
 import { vi } from 'vitest';
 import { FREE_BUSY, type ReadFreeBusy } from '../../src/boomerang/availability/adapters.js';
 import { ExchangeWorker } from '../../src/boomerang/scheduling/worker.js';
+import { SessionWorker } from '../../src/boomerang/sessions/worker.js';
 import { Jobs } from '../../src/operations/jobs.js';
 import { CONFIRMATIONS, type LocalConfirmations } from '../../src/shared/confirmations.js';
 import { fingerprint } from '../../src/shared/fingerprint.js';
@@ -29,12 +30,14 @@ export async function startExchanges(configure = (_builder: TestingModuleBuilder
   if (!url || !new URL(url).pathname.endsWith('_test') || new URL(url).searchParams.get('schema') !== 'grupo2') {
     throw new Error('Use a disposable _test database with schema=grupo2');
   }
+  const closure = vi.spyOn(SessionWorker.prototype, 'onApplicationBootstrap').mockReturnValue();
   const loop = vi.spyOn(ExchangeWorker.prototype, 'onApplicationBootstrap').mockReturnValue();
   const started = await startApp({ env: { GRUPO2_MODE: 'local', DATABASE_URL: url }, doubles: false, limited: false, configure: builder => {
     builder.overrideProvider(FREE_BUSY).useValue(free);
     configure(builder);
   } });
   loop.mockRestore();
+  closure.mockRestore();
   const { app, clock, send } = started;
   const jobs: Jobs = app.get(Jobs);
   const worker: ExchangeWorker = app.get(ExchangeWorker);

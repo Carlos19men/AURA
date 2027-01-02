@@ -2,7 +2,7 @@ import { recordChange } from '../../events/outbox.js';
 import type { Sql } from '../../operations/database.js';
 
 export type Exchange = { id: string; round_id: string; state: string; version: number; response_deadline: Date };
-type Step = { state: 'confirmed' | 'scheduled' } | {
+type Step = { state: 'confirmed' | 'scheduled' | 'completed' } | {
   state: 'cancelled'; cancelReason: 'rejected' | 'response_expired' | 'cancelled_by_participant' | 'scheduling_failed';
 };
 export type Cause = { now: Date; correlationId: string | null };

@@ -1,5 +1,5 @@
-import { Controller, Get, Header, HttpCode, Inject, Post } from '@nestjs/common';
-import { type Call, CurrentCall, Operation } from '../../shared/http.js';
+import { Controller, Get, Header, HttpCode, Inject, Post, Res } from '@nestjs/common';
+import { type ApiResponse, type Call, CurrentCall, Operation } from '../../shared/http.js';
 import { RoundQueries } from './queries.js';
 import { ManualRounds } from './worker.js';
 
@@ -28,7 +28,11 @@ export class RoundsController {
   @Get('intercambios')
   @Header('Cache-Control', 'private, no-store')
   @Operation('boomerang_listar_intercambios')
-  exchanges(@CurrentCall() call: Call) { return this.queries.listExchanges(call); }
+  async exchanges(@CurrentCall() call: Call, @Res({ passthrough: true }) response: ApiResponse) {
+    const { occupancy, list } = await this.queries.listExchanges(call);
+    response.setHeader('X-Occupancy-Version', occupancy);
+    return list;
+  }
 
   @Get('intercambios/:exchangeId')
   @Header('Cache-Control', 'private, no-store')

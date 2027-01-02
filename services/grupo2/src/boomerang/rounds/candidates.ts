@@ -15,7 +15,7 @@ export interface Profile {
   minutes: number;
   maximum: number;
   priority: boolean;
-  reputation?: number | null; // Average rating, 1 to 5. BM-08 will supply it.
+  reputation?: number | null; // Average rating, 1 to 5, only after three reviews.
   offers: Subject[];
   needs: Subject[];
 }
