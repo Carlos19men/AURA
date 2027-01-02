@@ -17,12 +17,21 @@ Las migraciones y el seed corren solos al iniciar cada API.
 | Variable | Valor en producción |
 |---|---|
 | `CHAT_WEB_URL` | `https://<dominio>` |
-| `CHAT_WEB_ALLOWED_HOST` | `<dominio>` (sin `https://`) |
 | `GEMINI_API_KEY` en el `.env` raíz | Búsqueda por significado en SyncNotes; sin ella busca solo por palabras |
 | `GOOGLE_REDIRECT_URI`, `GOOGLE_CALENDAR_REDIRECT_URI` | URL pública de `chat-api`, registrada en Google Cloud |
 | `POSTGRES_PASSWORD`, `CHAT_DB_PASSWORD` y los secretos | Valores nuevos; nunca los de ejemplo |
 
 Los puertos se publican solo en `127.0.0.1`: hace falta un proxy inverso con TLS delante del puerto 5173 (y del 3001 para los retornos de Google).
+
+## Imágenes publicadas
+
+Cada push validado a `develop` o `main` publica las tres imágenes en GitHub Container Registry. Para usarlas sin construir:
+
+```bash
+export AURA_IMAGE_PREFIX=ghcr.io/carlos19men/aura AURA_IMAGE_TAG=develop
+docker compose -f infra/docker/compose.yaml --env-file .env pull
+docker compose -f infra/docker/compose.yaml --env-file .env up -d --no-build
+```
 
 ## Límites conocidos
 
