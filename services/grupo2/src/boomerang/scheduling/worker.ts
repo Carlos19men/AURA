@@ -228,12 +228,13 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
     if (+this.clock() >= ends) throw new ProblemException('STATE_CONFLICT');
     // Last, because a cancellation is final as soon as it is saved. One that arrives later finds the mark and looks for the event.
     const current = await this.jobs.transaction(async db => {
-      if (!sending) return (await db.$queryRaw<unknown[]>`SELECT 1::int AS n FROM grupo2.exchanges
-        WHERE id=${id} AND state='confirmed' AND next_attempt_at=${turn}`).length === 1;
-      const marked = await db.$executeRaw`UPDATE grupo2.sessions SET event_sent_at=coalesce(event_sent_at,${startOf(turn)}) WHERE id=${sending} AND exchange_id IN (
-          SELECT id FROM grupo2.exchanges WHERE id=${id} AND state='confirmed' AND next_attempt_at=${turn} FOR UPDATE SKIP LOCKED)`;
-      if (marked !== 1) return false;
-      // The session may have been locked. Check locally before committing this invitation.
+      const held = sending
+        ? await db.$executeRaw`UPDATE grupo2.sessions SET event_sent_at=coalesce(event_sent_at,${startOf(turn)}) WHERE id=${sending} AND exchange_id IN (
+            SELECT id FROM grupo2.exchanges WHERE id=${id} AND state='confirmed' AND next_attempt_at=${turn} FOR UPDATE SKIP LOCKED)`
+        : (await db.$queryRaw<unknown[]>`SELECT 1::int AS n FROM grupo2.exchanges
+            WHERE id=${id} AND state='confirmed' AND next_attempt_at=${turn} FOR UPDATE SKIP LOCKED`).length;
+      if (held !== 1) return false;
+      // Either query can wait. A recovered event can still require a PATCH to request its Meet link.
       await this.assertPermitted(meetings);
       if (signal.aborted || +this.clock() >= ends) throw new ProblemException('STATE_CONFLICT');
       return true;

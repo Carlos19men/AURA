@@ -308,6 +308,38 @@ it.each(['revocation', 'deadline'])('BM-07 · %s while marking the invitation bl
   expect(marked).toHaveLength(0);
 });
 
+it.each(['revocation', 'deadline'])('BM-07 · %s during the check for a recovered event stops the Meet PATCH', async change => {
+  const x = await confirmed();
+  // Google created the event but failed to generate the link. The worker lost the response.
+  google.links = ['failure'];
+  google.interrupt = r => isCreation(r) ? 'lose' : undefined;
+  await worker.tick();
+  expect(google.events.size).toBe(1);
+  google.requests.length = 0;
+  clock.now = new Date(+at(24) - 1);
+  let blocking: Promise<unknown> | undefined;
+  google.interrupt = async r => {
+    if (!r.path.endsWith('/freeBusy') || blocking || google.requests.filter(q => q.path.endsWith('/freeBusy')).length < 4) return;
+    const locked = gate();
+    blocking = jobs.transaction(async db => {
+      // Hold the final SELECT before the PATCH. A row lock alone cannot delay a plain SELECT.
+      await db.$executeRaw`LOCK TABLE grupo2.exchanges IN ACCESS EXCLUSIVE MODE`;
+      locked.open();
+      await expect.poll(async () => (await db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_locks
+        WHERE relation='grupo2.exchanges'::regclass AND NOT granted AND pid<>pg_backend_pid()`)[0]!.n).toBeGreaterThan(0);
+      if (change === 'revocation') connections.set(x.people[0] + '-private', 'revoked');
+      else clock.now = at(24);
+    });
+    await Promise.race([locked.wait, blocking]);
+  };
+  await worker.tick();
+  expect(blocking).toBeDefined();
+  await blocking;
+  expect(google.requests.filter(r => r.method === 'PATCH')).toEqual([]);
+  expect(creations()).toEqual([]);
+  expect(await x.read()).toMatchObject({ state: change === 'deadline' ? 'cancelled' : 'confirmed' });
+});
+
 it('BM-07 · an invitation that Google applies after its real time limit and two searches is still removed', async () => {
   const x = await confirmed();
   const post = gate();
