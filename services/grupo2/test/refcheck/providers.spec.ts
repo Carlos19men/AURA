@@ -345,6 +345,40 @@ describe('RC-06 · second review', () => {
       expect([...cache.saved.keys()].filter(key => key.startsWith(host))).toEqual([]);
     });
 
+  it.each([
+    ['crossref', { issued: { 'date-parts': [['2020']] } }],
+    ['crossref', { issued: { 'date-parts': [2020] } }],
+    ['crossref', { 'published-print': '2020' }],
+    ['crossref', { 'published-online': { 'date-parts': '2020' } }],
+    ['crossref', { author: ['Ana María Vega'] }],
+    ['openalex', { publication_year: '2019' }],
+    ['openalex', { authorships: [{ author: 'Beatriz Paz Ríos' }] }],
+    ['openalex', { biblio: '2,5-9' }],
+    ['openalex', { primary_location: { source: ['Cartas'] } }],
+  ] as const)('rejects malformed metadata despite a matching DOI in %s: %j', async (host, bad) => {
+    vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+    const item = { DOI: '10.9999/red', title: ['Redes del Orinoco'], author: [{ given: 'Ana María', family: 'Vega' }],
+      issued: { 'date-parts': [[2022]] }, 'container-title': ['Datos'], volume: '4', page: '10–18' };
+    const crossref = host === 'crossref';
+    web.interrupt = url => url.hostname.includes(host)
+      ? json(crossref ? { message: { ...item, ...bad } } : { ...maps, ...bad })
+      : undefined;
+    const citation = crossref ? redes + ' doi:10.9999/red' : 'Paz Ríos, B. (2020). Mapas de Caracas. Cartas, 2, 5-9. doi:10.9999/map';
+    await expect(only(citation)).rejects.toMatchObject(unavailable);
+    expect(web.to(host)).toHaveLength(4);
+    expect([...cache.saved.keys()].filter(key => key.startsWith(host))).toEqual([]);
+  });
+
+  it('still accepts absent or null years and incomplete date parts', async () => {
+    const record = { DOI: '10.9999/red', title: ['Redes del Orinoco'], issued: { 'date-parts': [[null]] },
+      'published-print': { 'date-parts': [[]] }, 'published-online': null };
+    web.interrupt = url => url.hostname.includes('openalex')
+      ? json({ ...maps, publication_year: null })
+      : url.pathname.endsWith('red') ? json({ message: record }) : undefined;
+    expect((await only(redes + ' doi:10.9999/red')).matchedRecord?.record.year).toBeNull();
+    expect((await only('Paz Ríos, B. (2020). Mapas de Caracas. doi:10.9999/map')).matchedRecord?.record.year).toBeNull();
+  });
+
   it('rejects a scalar journal title instead of storing its first letter as a discrepancy', async () => {
     vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
     const item = { DOI: '10.9999/red', title: ['Redes del Orinoco'], author: [{ given: 'Ana María', family: 'Vega' }],

@@ -1,6 +1,6 @@
 import type { ProviderClient } from './client.js';
 import type { Provider } from './source.js';
-import { isYear, printable, text, texts, type Author, type Work } from './works.js';
+import { objectField, printable, providerYear, text, texts, type Author, type Work } from './works.js';
 
 const fields = 'DOI,title,original-title,subtitle,author,issued,published-print,published-online,container-title,publisher,volume,page,ISBN';
 const bookTypes = ['book', 'monograph', 'edited-book', 'reference-book'];
@@ -13,6 +13,13 @@ interface Item {
 }
 type Dated = { 'date-parts'?: unknown[][] };
 
+function yearsOf(date: Dated | undefined) {
+  const parts = objectField(date)?.['date-parts'];
+  if (parts === undefined || parts === null) return [];
+  if (!Array.isArray(parts) || parts.some(row => row !== null && !Array.isArray(row))) throw new SyntaxError('Unexpected answer');
+  return providerYear(parts[0]?.[0]);
+}
+
 function work(item: Item | null): Work[] {
   // Every work has a DOI. Without one this is not an answer, and it must not look like an absence.
   const doi = typeof item?.DOI === 'string' ? printable(item.DOI).toLowerCase() : '';
@@ -24,10 +31,11 @@ function work(item: Item | null): Work[] {
   if (!main.length) return [];
   const titles = subtitle ? [...main, `${main[0]}: ${subtitle}`] : main;
   const authors = (item.author ?? []).flatMap((value): Author[] => {
+    objectField(value);
     const family = text(value?.family) ?? text(value?.name);
     return family ? [{ family, given: text(value?.given) ?? '' }] : [];
   });
-  const years = [item.issued, item['published-print'], item['published-online']].map(date => date?.['date-parts']?.[0]?.[0]).filter(isYear);
+  const years = [item.issued, item['published-print'], item['published-online']].flatMap(yearsOf);
   return [{
     id: doi, url: encodeURI(`https://doi.org/${doi}`), titles: [...new Set(titles)], authors, years: [...new Set(years)],
     container: container ?? text(item.publisher),

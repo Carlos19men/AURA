@@ -34,6 +34,18 @@ export function texts(value: unknown) {
 }
 export const isYear = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 1000 && Number(value) <= 2100;
 
+// Optional chaining alone would silently accept an array or scalar as a missing object.
+export function objectField<T>(value: T): T {
+  if (value !== undefined && value !== null && (typeof value !== 'object' || Array.isArray(value))) throw new SyntaxError('Unexpected answer');
+  return value;
+}
+
+export function providerYear(value: unknown): number[] {
+  if (value === undefined || value === null) return [];
+  if (!isYear(value)) throw new SyntaxError('Unexpected answer');
+  return [value];
+}
+
 /** "C.R." and "CR" are two names, and "Charles R." too. */
 const names = (given: string) => given.split(/[\s.\-‐]+/u).filter(Boolean)
   .flatMap(name => name.match(/^\p{Lu}{2,3}$/u) ? name.match(/./gu)! : [name]);
