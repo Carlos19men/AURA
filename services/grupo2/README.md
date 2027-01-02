@@ -215,10 +215,17 @@ Para conectarlos, plataforma debe entregar la cuenta de cada estudiante, la orga
 **Al agendar**, en cada intento:
 
 1. Se guarda el identificador de cada evento antes de llamar a Google.
-2. Se busca cada evento por su identificador. Así se recupera el que se creó aunque se perdiera la respuesta.
-3. Se consulta la disponibilidad de ambos integrantes para los que faltan. Si alguien ocupó la hora, no se crea nada ni se mueve la sesión.
-4. Se crean los que faltan, comprobando antes de cada uno que nadie canceló. Google envía las invitaciones, que muestran el correo de ambos.
-5. El intercambio pasa a `scheduled` cuando existen todos los eventos y todos los enlaces de Meet. Google puede tardar en crear un enlace.
+2. Se busca cada evento por su identificador. Así se recupera el que se creó aunque se perdiera la respuesta. Un evento con otra hora, otros invitados o cancelado no se acepta.
+3. Se crean los que faltan. Google envía las invitaciones, que muestran el correo de ambos.
+4. El intercambio pasa a `scheduled` cuando existen todos los eventos y todos los enlaces de Meet. Google puede tardar en crear un enlace.
+
+**Comprobación previa.** Se repite al empezar, justo antes de cada cambio en Google y antes de publicar los enlaces. Exige que:
+
+- el intercambio siga `confirmed`, este ejecutor conserve el turno y no haya vencido el plazo;
+- todos los integrantes conserven el permiso, lo que se prueba leyendo su calendario;
+- las sesiones sin evento sigan libres. Si alguien ocupó la hora, no se crea nada más ni se mueve la sesión.
+
+Un calendario ilegible también impide publicar, aunque ya existan los eventos. Lo que ocurra con una petición en curso se corrige después retirando el evento.
 
 Los límites y la cancelación son los de BM-05. Los vencimientos de propuestas tienen un ciclo aparte y no esperan a Google.
 
@@ -236,7 +243,7 @@ UPDATE grupo2.exchanges SET next_attempt_at = now(), removal_started_at = NULL
 WHERE state = 'cancelled' AND id IN (SELECT exchange_id FROM grupo2.sessions WHERE event_state = 'remove_failed');
 ```
 
-**Errores de Google.** Un permiso retirado o insuficiente da `EXTERNAL_AUTHORIZATION_REQUIRED`. Una caída o un límite dan `DEPENDENCY_UNAVAILABLE` tras dos reintentos breves. Un calendario ilegible nunca cuenta como libre. Si Google no reconoce un evento que había confirmado, no se da por retirado. Por eso no se debe cambiar el calendario organizador mientras haya tutorías agendadas. Crear un evento solo se repite de inmediato si Google rechazó la petición por límite.
+**Errores de Google.** Un permiso retirado o insuficiente da `EXTERNAL_AUTHORIZATION_REQUIRED`. Una caída o un límite dan `DEPENDENCY_UNAVAILABLE` tras dos reintentos breves. Un calendario ilegible nunca cuenta como libre. Si Google no reconoce un evento que había confirmado, no se da por retirado. Por eso no se debe cambiar el calendario organizador mientras haya tutorías agendadas. Crear un evento o pedir su enlace nunca se repite de inmediato, tampoco ante un límite de cuota. El siguiente intento vuelve a comprobarlo todo. Un evento movido a mano en Google impide agendar y se retira al vencer el plazo.
 
 **Pendiente.** El evento indica la sede por su identificador. Faltan su nombre, que depende del catálogo común (D03), y el aula, que ningún flujo asigna. Los avisos por correo con enlaces de un uso (RF-CS-09) esperan el canal y la página pública de D04. Falta probar con una cuenta autorizada. [google.db.spec.ts](test/boomerang/google.db.spec.ts) usa un [Google simulado](test/boomerang/google-fake.ts) con sus respuestas documentadas.
 
