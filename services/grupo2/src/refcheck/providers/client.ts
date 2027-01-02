@@ -3,6 +3,8 @@ import { ProblemException } from '../../shared/problem.js';
 
 const timeoutMs = 10_000;
 const longestWaitMs = 60_000;
+// A daily quota is back by then, whatever the header says.
+const longestRestMs = 24 * 3600_000;
 
 export interface Limits { perSecond: number; concurrency: number; attempts: number }
 type Reply<T> = { found: true; value: T } | { found: false };
@@ -20,7 +22,7 @@ function pause(ms: number, signal: AbortSignal) {
 function retryAfter(header: string | null) {
   if (!header) return 0;
   const ms = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
-  return Number.isNaN(ms) ? 0 : Math.max(0, ms);
+  return Number.isNaN(ms) ? 0 : Math.min(longestRestMs, Math.max(0, ms));
 }
 
 /** Calls one provider within its limits. Every caller in the process must share the same instance. */
@@ -53,21 +55,27 @@ export class ProviderClient {
     this.active++;
   }
 
+  /** False when the provider asked for a longer rest than an audit can wait. */
   private async turn(signal: AbortSignal) {
     // Another call can learn of a limit while this one waits, and then it queues again.
     do {
+      if (this.restUntil - Date.now() > longestWaitMs) return false;
       const now = Date.now();
       const at = Math.max(now, this.nextTurn);
       this.nextTurn = at + 1000 / this.limits.perSecond;
       if (at > now) await pause(at - now, signal);
     } while (Date.now() < this.restUntil);
+    return true;
   }
 
   private async persist<T>(url: URL, { byId = false, ...init }: RequestInit & { byId?: boolean }, read: (response: Response) => Promise<T>, signal: AbortSignal): Promise<Reply<T>> {
     const { attempts } = this.limits;
     let reason = '';
     for (let attempt = 1; attempt <= attempts; attempt++) {
-      await this.turn(signal);
+      if (!await this.turn(signal)) {
+        reason = 'RESTING';
+        break;
+      }
       let wait = 1000 * 2 ** (attempt - 1);
       const limit = new AbortController();
       const timer = setTimeout(() => limit.abort(new DOMException('Too slow', 'TimeoutError')), timeoutMs);
@@ -78,14 +86,15 @@ export class ProviderClient {
         if (response.status === 404 && byId) return { found: false };
         reason = `HTTP_${response.status}`;
         if (response.status !== 429 && response.status < 500) break;
-        wait = Math.max(wait, retryAfter(response.headers.get('retry-after')));
-        // A daily quota can take hours to come back.
-        if (wait > longestWaitMs) break;
-        if (response.status === 429) {
+        const asked = retryAfter(response.headers.get('retry-after'));
+        wait = Math.max(wait, asked);
+        if (response.status === 429 || asked) {
           // The limit belongs to the whole client, not to this call.
           this.restUntil = Math.max(this.restUntil, Date.now() + wait);
           this.nextTurn = Math.max(this.nextTurn, this.restUntil);
         }
+        // A daily quota can take hours to come back.
+        if (wait > longestWaitMs) break;
       } catch (error) {
         signal.throwIfAborted();
         reason = error instanceof Error ? error.name : 'UNKNOWN';

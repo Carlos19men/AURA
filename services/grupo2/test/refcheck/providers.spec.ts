@@ -288,4 +288,35 @@ describe('RC-06 · second review', () => {
     expect(decodeURIComponent(web.calls[0]!.pathname)).toBe(`/works/${doi}`);
     expect(web.calls.map(String).join()).not.toContain('PRIVATE');
   });
+
+  it('keeps a long quota for every audit, and asks again when it is over', async () => {
+    vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+    const { crossref, openalex } = connect(settings, cache, web.transport);
+    const run = async (rawText: string) => {
+      const analyzer = new LocalAnalyzer(() => new Date(), { crossref, openalex, sib_local: null });
+      let done = false;
+      const running = analyzer.analyze([{ id: 'r1', position: 1, rawText }], 'auto', () => Promise.resolve()).finally(() => { done = true; });
+      running.catch(() => undefined);
+      while (!done) await vi.advanceTimersByTimeAsync(250);
+      return running;
+    };
+    web.interrupt = () => new Response('', { status: 429, headers: { 'retry-after': '36000' } });
+    await expect(run(redes)).rejects.toMatchObject(unavailable);
+    const before = Date.now();
+    await expect(run('Núñez Peña, J. (2018). Gestión de la educación superior.')).rejects.toMatchObject(unavailable);
+    expect(web.calls).toHaveLength(1);
+    expect(Date.now() - before).toBeLessThan(1000);
+    vi.setSystemTime(Date.now() + 36_000_000);
+    web.interrupt = () => undefined;
+    expect((await run(redes)).results[0]!.status).toBe('verified');
+  });
+
+  it('a long quota also stops the calls that were already waiting', async () => {
+    vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+    web.interrupt = () => new Response('', { status: 429, headers: { 'retry-after': '36000' } });
+    const before = Date.now();
+    await expect(audit(Array.from({ length: 12 }, (_, i) => `Autor, A. (2020). Obra distinta ${i}.`))).rejects.toMatchObject(unavailable);
+    expect(web.calls.length).toBeLessThanOrEqual(3);
+    expect(Date.now() - before).toBeLessThan(3000);
+  });
 });
