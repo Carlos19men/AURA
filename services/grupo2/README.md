@@ -302,7 +302,7 @@ El permiso se comprueba antes y después de cada consulta y al entregar la vista
 | Lectura coherente de las ocupaciones | Sí, hasta la última consulta | No. Lee `confirmed` y después `scheduled`, y acepta la huella anterior si algo se confirma entre ambas |
 | Cambio guardado después de la última consulta | Se detecta en la siguiente revalidación | Igual |
 
-**Por acordar.** La cabecera es adicional y aún no figura en el contrato. Falta que G2 la apruebe y que G3 la compare en su lector.
+**Por acordar con G3.** La cabecera ya figura en [el contrato](../../contracts/grupo2/BOOMERANG.md). Falta que G3 la compare en su lector. Hasta entonces, la compara el adaptador del ensayo.
 
 Solo salen del lector los intervalos, su estado y una huella. Leer 51 intercambios en dos páginas tarda menos de 0,1 s en local, lejos del límite de 5 s, por lo que no hace falta una proyección reducida.
 
