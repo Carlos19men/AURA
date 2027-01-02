@@ -110,6 +110,13 @@ describe('RC-06 · OpenAlex', () => {
     expect(result.candidates.map(({ source }) => source)).toEqual(['openalex', 'crossref']);
   });
 
+  it.each([['ISBN 978-0-306-40615-7', ['no_match', 'not_queried'], 1], ['Ávila, J. (2018). —', ['not_queried', 'not_queried'], 0]])(
+    'does not claim a search that it cannot make: %s', async (text, outcomes, calls) => {
+      web.interrupt = url => url.hostname.includes('crossref') ? json({ message: { items: [] } }) : new Response('', { status: 400 });
+      expect((await only(text)).checkedSources.slice(0, 2).map(check => check.outcome)).toEqual(outcomes);
+      expect(web.calls).toHaveLength(calls);
+    });
+
   it('needs both indexes to say that a work was not found', async () => {
     const result = await only('Ávila, J. (2018). Colecciones emergentes.');
     expect(result).toMatchObject({ status: 'not_found', candidates: [] });

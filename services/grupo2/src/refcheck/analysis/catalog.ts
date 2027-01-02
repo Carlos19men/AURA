@@ -4,7 +4,8 @@ export const sources = ['crossref', 'openalex', 'sib_local'] as const;
 export type Source = (typeof sources)[number];
 export interface RecordHit { id: string; record: BibRecord; url?: string | null; retrievedAt?: Date }
 export interface Search {
-  find(input: BibRecord, signal: AbortSignal): readonly RecordHit[] | Promise<readonly RecordHit[]>;
+  /** Null when the source cannot search with what the entry has. */
+  find(input: BibRecord, signal: AbortSignal): readonly RecordHit[] | null | Promise<readonly RecordHit[] | null>;
 }
 export interface Snapshot {
   search: Search | null;

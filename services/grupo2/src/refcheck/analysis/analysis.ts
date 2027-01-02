@@ -86,13 +86,17 @@ async function search(parsed: BibRecord, provider: Catalog, clock: Clock, signal
       continue;
     }
     let matched = false;
-    let hits: readonly RecordHit[];
+    let hits: readonly RecordHit[] | null;
     try {
       hits = await index.find(parsed, signal);
     } catch {
       signal.throwIfAborted();
       if (source !== 'sib_local') throw new ProblemException('DEPENDENCY_UNAVAILABLE');
       checkedSources.push({ source, outcome: 'unavailable' });
+      continue;
+    }
+    if (!hits) {
+      checkedSources.push({ source, outcome: 'not_queried' });
       continue;
     }
     for (const { id, record, url, retrievedAt } of hits) {

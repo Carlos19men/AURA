@@ -25,7 +25,7 @@ export class CachedSource implements Search {
     return this.provider.client.reachable;
   }
 
-  async find(input: BibRecord, signal: AbortSignal): Promise<RecordHit[]> {
+  async find(input: BibRecord, signal: AbortSignal): Promise<RecordHit[] | null> {
     const { doi, isbn, title } = input;
     const sets: RecordSet[] = [];
     if (doi) {
@@ -33,7 +33,8 @@ export class CachedSource implements Search {
       sets.push(set);
       if (set.works.some(work => close(work, input))) return hits(sets, input);
     }
-    if (title) {
+    // A title without letters, such as a dash, is not a search.
+    if (title && fold(title)) {
       // A DOI or an ISBN must not decide which works resemble the written text.
       const text = { ...input, doi: null, isbn: null };
       // Two surnames tell works apart, and citation styles cut long lists.
@@ -47,7 +48,7 @@ export class CachedSource implements Search {
       const { provider } = this;
       if (provider.byIsbn) sets.push(await this.once(`isbn:${isbn}`, () => provider.byIsbn!(isbn, signal), works => works.length > 0));
     }
-    return hits(sets, input);
+    return sets.length ? hits(sets, input) : null;
   }
 
   private once(key: string, load: () => Promise<Work[]>, useful: (works: Work[]) => boolean) {
