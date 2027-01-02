@@ -259,6 +259,10 @@ model Exchange {
   version Int
   created DateTime @db.Timestamptz(3)
   updated DateTime @db.Timestamptz(3)
+  confirmedAt DateTime? @map("confirmed_at") @db.Timestamptz(3)
+  cancelledBy String? @map("cancelled_by")
+  cancelNote String? @map("cancel_note")
+  nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz(3)
   members ExchangeMember[]
 
   @@index([roundId])
@@ -273,6 +277,7 @@ model ExchangeMember {
   exchange Exchange @relation(fields: [exchangeId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   response String @default("pending")
   requeued Boolean @default(false)
+  respondedAt DateTime? @map("responded_at") @db.Timestamptz(3)
   teaching TutoringSession[] @relation("teacher")
   learning TutoringSession[] @relation("learner")
 

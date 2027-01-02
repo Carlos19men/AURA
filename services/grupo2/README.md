@@ -130,12 +130,12 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 | Componente probado | Qué debe integrarse después |
 | --- | --- |
 | BM-02 calcula disponibilidad desde horarios y ocupaciones, con límite local de diez consultas por minuto | Conectado al perfil de BM-01. Faltan Calendar, horarios acordados y cuota compartida entre procesos |
-| BM-03 genera parejas, tríos y cadenas. BM-04 y BM-06 comparten la ejecución de rondas manuales y semanales, con selección opcional mediante CP-SAT | Quedan la aprobación de D08, los adaptadores de producción y la reputación de BM-08 |
+| BM-03 genera parejas, tríos y cadenas con horarios. BM-04 y BM-06 comparten la ejecución de rondas manuales y semanales, con selección opcional mediante CP-SAT, y permiten consultar rondas e intercambios propios. BM-05 recoge respuestas y cancelaciones, vence propuestas y simula la agenda | Quedan la aprobación de D08, los adaptadores de producción, Google Calendar (D04) y la reputación de BM-08 |
 | BM-08 calcula minutos, saldo y reputación con reglas de simulación explícitas | Faltan las transiciones de sesión, el cierre, la persistencia de saldos, las rutas y la aprobación de D08 |
 | INT-01 contrasta el simulador con el lector de VeritasAcademia por HTTP local | Rige el primer vencimiento entre permiso, operación terminada y auditoría. Para ampliar la vigencia haría falta un comprobante verificable acordado con AURA |
 | A-04 comprueba ambas consultas de intercambios por HTTP con el lector y la vista previa de ChronoStudy | Falta repetir con cancelación por API y disponibilidad completa de Calendar |
 
-Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Para las rutas con persistencia, aplicar las ocho migraciones y ejecutar `npm run test:db -w grupo2-api` en una base desechable sin otros consumidores. Los saldos aún no tienen rutas públicas.
+Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Para las rutas con persistencia, aplicar las nueve migraciones y ejecutar `npm run test:db -w grupo2-api` en una base desechable sin otros consumidores. Los saldos aún no tienen rutas públicas.
 
 ### Rondas manuales e intercambios · BM-04
 
@@ -205,9 +205,47 @@ La prueba completa usó Nest, PostgreSQL 18.7 con adaptador de prueba, catálogo
 
 [matching.spec.ts](test/boomerang/matching.spec.ts) compara el resultado con una búsqueda independiente en 200 grupos pequeños. [matching.db.spec.ts](test/boomerang/matching.db.spec.ts) ejecuta una ronda completa con el algoritmo real. [publication.db.spec.ts](test/boomerang/publication.db.spec.ts) sustituye el generador.
 
+### Respuestas, cancelación y agenda · BM-05
+
+Aplicar primero la [novena migración](prisma/migrations/202612300002_exchange_decisions/migration.sql). Solo añade columnas opcionales, así que la versión anterior sigue funcionando con ellas.
+
+| Ruta | Condiciones | Resultado |
+| --- | --- | --- |
+| `POST /api/v1/boomerang/intercambios/{exchangeId}/respuesta` | Integrante con respuesta pendiente, antes del plazo | `accept` suma una aceptación y la última confirma. `reject` disuelve el intercambio |
+| `POST /api/v1/boomerang/intercambios/{exchangeId}/cancelacion` | Integrante de un intercambio confirmado, agendado o propuesto que ya aceptó | Disuelve el intercambio completo |
+
+Ambas exigen `boomerang:write`, `Idempotency-Key`, `X-Confirmation-Id` y `expectedVersion`. Cada respuesta aumenta la versión, por lo que los demás deben releer antes de decidir. Primero se comprueba el estado y después la versión. Responder dos veces da `STATE_CONFLICT`.
+
+| Desde | Actor y acción | Hasta y motivo | Versión | Efecto |
+| --- | --- | --- | --- | --- |
+| `proposed` | Integrante acepta y faltan respuestas | `proposed` | +1 | Sin aviso ni agenda |
+| `proposed` | Último integrante acepta | `confirmed` | +1 | Avisa a todos y pide agendar una vez |
+| `proposed` | Integrante rechaza | `cancelled` · `rejected` | +1 | Prioridad a quienes habían aceptado |
+| `proposed` | Ejecutor, al llegar el plazo | `cancelled` · `response_expired` | +1 | Prioridad a quienes habían aceptado |
+| `proposed` ya aceptada, `confirmed` o `scheduled` | Integrante cancela | `cancelled` · `cancelled_by_participant` | +1 | Prioridad a los demás. Retira los eventos si los pudo haber |
+| `confirmed` | Ejecutor crea todos los eventos | `scheduled` | +1 | Avisa a todos. Sesiones en `scheduled` y enlace visible si son virtuales |
+| `confirmed` | Ejecutor falla antes del límite | `confirmed` | Igual | Reintenta al minuto |
+| `confirmed` | Ejecutor llega al límite | `cancelled` · `scheduling_failed` | +1 | Prioridad a todos y retirada de eventos parciales |
+| Cualquiera | Versión antigua, respuesta repetida o fuera de plazo | Sin cambios | Igual | 409. Hay que releer y confirmar de nuevo |
+| `cancelled` | Agenda en curso o reintento | `cancelled` | Igual | Se descarta. Nunca se reactiva |
+
+Toda cancelación avisa a cada integrante. Cancela las sesiones que no llegaron a agendarse, sea cual sea su hora, y las agendadas que no han terminado.
+
+- **Prioridad.** Se gasta al recibir una propuesta nueva. Quien no fue emparejado la conserva. No hay penalización por cancelar varias veces, porque D08 no la define.
+- **Transacción única.** El [cambio de estado](src/boomerang/exchanges/transitions.ts) actualiza el intercambio, sus sesiones, la prioridad y un aviso por integrante. Una aceptación parcial no genera aviso.
+- **Motivo.** Se guarda junto a quien canceló. Ninguna lectura ni aviso lo muestra.
+- **Trabajo en segundo plano.** El [ejecutor](src/boomerang/scheduling/worker.ts) vence las propuestas y pasa los intercambios de `confirmed` a `scheduled`. Si el calendario falla, reintenta cada minuto. Desiste a las 24 horas de la confirmación o dos horas antes de la primera sesión, lo que ocurra primero. Después de ese límite no reintenta, aunque el calendario se recupere. El primer intento se hace siempre que no haya empezado ninguna sesión.
+- **Eventos huérfanos.** Al cancelar un intercambio confirmado o agendado se retiran sus eventos, con reintentos. Si había un intento en curso, la retirada espera a que termine.
+- **Calendario.** `Meetings` es el punto de conexión para Google (D04). El doble local devuelve enlaces de un dominio reservado. En modo integrado no hay adaptador y no se crean eventos. El adaptador real debe usar un identificador por sesión y respetar la señal de cancelación.
+- **Antes de conectar Google.** El ejecutor hace una tarea de calendario por vez, con un máximo de 20 segundos. Una caída con muchos intercambios pendientes retrasaría también los vencimientos, así que habrá que separarlos. La retirada de eventos se repite sin límite y necesitará uno.
+
+**Relevo a BM-08.** Al terminar una sesión en `scheduled`, pasarla a `completed` y registrar su aviso. Cuando terminen todas, cerrar el intercambio con `lockExchange` y `advance`. Un intercambio cancelado puede conservar sesiones ya terminadas en `scheduled`.
+
+Pruebas: [exchanges.db.spec.ts](test/boomerang/exchanges.db.spec.ts) para las decisiones y [scheduling.db.spec.ts](test/boomerang/scheduling.db.spec.ts) para vencimientos y agenda.
+
 ### Eventos recuperables · INT-03
 
-La sexta migración registra el evento terminal de RefCheck junto al trabajo, también ante un fallo o vencimiento. `recordChange` ya registra una propuesta por destinatario en BM-04. BM-05 y BM-08 deberán registrar sus transiciones en la misma transacción. `Outbox.deliverOne` reserva una fila, confirma la reserva y entrega fuera de la transacción. El adaptador debe respetar la señal de cancelación y confirmar la entrega. No hay transporte, temporizador de envío ni suscripción configurados.
+La sexta migración registra el evento terminal de RefCheck junto al trabajo, también ante un fallo o vencimiento. `recordChange` ya registra una propuesta por destinatario en BM-04. BM-05 registra confirmación, agenda y cancelación. BM-08 deberá registrar el cierre en la misma transacción. `Outbox.deliverOne` reserva una fila, confirma la reserva y entrega fuera de la transacción. El adaptador debe respetar la señal de cancelación y confirmar la entrega. No hay transporte, temporizador de envío ni suscripción configurados.
 
 La entrega admite repeticiones. Conservar el `eventId` y la última versión por tipo, recurso y destinatario. La prueba local cubre fallos, duplicados, reordenamiento, dos destinatarios y validación contra AsyncAPI. La política provisional reintenta con espera creciente hasta 24 horas y purga los registros a los siete días. `metrics()` expone pendientes, vencidos, reintentos pendientes y fecha más antigua. Si se pierde un aviso, consultar la URL autorizada del trabajo antes de su vencimiento. Tras vencer, consultar el historial de RC-03 con autorización del propietario y verificar que la auditoría siga vigente.
 
@@ -308,7 +346,7 @@ Los esquemas se leen de `contracts/grupo2/` al arrancar. Una imagen de contenedo
 
 **Disponibilidad propia · BM-02.** `GET /api/v1/boomerang/disponibilidad?from=2026-12-29T12:00:00Z&to=2026-12-29T19:00:00Z` requiere `boomerang:read` y un perfil propio. Ajustar las fechas al horizonte vigente. `Profiles.forAvailability` solo lee estado, modalidades, sedes y duración. La conexión llega por `CalendarConnections`. El modo local declara cobertura parcial y utiliza horarios de prueba diarios de Caracas. La primera sede abre de 08 a 11, la segunda de 13 a 17 y la modalidad en línea de 08 a 18. La ocupación simulada va de 09:00 a 10:15. En integrado no se usan estas muestras. Las respuestas privadas no se almacenan en caché.
 
-**Relevo a BM-05.** El perfil cuenta cada intercambio vigente una vez por semana de Caracas. El reemplazo de perfil conserva `profiles.queue_priority`. Al aceptar, rechazar, vencer o cancelar, actualizar el intercambio completo, sus sesiones, la prioridad que corresponda y el aviso por destinatario en una transacción.
+**Prioridad.** El perfil cuenta cada intercambio vigente una vez por semana de Caracas. El reemplazo de perfil conserva `profiles.queue_priority`, que solo cambian BM-04 y BM-05.
 
 ## Componentes y fronteras
 
