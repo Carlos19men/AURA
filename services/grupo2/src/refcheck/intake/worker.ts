@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common
 import { Jobs } from '../../operations/jobs.js';
 import { APP_CONFIG, type AppConfig } from '../../shared/config.js';
 import { ProblemException } from '../../shared/problem.js';
+import { LookupCache } from '../providers/cache.js';
 import { AuditIntake } from './intake.js';
 
 const IDLE_MS = 1000;
@@ -19,6 +20,7 @@ export class IntakeWorker implements OnModuleDestroy {
   constructor(
     @Inject(AuditIntake) private readonly intake: AuditIntake,
     @Inject(Jobs) private readonly jobs: Jobs,
+    @Inject(LookupCache) private readonly cache: LookupCache,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -43,6 +45,7 @@ export class IntakeWorker implements OnModuleDestroy {
       try {
         if (Date.now() >= nextPurge) {
           await this.jobs.purge();
+          await this.cache.purge();
           nextPurge = Date.now() + PURGE_MS;
         }
         if (await this.tick()) wait = 0;

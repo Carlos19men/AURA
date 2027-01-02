@@ -10,6 +10,7 @@ import { REFERENCE_ANALYZER } from './intake/analyzer.js';
 import { DOCUMENT_READER, LocalDocuments } from './documents/reader.js';
 import { IntakeController } from './intake/intake.controller.js';
 import { AuditIntake } from './intake/intake.js';
+import { LookupCache } from './providers/cache.js';
 import { ReviewController } from './resolution/review.controller.js';
 import { IntakeWorker } from './intake/worker.js';
 
@@ -17,10 +18,11 @@ import { IntakeWorker } from './intake/worker.js';
   controllers: [IntakeController, AuditsController, ReviewController, CatalogController],
   providers: [
     LocalIndex,
+    LookupCache,
     {
       provide: REFERENCE_ANALYZER, inject: [APP_CONFIG, CLOCK, LocalIndex],
       useFactory: (config: AppConfig, clock: Clock, index: LocalIndex) => config.mode === 'local'
-        ? new LocalAnalyzer(clock, undefined, entries => index.snapshot(entries)) : null,
+        ? new LocalAnalyzer(clock, undefined, records => index.snapshot(records)) : null,
     },
     {
       provide: DOCUMENT_READER, inject: [APP_CONFIG],

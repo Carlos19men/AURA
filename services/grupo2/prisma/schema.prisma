@@ -305,3 +305,16 @@ model TutoringSession {
   @@map("sessions")
   @@schema("grupo2")
 }
+
+model LookupCache {
+  source  String
+  digest  String
+  works   Json     @db.JsonB
+  fetched DateTime @db.Timestamptz(3)
+  expires DateTime @db.Timestamptz(3)
+
+  @@id([source, digest])
+  @@index([expires])
+  @@map("lookup_cache")
+  @@schema("grupo2")
+}
