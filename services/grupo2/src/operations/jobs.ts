@@ -6,7 +6,7 @@ import { policyOf, type ServiceId } from '../shared/operations.js';
 import { ProblemException } from '../shared/problem.js';
 import type { WriteExecutor } from '../shared/write-executor.js';
 import { PostgresStore, type Sql, unavailable } from './database.js';
-import { accepted, type Failure, JobFailure, type Kind, outcome, policies, week } from './model.js';
+import { accepted, type Failure, JobFailure, type Kind, outcome, policies, prefix, week } from './model.js';
 
 type Row = {
   id: string; kind: Kind; owner: string; status: string; completed: number; total: number | null;
@@ -144,13 +144,22 @@ export class Jobs {
       WHERE status IN ('queued','processing') AND deadline<=${now}`);
   }
 
+  /** Ends the unfinished jobs of one owner in the caller's transaction. Their workers can no longer publish. */
+  async cancel(db: Sql, kind: Kind, owner: string) {
+    const now = this.clock();
+    const { error } = outcome(kind, 'cancelled', null, 'STATE_CONFLICT');
+    return db.$executeRaw`UPDATE grupo2.jobs SET status='failed',token=NULL,lease=NULL,
+      error=${JSON.stringify(error)}::jsonb || jsonb_build_object('requestId',id,'instance',${prefix(kind) + '/operaciones/'} || id),
+      updated=${now},expires=${new Date(now.getTime()+week)}
+      WHERE kind=${kind} AND owner=${owner} AND status IN ('queued','processing')`;
+  }
+
   async purge() {
     const now=this.clock();
-    return this.database.run(async db => {
-      await db.$executeRaw`DELETE FROM grupo2.receipts WHERE expires<=${now}`;
-      await db.$executeRaw`DELETE FROM grupo2.confirmations WHERE expires<=${now}`;
-      await db.$executeRaw`DELETE FROM grupo2.outbox WHERE occurred_at<=${new Date(now.getTime()-week)}`;
-      return db.$executeRaw`DELETE FROM grupo2.jobs WHERE expires<=${now}`;
-    });
+    // One transaction per table: holding two at once can deadlock with a deletion that takes them in another order.
+    await this.database.run(db => db.$executeRaw`DELETE FROM grupo2.receipts WHERE expires<=${now}`);
+    await this.database.run(db => db.$executeRaw`DELETE FROM grupo2.confirmations WHERE expires<=${now}`);
+    await this.database.run(db => db.$executeRaw`DELETE FROM grupo2.outbox WHERE occurred_at<=${new Date(now.getTime()-week)}`);
+    return this.database.run(db => db.$executeRaw`DELETE FROM grupo2.jobs WHERE expires<=${now}`);
   }
 }

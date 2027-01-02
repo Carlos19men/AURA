@@ -1,6 +1,5 @@
 import { Controller, Get, Inject, Put } from '@nestjs/common';
 import { type Sql, unavailable } from '../../operations/database.js';
-import { Jobs } from '../../operations/jobs.js';
 import { CLOCK, type Clock } from '../../shared/clock.js';
 import { type Call, CurrentCall, Operation } from '../../shared/http.js';
 import { ProblemException } from '../../shared/problem.js';
@@ -8,6 +7,7 @@ import { WriteExecutor } from '../../shared/write-executor.js';
 import type { Analysis, ReferenceResult } from '../analysis/analysis.js';
 import { type Entry, restore } from '../analysis/stored.js';
 import { bibliography } from '../export/bibliography.js';
+import { AuditAccess } from '../shares/access.js';
 import { resolveReference, type ResolutionInput } from './resolve.js';
 
 const missing = () => new ProblemException('RESOURCE_NOT_FOUND');
@@ -15,7 +15,7 @@ const missing = () => new ProblemException('RESOURCE_NOT_FOUND');
 @Controller('auditorias/:auditId')
 export class ReviewController {
   constructor(
-    @Inject(Jobs) private readonly jobs: Jobs,
+    @Inject(AuditAccess) private readonly access: AuditAccess,
     @Inject(WriteExecutor) private readonly writes: WriteExecutor,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -26,10 +26,11 @@ export class ReviewController {
     const { auditId } = call.input.path;
     if (!auditId) throw missing();
     // One statement takes one snapshot, including the version used to format these rows.
-    const rows = await this.jobs.transaction(db => db.$queryRaw<(Entry & { version: number })[]>`
+    const rows = await this.access.read(call, (db, { subject, email }) => db.$queryRaw<(Entry & { version: number })[]>`
       SELECT a.version, r.id, r.position, r.raw_text, r.diagnosis
-      FROM grupo2.audits a JOIN grupo2.audit_references r ON r.audit_id = a.id
-      WHERE a.id=${auditId} AND a.owner=${call.actor.subject} AND a.expires>${this.clock()}
+      FROM grupo2.readable_audits(${subject}::text,${email}::text,${this.clock()}::timestamptz) x
+      JOIN grupo2.audits a ON a.id=x.audit_id JOIN grupo2.audit_references r ON r.audit_id=a.id
+      WHERE a.id=${auditId}
       ORDER BY r.position`);
     if (!rows[0]) throw missing();
     return bibliography(auditId, rows[0].version, call.input.query.style, rows.map(restore));

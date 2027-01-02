@@ -67,17 +67,19 @@ El cuerpo JSON se lee antes de estos controles, con un máximo de 2500 kB. Por e
 - **Entrada.** Repetir en el entorno integrado las pruebas de rechazo del carácter nulo en identidad y datos antes de acceder a PostgreSQL.
 - **Límite por proceso.** Con varias réplicas, el límite de frecuencia se multiplica.
 
-Quedan 17 operaciones sin controlador. La matriz incluye los trabajos, once operaciones de RefCheck, perfil, temas y disponibilidad de Boomerang.
+Quedan 13 operaciones sin controlador. La matriz incluye los trabajos, todas las operaciones de RefCheck, perfil, temas y disponibilidad de Boomerang.
 
-RC-03 filtra cada consulta por propietario y vigencia. El cursor no concede acceso: solo marca una posición y se comprueba su formato, porque el cliente puede alterarlo.
+RC-03 filtra cada consulta por vigencia y por propietario o destinatario. El cursor no concede acceso: solo marca una posición y se comprueba su formato, porque el cliente puede alterarlo.
 
 BM-01 toma al propietario del perfil de la credencial y nunca de la entrada. La calificación y la experiencia son declaradas: `evidence.verified` es siempre `false`. El recibo de un cambio guarda una copia del perfil durante 24 horas; al implementar el borrado, purgarlo con `forget` en la misma transacción. Cada tema conserva la identidad de quien lo revisó por última vez, que no sale por HTTP. El plazo de 30 días que propone el contrato para ese dato está sin implementar.
 
 BM-02 consulta ventanas del titular con `boomerang:read`. La proyección del perfil excluye ofertas y calificaciones. El servicio devuelve intervalos libres con `Cache-Control: private, no-store` y no guarda eventos de calendario.
 
-RC-04 comprueba propietario y vigencia al leer o repetir una decisión. Solo usa candidatos guardados en la referencia. Una elección exige permiso de escritura y confirmación vinculada a la versión y el contenido. El recibo de la decisión incluye una copia de la respuesta durante 24 horas. Al implementar el borrado, purgar los recibos asociados en la misma transacción.
+RC-04 comprueba propietario y vigencia al leer o repetir una decisión. Solo usa candidatos guardados en la referencia. Una elección exige permiso de escritura y confirmación vinculada a la versión y el contenido. El recibo de la decisión incluye una copia de la respuesta durante 24 horas. Los borrados de RC-08 eliminan ese recibo en la misma transacción.
 
-El lector de demostración está limitado al modo local y al documento sintético de `student-a`. Se comprueba el permiso al admitir, leer, renovar y antes de publicar. Se descarta el cuerpo tras procesar el trabajo. Los marcadores y las referencias son datos del estudiante y nunca se interpretan como instrucciones. La lectura de citas exige propietario y auditoría vigente. Incorporar autorizaciones compartidas en RC-08. Separar la base de demostración de la integrada.
+El lector de demostración está limitado al modo local y al documento sintético de `student-a`. Se comprueba el permiso al admitir, leer, renovar y antes de publicar. Se descarta el cuerpo tras procesar el trabajo. Los marcadores y las referencias son datos del estudiante y nunca se interpretan como instrucciones. La lectura de citas exige acceso a una auditoría vigente. Separar la base de demostración de la integrada.
+
+RC-08 concede lectura a un correo, no a quien tenga el enlace. El correo del lector sale de `VERIFIED_EMAILS` y nunca de la entrada. Si ese servicio falla, el propietario sigue leyendo lo suyo. Solo el propietario comparte, revoca, corrige o borra; un destinatario recibe 404. Revocar no recupera las copias que el destinatario haya exportado. El recibo de una compartición guarda el correo durante 24 horas, salvo que antes se borre la auditoría.
 
 ## Catálogo y eventos
 

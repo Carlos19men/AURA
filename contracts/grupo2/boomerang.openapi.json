@@ -2442,6 +2442,18 @@
         "responses": {
           "200": {
             "description": "Página de intercambios.",
+            "headers": {
+              "X-Occupancy-Version": {
+                "description": "Versión opaca de las ocupaciones del titular en la misma lectura que la página, incluso si está vacía. Abarca confirmed y scheduled, independientemente del filtro, límite o cursor. Comparar por igualdad en todas las páginas de una misma lectura autorizada.",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$",
+                  "minLength": 64,
+                  "maxLength": 64
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {

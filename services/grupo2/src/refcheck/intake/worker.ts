@@ -2,8 +2,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { Jobs } from '../../operations/jobs.js';
 import { APP_CONFIG, type AppConfig } from '../../shared/config.js';
-import { ProblemException } from '../../shared/problem.js';
+import { failureType } from '../../shared/problem.js';
 import { LookupCache } from '../providers/cache.js';
+import { Retention } from '../retention/retention.js';
 import { AuditIntake } from './intake.js';
 
 const IDLE_MS = 1000;
@@ -21,6 +22,7 @@ export class IntakeWorker implements OnModuleDestroy {
     @Inject(AuditIntake) private readonly intake: AuditIntake,
     @Inject(Jobs) private readonly jobs: Jobs,
     @Inject(LookupCache) private readonly cache: LookupCache,
+    @Inject(Retention) private readonly retention: Retention,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -37,6 +39,10 @@ export class IntakeWorker implements OnModuleDestroy {
     await this.running;
   }
 
+  private report(error: unknown) {
+    this.logger.error(`type=${failureType(error)}`);
+  }
+
   private async loop() {
     const { signal } = this.stop;
     let nextPurge = 0;
@@ -44,16 +50,16 @@ export class IntakeWorker implements OnModuleDestroy {
       let wait = IDLE_MS;
       try {
         if (Date.now() >= nextPurge) {
-          await this.jobs.purge();
-          // Without lookups its table may not exist yet.
-          if (this.config.lookups) await this.cache.purge();
           nextPurge = Date.now() + PURGE_MS;
+          // A purge that fails waits for the next hour. It must not stop the audits or the other purge.
+          await this.jobs.purge().catch((error: unknown) => { this.report(error); });
+          // Without lookups its table may not exist yet.
+          if (this.config.lookups) await this.cache.purge().catch((error: unknown) => { this.report(error); });
+          await this.retention.purge().catch((error: unknown) => { this.report(error); });
         }
         if (await this.tick()) wait = 0;
       } catch (error) {
-        // The message can carry user data.
-        const type = error instanceof ProblemException ? error.code : error instanceof Error ? error.name : typeof error;
-        this.logger.error(`type=${type}`);
+        this.report(error);
         wait = FAILURE_MS;
       }
       await sleep(wait, undefined, { signal }).catch(() => undefined);

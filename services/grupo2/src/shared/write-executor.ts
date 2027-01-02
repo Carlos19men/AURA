@@ -8,7 +8,7 @@ import { policyOf } from './operations.js';
 import { ProblemException } from './problem.js';
 import { WRITE_STORE, type WriteStore, type WriteTransaction } from './write-store.js';
 
-const RECEIPT_TTL_MS = 24 * 60 * 60 * 1000;
+export const RECEIPT_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface WriteCommand<T> {
   /** Checks ownership and applies the change. Only database work belongs here: it can roll back. */
