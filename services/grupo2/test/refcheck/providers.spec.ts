@@ -379,6 +379,16 @@ describe('RC-06 · second review', () => {
     expect((await only('Paz Ríos, B. (2020). Mapas de Caracas. doi:10.9999/map')).matchedRecord?.record.year).toBeNull();
   });
 
+  // Crossref has registered works dated 2106 or 2121. One of them must not stop a whole audit.
+  it('treats an impossible year as absent', async () => {
+    const record = { DOI: '10.9999/red', title: ['Redes del Orinoco'], issued: { 'date-parts': [[2121]] } };
+    web.interrupt = url => url.hostname.includes('openalex')
+      ? json({ ...maps, publication_year: 0 })
+      : url.pathname.endsWith('red') ? json({ message: record }) : undefined;
+    expect((await only(redes + ' doi:10.9999/red')).matchedRecord?.record.year).toBeNull();
+    expect((await only('Paz Ríos, B. (2020). Mapas de Caracas. doi:10.9999/map')).matchedRecord?.record.year).toBeNull();
+  });
+
   it('rejects a scalar journal title instead of storing its first letter as a discrepancy', async () => {
     vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
     const item = { DOI: '10.9999/red', title: ['Redes del Orinoco'], author: [{ given: 'Ana María', family: 'Vega' }],

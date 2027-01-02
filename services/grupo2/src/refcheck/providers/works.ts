@@ -42,8 +42,8 @@ export function objectField<T>(value: T): T {
 
 export function providerYear(value: unknown): number[] {
   if (value === undefined || value === null) return [];
-  if (!isYear(value)) throw new SyntaxError('Unexpected answer');
-  return [value];
+  if (!Number.isInteger(value)) throw new SyntaxError('Unexpected answer');
+  return [value].filter(isYear);
 }
 
 /** "C.R." and "CR" are two names, and "Charles R." too. */
