@@ -303,6 +303,8 @@ model TutoringSession {
   roomText String? @map("room_text")
   meetingUrl String? @map("meeting_url")
   state String
+  eventId String? @unique @map("event_id")
+  eventState String? @map("event_state")
 
   @@unique([exchangeId, teacherId])
   @@unique([exchangeId, learnerId])

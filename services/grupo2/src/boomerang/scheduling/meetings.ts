@@ -2,31 +2,34 @@ import { unavailable } from '../../operations/database.js';
 
 export interface Meeting {
   sessionId: string;
+  eventId: string;
   startAt: Date;
   endAt: Date;
   modality: 'online' | 'in_person';
   campusId: string | null;
+  /** Owners of the two profiles. Only the adapter turns them into addresses. */
+  attendees: string[];
 }
 
-/**
- * Calendar events of the sessions. A real adapter names each event after its session, so that repeating a call
- * changes nothing, and stops when the signal aborts. It never receives subjects or topics.
- */
+/** An online session is not ready until its link exists. */
+export interface MeetingEvent { link: string | null }
+
+/** Calendar events of the sessions, named by `eventId`. An adapter never receives subjects or topics. */
 export interface Meetings {
-  /** Returns the link of every online session. */
-  create: (meetings: Meeting[], signal: AbortSignal) => Promise<Map<string, string>>;
-  /** Succeeds when an event does not exist, because creation may have stopped halfway. */
-  remove: (sessionIds: string[], signal: AbortSignal) => Promise<void>;
+  find: (meeting: Meeting, signal: AbortSignal) => Promise<MeetingEvent | null>;
+  create: (meeting: Meeting, signal: AbortSignal) => Promise<MeetingEvent>;
+  /** Succeeds when the event does not exist, because creation may have stopped halfway. */
+  remove: (eventId: string, signal: AbortSignal) => Promise<void>;
 }
 
 export const MEETINGS = Symbol('MEETINGS');
 
 /** Integrated mode until someone organizes the events (D04). */
-export const noMeetings: Meetings = { create: async () => unavailable(), remove: async () => unavailable() };
+export const noMeetings: Meetings = { find: async () => unavailable(), create: async () => unavailable(), remove: async () => unavailable() };
 
 /** Local double. The domain is reserved, so a link never opens. */
 export const localMeetings: Meetings = {
-  create: meetings => Promise.resolve(new Map(meetings.filter(m => m.modality === 'online')
-    .map(m => [m.sessionId, 'https://meet.example.invalid/' + m.sessionId]))),
+  find: () => Promise.resolve(null),
+  create: ({ sessionId, modality }) => Promise.resolve({ link: modality === 'online' ? 'https://meet.example.invalid/' + sessionId : null }),
   remove: () => Promise.resolve(),
 };

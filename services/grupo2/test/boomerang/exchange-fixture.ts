@@ -54,9 +54,9 @@ export async function startExchanges(configure = (_builder: TestingModuleBuilder
       }
       for (const [i, teacher] of people.entries()) {
         await db.$executeRaw`INSERT INTO grupo2.sessions(id,exchange_id,teacher_id,learner_id,subject_id,topic_ids,start_at,end_at,
-          modality,campus_id,state) VALUES(${id + '-' + i},${id},${teacher},${people[(i + 1) % people.length]},'subject-example-01',ARRAY[]::text[],
+          modality,campus_id,state,event_id,event_state) VALUES(${id + '-' + i},${id},${teacher},${people[(i + 1) % people.length]},'subject-example-01',ARRAY[]::text[],
           ${at(starts[i]!)},${at(starts[i]! + 1)},${online ? 'online' : 'in_person'},${online ? null : 'campus-example-01'},
-          ${state === 'scheduled' ? 'scheduled' : 'proposed'})`;
+          ${state === 'scheduled' ? 'scheduled' : 'proposed'},${state === 'scheduled' ? id + '-event-' + i : null},${state === 'scheduled' ? 'created' : null})`;
       }
     });
     const path = '/api/v1/boomerang/intercambios/' + id;
@@ -91,7 +91,9 @@ export async function startExchanges(configure = (_builder: TestingModuleBuilder
       .map(p => people.indexOf(p.id)).sort((a, b) => a - b);
     const stored = async () => (await jobs.transaction(db => db.$queryRaw<Record<string, unknown>[]>`
       SELECT * FROM grupo2.exchanges WHERE id=${id}`))[0]!;
-    return { id, people, read, respond: write('respuesta'), cancel: write('cancelacion'), notices, priority, stored };
+    const events = async () => jobs.transaction(db => db.$queryRaw<{ id: string; state: string | null }[]>`
+      SELECT s.event_id AS id, s.event_state AS state FROM grupo2.sessions s WHERE s.exchange_id=${id} ORDER BY s.id`);
+    return { id, people, read, events, respond: write('respuesta'), cancel: write('cancelacion'), notices, priority, stored };
   }
 
   async function close() {

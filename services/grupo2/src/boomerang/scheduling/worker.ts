@@ -5,7 +5,7 @@ import { CLOCK, type Clock } from '../../shared/clock.js';
 import { APP_CONFIG, type AppConfig } from '../../shared/config.js';
 import { advance, dissolve, lockExchange, membersOf } from '../exchanges/transitions.js';
 import { marginMs } from '../rounds/repository.js';
-import { type Meeting, MEETINGS, type Meetings } from './meetings.js';
+import { type Meeting, type MeetingEvent, MEETINGS, type Meetings } from './meetings.js';
 
 const retryMs = 60_000;
 // Shorter than the retry. Nobody else touches these events until this attempt has ended.
@@ -76,39 +76,50 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
           ORDER BY next_attempt_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
         UPDATE grupo2.exchanges x SET next_attempt_at=${new Date(+now + retryMs)} FROM due
         WHERE x.id=due.id RETURNING x.id, x.state, x.confirmed_at AS "confirmedAt", due.next_attempt_at>x.confirmed_at AS retry`;
-      const meetings = row ? await db.$queryRaw<Meeting[]>`SELECT id AS "sessionId", start_at AS "startAt", end_at AS "endAt",
-        modality, campus_id AS "campusId" FROM grupo2.sessions WHERE exchange_id=${row.id}
-          AND state=${row.state === 'cancelled' ? 'cancelled' : 'proposed'} ORDER BY start_at,id` : [];
-      return row && { ...row, meetings };
+      if (!row) return null;
+      if (row.state === 'cancelled') {
+        const events = await db.$queryRaw<{ eventId: string }[]>`SELECT event_id AS "eventId" FROM grupo2.sessions
+          WHERE exchange_id=${row.id} AND state='cancelled' AND event_state<>'removed' ORDER BY id`;
+        return { ...row, events: events.map(e => e.eventId), meetings: [] };
+      }
+      // Before any request, so that a process that stops halfway leaves the name of what it may have created.
+      await db.$executeRaw`UPDATE grupo2.sessions SET event_id='g2'||encode(sha256(convert_to(id,'UTF8')),'hex'), event_state='requested'
+        WHERE exchange_id=${row.id} AND state='proposed' AND event_id IS NULL`;
+      const meetings = await db.$queryRaw<Meeting[]>`SELECT id AS "sessionId", event_id AS "eventId", start_at AS "startAt",
+          end_at AS "endAt", modality, campus_id AS "campusId",
+          ARRAY(SELECT p.owner FROM grupo2.profiles p WHERE p.participant_id IN (s.teacher_id,s.learner_id) ORDER BY p.owner) AS attendees
+        FROM grupo2.sessions s WHERE exchange_id=${row.id} AND state='proposed' ORDER BY start_at,id`;
+      return { ...row, events: [], meetings };
     });
     if (!task) return false;
-    await (task.state === 'cancelled' ? this.remove(task.id, task.meetings.map(m => m.sessionId)) : this.create(task));
+    await (task.state === 'cancelled' ? this.remove(task.id, task.events) : this.create(task));
     return true;
   }
 
   private async create({ id, meetings, confirmedAt, retry }: { id: string; meetings: Meeting[]; confirmedAt: Date | null; retry: boolean }) {
     const first = Math.min(...meetings.map(m => +m.startAt));
     const limit = Math.min(+(confirmedAt ?? this.clock()) + giveUpMs, first - marginMs);
-    let links: Map<string, string> | null = null;
+    const events = new Map<string, MeetingEvent>();
     // A late confirmation still gets one attempt, as long as no session has started.
     if (+this.clock() < (retry ? limit : first)) {
       try {
-        links = await this.meetings.create(meetings, AbortSignal.timeout(timeoutMs));
+        await this.arrange(meetings, events, AbortSignal.timeout(timeoutMs));
       } catch {
         // The provider's message can carry personal data.
       }
-      if (meetings.some(m => m.modality === 'online' && !links?.get(m.sessionId))) links = null;
     }
-    if (!links) Logger.warn(`exchange=${id} calendar events were not created`, ExchangeWorker.name);
+    const ready = meetings.every(m => events.has(m.sessionId) && (m.modality === 'in_person' || events.get(m.sessionId)?.link));
+    if (!ready) Logger.warn(`exchange=${id} calendar events were not created`, ExchangeWorker.name);
     await this.jobs.transaction(async db => {
       const exchange = await lockExchange(db, id);
+      await db.$executeRaw`UPDATE grupo2.sessions SET event_state='created' WHERE event_state='requested'
+        AND id IN (SELECT jsonb_array_elements_text(${JSON.stringify([...events.keys()])}::jsonb))`;
       // Someone cancelled meanwhile. That change already asked for the events to be removed.
       if (exchange?.state !== 'confirmed') return;
       const cause = { now: this.clock(), correlationId: null };
-      if (links) {
-        for (const { sessionId, modality } of meetings) {
-          await db.$executeRaw`UPDATE grupo2.sessions SET state='scheduled',
-            meeting_url=${modality === 'online' ? links.get(sessionId) : null} WHERE id=${sessionId}`;
+      if (ready) {
+        for (const [sessionId, { link }] of events) {
+          await db.$executeRaw`UPDATE grupo2.sessions SET state='scheduled', meeting_url=${link} WHERE id=${sessionId}`;
         }
         await advance(db, exchange, { state: 'scheduled' }, cause);
         await db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=NULL WHERE id=${id}`;
@@ -119,14 +130,30 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
     });
   }
 
-  private async remove(id: string, sessionIds: string[]) {
-    try {
-      await this.meetings.remove(sessionIds, AbortSignal.timeout(timeoutMs));
-    } catch {
-      Logger.warn(`exchange=${id} calendar events were not removed`, ExchangeWorker.name);
-      return;
+  /** Fills `events` as it goes, because those created before a failure exist too. */
+  private async arrange(meetings: Meeting[], events: Map<string, MeetingEvent>, signal: AbortSignal) {
+    // The answer of an earlier attempt may have been lost, so look before creating.
+    for (const meeting of meetings) {
+      const event = await this.meetings.find(meeting, signal);
+      if (event) events.set(meeting.sessionId, event);
     }
-    await this.jobs.transaction(db => db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=NULL
-      WHERE id=${id} AND state='cancelled'`);
+    for (const meeting of meetings.filter(m => !events.has(m.sessionId))) {
+      events.set(meeting.sessionId, await this.meetings.create(meeting, signal));
+    }
+  }
+
+  private async remove(id: string, eventIds: string[]) {
+    const signal = AbortSignal.timeout(timeoutMs);
+    const removed: string[] = [];
+    for (const eventId of eventIds) {
+      await this.meetings.remove(eventId, signal).then(() => removed.push(eventId), () => undefined);
+    }
+    const done = removed.length === eventIds.length;
+    if (!done) Logger.warn(`exchange=${id} calendar events were not removed`, ExchangeWorker.name);
+    await this.jobs.transaction(async db => {
+      await db.$executeRaw`UPDATE grupo2.sessions SET event_state='removed'
+        WHERE event_id IN (SELECT jsonb_array_elements_text(${JSON.stringify(removed)}::jsonb))`;
+      if (done) await db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=NULL WHERE id=${id} AND state='cancelled'`;
+    });
   }
 }

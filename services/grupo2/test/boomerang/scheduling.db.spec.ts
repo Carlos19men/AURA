@@ -1,15 +1,23 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { localMeetings, MEETINGS, type Meetings } from '../../src/boomerang/scheduling/meetings.js';
+import { localMeetings, type Meeting, MEETINGS, type Meetings } from '../../src/boomerang/scheduling/meetings.js';
 import { NOW } from '../http/harness.js';
 import { at, DEADLINE, startExchanges } from './exchange-fixture.js';
 
 // The test decides what the calendar does and sees every call.
+const existing = new Map<string, Meeting>();
 const calendar = { create: localMeetings.create, removed: [] as string[], fails: false };
 const meetings: Meetings = {
-  create: (list, signal) => calendar.create(list, signal),
-  remove: ids => {
+  find: (meeting, signal) => existing.has(meeting.eventId) ? localMeetings.create(meeting, signal) : Promise.resolve(null),
+  create: async (meeting, signal) => {
+    const event = await calendar.create(meeting, signal);
+    if (existing.has(meeting.eventId)) throw new Error('duplicated');
+    existing.set(meeting.eventId, meeting);
+    return event;
+  },
+  remove: id => {
     if (calendar.fails) return Promise.reject(new Error('private detail'));
-    calendar.removed.push(...ids);
+    calendar.removed.push(id);
+    existing.delete(id);
     return Promise.resolve();
   },
 };
@@ -17,12 +25,15 @@ const { clock, worker, exchange, jobs, close } = await startExchanges(builder =>
 afterAll(close);
 beforeEach(() => {
   clock.now = NOW;
+  existing.clear();
   Object.assign(calendar, { create: localMeetings.create, removed: [], fails: false });
 });
 const down = () => Promise.reject(new Error('private detail'));
 const accepted = ['accepted', 'accepted'] as ('accepted')[];
 const confirmed = (shape = {}) => exchange({ state: 'confirmed', answers: accepted, ...shape });
-const removedFrom = (id: string) => calendar.removed.filter(session => session.startsWith(id)).sort();
+/** Positions of the sessions whose event was removed. Earlier tests may leave their own work. */
+const removedFrom = async (x: Awaited<ReturnType<typeof exchange>>) =>
+  (await x.events()).flatMap((e, i) => calendar.removed.includes(e.id) && e.state === 'removed' ? i : []);
 const minute = 60_000;
 const drain = async () => { while (await worker.tick()); };
 
@@ -73,7 +84,7 @@ describe('BM-05 · the worker returns late', () => {
     expect(view.sessions.map(s => s.state)).toEqual(['cancelled', 'cancelled']);
     clock.now = new Date(+at(74) + minute);
     await drain();
-    expect(removedFrom(x.id)).toEqual([x.id + '-0', x.id + '-1']);
+    expect(await removedFrom(x)).toEqual([0, 1]);
   });
 
   it.each([
@@ -86,7 +97,7 @@ describe('BM-05 · the worker returns late', () => {
     await drain();
     expect(await x.read()).toMatchObject({ state: 'confirmed' });
     let calls = 0;
-    calendar.create = (list, signal) => { calls++; return localMeetings.create(list, signal); };
+    calendar.create = (meeting, signal) => { calls++; return localMeetings.create(meeting, signal); };
     clock.now = new Date(+at(limit) - 1 + minute);
     await drain();
     expect(calls).toBe(0);
@@ -94,7 +105,7 @@ describe('BM-05 · the worker returns late', () => {
     expect(await x.priority()).toEqual([0, 1]);
     clock.now = new Date(+clock.now + minute);
     await drain();
-    expect(removedFrom(x.id)).toEqual([x.id + '-0', x.id + '-1']);
+    expect(await removedFrom(x)).toEqual([0, 1]);
   });
 });
 
@@ -124,7 +135,7 @@ describe('BM-05 · calendar', () => {
     await drain();
     expect(await x.read()).toMatchObject({ state: 'confirmed', version: 1 });
     // An answer without the link of an online session is not enough either.
-    calendar.create = () => Promise.resolve(new Map());
+    calendar.create = () => Promise.resolve({ link: null });
     clock.now = new Date(+NOW + minute);
     await drain();
     expect(await x.read()).toMatchObject({ state: 'confirmed', version: 1 });
@@ -151,7 +162,7 @@ describe('BM-05 · calendar', () => {
     // The failed attempts may have created some of the events.
     clock.now = new Date(+clock.now + minute);
     await drain();
-    expect(removedFrom(x.id)).toEqual([x.id + '-0', x.id + '-1']);
+    expect(await removedFrom(x)).toEqual([0, 1]);
   });
 
   it('still tries once if it was confirmed at the last moment, but never after the session starts', async () => {
@@ -168,22 +179,24 @@ describe('BM-05 · calendar', () => {
     await x.cancel(0, { expectedVersion: 1, reason: null });
     calendar.fails = true;
     await drain();
-    expect(removedFrom(x.id)).toEqual([]);
+    expect(await removedFrom(x)).toEqual([]);
     calendar.fails = false;
     clock.now = new Date(+clock.now + minute);
     await drain();
     // The first session had already ended, so its event stays.
-    expect(removedFrom(x.id)).toEqual([x.id + '-1']);
+    expect(await removedFrom(x)).toEqual([1]);
     expect(await x.stored()).toMatchObject({ state: 'cancelled', next_attempt_at: null });
   });
 
   it('removes what an attempt in progress created if someone cancels meanwhile', async () => {
     const x = await confirmed();
     let early: boolean | undefined;
-    calendar.create = async (list, signal) => {
-      await x.cancel(1, { expectedVersion: 1, reason: null });
-      early = await worker.tick();
-      return localMeetings.create(list, signal);
+    calendar.create = async (meeting, signal) => {
+      if (early === undefined) {
+        await x.cancel(1, { expectedVersion: 1, reason: null });
+        early = await worker.tick();
+      }
+      return localMeetings.create(meeting, signal);
     };
     expect(await worker.tick()).toBe(true);
     // Another process found nothing to remove yet, because this attempt had not ended.
@@ -191,6 +204,28 @@ describe('BM-05 · calendar', () => {
     expect(await x.read()).toMatchObject({ state: 'cancelled', cancelReason: 'cancelled_by_participant', version: 2 });
     clock.now = new Date(+NOW + minute);
     await drain();
-    expect(removedFrom(x.id)).toEqual([x.id + '-0', x.id + '-1']);
+    expect(await removedFrom(x)).toEqual([0, 1]);
+  });
+
+  it('names each event before asking for it and completes the rest without repeating it', async () => {
+    const x = await confirmed();
+    const asked: Meeting[] = [];
+    calendar.create = async (meeting, signal) => {
+      asked.push(meeting);
+      expect((await x.events()).map(e => e.state)).toEqual(['requested', 'requested']);
+      if (asked.length === 2) throw new Error('private detail');
+      return localMeetings.create(meeting, signal);
+    };
+    await drain();
+    expect(await x.read()).toMatchObject({ state: 'confirmed', sessions: [{ state: 'proposed', meetingUrl: null }, { state: 'proposed', meetingUrl: null }] });
+    expect((await x.events()).map(e => e.state)).toEqual(['created', 'requested']);
+    calendar.create = (meeting, signal) => { asked.push(meeting); return localMeetings.create(meeting, signal); };
+    clock.now = new Date(+NOW + minute);
+    await drain();
+    expect(await x.read()).toMatchObject({ state: 'scheduled' });
+    expect(asked.map(m => m.sessionId)).toEqual([x.id + '-0', x.id + '-1', x.id + '-1']);
+    expect(asked[0]!.attendees).toEqual([x.people[0] + '-private', x.people[1] + '-private']);
+    // Google only accepts these characters.
+    for (const { id } of await x.events()) expect(id).toMatch(/^[0-9a-v]{5,1024}$/);
   });
 });
