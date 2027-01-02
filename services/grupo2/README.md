@@ -22,6 +22,8 @@ En PowerShell, definir antes la variable con `$env:GRUPO2_MODE = 'local'`.
 | Variable | Obligatoria | Valor por defecto | Ejemplo ficticio |
 | --- | --- | --- | --- |
 | `GRUPO2_MODE` | No | `integrated` | `local` |
+| `GRUPO2_WEEKLY_ROUND` | No | Desactivado | `1@08:00` (lunes, hora de Caracas) |
+| `GRUPO2_ORTOOLS_PYTHON` | No | Selector de referencia | Ruta absoluta del intérprete Python con OR-Tools |
 | `HOST` | No. En modo local solo admite la propia máquina | `127.0.0.1` | `0.0.0.0` en un contenedor |
 | `PORT` | No | `3002`, por acordar con plataforma | `3002` |
 | `DATABASE_URL` | Sí, salvo con `GRUPO2_MODE=local` | — | `postgresql://usuario:clave@localhost:5432/ejemplo` |
@@ -128,7 +130,7 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 | Componente probado | Qué debe integrarse después |
 | --- | --- |
 | BM-02 calcula disponibilidad desde horarios y ocupaciones, con límite local de diez consultas por minuto | Conectado al perfil de BM-01. Faltan Calendar, horarios acordados y cuota compartida entre procesos |
-| BM-03 genera parejas, tríos y cadenas con horarios. BM-04 admite rondas manuales, guarda propuestas y permite consultar rondas e intercambios propios. BM-05 recoge respuestas y cancelaciones, vence propuestas y simula la agenda | Quedan el disparo semanal, Google Calendar (D04), la reputación de BM-08 y un selector que termine antes en rondas medianas |
+| BM-03 genera parejas, tríos y cadenas con horarios. BM-04 y BM-06 comparten la ejecución de rondas manuales y semanales, con selección opcional mediante CP-SAT, y permiten consultar rondas e intercambios propios. BM-05 recoge respuestas y cancelaciones, vence propuestas y simula la agenda | Quedan la aprobación de D08, los adaptadores de producción, Google Calendar (D04) y la reputación de BM-08 |
 | BM-08 calcula minutos, saldo y reputación con reglas de simulación explícitas | Faltan las transiciones de sesión, el cierre, la persistencia de saldos, las rutas y la aprobación de D08 |
 | INT-01 contrasta el simulador con el lector de VeritasAcademia por HTTP local | Rige el primer vencimiento entre permiso, operación terminada y auditoría. Para ampliar la vigencia haría falta un comprobante verificable acordado con AURA |
 | A-04 comprueba ambas consultas de intercambios por HTTP con el lector y la vista previa de ChronoStudy | Falta repetir con cancelación por API y disponibilidad completa de Calendar |
@@ -146,6 +148,47 @@ Las rutas están bajo `/api/v1/boomerang`. Aplicar primero la [octava migración
 El modo local usa calendario y catálogo simulados. La admisión conserva hasta 500 identificadores opacos y sus versiones. Se usan 14 días de horizonte y, provisionalmente, 48 horas de respuesta y dos horas adicionales de margen. El ejecutor comprueba disponibilidad por sede, descuenta reservas y vuelve a validar cambios de perfil, cupos, temas y cruces al publicar. Una caída individual cuenta en `skippedCalendarUnavailable`. Si fallan todas las lecturas, falla el trabajo. Una búsqueda válida sin coincidencias crea una ronda completada con cero propuestas.
 
 El [ejecutor](src/boomerang/rounds/worker.ts) renueva su reserva durante la selección. Al agotar el tiempo, el selector distingue solución factible de ausencia de solución conocida. Guarda la ronda, cada intercambio completo con sus sesiones y respuestas pendientes, los avisos por destinatario y el resultado del trabajo en la misma transacción. Los avisos esperan el transporte de INT-03. Tras reconectar, la interfaz debe volver a consultar el listado desde la primera página y releer el detalle antes de responder.
+
+### Programación semanal y optimización · BM-06
+
+**Programación.** Hasta que G2 acuerde el horario en D08, dejar `GRUPO2_WEEKLY_ROUND` sin definir. El formato es `D@HH:mm`, de 1 (lunes) a 7 (domingo) en America/Caracas. Usar el mismo valor en todas las réplicas y cambiarlo con la cola vacía. El servicio necesita PostgreSQL, catálogo y conexiones de Calendar. Los adaptadores locales sirven para las pruebas. El ejemplo de las 08:00 equivale a las 12:00 UTC.
+
+El ejecutor consulta la hora al arrancar y cada minuto. Si hay una ronda manual activa o el servicio estuvo apagado, recupera el disparo pendiente durante la misma semana. Ambas vías comparten bloqueo de admisión, captura, ejecutor y publicación. La identidad interna no admite acceso por token delegado. La clave `weekly-AAAA-MM-DD` usa el lunes local e impide repetir la ronda incluso tras un fallo terminal o reinicio. Un fallo antes de confirmar la admisión permite reintentar. Una ronda manual adicional sigue requiriendo confirmación.
+
+Con la programación habilitada, `GET /rondas` presenta primero la próxima ronda y `GET /rondas/{roundId}` permite consultarla con el mismo identificador al finalizar. La hora prevista se conserva aunque la ejecución empiece tarde. El horizonte efectivo de 14 días comienza al admitir el trabajo. Para ver nuevos estados hay que volver a la primera página.
+
+**Selector.** El [adaptador](src/boomerang/rounds/optimizer.ts) usa un proceso local aislado. Conservar [solve.py](src/boomerang/rounds/solve.py) en esa ruta junto al árbol compilado. Recibe por entrada estándar índices de participantes y alternativas, cupos, prioridad, intervalos y puntuaciones enteras. El proceso Nest valida la respuesta y vuelve a comprobar perfiles, ocupación y cupos antes de guardar. Si se configura un intérprete que falla, la ronda falla sin publicar propuestas.
+
+Cada decisión de CP-SAT toma el ciclo o la cadena completos. Solo se admite un horario por intercambio, sin solapamientos y con un cargo por participante y semana afectada. El objetivo provisional maximiza en orden personas distintas, personas con prioridad y suma de calidad. Los empates favorecen la primera lista ordenada de identificadores. Se usa un hilo y semilla 0. `optimal` acredita optimalidad sobre las opciones recibidas. Una solución válida sin prueba completa por tiempo produce `feasible_time_limit`. Agotar el plazo sin una solución utilizable falla. Una entrada sin alternativas viables termina con cero propuestas.
+
+El presupuesto de optimización es de 600 s para todos los componentes juntos. Se reservan 5 s para iniciar Python y devolver el resultado. El evento `round.plan` mide lectura y revalidación de calendarios, generación, optimización y escritura con reloj monotónico. A los 600 s exactos el indicador `optimizationUnder600s` es falso. La prueba de carga mide además el flujo desde la solicitud manual hasta la confirmación en PostgreSQL, con límite de 1 800 s.
+
+El selector agrupa las alternativas que comparten participantes o una clave de intercambio. Primero prepara una selección válida por grupo en orden de identificador, mientras quede tiempo. Luego procesa los grupos independientes de menor a mayor número de alternativas. En cada turno divide el tiempo restante entre los grupos pendientes. Si CP-SAT agota su parte, conserva la mejor selección válida entre la inicial y la encontrada, y continúa con los demás grupos. Basta que un grupo quede sin prueba de optimalidad para que la ronda se marque como `feasible_time_limit`.
+
+**Reproducción.** Desde la raíz, con las dependencias del servicio instaladas y una base desechable migrada en `G2_TEST_DATABASE_URL`, ejecutar en PowerShell con Python 3.12. Mantener el entorno virtual fuera del repositorio.
+
+```powershell
+python -m venv "$env:TEMP/aura-bm06"
+$python = "$env:TEMP/aura-bm06/Scripts/python.exe"
+& $python -m pip install ortools==9.14.6206
+$env:GRUPO2_BENCHMARK_PYTHON = $python
+& $python -I -B services/grupo2/test/boomerang/solver_test.py
+npm run build -w grupo2-api
+npm run test:boomerang -w grupo2-api
+npm run test:db -w grupo2-api
+```
+
+La variable de prueba habilita la comparación con BM-04 y los casos de carga. Para usar CP-SAT en el servicio, definir `GRUPO2_ORTOOLS_PYTHON` con esa ruta antes de arrancar. Sin esa variable sigue disponible el selector de referencia. Para desactivar el disparo automático, quitar la configuración semanal y reiniciar las réplicas. Los trabajos ya admitidos conservan sus reservas.
+
+**Medición local reproducible.** Windows x64, Core i7-10610U, 16 GiB, Node 26.13.1, Python 3.12.10 y OR-Tools 9.14.6206 con semilla 0 y un hilo. El tiempo de optimización incluye el arranque del proceso y la validación del resultado. Los datos de prueba son sintéticos.
+
+| Prueba | Perfiles y opciones | Resultado óptimo | Optimización | Tiempo total |
+| --- | --- | --- | --- | --- |
+| Selector, un grupo de 20 | 20 y 528 | 20 personas, 50 intercambios, 18 750 puntos | 5,91 / 6,05 / 6,39 s en tres ejecuciones | Solo selector |
+| Selector, 25 grupos de 20 | 500 y 13 200 | 500 personas, 1 250 intercambios, 468 750 puntos | 50,55 s | Generación adicional de 6,41 s |
+| Desde HTTP hasta PostgreSQL, 250 parejas independientes | 500 y 1 500 | 500 personas, 250 ciclos, 93 750 puntos | 7,31 s | 11,66 s |
+
+La prueba completa usó Nest, PostgreSQL 18.7 con adaptador de prueba, catálogo y calendarios simulados. Midió 0,46 s de calendarios, 0,49 s de generación y 2,87 s de persistencia. Verificó 500 sesiones, cero solapamientos y 500 avisos en la cola. Estos resultados dependen de la carga y de la distribución de opciones. Queda por repetir la medición con Prisma, el catálogo y Calendar de producción.
 
 ### Ciclos y cadenas · BM-03
 
