@@ -85,16 +85,21 @@ function createRepositoryMock() {
   const findAcademicDatesOverlapping =
     vi.fn<AgendaRepositoryPort['findAcademicDatesOverlapping']>();
   findAcademicDatesOverlapping.mockResolvedValue([]);
+  const findAcademicEvaluationsForSubjects =
+    vi.fn<AgendaRepositoryPort['findAcademicEvaluationsForSubjects']>();
+  findAcademicEvaluationsForSubjects.mockResolvedValue([]);
   const repository: AgendaRepositoryPort = {
     findAcademicPeriodByIdentifier,
     findActiveAcademicLoad,
     findAcademicDatesOverlapping,
+    findAcademicEvaluationsForSubjects,
   };
   return {
     repository,
     findAcademicPeriodByIdentifier,
     findActiveAcademicLoad,
     findAcademicDatesOverlapping,
+    findAcademicEvaluationsForSubjects,
   };
 }
 
@@ -133,7 +138,7 @@ describe('AgendaService', () => {
     expect(response.meta.warnings).toContain(
       AgendaWarning.PERSONAL_SCHEDULE_SOURCE,
     );
-    expect(response.meta.warnings).toContain(
+    expect(response.meta.warnings).not.toContain(
       AgendaWarning.EVALUATIONS_NOT_INCLUDED,
     );
     expect(response.meta.warnings).not.toContain(

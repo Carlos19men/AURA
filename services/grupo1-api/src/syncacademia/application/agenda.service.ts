@@ -26,6 +26,7 @@ import {
   isWithinInterval,
   toCaracasDueDate,
 } from '../domain/evaluation-plan.policy.js';
+import { mapPersistedEvaluationToAgendaItem } from '../domain/evaluation-query.policy.js';
 import { EvaluationPlanDefaults } from '../evaluation-plan.constants.js';
 import { ResourceValidationScope } from '../domain/syncacademia.enums.js';
 import { SyncacademiaProblemException } from '../presentation/errors/syncacademia-problem.exception.js';
@@ -101,7 +102,7 @@ export class AgendaService {
       });
     }
 
-    const [canvasEvaluations, planEvaluations, academicDateRefs] =
+    const [canvasEvaluations, planEvaluations, academicDateRefs, activeLoad] =
       await Promise.all([
         this.loadCanvasEvaluations(
           params.actorExternalId,
@@ -119,8 +120,11 @@ export class AgendaService {
           intervalResult.interval.fromDate,
           intervalResult.interval.toDate,
         ),
+        this.repository.findActiveAcademicLoad(
+          params.actorExternalId,
+          period.id,
+        ),
       ]);
-    const evaluations = [...canvasEvaluations, ...planEvaluations];
     const academicDates = academicDateRefs.map((item) =>
       this.mapAcademicDate(item),
     );
@@ -128,16 +132,15 @@ export class AgendaService {
       .filter((item) => item.nonTeaching)
       .map((item) => ({ startAt: item.startAt, endAt: item.endAt }));
 
-    const activeLoad = await this.repository.findActiveAcademicLoad(
-      params.actorExternalId,
-      period.id,
-    );
     if (!activeLoad) {
       return {
         data: {
           periodId: period.externalId,
           classes: [],
-          evaluations,
+          evaluations: this.sortEvaluations([
+            ...canvasEvaluations,
+            ...planEvaluations,
+          ]),
           academicDates,
           freeWindows: [],
         },
@@ -145,14 +148,32 @@ export class AgendaService {
           requestId: params.requestId,
           generatedAt: new Date().toISOString(),
           completeness: ResponseCompleteness.PARTIAL,
-          warnings: [
-            AgendaWarning.NO_CONFIRMED_SCHEDULE,
-            AgendaWarning.EVALUATIONS_NOT_INCLUDED,
-          ],
+          warnings: [AgendaWarning.NO_CONFIRMED_SCHEDULE],
           missingFields: [AgendaMissingField.CLASSES],
         },
       };
     }
+
+    const confirmedSubjectIds = Array.from(
+      new Set(activeLoad.classes.map((entry) => entry.subjectId)),
+    );
+    const referenceEvaluationRows =
+      confirmedSubjectIds.length > 0
+        ? await this.repository.findAcademicEvaluationsForSubjects(
+            period.externalId,
+            confirmedSubjectIds,
+            intervalResult.interval.fromDate,
+            intervalResult.interval.toDate,
+          )
+        : [];
+    const referenceEvaluations = referenceEvaluationRows.map((item) =>
+      mapPersistedEvaluationToAgendaItem(item),
+    );
+    const evaluations = this.sortEvaluations([
+      ...referenceEvaluations,
+      ...canvasEvaluations,
+      ...planEvaluations,
+    ]);
 
     const projection = projectConfirmedClassesToOccurrences({
       period,
@@ -181,13 +202,20 @@ export class AgendaService {
         requestId: params.requestId,
         generatedAt: new Date().toISOString(),
         completeness: ResponseCompleteness.COMPLETE,
-        warnings: [
-          AgendaWarning.PERSONAL_SCHEDULE_SOURCE,
-          AgendaWarning.EVALUATIONS_NOT_INCLUDED,
-        ],
+        warnings: [AgendaWarning.PERSONAL_SCHEDULE_SOURCE],
         missingFields: [],
       },
     };
+  }
+
+  private sortEvaluations(evaluations: AgendaEvaluation[]): AgendaEvaluation[] {
+    return evaluations.sort((a, b) => {
+      const timeDiff = Date.parse(a.dueAt) - Date.parse(b.dueAt);
+      if (timeDiff !== 0) {
+        return timeDiff;
+      }
+      return a.evaluationId.localeCompare(b.evaluationId);
+    });
   }
 
   private async loadCanvasEvaluations(

@@ -76,6 +76,7 @@ describe('G1 closed operations catalog and validators', () => {
       [
         G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
         G1OperationId.SYNCACADEMIA_CONSULTAR_CATALOGO,
+        G1OperationId.SYNCACADEMIA_CONSULTAR_EVALUACION,
         G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
         G1OperationId.SYNCACADEMIA_IMPORTAR_HORARIO,
         G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
