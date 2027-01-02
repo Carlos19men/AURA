@@ -12,9 +12,12 @@ import { IntakeController } from './intake/intake.controller.js';
 import { AuditIntake } from './intake/intake.js';
 import { ReviewController } from './resolution/review.controller.js';
 import { IntakeWorker } from './intake/worker.js';
+import { AuditAccess, LocalEmails, VERIFIED_EMAILS } from './shares/access.js';
+import { SharesController } from './shares/shares.controller.js';
+import { Shares } from './shares/shares.js';
 
 @Module({
-  controllers: [IntakeController, AuditsController, ReviewController, CatalogController],
+  controllers: [IntakeController, AuditsController, ReviewController, SharesController, CatalogController],
   providers: [
     LocalIndex,
     {
@@ -26,6 +29,12 @@ import { IntakeWorker } from './intake/worker.js';
       provide: DOCUMENT_READER, inject: [APP_CONFIG],
       useFactory: (config: AppConfig) => config.mode === 'local' ? new LocalDocuments() : null,
     },
+    {
+      provide: VERIFIED_EMAILS, inject: [APP_CONFIG],
+      useFactory: (config: AppConfig) => config.mode === 'local' ? new LocalEmails() : null,
+    },
+    AuditAccess,
+    Shares,
     AuditIntake,
     AuditReader,
     IntakeWorker,

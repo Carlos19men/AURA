@@ -8,6 +8,7 @@ import { PartialResult } from '../../shared/envelope.js';
 import { ProblemException } from '../../shared/problem.js';
 import { crossCheck, inspectCitations } from '../citations/check.js';
 import { DOCUMENT_READER, type DocumentReader, type Selection, splitDocument } from '../documents/reader.js';
+import { AuditAccess } from '../shares/access.js';
 import { REFERENCE_ANALYZER, type ReferenceAnalyzer, type StyleHint } from './analyzer.js';
 import { segment } from './segment.js';
 
@@ -28,13 +29,15 @@ export class AuditIntake {
     @Inject(REFERENCE_ANALYZER) private readonly analyzer: ReferenceAnalyzer | null,
     @Inject(DOCUMENT_READER) private readonly documents: DocumentReader | null,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(AuditAccess) private readonly access: AuditAccess,
   ) {}
 
   async citations(call: Call) {
     const id = call.input.path.auditId;
     if (!id) throw new ProblemException('RESOURCE_NOT_FOUND');
-    const [row] = await this.jobs.transaction(db => db.$queryRaw<{ citations: (ReturnType<typeof crossCheck> & { incomplete?: boolean }) | null }[]>`
-      SELECT citations FROM grupo2.audits WHERE id=${id} AND owner=${call.actor.subject} AND expires>${this.clock()}`);
+    const [row] = await this.access.read(call, (db, { subject, email }) => db.$queryRaw<{ citations: (ReturnType<typeof crossCheck> & { incomplete?: boolean }) | null }[]>`
+      SELECT a.citations FROM grupo2.readable_audits(${subject}::text,${email}::text,${this.clock()}::timestamptz) x
+      JOIN grupo2.audits a ON a.id=x.audit_id WHERE a.id=${id}`);
     if (!row) throw new ProblemException('RESOURCE_NOT_FOUND');
     // Legacy RC-01 rows were all pasted lists.
     if (!row.citations) return crossCheck(null, 'unknown', []);

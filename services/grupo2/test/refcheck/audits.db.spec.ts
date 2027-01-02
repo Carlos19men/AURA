@@ -136,7 +136,7 @@ describe('RC-03 · audit history', () => {
     expect((await get(LIST, '?limit=51')).status).toBe(422);
   });
 
-  it('says that shared audits are not available yet instead of reporting none', async () => {
+  it('says that shared audits may be missing when the reader has no verified address', async () => {
     await audit(UNKNOWN);
     const reply = await get(LIST, '?relation=shared_with_me');
     expect(reply.body.data).toEqual({ items: [], page: { nextCursor: null } });
