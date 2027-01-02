@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import '@fontsource-variable/geist';
+import '@fontsource-variable/commissioner/flar.css';
 import { App } from './App';
 import { getAppConfig } from './config/app-config';
 import './styles/tokens.css';
