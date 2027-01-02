@@ -52,6 +52,11 @@ describe('RC-06 · Crossref', () => {
     expect(web.calls[0]!.searchParams.get('query.bibliographic')).toBe('Redes del Orinoco Vega 2022');
   });
 
+  it.each([['(https://doi.org/10.9999/red).', '10.9999/red'], ['doi:10.1016/S0140-6736(05)67889-0.', '10.1016/s0140-6736(05)67889-0']])(
+    'reads a DOI with or without brackets: %s', async (written, doi) => {
+      expect((await only(`${redes} ${written}`)).parsed.doi).toBe(doi);
+    });
+
   it('reports a DOI of another work and looks for the one that was cited', async () => {
     const result = await only('Núñez Peña, J. (2018). Gestión de la educación superior. Editorial Sintética. doi:10.9999/red');
     expect(result).toMatchObject({ status: 'wrong_doi', matchedRecord: { record: { doi: '10.9999/edu' } } });
