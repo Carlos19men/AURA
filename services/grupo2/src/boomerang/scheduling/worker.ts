@@ -3,6 +3,8 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleD
 import { Jobs } from '../../operations/jobs.js';
 import { CLOCK, type Clock } from '../../shared/clock.js';
 import { APP_CONFIG, type AppConfig } from '../../shared/config.js';
+import { FREE_BUSY, type ReadFreeBusy } from '../availability/adapters.js';
+import { calculateAvailability } from '../availability/windows.js';
 import { advance, dissolve, lockExchange, membersOf } from '../exchanges/transitions.js';
 import { marginMs } from '../rounds/repository.js';
 import { type Meeting, type MeetingEvent, MEETINGS, type Meetings } from './meetings.js';
@@ -23,6 +25,7 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(MEETINGS) private readonly meetings: Meetings,
+    @Inject(FREE_BUSY) private readonly freeBusy: ReadFreeBusy,
   ) {}
 
   onApplicationBootstrap() {
@@ -137,9 +140,30 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
       const event = await this.meetings.find(meeting, signal);
       if (event) events.set(meeting.sessionId, event);
     }
-    for (const meeting of meetings.filter(m => !events.has(m.sessionId))) {
+    // An existing event already fills its own hour in both calendars, so only the missing ones are checked.
+    const missing = meetings.filter(m => !events.has(m.sessionId));
+    await this.assertFree(missing, signal);
+    for (const meeting of missing) {
       events.set(meeting.sessionId, await this.meetings.create(meeting, signal));
     }
+  }
+
+  /** Calendars may have changed since the round. The session never moves, so a clash waits for the next attempt. */
+  private async assertFree(meetings: Meeting[], signal: AbortSignal) {
+    const people = new Map<string, Meeting[]>();
+    for (const meeting of meetings) {
+      if (meeting.attendees.length !== 2) throw new Error('A member left');
+      for (const owner of meeting.attendees) people.set(owner, [...people.get(owner) ?? [], meeting]);
+    }
+    await Promise.all([...people].map(async ([owner, own]) => {
+      const [from, to] = [Math.min(...own.map(m => +m.startAt)), Math.max(...own.map(m => +m.endAt))];
+      const reading = await this.freeBusy(owner, { from: new Date(from).toISOString(), to: new Date(to).toISOString() }, signal);
+      for (const { startAt, endAt } of own) {
+        const hour = [{ startAt: startAt.toISOString(), endAt: endAt.toISOString() }];
+        const { windows } = calculateAvailability({ start: +startAt, end: +endAt }, +endAt - +startAt === 3600_000 ? 60 : 45, [hour], reading);
+        if (!windows.length) throw new Error('Busy');
+      }
+    }));
   }
 
   private async remove(id: string, eventIds: string[]) {

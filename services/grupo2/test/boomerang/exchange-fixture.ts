@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { TestingModuleBuilder } from '@nestjs/testing';
 import { vi } from 'vitest';
+import { FREE_BUSY, type ReadFreeBusy } from '../../src/boomerang/availability/adapters.js';
 import { ExchangeWorker } from '../../src/boomerang/scheduling/worker.js';
 import { Jobs } from '../../src/operations/jobs.js';
 import { CONFIRMATIONS, type LocalConfirmations } from '../../src/shared/confirmations.js';
@@ -16,8 +17,11 @@ type Answer = 'pending' | 'accepted';
 interface Shape { state?: string; answers?: Answer[]; starts?: number[]; online?: boolean }
 export interface View {
   state: string; version: number; cancelReason: string | null; myResponse: string; pendingResponses: number; requeuedWithPriority: boolean;
-  sessions: { sessionId: string; state: string; meetingUrl: string | null; location: unknown }[];
+  sessions: { sessionId: string; startAt: string; state: string; meetingUrl: string | null; location: unknown }[];
 }
+
+/** Nobody has other plans unless a test says so. */
+const free: ReadFreeBusy = () => Promise.resolve({ busy: [], readAt: NOW.toISOString() });
 
 /** An application whose exchange worker only moves when a test calls `tick`. */
 export async function startExchanges(configure = (_builder: TestingModuleBuilder) => {}) {
@@ -26,7 +30,10 @@ export async function startExchanges(configure = (_builder: TestingModuleBuilder
     throw new Error('Use a disposable _test database with schema=grupo2');
   }
   const loop = vi.spyOn(ExchangeWorker.prototype, 'onApplicationBootstrap').mockReturnValue();
-  const started = await startApp({ env: { GRUPO2_MODE: 'local', DATABASE_URL: url }, doubles: false, limited: false, configure });
+  const started = await startApp({ env: { GRUPO2_MODE: 'local', DATABASE_URL: url }, doubles: false, limited: false, configure: builder => {
+    builder.overrideProvider(FREE_BUSY).useValue(free);
+    configure(builder);
+  } });
   loop.mockRestore();
   const { app, clock, send } = started;
   const jobs: Jobs = app.get(Jobs);

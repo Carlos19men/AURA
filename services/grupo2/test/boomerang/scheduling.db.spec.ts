@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { FREE_BUSY, type ReadFreeBusy } from '../../src/boomerang/availability/adapters.js';
 import { localMeetings, type Meeting, MEETINGS, type Meetings } from '../../src/boomerang/scheduling/meetings.js';
 import { NOW } from '../http/harness.js';
 import { at, DEADLINE, startExchanges } from './exchange-fixture.js';
@@ -21,11 +22,18 @@ const meetings: Meetings = {
     return Promise.resolve();
   },
 };
-const { clock, worker, exchange, jobs, close } = await startExchanges(builder => builder.overrideProvider(MEETINGS).useValue(meetings));
+// Busy hours by owner, or null when that calendar cannot be read.
+const plans = new Map<string, { startAt: string; endAt: string }[] | null>();
+const freeBusy: ReadFreeBusy = owner => plans.get(owner) === null ? Promise.reject(new Error('private detail'))
+  : Promise.resolve({ busy: plans.get(owner) ?? [], readAt: NOW.toISOString() });
+const { clock, worker, exchange, jobs, close } = await startExchanges(builder => {
+  builder.overrideProvider(MEETINGS).useValue(meetings).overrideProvider(FREE_BUSY).useValue(freeBusy);
+});
 afterAll(close);
 beforeEach(() => {
   clock.now = NOW;
   existing.clear();
+  plans.clear();
   Object.assign(calendar, { create: localMeetings.create, removed: [], fails: false });
 });
 const down = () => Promise.reject(new Error('private detail'));
@@ -227,5 +235,50 @@ describe('BM-05 · calendar', () => {
     expect(asked[0]!.attendees).toEqual([x.people[0] + '-private', x.people[1] + '-private']);
     // Google only accepts these characters.
     for (const { id } of await x.events()) expect(id).toMatch(/^[0-9a-v]{5,1024}$/);
+  });
+
+  it.each([
+    ['someone took the hour', [{ startAt: at(73.5).toISOString(), endAt: at(76).toISOString() }]],
+    ['a calendar cannot be read', null],
+  ])('creates nothing while %s, and never moves the session', async (_name, busy) => {
+    const x = await confirmed();
+    const before = (await x.read()).sessions;
+    plans.set(x.people[1] + '-private', busy);
+    await drain();
+    expect(await x.read()).toMatchObject({ state: 'confirmed', version: 1 });
+    expect(existing.size).toBe(0);
+    // Plans that only touch the session leave it free.
+    plans.set(x.people[1] + '-private', [{ startAt: at(71).toISOString(), endAt: at(72).toISOString() }, { startAt: at(74).toISOString(), endAt: at(75).toISOString() }]);
+    clock.now = new Date(+NOW + minute);
+    await drain();
+    const after = await x.read();
+    expect(after.state).toBe('scheduled');
+    expect(after.sessions.map(s => s.startAt)).toEqual(before.map(s => s.startAt));
+  });
+
+  it('cancels with priority if the clash is still there at the limit', async () => {
+    const x = await confirmed();
+    plans.set(x.people[0] + '-private', [{ startAt: at(72).toISOString(), endAt: at(73).toISOString() }]);
+    clock.now = at(24);
+    await drain();
+    expect(await x.read()).toMatchObject({ state: 'cancelled', cancelReason: 'scheduling_failed' });
+    expect(await x.priority()).toEqual([0, 1]);
+  });
+
+  it('does not take its own event for other plans after losing the answer', async () => {
+    const x = await confirmed({ starts: [72, 75] });
+    calendar.create = async (meeting, signal) => {
+      existing.set(meeting.eventId, meeting);
+      for (const owner of meeting.attendees) plans.set(owner, [{ startAt: meeting.startAt.toISOString(), endAt: meeting.endAt.toISOString() }]);
+      await localMeetings.create(meeting, signal);
+      throw new Error('private detail');
+    };
+    await drain();
+    expect(await x.read()).toMatchObject({ state: 'confirmed' });
+    calendar.create = localMeetings.create;
+    clock.now = new Date(+NOW + minute);
+    await drain();
+    expect(await x.read()).toMatchObject({ state: 'scheduled' });
+    expect(existing.size).toBe(2);
   });
 });
