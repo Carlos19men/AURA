@@ -335,4 +335,20 @@ describe('RC-06 · second review', () => {
       : json({ results: [{ id: 'https://openalex.org/W9', display_name: null }, maps] });
     expect(await only('Paz Ríos, B. (2020). Mapas de Caracas.')).toMatchObject({ status: 'verified', matchedRecord: { source: 'openalex' } });
   });
+
+  it.each([
+    ['9791090636071', '9781090636072', false],
+    ['9791090636071', '1090636073', false],
+    ['0306406152', '9780306406157', true],
+    ['9780306406157', '0306406152', true],
+    // The check digit is wrong, so it is not the same identifier.
+    ['0306406153', '9780306406157', false],
+  ])('compares the written ISBN %s with %s', async (written, official, same) => {
+    web.interrupt = url => url.hostname.includes('crossref') ? json({ message: { items: [{ DOI: '10.9999/book', title: ['Redes del Orinoco'],
+      author: [{ family: 'Vega', given: 'A. M.' }], issued: { 'date-parts': [[2022]] }, ISBN: [official] }] } }) : json({ results: [] });
+    const result = await only(`Vega, A. M. (2022). Redes del Orinoco. ISBN ${written}`);
+    expect(result.discrepancies.map(({ field, writtenValue, officialValue }) => [field, writtenValue, officialValue]))
+      .toEqual(same ? [] : [['isbn', written, official]]);
+    expect(result.status).toBe(same ? 'verified' : 'with_discrepancies');
+  });
 });

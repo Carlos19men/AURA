@@ -57,12 +57,19 @@ function author(value: Author, written: string[]) {
   return cite(words.at(-1)!, words.slice(0, -1).join(' '));
 }
 
-/** ISBN-10 and ISBN-13 name the same book. The check digit is left out. */
-const isbnCore = (isbn: string) => isbn.length === 13 ? isbn.slice(3, 12) : isbn.slice(0, 9);
+/** A valid ISBN-10 names the same book as the ISBN-13 that starts with 978. There is none for 979. */
+function isbn13(isbn: string) {
+  if (!/^\d{9}[\dX]$/.test(isbn)) return isbn;
+  const sum = Array.from(isbn, digit => digit === 'X' ? 10 : Number(digit)).reduce((total, digit, i) => total + (10 - i) * digit, 0);
+  if (sum % 11) return isbn;
+  const body = '978' + isbn.slice(0, 9);
+  const check = Array.from(body, Number).reduce((total, digit, i) => total + digit * (i % 2 ? 3 : 1), 0);
+  return body + (10 - check % 10) % 10;
+}
 
 /** One record per title. Where the provider gives several valid values, the written one is not a discrepancy. */
 export function records(work: Work, written: BibRecord): BibRecord[] {
-  const isbn = work.isbns.find(value => written.isbn && isbnCore(value) === isbnCore(written.isbn));
+  const isbn = work.isbns.find(value => written.isbn && isbn13(value) === isbn13(written.isbn));
   const common = {
     authors: work.authors.map(value => author(value, written.authors)),
     year: work.years.find(year => year === written.year) ?? work.years[0] ?? null,
