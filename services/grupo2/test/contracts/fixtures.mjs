@@ -24,6 +24,11 @@ function example(service,path,requestId) {
 
 export function a03() {
   const audit=example('refcheck',header,'audit');
+  const operation=example('refcheck','/operaciones/{operationId}','operation');
+  Object.assign(operation.data,{
+    status:'succeeded',progress:{completed:51,total:51,unit:'references'},
+    resultRefs:[{kind:'audit',resourceId:audit.data.auditId,url:'/api/v1/refcheck/auditorias/'+audit.data.auditId}],
+  });
   const template=example('refcheck',references,'references');
   const [discrepant,doubtful]=template.data.items;
   // Use one coherent local catalog snapshot, not the disconnected examples from the contract.
@@ -63,7 +68,8 @@ export function a03() {
     data:{items:part,page:{nextCursor:i===0?'cursor-50':null}},
     meta:{...template.meta,requestId:'page-'+i},
   }));
-  return {audit,pages,again:structuredClone(audit),grant:{
+  return {operation,audit,pages,again:structuredClone(audit),grant:{
+    audience:'g2.refcheck',purpose:'veritas',operationId:operation.data.operationId,
     owner:student,document:'draft-01',scope:'refcheck:read',auditId:audit.data.auditId,
     completed:true,version:1,revoked:false,expiresAt:now+60000,
   }};
@@ -85,5 +91,9 @@ export function a04() {
     list.data.items=[item];
     return list;
   });
-  return {slots,lists,grant:{owner:student,scope:'boomerang:read',revoked:false,expiresAt:now+60000}};
+  // HTTP metadata stays outside the two OpenAPI response bodies.
+  const listHeaders=lists.map(()=>({'X-Occupancy-Version':'a'.repeat(64)}));
+  return {slots,lists,listHeaders,grant:{
+    owner:student,audience:'g2.boomerang',scope:'boomerang:read',revoked:false,expiresAt:now+60000,
+  }};
 }

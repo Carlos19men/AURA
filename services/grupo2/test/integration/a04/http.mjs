@@ -18,6 +18,8 @@ const database = process.env.G2_TEST_DATABASE_URL;
 assert.ok(database && new URL(database).pathname.endsWith('_test') &&
   new URL(database).searchParams.get('schema') === 'grupo2', 'Use a disposable _test database with schema=grupo2');
 assert.ok(process.argv[2], 'Pass the compiled G3 chronostudy/boomerang-reader.js path');
+const requireReader = process.argv[3] === '--require-reader';
+assert.equal(process.argv.length, requireReader ? 4 : 3, 'Expected a reader path and optionally --require-reader');
 const moduleUrl = pathToFileURL(process.argv[2]);
 const { boomerangReader, checkTutoringGrant } = await import(moduleUrl.href);
 const { previewTutoring } = await import(new URL('./boomerang.js', moduleUrl).href);
@@ -94,7 +96,7 @@ async function student(exchanges) {
   const grant = { ownerId: owner, scope: 'boomerang:read', expiresAt: Date.now() + minute, signal: consent.signal };
   const calls = [];
   const received = [];
-  const hooks = { before: async () => {}, after: () => {}, complete: true, slots: true, version: true };
+  const hooks = { before: async () => {}, after: () => {}, complete: true, slots: true, version: value => value };
   const request = async (path, signal) => {
     const url = new URL(path, origin);
     assert.equal(url.origin, origin);
@@ -103,20 +105,26 @@ async function student(exchanges) {
     await hooks.before(calls);
     return fetch(url, { signal, redirect: 'error', cache: 'no-store', headers: { authorization: bearer(owner, 'boomerang:read') } });
   };
-  // What Boomerang says about the occupations in each page of this view.
+  // The provider test checks the version after the read. In strict mode only the
+  // consumer can reject mismatches, including a change on the final empty page.
   const versions = new Set();
   const read = boomerangReader(grant, async (path, { signal }) => {
     const reply = await request(path, signal);
     assert.equal(reply.status, 200);
     const body = await reply.json();
-    if (path.includes('/intercambios?')) versions.add(hooks.version ? reply.headers.get('x-occupancy-version') : null);
+    const headers = new Headers();
+    if (path.includes('/intercambios?')) {
+      const version = hooks.version(reply.headers.get('X-Occupancy-Version'), path);
+      if (version !== null) headers.set('X-Occupancy-Version', version);
+      if (!requireReader) versions.add(version);
+    }
     if (path.includes('/disponibilidad?') && hooks.complete) {
       // Boomerang marks its simulated calendar as partial. Google will provide complete coverage (D04).
       assert.equal(body.meta.completeness, 'partial');
       Object.assign(body.meta, { completeness: 'complete', missingFields: [] });
       if (!hooks.slots) body.data.windows = [];
     }
-    return Response.json(body);
+    return Response.json(body, { headers });
   });
   const observed = async (...args) => {
     const result = await read(...args);
@@ -132,8 +140,11 @@ async function student(exchanges) {
     versions.clear();
     const view = await previewTutoring(owner, schedule, observed, Date.now(), consent.signal, stamp);
     checkTutoringGrant(grant, owner);
-    if (!versions.size || versions.has(null)) throw new Fault(503, 'MANUAL_ENTRY_AVAILABLE');
-    if (versions.size > 1) throw new Fault(409, 'RECONFIRM_TUTORING');
+    if (!requireReader) {
+      if (!versions.size || [...versions].some(value => !value || !/^[0-9a-f]{64}$/.test(value)))
+        throw new Fault(503, 'MANUAL_ENTRY_AVAILABLE');
+      if (versions.size > 1) throw new Fault(409, 'RECONFIRM_TUTORING');
+    }
     return view;
   };
   const plan = async () => {
@@ -247,14 +258,20 @@ async function busyStudent(page) {
 async function changesWhilePaging() {
   // Requests: availability, two pages of confirmed exchanges, then the scheduled ones.
   // The tutoring moves from confirmed to scheduled just before one of them.
-  for (const [page, request, refused] of [[1, 2, null], [1, 3, manual], [2, 3, reconfirm], [2, 4, manual]]) {
+  // Readers without version checks can reject the duplicate first. Strict mode
+  // requires the version conflict itself, before processing another page.
+  const duplicate = requireReader ? reconfirm : error =>
+    [manual, reconfirm].some(fault => fault.status === error.status && fault.code === error.code);
+  for (const [page, request, refused] of [[1, 2, null], [1, 3, duplicate], [2, 3, reconfirm], [2, 4, duplicate]]) {
     const s = await busyStudent(page);
     s.hooks.before = async calls => { if (calls.length === request) await drain(); };
     // The reader refuses what it saw in both lists. The version refuses any other change between two pages.
     if (refused) await assert.rejects(s.preview(), refused);
     else assert.deepEqual((await s.preview()).busy, occupied);
     // The check does not need more requests.
-    assert.deepEqual(s.calls, ['disponibilidad', 'intercambios:confirmed', 'intercambios:confirmed', 'intercambios:scheduled']);
+    const expected = ['disponibilidad', 'intercambios:confirmed', 'intercambios:confirmed', 'intercambios:scheduled'];
+    const stopped = refused && (requireReader || s.calls.length === request);
+    assert.deepEqual(s.calls, stopped ? expected.slice(0, request) : expected);
     s.hooks.before = async () => {};
     assert.deepEqual((await s.preview()).busy, occupied);
   }
@@ -311,7 +328,7 @@ async function changesWhilePaging() {
           if (calls.length === second) await drain();
         };
         // The reader refuses a tutoring that it saw in both of its lists.
-        const expected = first < 3 && second === 3 ? manual : reconfirm;
+        const expected = first < 3 && second === 3 ? duplicate : reconfirm;
         await assert.rejects(s.preview(stamp), expected, `Confirmed before request ${first} and scheduled before ${second} of ${last}`);
         s.hooks.before = async () => {};
         const fresh = await s.plan();
@@ -357,21 +374,34 @@ async function savedLate() {
       locked();
       await held;
     });
-    await ready;
+    await Promise.race([ready, blocking]);
     const accepting = s.answer('partner', id, 2);
-    for (let waiting = 0; !waiting;) {
-      [{ waiting }] = await jobs.transaction(db => db.$queryRaw`SELECT count(*)::int AS waiting FROM pg_stat_activity
-        WHERE datname=current_database() AND wait_event_type='Lock'`);
-    }
-    await jobs.transaction(db => db.$executeRaw`UPDATE grupo2.exchanges SET updated=${new Date(Date.now() + minute)}
-      WHERE round_id=${run} AND state='cancelled'`);
-    s.hooks.before = async calls => {
-      if (calls.length !== request) return;
+    try {
+      const deadline = Date.now() + 3000;
+      for (;;) {
+        const [row] = await jobs.transaction(db => db.$queryRaw`SELECT count(*)::int AS waiting FROM pg_stat_activity
+          WHERE datname=current_database() AND wait_event_type='Lock'`);
+        if (row.waiting) break;
+        assert.ok(Date.now() < deadline, 'Final acceptance never reached its lock');
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      await jobs.transaction(db => db.$executeRaw`UPDATE grupo2.exchanges SET updated=clock_timestamp()
+        WHERE round_id=${run} AND state='cancelled'`);
+      let saved = false;
+      s.hooks.before = async calls => {
+        if (calls.length !== request) return;
+        release();
+        await blocking;
+        assert.equal((await accepting).state, 'confirmed');
+        saved = true;
+      };
+      await assert.rejects(s.preview(stamp), reconfirm, `Saved before request ${request} of ${last}`);
+      assert.ok(saved, 'The last acceptance must commit during this reading');
+    } finally {
       release();
       await Promise.all([blocking, accepting]);
-    };
-    await assert.rejects(s.preview(stamp), reconfirm, `Saved before request ${request} of ${last}`);
-    s.hooks.before = async () => {};
+      s.hooks.before = async () => {};
+    }
     const fresh = await s.plan();
     assert.deepEqual(fresh.busy, occupied);
     assert.equal(minutes(fresh.plan), 30);
@@ -401,9 +431,12 @@ async function expired() {
 async function uncheckedVersion() {
   const s = await student([{ state: 'confirmed', sessions: [[120, 180, 'proposed']] }]);
   const { stamp } = await s.preview();
-  s.hooks.version = false;
-  await assert.rejects(s.preview(stamp), manual);
-  s.hooks.version = true;
+  // A page with no scheduled items still carries the version of all occupations.
+  for (const broken of [null, '', 'not-a-version', 'a'.repeat(64) + ', ' + 'b'.repeat(64)]) {
+    s.hooks.version = (version, path) => path.includes('state=scheduled') ? broken : version;
+    await assert.rejects(s.preview(stamp), manual);
+  }
+  s.hooks.version = value => value;
   assert.equal((await s.preview(stamp)).stamp, stamp);
   s.hooks.before = async calls => { if (calls.at(-1) === 'intercambios:scheduled') throw new Error('Boomerang is down'); };
   await assert.rejects(s.preview(stamp), manual);
@@ -420,6 +453,8 @@ async function revoked() {
 }
 
 try {
+  console.log(requireReader ? 'A-04 · comprobación de cabeceras a cargo de ChronoStudy'
+    : 'A-04 · comprobación de cabeceras en el ensayo de G2. Para exigirla al lector usa --require-reader');
   configureHttp(app);
   await app.listen(0, '127.0.0.1');
   origin = await app.getUrl();

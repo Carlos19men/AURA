@@ -478,6 +478,16 @@ Una operación acepta trabajos: `refcheck_iniciar_auditoria`. Responde 202 con `
 - **Duraciones.** Llamada inicial 2000 ms. Objetivo de 60 referencias en menos de 120 s (RNF-03); máximo del trabajo 600 s. Estado conservado 7 días; auditoría 90 días. Valores sin medir.
 - **Finalización.** El evento `refcheck.auditoria.finalizada.v1` es opcional; el contrato de recuperación es `statusUrl`.
 
+### 5.1 Reutilización autorizada por VeritasAcademia (A-03)
+
+El estudiante puede autorizar la reutilización para un borrador concreto. El permiso de lectura del tutor no sirve para este fin. La operación debe haber terminado con `status=succeeded` y vincular la auditoría en `resultRefs`. Se comprueban titular, destinatario, finalidad, borrador, auditoría y versión.
+
+La reutilización termina en el primero de los tres `expiresAt` del consentimiento, el comprobante de la operación (7 días) y la auditoría (90 días). Se usan las fechas devueltas. Al alcanzar el límite, perder el permiso o cambiar la versión, se descarta la lectura, incluso durante el análisis o al entregar. Una revisión independiente requiere nueva confirmación.
+
+Solo sirve de evidencia bibliográfica un DOI único y verificado, sin discrepancias ni revisión manual pendiente. Se conserva la procedencia mínima. El vínculo no acredita que el artículo respalde una afirmación.
+
+Cada servicio exporta su resultado. Para comparar las listas se usa APA 7 por autor, año y título, con la posición original como desempate, o IEEE por orden de aparición. RefCheck mantiene las no resueltas como `as_written`, usa `official_record` para el registro verificado o elegido y enumera en `omittedDuplicates` los duplicados que excluye. El ensayo con VeritasAcademia comprueba su exportación independiente, que advierte de las entradas omitidas y no completa datos ausentes.
+
 ## 6. Mensajes publicados/consumidos
 
 RefCheck publica un tipo, opcional, y no consume ninguno. Puede integrarse solo por API.
