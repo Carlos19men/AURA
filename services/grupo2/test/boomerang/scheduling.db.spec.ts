@@ -70,6 +70,28 @@ describe('BM-05 · answers that never came', () => {
   });
 });
 
+it('BM-07 · a slow calendar does not delay an overdue answer', async () => {
+  let release = () => {};
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  let asked = false;
+  const own = await startExchanges(builder => builder.overrideProvider(MEETINGS).useValue({ ...localMeetings,
+    create: async (meeting, signal) => { asked = true; await waiting; return localMeetings.create(meeting, signal); } } satisfies Meetings));
+  try {
+    own.clock.now = NOW;
+    const slow = await own.exchange({ state: 'confirmed', answers: accepted });
+    const overdue = await own.exchange({ answers: ['accepted', 'pending'] });
+    own.worker.onApplicationBootstrap();
+    await expect.poll(() => asked).toBe(true);
+    own.clock.now = DEADLINE;
+    await expect.poll(async () => (await overdue.stored()).state, { timeout: 5000 }).toBe('cancelled');
+    expect(await slow.stored()).toMatchObject({ state: 'confirmed' });
+  } finally {
+    release();
+    await own.worker.onModuleDestroy();
+    await own.close();
+  }
+});
+
 describe('BM-05 · the worker returns late', () => {
   it('leaves no pending session when a proposal expires after its sessions', async () => {
     const x = await exchange({ answers: ['accepted', 'pending'], starts: [72, 73] });

@@ -18,7 +18,7 @@ const giveUpMs = 24 * 3600_000;
 @Injectable()
 export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly stop = new AbortController();
-  private running?: Promise<void>;
+  private running?: Promise<unknown>;
 
   constructor(
     @Inject(Jobs) private readonly jobs: Jobs,
@@ -29,7 +29,8 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
   ) {}
 
   onApplicationBootstrap() {
-    if (this.config.databaseUrl) this.running = this.loop();
+    // Apart, so that a slow calendar never delays an overdue answer.
+    if (this.config.databaseUrl) this.running = Promise.all([this.loop(() => this.expire()), this.loop(() => this.calendar())]);
   }
 
   async onModuleDestroy() {
@@ -37,11 +38,11 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
     await this.running;
   }
 
-  private async loop() {
+  private async loop(work: () => Promise<boolean>) {
     const { signal } = this.stop;
     while (!signal.aborted) {
       try {
-        if (await this.tick()) continue;
+        if (await work()) continue;
       } catch {
         Logger.error('Exchange worker could not access the database', ExchangeWorker.name);
       }
@@ -49,7 +50,7 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  /** Handles at most one overdue proposal and one calendar task. False when there was nothing to do. */
+  /** One turn of each loop, for tests. Handles at most one overdue proposal and one calendar task. False when there was nothing to do. */
   async tick() {
     const expired = await this.expire();
     return (await this.calendar()) || expired;
