@@ -11,6 +11,7 @@ import { DOCUMENT_READER, LocalDocuments } from './documents/reader.js';
 import { IntakeController } from './intake/intake.controller.js';
 import { AuditIntake } from './intake/intake.js';
 import { LookupCache } from './providers/cache.js';
+import { connect, LOOKUPS, type Lookups } from './providers/lookups.js';
 import { ReviewController } from './resolution/review.controller.js';
 import { IntakeWorker } from './intake/worker.js';
 
@@ -20,9 +21,16 @@ import { IntakeWorker } from './intake/worker.js';
     LocalIndex,
     LookupCache,
     {
-      provide: REFERENCE_ANALYZER, inject: [APP_CONFIG, CLOCK, LocalIndex],
-      useFactory: (config: AppConfig, clock: Clock, index: LocalIndex) => config.mode === 'local'
-        ? new LocalAnalyzer(clock, undefined, records => index.snapshot(records)) : null,
+      provide: LOOKUPS, inject: [APP_CONFIG, LookupCache],
+      useFactory: (config: AppConfig, cache: LookupCache) => config.lookups ? connect(config.lookups, cache) : null,
+    },
+    {
+      provide: REFERENCE_ANALYZER, inject: [APP_CONFIG, CLOCK, LocalIndex, LOOKUPS],
+      useFactory: (config: AppConfig, clock: Clock, index: LocalIndex, lookups: Lookups | null) => {
+        const readIndex = index.snapshot.bind(index);
+        if (lookups) return new LocalAnalyzer(clock, { crossref: lookups.crossref, openalex: lookups.openalex, sib_local: null }, readIndex, lookups.read);
+        return config.mode === 'local' ? new LocalAnalyzer(clock, undefined, readIndex) : null;
+      },
     },
     {
       provide: DOCUMENT_READER, inject: [APP_CONFIG],

@@ -1,3 +1,4 @@
+import type { LookupSettings } from '../../shared/config.js';
 import type { WorkCache } from './cache.js';
 import { ProviderClient } from './client.js';
 import { Crossref, crossrefLimits } from './crossref.js';
@@ -5,7 +6,8 @@ import { Grobid } from './grobid.js';
 import { OpenAlex } from './openalex.js';
 import { CachedSource } from './source.js';
 
-export interface LookupSettings { mailto: string | undefined; openAlexKey: string | undefined; grobidUrl: string | undefined }
+export const LOOKUPS = Symbol('LOOKUPS');
+export type Lookups = ReturnType<typeof connect>;
 
 /** One instance per process, because each provider limits all our calls together. */
 export function connect({ mailto, openAlexKey, grobidUrl }: LookupSettings, cache: WorkCache, transport: typeof fetch = fetch) {

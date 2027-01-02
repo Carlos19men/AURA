@@ -5,6 +5,7 @@ import { APP_CONFIG, type AppConfig } from '../../shared/config.js';
 import { PartialResult } from '../../shared/envelope.js';
 import { type Call, CurrentCall, Operation } from '../../shared/http.js';
 import { WriteExecutor } from '../../shared/write-executor.js';
+import { LOOKUPS, type Lookups } from '../providers/lookups.js';
 import { coverage, LocalIndex } from './index.js';
 import { invalid, type Upsert } from './records.js';
 
@@ -15,6 +16,7 @@ export class CatalogController {
     @Inject(WriteExecutor) private readonly writes: WriteExecutor,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(LOOKUPS) private readonly lookups: Lookups | null,
   ) {}
 
   @Get('fuentes')
@@ -22,10 +24,16 @@ export class CatalogController {
   async sources() {
     const index = await this.index.status();
     const local = this.config.mode === 'local';
-    const coverageNote = local ? 'Muestra sintética local. Sin consulta al proveedor externo.'
+    const { lookups } = this;
+    const coverageNote = lookups ? 'Obras registradas por editoriales e índices abiertos. Faltan páginas web, leyes, normas y muchas revistas sin DOI.'
+      : local ? 'Muestra sintética local. Sin consulta al proveedor externo.'
       : 'Conexión externa pendiente de configurar.';
-    const external = ['crossref', 'openalex'].map(source => ({
-      source, state: local ? 'degraded' : 'not_configured', basis: null, dataAsOf: null, coverageNote,
+    // The last call of this process decides. A status request does not spend the quota of a provider.
+    const stateOf = (source: 'crossref' | 'openalex') => lookups
+      ? lookups[source].reachable ? 'available' : 'unavailable'
+      : local ? 'degraded' : 'not_configured';
+    const external = (['crossref', 'openalex'] as const).map(source => ({
+      source, state: stateOf(source), basis: null, dataAsOf: null, coverageNote,
     }));
     const sources = [...external, { source: 'sib_local', state: index.state, basis: index.basis,
       dataAsOf: index.dataAsOf, coverageNote: coverage(index) }];

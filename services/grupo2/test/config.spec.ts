@@ -41,6 +41,18 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ GRUPO2_MODE: 'local', PORT })).toThrow('PORT');
   });
 
+  it('keeps the real reference lookups off until someone asks for them', () => {
+    const settings = { CROSSREF_MAILTO: 'equipo@example.org', OPENALEX_API_KEY: 'key', GROBID_URL: 'http://grobid.test/' };
+    expect(loadConfig({ ...integrated, ...settings }).lookups).toBeUndefined();
+    expect(loadConfig({ ...integrated, ...settings, REFCHECK_PROVIDERS: 'public' }).lookups)
+      .toEqual({ mailto: 'equipo@example.org', openAlexKey: 'key', grobidUrl: 'http://grobid.test/' });
+  });
+
+  it.each([['REFCHECK_PROVIDERS', 'yes'], ['CROSSREF_MAILTO', 'equipo'], ['GROBID_URL', 'grobid.test/'], ['GROBID_URL', 'http://grobid.test/v1']])(
+    'rejects %s=%s', (name, value) => {
+      expect(() => loadConfig({ ...integrated, [name]: value })).toThrow(name);
+    });
+
   it('reports every problem at once without printing values', () => {
     const load = () => loadConfig({ GRUPO2_MODE: 'secret-mode', PORT: 'secret-port', DATABASE_URL: 'secret-value' });
     expect(load).toThrow(/GRUPO2_MODE.*PORT.*DATABASE_URL/s);
