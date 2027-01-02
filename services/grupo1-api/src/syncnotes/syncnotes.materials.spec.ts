@@ -13,7 +13,11 @@ import request from 'supertest';
 import { SYNCNOTES_ACTOR_IDENTITY_RESOLVER } from './domain/material-access.types.js';
 import type { SyncnotesActorIdentityResolver } from './domain/material-access.types.js';
 import { PrismaService } from './infrastructure/prisma.service.js';
-import { SyncnotesImportWorker } from './infrastructure/import-worker.service.js';
+import {
+  SYNCNOTES_IMPORT_JOB_EXECUTOR,
+  SyncnotesImportWorker,
+  defaultExecuteImportJob,
+} from './infrastructure/import-worker.service.js';
 import { SyncnotesModule } from './syncnotes.module.js';
 
 interface StoredOwner {
@@ -1040,7 +1044,12 @@ databaseSuite(
       async () => {
         const moduleFixture = await Test.createTestingModule({
           imports: [SyncnotesModule],
-        }).compile();
+        })
+          // The imported document is fictitious: the real pipeline cannot read it, so it
+          // would mark the version FAILED and hide the material from the list.
+          .overrideProvider(SYNCNOTES_IMPORT_JOB_EXECUTOR)
+          .useValue({ execute: defaultExecuteImportJob })
+          .compile();
 
         const app = moduleFixture.createNestApplication();
         await app.init();
@@ -1432,6 +1441,8 @@ databaseSuite(
 
           createdMaterialIds.push(imported.body.data.materialId);
 
+          await worker.waitForOperation(imported.body.data.operationId);
+
           const afterImportOwner = await request(app.getHttpServer())
             .get('/api/v1/syncnotes/materials')
             .set('x-owner-id', ownerA.id)
@@ -1448,8 +1459,6 @@ databaseSuite(
             .query({ documentId: `${runTag}-imported-doc` })
             .expect(200);
           expect(afterImportIntruder.body.data.items).toHaveLength(0);
-
-          await worker.waitForOperation(imported.body.data.operationId);
         } finally {
           await worker.waitForIdle();
           for (const id of createdMaterialIds) {
