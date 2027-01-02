@@ -1,0 +1,167 @@
+import { Logger } from '@nestjs/common';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LocalAnalyzer } from '../../src/refcheck/analysis/analysis.js';
+import { connect } from '../../src/refcheck/providers/lookups.js';
+import { FakeProviders, json, maps, MemoryCache } from './providers-fake.js';
+
+const settings = { mailto: 'equipo@example.org', openAlexKey: 'clave-sintetica' };
+const later = new Date('2027-01-05T00:00:00Z');
+const unavailable = { code: 'DEPENDENCY_UNAVAILABLE' };
+const redes = 'Vega, A. M. (2022). Redes del Orinoco. Datos, 4, 10-18.';
+
+let web: FakeProviders;
+let cache: MemoryCache;
+beforeEach(() => {
+  vi.useFakeTimers({ now: later });
+  web = new FakeProviders();
+  cache = new MemoryCache();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+async function audit(rows: string[], { options = settings } = {}) {
+  const { crossref, openalex } = connect(options, cache, web.transport);
+  const analyzer = new LocalAnalyzer(() => new Date(), { crossref, openalex, sib_local: null },
+    () => Promise.resolve({ search: null, dataAsOf: null, missing: 'not_configured' }));
+  const running = analyzer.analyze(rows.map((rawText, i) => ({ id: `r${i + 1}`, position: i + 1, rawText })), 'auto', () => Promise.resolve());
+  let done = false;
+  const settled = running.then(() => { done = true; }, () => { done = true; });
+  while (!done) await vi.advanceTimersByTimeAsync(250);
+  await settled;
+  return running;
+}
+const only = async (text: string, options = settings) => (await audit([text], { options })).results[0]!;
+
+describe('RC-06 · Crossref', () => {
+  it('identifies a work by its DOI and keeps its source, address and date', async () => {
+    const result = await only(`${redes} https://doi.org/10.9999/red`);
+    expect(result).toMatchObject({ status: 'verified', discrepancies: [], matchedRecord: {
+      source: 'crossref', sourceRecordId: '10.9999/red', url: 'https://doi.org/10.9999/red', retrievedAt: cache.now.toISOString(),
+      record: { title: 'Redes del Orinoco', authors: ['Vega, A. M.'], pages: '10-18' } } });
+    expect(result.checkedSources.map(check => check.outcome)).toEqual(['matched', 'not_queried', 'not_queried']);
+    expect(web.calls.map(url => url.pathname)).toEqual(['/works/10.9999%2Fred']);
+    expect(web.calls[0]!.searchParams.get('mailto')).toBe('equipo@example.org');
+  });
+
+  it('finds a work without a DOI by title, authors and year, and does not ask OpenAlex', async () => {
+    const result = await only(redes);
+    expect(result).toMatchObject({ status: 'verified', matchedRecord: { record: { doi: '10.9999/red' } } });
+    expect(web.calls).toHaveLength(1);
+    expect(web.calls[0]!.searchParams.get('query.bibliographic')).toBe('Redes del Orinoco Vega 2022');
+  });
+
+  it('reports a DOI of another work and looks for the one that was cited', async () => {
+    const result = await only('Núñez Peña, J. (2018). Gestión de la educación superior. Editorial Sintética. doi:10.9999/red');
+    expect(result).toMatchObject({ status: 'wrong_doi', matchedRecord: { record: { doi: '10.9999/edu' } } });
+    expect(result.discrepancies[0]).toMatchObject({ field: 'doi', writtenValue: '10.9999/red', officialValue: '10.9999/edu' });
+  });
+
+  it.each([
+    ['accents, subtitle and print year', 'Núñez Peña, J. (2019). Gestión de la educación superior: una mirada regional. Editorial Sintética.'],
+    ['ISBN-10 of the same book', 'Núñez Peña, J. (2018). Gestión de la educación superior. Editorial Sintética. ISBN 0-306-40615-2'],
+  ])('accepts every valid way to cite a work: %s', async (_, text) => {
+    expect(await only(text)).toMatchObject({ status: 'verified', discrepancies: [], matchedRecord: { record: { doi: '10.9999/edu' } } });
+  });
+
+  it('looks up a book that only has an ISBN', async () => {
+    expect(await only('ISBN 978-0-306-40615-7')).toMatchObject({ status: 'verified', matchedRecord: { record: { doi: '10.9999/edu' } } });
+    expect(web.calls[0]!.searchParams.get('filter')).toContain('isbn:9780306406157,type:book');
+  });
+});
+
+describe('RC-06 · OpenAlex', () => {
+  it('answers when Crossref has nothing and understands a compound surname', async () => {
+    const result = await only('Paz Ríos, B. (2020). Mapas de Caracas. Cartas, 2, 5-9.');
+    expect(result).toMatchObject({ status: 'verified', discrepancies: [], matchedRecord: {
+      source: 'openalex', sourceRecordId: 'W1', url: maps.id, record: { doi: '10.9999/map', authors: ['Paz Ríos, B.'] } } });
+    expect(web.to('openalex')[0]!.searchParams.get('filter')).toBe('title.search:mapas de caracas');
+    expect(web.to('openalex')[0]!.searchParams.get('api_key')).toBe('clave-sintetica');
+  });
+
+  it('is asked when the match in Crossref is close but not exact', async () => {
+    web.interrupt = url => url.hostname.includes('openalex')
+      ? json({ results: [{ ...maps, doi: null, display_name: 'Redes del Orinoco bajo', publication_year: 2022, authorships: [{ author: { display_name: 'Ana María Vega' } }] }] }) : undefined;
+    const result = await only('Vega, A. M. (2022). Redes del Orinoco bajo.');
+    expect(result).toMatchObject({ status: 'verified', matchedRecord: { source: 'openalex' } });
+    expect(result.candidates.map(({ source }) => source)).toEqual(['openalex', 'crossref']);
+  });
+
+  it('needs both indexes to say that a work was not found', async () => {
+    const result = await only('Ávila, J. (2018). Colecciones emergentes.');
+    expect(result).toMatchObject({ status: 'not_found', candidates: [] });
+    expect(result.checkedSources.slice(0, 2)).toEqual([{ source: 'crossref', outcome: 'no_match' }, { source: 'openalex', outcome: 'no_match' }]);
+  });
+});
+
+describe('RC-06 · quotas and cache', () => {
+  it('asks once for the same work, in either style, and again never while it is cached', async () => {
+    const rows = [redes, redes, '[3] A. M. Vega, “Redes del Orinoco,” Datos, vol. 4, pp. 10–18, 2022.'];
+    expect((await audit(rows)).results.map(r => r.status)).toEqual(['verified', 'duplicate', 'duplicate']);
+    await audit(rows);
+    expect(web.calls).toHaveLength(1);
+  });
+
+  it('saves unrelated results as an absence, which expires sooner', async () => {
+    web.interrupt = url => url.hostname.includes('openalex') ? json({ results: [maps] }) : undefined;
+    await only('Ávila, J. (2018). Colecciones emergentes.');
+    expect([...cache.saved.values()].map(({ works }) => works)).toEqual([[], []]);
+  });
+
+  it.each([[{ ...settings }, 3, 333], [{ ...settings, mailto: undefined as unknown as string }, 1, 1000]])(
+    'stays within the limits of Crossref: %j', async (options, concurrency, gap) => {
+      const starts: number[] = [];
+      let active = 0;
+      let most = 0;
+      web.interrupt = async url => {
+        if (!url.hostname.includes('crossref')) return json({ results: [] });
+        starts.push(Date.now());
+        most = Math.max(most, ++active);
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        active--;
+        return json({ message: { items: [] } });
+      };
+      await audit(Array.from({ length: 9 }, (_, i) => `Autor, A. (2020). Obra distinta ${i}.`), { options });
+      expect(starts).toHaveLength(9);
+      expect(most).toBe(concurrency);
+      expect(Math.min(...starts.slice(1).map((at, i) => at - starts[i]!))).toBeGreaterThanOrEqual(gap);
+    });
+
+  it('waits as long as the provider asks after a 429', async () => {
+    web.interrupt = () => web.calls.length === 1 ? new Response('', { status: 429, headers: { 'retry-after': '7' } }) : undefined;
+    const before = Date.now();
+    expect(await only(redes)).toMatchObject({ status: 'verified' });
+    expect(web.calls).toHaveLength(2);
+    expect(Date.now() - before).toBeGreaterThanOrEqual(7000);
+  });
+});
+
+describe('RC-06 · outages never look like missing works', () => {
+  const hang = (_: URL, signal: AbortSignal) => new Promise<Response>((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason as Error));
+  });
+  it.each<[string, FakeProviders['interrupt'], number]>([
+    ['a server error', () => new Response('', { status: 503 }), 4],
+    ['a malformed answer', () => new Response('<html>'), 4],
+    ['an answer without its list', () => json({ message: {} }), 4],
+    ['an answer with no message', () => json({}), 4],
+    ['a sustained timeout', hang, 4],
+    ['a daily quota that returns in hours', () => new Response('', { status: 429, headers: { 'retry-after': '36000' } }), 1],
+    ['a rejected request', () => new Response('', { status: 403 }), 1],
+  ])('fails after bounded attempts: %s', async (_, interrupt, calls) => {
+    const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+    web.interrupt = interrupt;
+    await expect(only(redes)).rejects.toMatchObject(unavailable);
+    expect(web.calls).toHaveLength(calls);
+    expect(cache.saved.size).toBe(0);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/Orinoco|example\.org|clave/);
+  });
+
+  it('fails when only the second index is down and the first has nothing', async () => {
+    vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+    web.interrupt = url => url.hostname.includes('openalex') ? new Response('', { status: 500 }) : undefined;
+    await expect(only('Ávila, J. (2018). Colecciones emergentes.')).rejects.toMatchObject(unavailable);
+  });
+});
