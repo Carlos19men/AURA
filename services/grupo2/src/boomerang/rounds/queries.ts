@@ -128,11 +128,12 @@ function exchange(row: ExchangeRow) {
 type Filter = { exchangeId: string | null; state: unknown; at: Date | null; id: string | null; limit: number };
 
 // One statement gives the list, counts and own sessions the same snapshot, even during a cancellation.
+// `exchanges.id` has another collation than the columns that refer to it, so joining by it would skip their indexes.
 function ownRows(db: Sql, owner: string, { exchangeId, state, at, id, limit }: Filter) {
   return db.$queryRaw<ExchangeRow[]>`
     WITH mine AS (
       SELECT e.id, e.round_id, e.kind, e.state, e.cancel_reason, e.response_deadline, e.version,
-             e.created, e.updated, m.participant_id, m.response, m.requeued
+             e.created, e.updated, m.exchange_id, m.participant_id, m.response, m.requeued
       FROM grupo2.profiles p
       JOIN grupo2.exchange_members m ON m.participant_id = p.participant_id
       JOIN grupo2.exchanges e ON e.id = m.exchange_id
@@ -143,12 +144,12 @@ function ownRows(db: Sql, owner: string, { exchangeId, state, at, id, limit }: F
     )
     SELECT mine.*, members.participants, members.pending,
       (SELECT jsonb_agg(to_jsonb(s) ORDER BY s.start_at, s.id)
-       FROM grupo2.sessions s WHERE s.exchange_id = mine.id
+       FROM grupo2.sessions s WHERE s.exchange_id = mine.exchange_id
          AND mine.participant_id IN (s.teacher_id, s.learner_id)) AS sessions
     FROM mine
     CROSS JOIN LATERAL (
       SELECT count(*)::int AS participants, (count(*) FILTER (WHERE response = 'pending'))::int AS pending
-      FROM grupo2.exchange_members WHERE exchange_id = mine.id
+      FROM grupo2.exchange_members WHERE exchange_id = mine.exchange_id
     ) members
     ORDER BY mine.updated DESC, mine.id DESC`;
 }
