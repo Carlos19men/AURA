@@ -1,7 +1,7 @@
 import { fold } from '../analysis/parse.js';
 import type { ProviderClient } from './client.js';
 import type { Provider } from './source.js';
-import { isYear, plain, printable, text, type Work } from './works.js';
+import { isYear, printable, text, type Work } from './works.js';
 
 const fields = 'id,doi,display_name,publication_year,authorships,biblio,primary_location';
 
@@ -21,17 +21,17 @@ function work(item: Item | null): Work[] {
   const url = /^https:\/\/openalex\.org\/[\w.~-]+$/i.test(rawId) ? rawId : null;
   const title = text(item.display_name);
   if (!title) return [];
-  const [first, last] = [plain(item.biblio?.first_page), plain(item.biblio?.last_page)];
+  const [first, last] = [text(item.biblio?.first_page), text(item.biblio?.last_page)];
   return [{
     id, url, titles: [title],
     authors: (item.authorships ?? []).flatMap(value => {
-      const name = plain(value?.author?.display_name);
+      const name = text(value?.author?.display_name);
       return name ? [{ name }] : [];
     }),
     years: [item.publication_year].filter(isYear),
-    container: plain(item.primary_location?.source?.display_name), volume: plain(item.biblio?.volume),
+    container: text(item.primary_location?.source?.display_name), volume: text(item.biblio?.volume),
     pages: first && last && first !== last ? `${first}-${last}` : first,
-    doi: typeof item.doi === 'string' ? printable(item.doi).replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').toLowerCase() : null,
+    doi: text(item.doi) && printable(item.doi as string).replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').toLowerCase(),
     isbns: [],
   }];
 }

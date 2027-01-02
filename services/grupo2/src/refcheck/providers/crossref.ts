@@ -1,6 +1,6 @@
 import type { ProviderClient } from './client.js';
 import type { Provider } from './source.js';
-import { isYear, plain, printable, texts, type Author, type Work } from './works.js';
+import { isYear, printable, text, texts, type Author, type Work } from './works.js';
 
 const fields = 'DOI,title,original-title,subtitle,author,issued,published-print,published-online,container-title,publisher,volume,page,ISBN';
 const bookTypes = ['book', 'monograph', 'edited-book', 'reference-book'];
@@ -9,7 +9,7 @@ interface Item {
   DOI?: unknown; title?: unknown; 'original-title'?: unknown; subtitle?: unknown;
   author?: ({ family?: unknown; given?: unknown; name?: unknown } | null)[];
   issued?: Dated; 'published-print'?: Dated; 'published-online'?: Dated;
-  'container-title'?: unknown; publisher?: unknown; volume?: unknown; page?: unknown; ISBN?: unknown[];
+  'container-title'?: unknown; publisher?: unknown; volume?: unknown; page?: unknown; ISBN?: unknown;
 }
 type Dated = { 'date-parts'?: unknown[][] };
 
@@ -24,15 +24,15 @@ function work(item: Item | null): Work[] {
   if (!main.length) return [];
   const titles = subtitle ? [...main, `${main[0]}: ${subtitle}`] : main;
   const authors = (item.author ?? []).flatMap((value): Author[] => {
-    const family = plain(value?.family) ?? plain(value?.name);
-    return family ? [{ family, given: plain(value?.given) ?? '' }] : [];
+    const family = text(value?.family) ?? text(value?.name);
+    return family ? [{ family, given: text(value?.given) ?? '' }] : [];
   });
   const years = [item.issued, item['published-print'], item['published-online']].map(date => date?.['date-parts']?.[0]?.[0]).filter(isYear);
   return [{
     id: doi, url: encodeURI(`https://doi.org/${doi}`), titles: [...new Set(titles)], authors, years: [...new Set(years)],
-    container: container ?? plain(item.publisher),
-    volume: plain(item.volume), pages: plain(item.page)?.replace(/[–—]/g, '-') ?? null, doi,
-    isbns: (item.ISBN ?? []).map(isbn => String(isbn).replace(/^.*\//, '').replace(/[ -]/g, '').toUpperCase()),
+    container: container ?? text(item.publisher),
+    volume: text(item.volume), pages: text(item.page)?.replace(/[–—]/g, '-') ?? null, doi,
+    isbns: texts(item.ISBN).map(isbn => isbn.replace(/^.*\//, '').replace(/[ -]/g, '').toUpperCase()),
   }];
 }
 

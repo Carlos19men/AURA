@@ -99,6 +99,12 @@ describe('RC-06 · Crossref', () => {
 });
 
 describe('RC-06 · OpenAlex', () => {
+  it('keeps the signs of an old DOI', async () => {
+    const doi = '10.9999/(sici)1097<a::aid-b>3.0.co;2-7';
+    web.interrupt = url => url.hostname.includes('openalex') ? json({ results: [{ ...maps, doi: `https://doi.org/${doi}` }] }) : undefined;
+    expect(await only('Paz Ríos, B. (2020). Mapas de Caracas. Cartas, 2, 5-9.')).toMatchObject({ matchedRecord: { record: { doi } } });
+  });
+
   it('keeps an opaque work ID without presenting it as a public URI', async () => {
     web.interrupt = url => url.hostname.includes('openalex') ? json({ results: [{ ...maps, id: 'W1' }] }) : undefined;
     const citation = 'Paz Ríos, B. (2020). Mapas de Caracas. Cartas, 2, 5-9.';
@@ -356,10 +362,16 @@ describe('RC-06 · second review', () => {
     ['crossref', { DOI: '10.9999/delta', title: [{ text: 'Fuentes del Delta' }] }],
     ['crossref', { DOI: '10.9999/delta', title: ['Fuentes del Delta'], 'original-title': 'Delta' }],
     ['crossref', { DOI: '10.9999/delta', title: ['Fuentes del Delta'], subtitle: 'Delta' }],
+    ...[{ author: [{ family: 5 }] }, { author: [{ name: ['UCAB'] }] }, { author: [{ family: 'Vega', given: {} }] }, { author: 'Vega' }, { ISBN: '9780306406157' },
+      { ISBN: [{ value: '9780306406157' }] }, { publisher: ['Datos'] }, { volume: 4 }, { page: [10, 18] }]
+      .map(field => ['crossref', { DOI: '10.9999/delta', title: ['Fuentes del Delta'], ...field }] as const),
+    ...[{ authorships: [{ author: { display_name: ['Ana Vega'] } }] }, { authorships: 'Ana Vega' }, { doi: 5 }, { biblio: { volume: 4 } }, { biblio: { first_page: 10 } },
+      { primary_location: { source: { display_name: {} } } }]
+      .map(field => ['openalex', { id: 'https://openalex.org/W7', display_name: 'Fuentes del Delta', ...field }] as const),
     ['openalex', { id: '  ', display_name: 'Fuentes del Delta' }],
     ['openalex', { id: 'https://openalex.org/', display_name: 'Fuentes del Delta' }],
     ['openalex', { id: 'https://openalex.org/W7', display_name: ['Fuentes del Delta'] }],
-  ])('does not accept or keep a malformed work from %s: %j', async (host, item) => {
+  ] as const)('does not accept or keep a malformed work from %s: %j', async (host, item) => {
     vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
     web.interrupt = url => url.hostname.includes(host)
       ? json(host === 'crossref' ? { message: { items: [item] } } : { results: [item] })
