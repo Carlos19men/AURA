@@ -46,6 +46,13 @@ const removedFrom = async (x: Awaited<ReturnType<typeof exchange>>) =>
   (await x.events()).flatMap((e, i) => calendar.removed.includes(e.id) && e.state === 'removed' ? i : []);
 const minute = 60_000;
 const drain = async () => { while (await worker.tick()); };
+/** An event that Google never confirmed counts as absent after two searches, one minute apart. */
+const removal = async () => {
+  for (let i = 0; i < 2; i++) {
+    clock.now = new Date(+clock.now + minute);
+    await drain();
+  }
+};
 
 it('BM-05 · claims one calendar task at a time even when PostgreSQL expects a nearly empty table', async () => {
   const waiting = [await confirmed()];
@@ -114,8 +121,7 @@ describe('BM-05 · the worker returns late', () => {
     const view = await x.read();
     expect(view).toMatchObject({ state: 'cancelled', cancelReason: 'scheduling_failed' });
     expect(view.sessions.map(s => s.state)).toEqual(['cancelled', 'cancelled']);
-    clock.now = new Date(+at(74) + minute);
-    await drain();
+    await removal();
     expect(await removedFrom(x)).toEqual([0, 1]);
   });
 
@@ -135,8 +141,7 @@ describe('BM-05 · the worker returns late', () => {
     expect(calls).toBe(0);
     expect(await x.read()).toMatchObject({ state: 'cancelled', cancelReason: 'scheduling_failed', version: 2 });
     expect(await x.priority()).toEqual([0, 1]);
-    clock.now = new Date(+clock.now + minute);
-    await drain();
+    await removal();
     expect(await removedFrom(x)).toEqual([0, 1]);
   });
 });
@@ -192,8 +197,7 @@ describe('BM-05 · calendar', () => {
     expect(await x.read()).toMatchObject({ state: 'cancelled', cancelReason: 'scheduling_failed', requeuedWithPriority: true });
     expect(await x.priority()).toEqual([0, 1]);
     // The failed attempts may have created some of the events.
-    clock.now = new Date(+clock.now + minute);
-    await drain();
+    await removal();
     expect(await removedFrom(x)).toEqual([0, 1]);
   });
 
@@ -235,8 +239,7 @@ describe('BM-05 · calendar', () => {
     // Another process found nothing to remove yet, because this attempt had not ended.
     expect(early).toBe(false);
     expect(await x.read()).toMatchObject({ state: 'cancelled', cancelReason: 'cancelled_by_participant', version: 2 });
-    clock.now = new Date(+NOW + minute);
-    await drain();
+    await removal();
     expect(await removedFrom(x)).toEqual([0, 1]);
   });
 
@@ -369,8 +372,7 @@ describe('BM-05 · calendar', () => {
       if (!stalled) {
         stalled = true;
         await x.cancel(1, { expectedVersion: 1, reason: null });
-        clock.now = new Date(+NOW + minute);
-        await worker.tick();
+        await removal();
         expect((await x.events()).map(e => e.state)).toEqual(['removed', 'removed']);
       }
       // This request was already on its way.

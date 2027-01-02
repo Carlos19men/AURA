@@ -238,6 +238,8 @@ Los límites y la cancelación son los de BM-05. Los vencimientos de propuestas 
 | `removed` | Retirado, o nunca existió |
 | `remove_failed` | No se pudo retirar en 24 h desde el primer intento. Requiere conciliación |
 
+**Creación incierta.** Una petición enviada justo antes de cancelar puede llegar tarde, así que no encontrar un evento `requested` no basta. Se busca de nuevo un minuto después, más de lo que dura un intento, y solo entonces pasa a `removed`. Si el intento que lo pidió termina más tarde sin respuesta, la búsqueda se repite.
+
 **Conciliación.** Las pausas entre intentos de retirada crecen desde un minuto. El último intento es a las 24 h del primero y, si falla, registra un error con el intercambio y el motivo. Una vez resuelta la causa, pedir un nuevo intento:
 
 ```sql

@@ -66,6 +66,10 @@ it('BM-07 · an outage after the first event ends without any event left', async
   later(1);
   await drain();
   expect(states()).toEqual(['cancelled']);
+  // The second one was asked for and never confirmed, so it is looked for once more.
+  expect((await x.events()).map(e => e.state)).toEqual(['removed', 'requested']);
+  later(1);
+  await drain();
   expect((await x.events()).map(e => e.state)).toEqual(['removed', 'removed']);
 });
 
@@ -174,6 +178,83 @@ it('BM-07 · a permission withdrawn while waiting to publish keeps the links hid
   expect((await x.events()).map(e => e.state)).toEqual(['removed', 'removed']);
 });
 
+// The removal looks before Google applies a creation whose answer never comes.
+it.each([0, 1, 3])('BM-07 · an invitation with a lost answer is removed when the creation lands %i minutes after the cancellation', async minutes => {
+  const x = await confirmed();
+  const post = gate();
+  google.interrupt = async r => {
+    if (!isCreation(r)) return;
+    await post.wait;
+    return 'lose';
+  };
+  const creating = worker.tick();
+  await expect.poll(() => creations().length).toBe(1);
+  await x.cancel(0, { expectedVersion: 1, reason: null });
+  // The attempt keeps its turn for one minute.
+  for (let i = 0; i <= minutes; i++) {
+    await drain();
+    if (i < minutes) later(1);
+  }
+  post.open();
+  await creating;
+  expect(states()).toEqual(['confirmed']);
+  for (let i = 0; i < 3; i++) { later(1); await drain(); }
+  expect(states()).toEqual(['cancelled']);
+  expect((await x.events()).map(e => e.state)).toEqual(['removed', 'removed']);
+  expect(await x.stored()).toMatchObject({ next_attempt_at: null });
+});
+
+it('BM-07 · a removal that ends after the lost creation does not declare the event absent', async () => {
+  const x = await confirmed();
+  const [post, search] = [gate(), gate()];
+  google.interrupt = async r => {
+    if (isCreation(r)) { await post.wait; return 'lose'; }
+  };
+  const creating = worker.tick();
+  await expect.poll(() => creations().length).toBe(1);
+  await x.cancel(0, { expectedVersion: 1, reason: null });
+  later(1);
+  await drain();
+  later(1);
+  const creation = google.interrupt;
+  let searching = false;
+  google.interrupt = async r => {
+    if (r.method !== 'DELETE' || searching) return creation(r);
+    searching = true;
+    await search.wait;
+    return googleError(404, 'notFound');
+  };
+  const removing = worker.tick();
+  await expect.poll(() => searching).toBe(true);
+  post.open();
+  await creating;
+  search.open();
+  await removing;
+  expect((await x.events())[0]).toMatchObject({ state: 'requested' });
+  later(2);
+  await drain();
+  expect(states()).toEqual(['cancelled']);
+  expect((await x.events()).map(e => e.state)).toEqual(['removed', 'removed']);
+});
+
+it('BM-07 · an invitation is removed although the process that asked for it stopped', async () => {
+  const x = await confirmed();
+  google.interrupt = r => isCreation(r) ? 'lose' : undefined;
+  await drain();
+  const [id, event] = [...google.events][0]!;
+  await x.cancel(0, { expectedVersion: 1, reason: null });
+  // Google applies the creation after the first search for it.
+  google.events.clear();
+  await drain();
+  later(1);
+  await drain();
+  google.events.set(id, event);
+  later(1);
+  await drain();
+  expect(states()).toEqual(['cancelled']);
+  expect((await x.events()).map(e => e.state)).toEqual(['removed', 'removed']);
+});
+
 it('BM-07 · an event that appears while its removal is running is removed too', async () => {
   const x = await confirmed();
   const [post, removal] = [gate(), gate()];
@@ -195,6 +276,8 @@ it('BM-07 · an event that appears while its removal is running is removed too',
   await removing;
   await drain();
   expect(states()).toEqual(['cancelled']);
+  later(1);
+  await drain();
   expect((await x.events()).map(e => e.state)).toEqual(['removed', 'removed']);
   expect(await x.stored()).toMatchObject({ next_attempt_at: null });
 });
