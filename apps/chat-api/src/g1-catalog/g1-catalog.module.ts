@@ -26,6 +26,8 @@ import {
 } from './domain/recording-job-queue.port.js';
 import { BullRecordingJobQueue } from './infrastructure/bull-recording-job-queue.js';
 import { MemoryRecordingJobQueue } from './infrastructure/memory-recording-job-queue.js';
+import { NotionConnectionService } from './application/notion-connection.service.js';
+import { NotionConnectionController } from './presentation/notion-connection.controller.js';
 import { StudyGuidesController } from './presentation/study-guides.controller.js';
 import { SyncnotesLinksController } from './presentation/syncnotes-links.controller.js';
 import { SyncnotesMaterialsController } from './presentation/syncnotes-materials.controller.js';
@@ -61,6 +63,7 @@ export function createRecordingJobQueue(
     GoogleCalendarCallbackController,
     SyncacademiaLaboratoryAvailabilityController,
     SyncacademiaResourcesController,
+    NotionConnectionController,
     StudyGuidesController,
     SyncnotesLinksController,
     SyncnotesMaterialsController,
@@ -73,6 +76,7 @@ export function createRecordingJobQueue(
     G1CatalogExecutorService,
     GeminiFilesClient,
     GoogleCalendarOAuthStateService,
+    NotionConnectionService,
     StudyGuidesService,
     SyncnotesLinksService,
     {

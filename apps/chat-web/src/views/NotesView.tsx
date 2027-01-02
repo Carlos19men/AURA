@@ -17,6 +17,7 @@ import { StudyGuideSection } from '../components/StudyGuideSection';
 import { APP_COPY, CONVERSATION_COPY, NOTES_PAGE_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
 import { LoadStatus } from '../hooks/useConversation';
+import { useNotionConnection } from '../hooks/useNotionConnection';
 import { useWorkspace } from '../hooks/WorkspaceContext';
 
 /** Dedicated view for uploading, importing, and consulting private study notes with citations. */
@@ -44,6 +45,7 @@ export function NotesView() {
     handleDocumentUploaded,
   } = useWorkspace();
 
+  const notion = useNotionConnection();
   const [subjects, setSubjects] = useState<SubjectOptionItem[]>([]);
   const [periods, setPeriods] = useState<AcademicOptionItem[]>([]);
   const [isLoadingOptions, setIsLoadingOptions] = useState(false);
@@ -118,6 +120,7 @@ export function NotesView() {
             isBlocked={isUploadBlocked}
           />
           <NotesLinkImportForm
+            notion={notion}
             onRegistered={({ documentId, fileName }) => {
               setImportDocumentId(documentId);
               setImportDocumentName(fileName);
@@ -162,7 +165,7 @@ export function NotesView() {
 
       <SharedMaterialsSection />
 
-      <StudyGuideSection refreshKey={completedImports} />
+      <StudyGuideSection refreshKey={completedImports} notion={notion} />
 
       {showConsultationForm ? (
         <>

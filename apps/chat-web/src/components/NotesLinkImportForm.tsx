@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from 'react';
+import type { NotionConnection } from '../hooks/useNotionConnection';
+import { SavedNotionToken } from './SavedNotionToken';
 
 const LINKS_ENDPOINT = '/api/g1/syncnotes/links';
 
@@ -54,17 +56,23 @@ function isNotionUrl(rawUrl: string): boolean {
 export interface NotesLinkImportFormProps {
   onRegistered: (document: { documentId: string; fileName: string }) => void;
   isBlocked?: boolean;
+  notion?: NotionConnection;
 }
 
 /** Form for registering a shared Google Doc or Notion page as private Markdown study material. */
-export function NotesLinkImportForm({ onRegistered, isBlocked = false }: NotesLinkImportFormProps) {
+export function NotesLinkImportForm({
+  onRegistered,
+  isBlocked = false,
+  notion,
+}: NotesLinkImportFormProps) {
   const [url, setUrl] = useState('');
   const [notionToken, setNotionToken] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const showNotionToken = isNotionUrl(url);
+  const isNotion = isNotionUrl(url);
+  const showNotionToken = isNotion && !notion?.saved;
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -105,6 +113,7 @@ export function NotesLinkImportForm({ onRegistered, isBlocked = false }: NotesLi
         onRegistered({ documentId: body.documentId, fileName: body.fileName });
         setSuccessMessage(LINK_COPY.SUCCESS);
         setNotionToken('');
+        void notion?.refresh();
       }
     } catch {
       setErrorMessage(LINK_COPY.ERROR_GENERIC);
@@ -131,6 +140,9 @@ export function NotesLinkImportForm({ onRegistered, isBlocked = false }: NotesLi
           disabled={isBlocked || isSubmitting}
           required
         />
+        {isNotion && notion?.saved ? (
+          <SavedNotionToken onForget={() => void notion.forget()} />
+        ) : null}
         {showNotionToken ? (
           <div>
             <label className="message-form-label" htmlFor="notes-link-notion-token">

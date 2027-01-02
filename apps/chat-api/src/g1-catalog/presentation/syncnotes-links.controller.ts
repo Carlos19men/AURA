@@ -7,6 +7,7 @@ import {
   SyncnotesLinksService,
   type ImportLinkResult,
 } from '../application/syncnotes-links.service.js';
+import { NotionConnectionService } from '../application/notion-connection.service.js';
 import {
   G1_SYNCNOTES_LINKS_ROUTE_PREFIX,
   SyncnotesLinkError,
@@ -23,7 +24,10 @@ interface RegisterLinkBody {
 @ApiCookieAuth(SESSION_COOKIE_AUTH_NAME)
 @Controller(G1_SYNCNOTES_LINKS_ROUTE_PREFIX)
 export class SyncnotesLinksController {
-  constructor(private readonly syncnotesLinksService: SyncnotesLinksService) {}
+  constructor(
+    private readonly syncnotesLinksService: SyncnotesLinksService,
+    private readonly notionConnections: NotionConnectionService,
+  ) {}
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -32,12 +36,18 @@ export class SyncnotesLinksController {
     @Body() body: RegisterLinkBody,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ImportLinkResult> {
+    const typedToken = typeof body?.notionToken === 'string' ? body.notionToken.trim() : '';
     try {
-      return await this.syncnotesLinksService.importFromLink({
+      const result = await this.syncnotesLinksService.importFromLink({
         user,
         url: body?.url,
-        notionToken: body?.notionToken,
+        notionToken: typedToken || (await this.notionConnections.getToken(user.userId)),
       });
+      // Only a token that has just worked is kept.
+      if (typedToken) {
+        await this.notionConnections.save(user.userId, typedToken);
+      }
+      return result;
     } catch (error) {
       if (error instanceof SyncnotesLinkError) {
         throw new HttpException({ code: error.code, message: error.message }, error.httpStatus);

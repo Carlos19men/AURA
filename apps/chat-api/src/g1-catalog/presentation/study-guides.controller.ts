@@ -8,6 +8,7 @@ import {
   type GenerateStudyGuideResult,
   type PublishStudyGuideNotionResult,
 } from '../application/study-guides.service.js';
+import { NotionConnectionService } from '../application/notion-connection.service.js';
 import {
   G1_SYNCNOTES_STUDY_GUIDE_PUBLISH_NOTION_ROUTE,
   G1_SYNCNOTES_STUDY_GUIDES_ROUTE_PREFIX,
@@ -31,7 +32,10 @@ interface PublishStudyGuideNotionBody {
 @ApiCookieAuth(SESSION_COOKIE_AUTH_NAME)
 @Controller(G1_SYNCNOTES_STUDY_GUIDES_ROUTE_PREFIX)
 export class StudyGuidesController {
-  constructor(private readonly studyGuidesService: StudyGuidesService) {}
+  constructor(
+    private readonly studyGuidesService: StudyGuidesService,
+    private readonly notionConnections: NotionConnectionService,
+  ) {}
 
   /** Generates a private Spanish Markdown study guide from 1..8 readable materials. */
   @Post()
@@ -64,12 +68,17 @@ export class StudyGuidesController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<PublishStudyGuideNotionResult> {
     try {
-      return await this.studyGuidesService.publishToNotion({
+      const typedToken = typeof body?.notionToken === 'string' ? body.notionToken.trim() : '';
+      const result = await this.studyGuidesService.publishToNotion({
         user,
         documentId: body?.documentId,
         parentPageUrl: body?.parentPageUrl,
-        notionToken: body?.notionToken,
+        notionToken: typedToken || (await this.notionConnections.getToken(user.userId)),
       });
+      if (typedToken) {
+        await this.notionConnections.save(user.userId, typedToken);
+      }
+      return result;
     } catch (error) {
       if (error instanceof StudyGuideError) {
         throw new HttpException({ code: error.code, message: error.message }, error.httpStatus);

@@ -6,7 +6,9 @@ import {
 } from '../api/chat-api-client';
 import type { GenerateStudyGuideResponse, SyncnotesMaterialItem } from '../api/chat-api.types';
 import { STUDY_GUIDE_COPY } from '../constants/copy';
+import type { NotionConnection } from '../hooks/useNotionConnection';
 import { LoadingState } from './LoadingState';
+import { SavedNotionToken } from './SavedNotionToken';
 import { MessageMarkdown } from './MessageMarkdown';
 
 const MAX_SELECTED_MATERIALS = 8;
@@ -24,7 +26,13 @@ function downloadMarkdownFile(fileName: string, markdown: string): void {
 }
 
 /** Lets students select owned and shared notes to generate and publish a Markdown study guide. */
-export function StudyGuideSection({ refreshKey = 0 }: { refreshKey?: number }) {
+export function StudyGuideSection({
+  refreshKey = 0,
+  notion,
+}: {
+  refreshKey?: number;
+  notion?: NotionConnection;
+}) {
   const headingId = useId();
   const titleInputId = useId();
   const notionUrlId = useId();
@@ -106,7 +114,7 @@ export function StudyGuideSection({ refreshKey = 0 }: { refreshKey?: number }) {
     }
     const trimmedUrl = parentPageUrl.trim();
     const trimmedToken = notionToken.trim();
-    if (trimmedUrl.length === 0 || trimmedToken.length === 0) {
+    if (trimmedUrl.length === 0 || (trimmedToken.length === 0 && !notion?.saved)) {
       setPublishError(STUDY_GUIDE_COPY.NOTION_VALIDATION_ERROR);
       return;
     }
@@ -119,6 +127,7 @@ export function StudyGuideSection({ refreshKey = 0 }: { refreshKey?: number }) {
         parentPageUrl: trimmedUrl,
         notionToken: trimmedToken,
       });
+      void notion?.refresh();
       setPublishedUrl(result.pageUrl);
       setNotionToken('');
     } catch (error) {
@@ -242,19 +251,23 @@ export function StudyGuideSection({ refreshKey = 0 }: { refreshKey?: number }) {
                 placeholder={STUDY_GUIDE_COPY.NOTION_URL_PLACEHOLDER}
               />
             </div>
-            <div className="document-upload-field">
-              <label className="message-form-label" htmlFor={notionTokenId}>
-                {STUDY_GUIDE_COPY.NOTION_TOKEN_LABEL}
-              </label>
-              <input
-                className="document-upload-select"
-                id={notionTokenId}
-                type="password"
-                value={notionToken}
-                onChange={(event) => setNotionToken(event.target.value)}
-                placeholder={STUDY_GUIDE_COPY.NOTION_TOKEN_PLACEHOLDER}
-              />
-            </div>
+            {notion?.saved ? (
+              <SavedNotionToken onForget={() => void notion.forget()} />
+            ) : (
+              <div className="document-upload-field">
+                <label className="message-form-label" htmlFor={notionTokenId}>
+                  {STUDY_GUIDE_COPY.NOTION_TOKEN_LABEL}
+                </label>
+                <input
+                  className="document-upload-select"
+                  id={notionTokenId}
+                  type="password"
+                  value={notionToken}
+                  onChange={(event) => setNotionToken(event.target.value)}
+                  placeholder={STUDY_GUIDE_COPY.NOTION_TOKEN_PLACEHOLDER}
+                />
+              </div>
+            )}
             <button
               type="button"
               className="button button-secondary"

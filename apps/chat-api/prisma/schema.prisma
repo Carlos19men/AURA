@@ -56,6 +56,7 @@ model User {
   storedDocuments    StoredDocument[]
   confirmations      Confirmation[]
   importReferences   ImportReference[]
+  notionConnection   NotionConnection?
 
   @@map("users")
 }
@@ -197,6 +198,16 @@ model StoredDocument {
   @@index([ownerId, createdAt])
   @@index([expiresAt])
   @@map("stored_documents")
+}
+
+model NotionConnection {
+  ownerId         String   @id @map("owner_id") @db.Uuid
+  tokenCiphertext String   @map("token_ciphertext")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  owner           User     @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@map("notion_connections")
 }
 
 model ImportReference {

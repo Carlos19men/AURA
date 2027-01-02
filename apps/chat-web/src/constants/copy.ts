@@ -559,6 +559,11 @@ export const CAMPUS_PANEL_COPY = {
   WARNING_STALE_REVIEW: 'Revisión pendiente',
 } as const;
 
+export const NOTION_SAVED_COPY = {
+  SAVED: 'Tu token de Notion está guardado y cifrado.',
+  REPLACE: 'Cambiar token',
+} as const;
+
 export const STUDY_GUIDE_COPY = {
   TITLE: 'Guía de estudio',
   DESCRIPTION:
@@ -582,7 +587,7 @@ export const STUDY_GUIDE_COPY = {
   DOWNLOAD_BUTTON: 'Descargar .md',
   NOTION_HEADING: 'Publicar en Notion',
   NOTION_EXPLANATION:
-    'Crea una página hija en tu espacio de Notion usando la API oficial. Tu token se usa una sola vez, no se guarda ni se registra.',
+    'Crea una página hija en tu espacio de Notion usando la API oficial. Tu token se guarda cifrado para no pedirlo de nuevo y puedes olvidarlo cuando quieras.',
   NOTION_URL_LABEL: 'URL de la página padre en Notion',
   NOTION_URL_PLACEHOLDER: 'https://www.notion.so/...',
   NOTION_TOKEN_LABEL: 'Token de integración de Notion',
