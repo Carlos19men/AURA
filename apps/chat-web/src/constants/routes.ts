@@ -5,6 +5,7 @@ export const ROUTES = {
   NOTES: '/notes',
   MATERIALS: '/materials',
   RESOURCES: '/resources',
+  SCHEDULE: '/schedule',
   AGENDA: '/agenda',
   ADMIN: '/admin',
   NOT_FOUND: '*',

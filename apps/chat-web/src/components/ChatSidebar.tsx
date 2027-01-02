@@ -50,6 +50,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { route: ROUTES.CONVERSATION, label: SIDEBAR_COPY.CHAT_BUTTON, icon: 'chat' },
   { route: ROUTES.NOTES, label: SIDEBAR_COPY.ADD_NOTES_BUTTON, icon: 'notes' },
   { route: ROUTES.MATERIALS, label: SIDEBAR_COPY.NEW_MATERIAL_BUTTON, icon: 'files' },
+  { route: ROUTES.SCHEDULE, label: 'Importar horario', icon: 'attach' },
   { route: ROUTES.AGENDA, label: SIDEBAR_COPY.AGENDA_BUTTON, icon: 'agenda' },
   { route: ROUTES.RESOURCES, label: SIDEBAR_COPY.RESOURCES_BUTTON, icon: 'resources' },
 ];

@@ -9,6 +9,7 @@ import { MaterialsView } from './views/MaterialsView';
 import { NotFoundView } from './views/NotFoundView';
 import { NotesView } from './views/NotesView';
 import { ResourcesView } from './views/ResourcesView';
+import { ScheduleView } from './views/ScheduleView';
 import { WorkspaceLayout } from './views/WorkspaceLayout';
 
 /** Route definitions shared between the browser app and router-based tests. */
@@ -22,6 +23,7 @@ export function AppRoutes() {
           <Route path={ROUTES.NOTES} element={<NotesView />} />
           <Route path={ROUTES.MATERIALS} element={<MaterialsView />} />
           <Route path={ROUTES.RESOURCES} element={<ResourcesView />} />
+          <Route path={ROUTES.SCHEDULE} element={<ScheduleView />} />
           <Route path={ROUTES.AGENDA} element={<AgendaView />} />
           <Route path={ROUTES.ADMIN} element={<AdminView />} />
         </Route>

@@ -128,6 +128,9 @@ export function WorkspaceLayout() {
     if (isNotesImportPurpose(storedDocument.purpose)) {
       setImportPurpose(storedDocument.purpose);
     }
+    if (storedDocument.purpose === DocumentPurpose.ACADEMIC_SCHEDULE_IMPORT) {
+      void navigate(ROUTES.SCHEDULE);
+    }
   };
 
   const isReady = loadStatus === LoadStatus.READY && !effectiveSessionExpired;
