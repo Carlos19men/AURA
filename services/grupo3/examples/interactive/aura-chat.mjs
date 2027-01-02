@@ -98,10 +98,11 @@ export async function openChat() {
     active.set(id, token);
     const cookie = SESSION_COOKIE_NAME + '=' + token;
     async function request(path, body) {
+      const upload = body instanceof FormData;
       const response = await fetch(origin + path, {
         method: body ? 'POST' : 'GET',
-        headers: { cookie, 'content-type': 'application/json' },
-        body: JSON.stringify(body),
+        headers: upload ? { cookie } : { cookie, 'content-type': 'application/json' },
+        body: upload ? body : JSON.stringify(body),
         redirect: 'error',
         signal: AbortSignal.timeout(5000),
       });
@@ -111,6 +112,20 @@ export async function openChat() {
     await request('/auth/session');
     return {
       id,
+      // The student owns the original. Only the temporary copy goes to G3.
+      upload(file) {
+        const body = new FormData();
+        body.set('file', file);
+        body.set('purpose', 'private_study');
+        return request('/documents', body);
+      },
+      content(documentId) {
+        return fetch(origin + '/documents/' + encodeURIComponent(documentId) + '/content', {
+          headers: { cookie },
+          redirect: 'error',
+          signal: AbortSignal.timeout(5000),
+        });
+      },
       async authorize(scope, audience = 'g3.' + scope.split(':')[0]) {
         const user = await sessions.resolveSessionUser(token);
         return 'Bearer ' + issuer.issueForUser(user, { audience, scopes: [scope] }).token;

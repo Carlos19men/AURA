@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import { openChat } from './aura-chat.mjs';
@@ -62,6 +63,15 @@ test('AURA chat sessions, confirmations and G3 HTTP operations', async (t) => {
     const body = await response.json();
     assert.equal(response.status, expected, path + ' received ' + response.status + ' ' + (body.code ?? ''));
     return body.data;
+  }
+  async function completed(student, path) {
+    for (let attempt = 0; attempt < 10; attempt++) {
+      await setTimeout(500);
+      const result = await call(student, path, 200);
+      if (result.status === 'succeeded') return result;
+      assert.notEqual(result.status, 'failed');
+    }
+    assert.fail('The sample review did not finish within five seconds');
   }
   async function approve(action) {
     const id = await owner.prepare(action);
@@ -128,13 +138,7 @@ test('AURA chat sessions, confirmations and G3 HTTP operations', async (t) => {
     assert.equal((await call(owner, audits, 202, approvedReview)).operationId, job.operationId);
     assert.deepEqual(await counts(), [2, 1, 3]);
     await call(other, status, 404);
-    let result;
-    for (let attempt = 0; attempt < 10; attempt++) {
-      await setTimeout(500);
-      result = await call(owner, status, 200);
-      if (result.status === 'succeeded') break;
-    }
-    assert.equal(result.status, 'succeeded');
+    const result = await completed(owner, status);
     assert.match(result.claims[0], /40 %/);
     const issued = Date.parse(result.expiresAt) - 7 * 86400000;
     assert.ok(issued >= start && issued <= Date.now());
@@ -153,6 +157,36 @@ test('AURA chat sessions, confirmations and G3 HTTP operations', async (t) => {
       assert.match((await call(owner, download, 200)).content, pattern);
     }
     assert.equal(await chat.count(), before);
+    assert.deepEqual(await counts(), [2, 1, 3]);
+  });
+  await t.test('the student keeps the original PDF after Veritas erases its private copy', async () => {
+    const original = await readFile(new URL('../../test/fixtures/review.pdf', import.meta.url));
+    const { documentId } = await other.upload(
+      new File([original], 'review.pdf', { type: 'application/pdf' }),
+    );
+    assert.ok(documentId);
+    assert.equal((await owner.content(documentId)).status, 404);
+    const source = await other.content(documentId);
+    assert.equal(source.status, 200);
+    assert.match(source.headers.get('cache-control'), /no-store/);
+    const copy = Buffer.from(await source.arrayBuffer());
+    assert.ok(copy.equals(original));
+    const input = { operation: 'veritas_audit', key: randomUUID(), body: { documentId, format: 'pdf' } };
+    const id = await other.prepare(input);
+    await other.decide(id, 'approve');
+    g3.uploads.set(documentId, { owner: other.id, bytes: copy });
+    const pdf = await call(other, audits, 202, { ...input, id });
+    const report = await completed(other, pdf.statusUrl);
+    assert.equal(report.findings.length, 2);
+    assert.ok(copy.every((byte) => byte === 0));
+    assert.equal(g3.uploads.size, 0);
+    await call(owner, pdf.statusUrl + '/exportaciones/report', 404);
+    const preserved = await other.content(documentId);
+    assert.equal(preserved.status, 200);
+    assert.ok(Buffer.from(await preserved.arrayBuffer()).equals(original));
+    await other.endSession();
+    await other.deliverRevocation();
+    assert.equal((await other.content(documentId)).status, 401);
     assert.deepEqual(await counts(), [2, 1, 3]);
   });
   await t.test('an expired result becomes unavailable before the retention sweep', async () => {
