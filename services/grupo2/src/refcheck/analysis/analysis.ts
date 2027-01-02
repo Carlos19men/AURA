@@ -47,9 +47,13 @@ export function differences(p: BibRecord, candidate: Candidate): {
   });
 }
 
+/** The written DOI decides between works that look the same, unless the rest of the entry contradicts it. */
+const isConfirmed = (p: BibRecord, hit: Candidate) =>
+  p.doi !== null && p.doi === hit.record.doi && hit.matchProbability >= scoring.verifiedThreshold;
+
 /** Keeps the strongest hit for each identified work, then caps the student's choices. */
-function distinct(hits: Candidate[]) {
-  const ranked = hits.toSorted((a, b) => b.matchProbability - a.matchProbability || a.candidateId.localeCompare(b.candidateId));
+function distinct(hits: Candidate[], parsed: BibRecord) {
+  const ranked = hits.toSorted((a, b) => Number(isConfirmed(parsed, b)) - Number(isConfirmed(parsed, a)) || b.matchProbability - a.matchProbability || a.candidateId.localeCompare(b.candidateId));
   const candidates: Candidate[] = [];
   for (const hit of ranked) {
     const same = (other: Candidate) => sameId(hit.record, other.record) || hit.candidateId === other.candidateId;
@@ -59,8 +63,9 @@ function distinct(hits: Candidate[]) {
   return candidates;
 }
 
-function isSettled(hits: Candidate[]) {
-  const [best, next] = distinct(hits);
+function isSettled(hits: Candidate[], parsed: BibRecord) {
+  const [best, next] = distinct(hits, parsed);
+  if (best && isConfirmed(parsed, best)) return true;
   if (!best || best.matchProbability < scoring.verifiedThreshold) return false;
   return !next || best.matchProbability - next.matchProbability >= 0.05;
 }
@@ -112,17 +117,17 @@ async function search(parsed: BibRecord, provider: Catalog, clock: Clock, signal
       if (exact && probability >= scoring.verifiedThreshold) resolved = true;
     }
     // Anything short of the same title, authors and year can still have a closer match in the next source.
-    if (!parsed.doi && !parsed.isbn && isSettled(ranked) && ranked.some(hit => hit.matchProbability === 1)) resolved = true;
+    if (!parsed.doi && !parsed.isbn && isSettled(ranked, parsed) && ranked.some(hit => hit.matchProbability === 1)) resolved = true;
     checkedSources.push({ source, outcome: matched ? 'matched' : 'no_match' });
   }
-  return { candidates: distinct(ranked), checkedSources, resolvedDoi };
+  return { candidates: distinct(ranked, parsed), checkedSources, resolvedDoi };
 }
 
 function diagnose(entry: Entry, parsed: BibRecord, found: Awaited<ReturnType<typeof search>>, seen: Map<string, string>) {
   const { candidates, checkedSources, resolvedDoi } = found;
   const searchable = isSearchable(parsed);
   const best = candidates[0];
-  const matchedRecord = best && isSettled(candidates) ? best : null;
+  const matchedRecord = best && isSettled(candidates, parsed) ? best : null;
   const discrepancies = matchedRecord ? differences(parsed, matchedRecord) : [];
   const wrongDoi = Boolean(parsed.doi && (!resolvedDoi || (matchedRecord && matchedRecord.record.doi !== parsed.doi)));
   if (wrongDoi && !discrepancies.some(d => d.field === 'doi')) {

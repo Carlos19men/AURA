@@ -117,6 +117,12 @@ describe('RC-06 · OpenAlex', () => {
       expect(web.calls).toHaveLength(calls);
     });
 
+  it('the written DOI wins over a work in Crossref with the same title, authors and year', async () => {
+    const twin = { DOI: '10.9999/twin', title: ['Mapas de Caracas'], author: [{ family: 'Paz Ríos', given: 'Beatriz' }], issued: { 'date-parts': [[2020]] } };
+    web.interrupt = url => url.hostname.includes('crossref') && url.pathname === '/works' ? json({ message: { items: [twin] } }) : undefined;
+    expect(await only('Paz Ríos, B. (2020). Mapas de Caracas. doi:10.9999/map')).toMatchObject({ status: 'verified', matchedRecord: { record: { doi: '10.9999/map' } } });
+  });
+
   it('needs both indexes to say that a work was not found', async () => {
     const result = await only('Ávila, J. (2018). Colecciones emergentes.');
     expect(result).toMatchObject({ status: 'not_found', candidates: [] });
