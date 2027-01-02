@@ -45,7 +45,8 @@ export class IntakeWorker implements OnModuleDestroy {
       try {
         if (Date.now() >= nextPurge) {
           await this.jobs.purge();
-          await this.cache.purge();
+          // Without lookups its table may not exist yet.
+          if (this.config.lookups) await this.cache.purge();
           nextPurge = Date.now() + PURGE_MS;
         }
         if (await this.tick()) wait = 0;
