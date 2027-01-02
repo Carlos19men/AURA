@@ -74,12 +74,12 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
     const task = await this.jobs.transaction(async db => {
       // The confirmation asks for the first attempt at its own time. Any later time is a retry.
       // MATERIALIZED, because a repeated subquery would claim several rows.
-      const [row] = await db.$queryRaw<{ id: string; state: string; confirmedAt: Date | null; retry: boolean }[]>`
+      const [row] = await db.$queryRaw<{ id: string; state: string; updated: Date; confirmedAt: Date | null; retry: boolean }[]>`
         WITH due AS MATERIALIZED (
           SELECT id, next_attempt_at FROM grupo2.exchanges WHERE next_attempt_at<=${now}
           ORDER BY next_attempt_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
         UPDATE grupo2.exchanges x SET next_attempt_at=${new Date(+now + retryMs)} FROM due
-        WHERE x.id=due.id RETURNING x.id, x.state, x.confirmed_at AS "confirmedAt", due.next_attempt_at>x.confirmed_at AS retry`;
+        WHERE x.id=due.id RETURNING x.id, x.state, x.updated, x.confirmed_at AS "confirmedAt", due.next_attempt_at>x.confirmed_at AS retry`;
       if (!row) return null;
       if (row.state === 'cancelled') {
         const events = await db.$queryRaw<{ eventId: string }[]>`SELECT event_id AS "eventId" FROM grupo2.sessions
@@ -96,7 +96,7 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
       return { ...row, events: [], meetings };
     });
     if (!task) return false;
-    await (task.state === 'cancelled' ? this.remove(task.id, task.events) : this.create(task));
+    await (task.state === 'cancelled' ? this.remove(task) : this.create(task));
     return true;
   }
 
@@ -167,18 +167,28 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
     }));
   }
 
-  private async remove(id: string, eventIds: string[]) {
+  private async remove({ id, updated, events: eventIds }: { id: string; updated: Date; events: string[] }) {
     const signal = AbortSignal.timeout(timeoutMs);
     const removed: string[] = [];
     for (const eventId of eventIds) {
       await this.meetings.remove(eventId, signal).then(() => removed.push(eventId), () => undefined);
     }
+    const now = this.clock();
+    const elapsed = +now - +updated;
     const done = removed.length === eventIds.length;
-    if (!done) Logger.warn(`exchange=${id} calendar events were not removed`, ExchangeWorker.name);
+    const giveUp = !done && elapsed >= giveUpMs;
+    if (giveUp) Logger.error(`exchange=${id} calendar events must be removed by hand`, ExchangeWorker.name);
+    else if (!done) Logger.warn(`exchange=${id} calendar events were not removed`, ExchangeWorker.name);
     await this.jobs.transaction(async db => {
       await db.$executeRaw`UPDATE grupo2.sessions SET event_state='removed'
         WHERE event_id IN (SELECT jsonb_array_elements_text(${JSON.stringify(removed)}::jsonb))`;
-      if (done) await db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=NULL WHERE id=${id} AND state='cancelled'`;
+      if (giveUp) {
+        await db.$executeRaw`UPDATE grupo2.sessions SET event_state='remove_failed'
+          WHERE exchange_id=${id} AND state='cancelled' AND event_state<>'removed'`;
+      }
+      // Each pause is as long as the time since the cancellation, so a long outage gets few attempts.
+      const next = done || giveUp ? null : new Date(+now + Math.max(retryMs, elapsed));
+      await db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=${next} WHERE id=${id} AND state='cancelled'`;
     });
   }
 }

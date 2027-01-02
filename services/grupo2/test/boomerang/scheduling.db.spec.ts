@@ -6,7 +6,7 @@ import { at, DEADLINE, startExchanges } from './exchange-fixture.js';
 
 // The test decides what the calendar does and sees every call.
 const existing = new Map<string, Meeting>();
-const calendar = { create: localMeetings.create, removed: [] as string[], fails: false };
+const calendar = { create: localMeetings.create, removed: [] as string[], fails: null as string | null };
 const meetings: Meetings = {
   find: (meeting, signal) => existing.has(meeting.eventId) ? localMeetings.create(meeting, signal) : Promise.resolve(null),
   create: async (meeting, signal) => {
@@ -16,7 +16,7 @@ const meetings: Meetings = {
     return event;
   },
   remove: id => {
-    if (calendar.fails) return Promise.reject(new Error('private detail'));
+    if (calendar.fails === 'all' || calendar.fails === id) return Promise.reject(new Error('private detail'));
     calendar.removed.push(id);
     existing.delete(id);
     return Promise.resolve();
@@ -34,7 +34,7 @@ beforeEach(() => {
   clock.now = NOW;
   existing.clear();
   plans.clear();
-  Object.assign(calendar, { create: localMeetings.create, removed: [], fails: false });
+  Object.assign(calendar, { create: localMeetings.create, removed: [], fails: null });
 });
 const down = () => Promise.reject(new Error('private detail'));
 const accepted = ['accepted', 'accepted'] as ('accepted')[];
@@ -207,10 +207,10 @@ describe('BM-05 · calendar', () => {
     const x = await exchange({ state: 'scheduled', answers: accepted, starts: [72, 80] });
     clock.now = at(74);
     await x.cancel(0, { expectedVersion: 1, reason: null });
-    calendar.fails = true;
+    calendar.fails = 'all';
     await drain();
     expect(await removedFrom(x)).toEqual([]);
-    calendar.fails = false;
+    calendar.fails = null;
     clock.now = new Date(+clock.now + minute);
     await drain();
     // The first session had already ended, so its event stays.
@@ -302,5 +302,32 @@ describe('BM-05 · calendar', () => {
     await drain();
     expect(await x.read()).toMatchObject({ state: 'scheduled' });
     expect(existing.size).toBe(2);
+  });
+
+  it('stops removing after a day, keeps what is left for a person and finishes when asked again', async () => {
+    const x = await confirmed();
+    await drain();
+    clock.now = at(1);
+    await x.cancel(0, { expectedVersion: 2, reason: null });
+    const [first, second] = (await x.events()).map(e => e.id);
+    calendar.fails = second!;
+    let attempts = 0;
+    while (true) {
+      const { next_attempt_at: next } = await x.stored();
+      if (!next) break;
+      clock.now = new Date(Math.max(+clock.now, +(next as Date)));
+      await drain();
+      attempts++;
+    }
+    expect(attempts).toBe(13);
+    expect(+clock.now).toBeGreaterThanOrEqual(+at(25));
+    expect(await x.events()).toEqual([{ id: first, state: 'removed' }, { id: second, state: 'remove_failed' }]);
+    expect(await x.read()).toMatchObject({ state: 'cancelled', version: 3 });
+    calendar.fails = null;
+    calendar.removed = [];
+    await jobs.transaction(db => db.$executeRaw`UPDATE grupo2.exchanges SET next_attempt_at=${clock.now} WHERE id=${x.id}`);
+    await drain();
+    expect(calendar.removed).toEqual([second]);
+    expect((await x.events()).map(e => e.state)).toEqual(['removed', 'removed']);
   });
 });
