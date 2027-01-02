@@ -19,7 +19,7 @@ assert.ok(database && new URL(database).pathname.endsWith('_test') &&
   new URL(database).searchParams.get('schema') === 'grupo2', 'Use a disposable _test database with schema=grupo2');
 assert.ok(process.argv[2], 'Pass the compiled G3 chronostudy/boomerang-reader.js path');
 const moduleUrl = pathToFileURL(process.argv[2]);
-const { boomerangReader } = await import(moduleUrl.href);
+const { boomerangReader, checkTutoringGrant } = await import(moduleUrl.href);
 const { previewTutoring } = await import(new URL('./boomerang.js', moduleUrl).href);
 const { StudyPlanner } = await import(new URL('./planner.js', moduleUrl).href);
 const { Fault } = await import(new URL('../shared/http.js', moduleUrl).href);
@@ -40,8 +40,6 @@ const schedule = {
   assessments: [{ evaluationId: 'exam-a04', topic: 'Graphs', dueAt: new Date(noon + day).toISOString(), weightPercent: 40, difficulty: 1, mastery: 3 }],
 };
 const untouched = structuredClone(schedule);
-const occupies = exchange => exchange.sessions.some(x => ['proposed', 'scheduled'].includes(x.state) &&
-  Date.parse(x.startAt) < +at(180) && Date.parse(x.endAt) > +at(0));
 const planner = new StudyPlanner();
 const run = 'a04-' + randomUUID();
 
@@ -96,7 +94,7 @@ async function student(exchanges) {
   const grant = { ownerId: owner, scope: 'boomerang:read', expiresAt: Date.now() + minute, signal: consent.signal };
   const calls = [];
   const received = [];
-  const hooks = { before: async () => {}, complete: true, slots: true };
+  const hooks = { before: async () => {}, after: () => {}, complete: true, slots: true, version: true };
   const request = async (path, signal) => {
     const url = new URL(path, origin);
     assert.equal(url.origin, origin);
@@ -105,16 +103,13 @@ async function student(exchanges) {
     await hooks.before(calls);
     return fetch(url, { signal, redirect: 'error', cache: 'no-store', headers: { authorization: bearer(owner, 'boomerang:read') } });
   };
-  // Each exchange that takes time from this schedule, as the reader saw them.
-  const seen = new Map();
-  const revision = ({ state, version, sessions }) => JSON.stringify([state, version, sessions.map(x => [x.sessionId, x.state])]);
-  // A proposal does not take time yet.
-  const takesTime = x => ['confirmed', 'scheduled'].includes(x.state) && occupies(x);
+  // What Boomerang says about the occupations in each page of this view.
+  const versions = new Set();
   const read = boomerangReader(grant, async (path, { signal }) => {
     const reply = await request(path, signal);
     assert.equal(reply.status, 200);
     const body = await reply.json();
-    if (path.includes('/intercambios?')) for (const x of body.data.items.filter(takesTime)) seen.set(x.exchangeId, x);
+    if (path.includes('/intercambios?')) versions.add(hooks.version ? reply.headers.get('x-occupancy-version') : null);
     if (path.includes('/disponibilidad?') && hooks.complete) {
       // Boomerang marks its simulated calendar as partial. Google will provide complete coverage (D04).
       assert.equal(body.meta.completeness, 'partial');
@@ -126,49 +121,19 @@ async function student(exchanges) {
   const observed = async (...args) => {
     const result = await read(...args);
     received.push(result);
+    hooks.after();
     return result;
   };
-  /** One page with every exchange of the student. Without the filter by state, none can hide between two lists. */
-  async function page(signal, cursor = null) {
-    const reply = await request('/api/v1/boomerang/intercambios?limit=50' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''), signal);
-    if (reply.status !== 200) throw new Error('Boomerang answered ' + reply.status);
-    return (await reply.json()).data;
-  }
-  async function everything(signal) {
-    const all = new Map();
-    let cursor = null;
-    do {
-      const { items, page: { nextCursor } } = await page(signal, cursor);
-      for (const x of items) all.set(x.exchangeId, x);
-      cursor = nextCursor;
-    } while (cursor);
-    return all;
-  }
-  const revisions = exchanges => [...exchanges].map(([id, x]) => `${id} ${revision(x)}`).sort().join();
   /**
-   * Versions only grow, and a change moves an exchange to the top of the list. Two equal readings in a row are what
-   * Boomerang held between them, and the first page tells whether something changed since. If it did, read again.
-   * The signal limits the whole check.
+   * Every page names all the occupations in its own snapshot, whatever its filter is. With the same name in all of them,
+   * together they are what Boomerang held at the last one.
    */
-  async function unchanged(signal) {
-    let current = await everything(signal);
-    for (let settled = false; !settled;) {
-      const before = revisions(current);
-      current = await everything(signal);
-      settled = before === revisions(current) &&
-        (await page(signal)).items.every(x => current.has(x.exchangeId) && revision(x) === revision(current.get(x.exchangeId)));
-    }
-    return revisions([...current].filter(([, x]) => takesTime(x))) === revisions(seen);
-  }
   const preview = async stamp => {
-    seen.clear();
-    // One limit for the whole reading, including the final check.
-    const signal = AbortSignal.any([consent.signal, AbortSignal.timeout(5000)]);
+    versions.clear();
     const view = await previewTutoring(owner, schedule, observed, Date.now(), consent.signal, stamp);
-    const current = await unchanged(signal).catch(() => {
-      throw consent.signal.aborted ? new Fault(403, 'TUTORING_ACCESS_DENIED') : new Fault(503, 'MANUAL_ENTRY_AVAILABLE');
-    });
-    if (!current) throw new Fault(409, 'RECONFIRM_TUTORING');
+    checkTutoringGrant(grant, owner);
+    if (!versions.size || versions.has(null)) throw new Fault(503, 'MANUAL_ENTRY_AVAILABLE');
+    if (versions.size > 1) throw new Fault(409, 'RECONFIRM_TUTORING');
     return view;
   };
   const plan = async () => {
@@ -191,6 +156,8 @@ async function student(exchanges) {
   }
   return {
     ids, calls, received, hooks, consent, preview, plan,
+    grant,
+    answer: (who, exchangeId, version) => write(who === 'owner' ? owner : partner, exchangeId, 'respuesta', { expectedVersion: version, decision: 'accept' }),
     accept: async (exchangeId, version) => {
       await write(owner, exchangeId, 'respuesta', { expectedVersion: version, decision: 'accept' });
       return write(partner, exchangeId, 'respuesta', { expectedVersion: version + 1, decision: 'accept' });
@@ -280,15 +247,14 @@ async function busyStudent(page) {
 async function changesWhilePaging() {
   // Requests: availability, two pages of confirmed exchanges, then the scheduled ones.
   // The tutoring moves from confirmed to scheduled just before one of them.
-  for (const [page, request, consistent] of [[1, 2, true], [1, 3, false], [2, 3, true], [2, 4, false]]) {
+  for (const [page, request, refused] of [[1, 2, null], [1, 3, manual], [2, 3, reconfirm], [2, 4, manual]]) {
     const s = await busyStudent(page);
     s.hooks.before = async calls => { if (calls.length === request) await drain(); };
-    // Seen in both lists, the reading is refused. It never loses the tutoring.
-    if (consistent) assert.deepEqual((await s.preview()).busy, occupied);
-    else await assert.rejects(s.preview(), manual);
-    assert.deepEqual(s.calls, ['disponibilidad', 'intercambios:confirmed', 'intercambios:confirmed', 'intercambios:scheduled',
-      // Two readings of two pages, and the first page again.
-      ...(consistent ? Array(5).fill('intercambios') : [])]);
+    // The reader refuses what it saw in both lists. The version refuses any other change between two pages.
+    if (refused) await assert.rejects(s.preview(), refused);
+    else assert.deepEqual((await s.preview()).busy, occupied);
+    // The check does not need more requests.
+    assert.deepEqual(s.calls, ['disponibilidad', 'intercambios:confirmed', 'intercambios:confirmed', 'intercambios:scheduled']);
     s.hooks.before = async () => {};
     assert.deepEqual((await s.preview()).busy, occupied);
   }
@@ -371,15 +337,76 @@ async function changesWhilePaging() {
   return `cambio de estado entre páginas, cancelación, confirmación o agenda en ${moments} momentos de la lectura · 51 intercambios leídos en ${Math.round(took)} ms`;
 }
 
+/** An acceptance that took its time before others and is saved after them, just before each request of the second reading. */
+async function savedLate() {
+  const others = Array.from({ length: 50 }, (_, i) => ({ state: 'cancelled', sessions: [[1440 + 90 * i, 1500 + 90 * i, 'cancelled']] }));
+  let moments = 0;
+  for (let request = 1, last = 1; request <= last; request++) {
+    const s = await student([{ state: 'proposed', sessions: [[120, 180, 'proposed']] }, ...others]);
+    const [id] = s.ids;
+    const { stamp } = await s.preview();
+    last = s.calls.length;
+    s.calls.length = 0;
+    await s.answer('owner', id, 1);
+    let release;
+    let locked;
+    const held = new Promise(resolve => { release = resolve; });
+    const ready = new Promise(resolve => { locked = resolve; });
+    const blocking = jobs.transaction(async db => {
+      await db.$queryRaw`SELECT id FROM grupo2.exchanges WHERE id=${id} FOR UPDATE`;
+      locked();
+      await held;
+    });
+    await ready;
+    const accepting = s.answer('partner', id, 2);
+    for (let waiting = 0; !waiting;) {
+      [{ waiting }] = await jobs.transaction(db => db.$queryRaw`SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE datname=current_database() AND wait_event_type='Lock'`);
+    }
+    await jobs.transaction(db => db.$executeRaw`UPDATE grupo2.exchanges SET updated=${new Date(Date.now() + minute)}
+      WHERE round_id=${run} AND state='cancelled'`);
+    s.hooks.before = async calls => {
+      if (calls.length !== request) return;
+      release();
+      await Promise.all([blocking, accepting]);
+    };
+    await assert.rejects(s.preview(stamp), reconfirm, `Saved before request ${request} of ${last}`);
+    s.hooks.before = async () => {};
+    const fresh = await s.plan();
+    assert.deepEqual(fresh.busy, occupied);
+    assert.equal(minutes(fresh.plan), 30);
+    moments++;
+  }
+  return `confirmación guardada después de otras más recientes, en ${moments} momentos`;
+}
+
+async function expired() {
+  const denied = { status: 403, code: 'TUTORING_ACCESS_DENIED' };
+  for (let request = 1, last = 1; request <= last; request++) {
+    const s = await busyStudent(1);
+    const { stamp } = await s.preview();
+    last = s.calls.length;
+    s.calls.length = 0;
+    // The signal stays open. Only the time of the permission is over.
+    s.hooks.before = async calls => { if (calls.length === request) s.grant.expiresAt = Date.now() - 1; };
+    await assert.rejects(s.preview(stamp), denied, `Expired during request ${request} of ${last}`);
+    assert.equal(s.calls.length, request);
+  }
+  const s = await busyStudent(1);
+  s.hooks.after = () => { s.grant.expiresAt = Date.now() - 1; };
+  await assert.rejects(s.preview(), denied, 'Expired before the delivery');
+  return 'permiso vencido en cada consulta y antes de entregar, sin más páginas';
+}
+
 async function uncheckedVersion() {
   const s = await student([{ state: 'confirmed', sessions: [[120, 180, 'proposed']] }]);
   const { stamp } = await s.preview();
-  s.hooks.before = async calls => { if (calls.at(-1) === 'intercambios') throw new Error('Boomerang is down'); };
+  s.hooks.version = false;
   await assert.rejects(s.preview(stamp), manual);
-  s.hooks.before = async () => {};
+  s.hooks.version = true;
   assert.equal((await s.preview(stamp)).stamp, stamp);
-  s.hooks.before = async calls => { if (calls.at(-1) === 'intercambios') s.consent.abort(); };
-  await assert.rejects(s.preview(stamp), { status: 403, code: 'TUTORING_ACCESS_DENIED' });
+  s.hooks.before = async calls => { if (calls.at(-1) === 'intercambios:scheduled') throw new Error('Boomerang is down'); };
+  await assert.rejects(s.preview(stamp), manual);
   return 'sin comprobación final no se entrega la vista';
 }
 
@@ -404,7 +431,7 @@ try {
       (id,state,version,scheduled_at,started_at,completed_at,horizon_from,horizon_to,response_deadline)
       VALUES (${run},'completed',1,${now},${now},${now},${now},${new Date(+now + 14 * day)},${new Date(+now + day)})`;
   });
-  for (const scenario of [lifecycle, onlyCurrentSessions, changesWhilePaging, uncheckedVersion, revoked]) {
+  for (const scenario of [lifecycle, onlyCurrentSessions, changesWhilePaging, savedLate, expired, uncheckedVersion, revoked]) {
     console.log('INT-02 · ' + await scenario());
   }
   assert.deepEqual(schedule, untouched);

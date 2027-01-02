@@ -131,7 +131,7 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 | BM-03 genera parejas, tríos y cadenas con horarios. BM-04 admite rondas manuales, guarda propuestas y permite consultar rondas e intercambios propios. BM-05 recoge respuestas y cancelaciones, vence propuestas y simula la agenda | Quedan el disparo semanal, Google Calendar (D04), la reputación de BM-08 y un selector que termine antes en rondas medianas |
 | BM-08 calcula minutos, saldo y reputación con reglas de simulación explícitas | Faltan las transiciones de sesión, el cierre, la persistencia de saldos, las rutas y la aprobación de D08 |
 | INT-01 contrasta el simulador con el lector de VeritasAcademia por HTTP local | Rige el primer vencimiento entre permiso, operación terminada y auditoría. Para ampliar la vigencia haría falta un comprobante verificable acordado con AURA |
-| A-04 comprueba por HTTP, con el lector y el planificador de ChronoStudy, las consultas, respuestas y cancelaciones de intercambios | Falta que G3 añada la comprobación final a su lector y repetir con disponibilidad completa de Calendar |
+| A-04 comprueba por HTTP, con el lector y el planificador de ChronoStudy, las consultas, respuestas y cancelaciones de intercambios | Falta que G3 compare `X-Occupancy-Version` en su lector y repetir con disponibilidad completa de Calendar |
 
 Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, Boomerang y A-03. Para las rutas con persistencia, aplicar las nueve migraciones y ejecutar `npm run test:db -w grupo2-api` en una base desechable sin otros consumidores. Los saldos aún no tienen rutas públicas.
 
@@ -140,7 +140,7 @@ Tras compilar, `npm run postcheck -w grupo2-api` ejecuta análisis, catálogo, B
 Las rutas están bajo `/api/v1/boomerang`. Aplicar primero la [octava migración](prisma/migrations/202612300001_boomerang_rounds/migration.sql), también para el cómputo del cupo semanal del perfil.
 
 - `GET /rondas` y `GET /rondas/{roundId}` requieren lectura. Se muestra primero la próxima ronda programada. Para ver estadísticas, además de lectura, se necesita rol administrativo y permiso de administración o coordinación.
-- `GET /intercambios` y `GET /intercambios/{exchangeId}` muestran solo las sesiones del solicitante. El listado admite `state`, `limit` y `cursor`. El cursor queda vinculado al titular y al filtro. Las consultas de un intercambio ajeno y uno inexistente devuelven 404. Los nombres son alias provisionales.
+- `GET /intercambios` y `GET /intercambios/{exchangeId}` muestran solo las sesiones del solicitante. El listado admite `state`, `limit` y `cursor`. El cursor queda vinculado al titular y al filtro. Cada página del listado trae `X-Occupancy-Version`, una huella de todos los intercambios `confirmed` y `scheduled` del titular, tomada en la misma sentencia que la página y sin depender del filtro. Las consultas de un intercambio ajeno y uno inexistente devuelven 404. Los nombres son alias provisionales.
 - `POST /rondas` exige administración, confirmación, clave de idempotencia y un cuerpo como `{"note":null}`. Mientras falten los adaptadores de admisión, devuelve `409 STATE_CONFLICT` sin crear un trabajo. Con ellos, devuelve 202 y una URL de seguimiento. Una clave repetida recupera la operación. Otra ronda activa impide un segundo inicio.
 
 El modo local usa calendario y catálogo simulados. La admisión conserva hasta 500 identificadores opacos y sus versiones. Se usan 14 días de horizonte y, provisionalmente, 48 horas de respuesta y dos horas adicionales de margen. El ejecutor comprueba disponibilidad por sede, descuenta reservas y vuelve a validar cambios de perfil, cupos, temas y cruces al publicar. Una caída individual cuenta en `skippedCalendarUnavailable`. Si fallan todas las lecturas, falla el trabajo. Una búsqueda válida sin coincidencias crea una ronda completada con cero propuestas.
@@ -277,28 +277,32 @@ El lector y el planificador de ChronoStudy consultan la API real de Boomerang. L
 | --- | --- |
 | Meta de 80 min, ventana de 3 h, clase del minuto 30 al 120 y tutoría del 120 al 180 | 80 min con la propuesta, 30 al confirmar, 30 al agendar y 80 al cancelar. El plan anterior no cambia |
 | Cambio de estado o cancelación después de la vista previa | `409 RECONFIRM_TUTORING` |
-| Paso de confirmado a agendado entre páginas | Lectura completa. Si la tutoría aparece en ambas listas, `503 MANUAL_ENTRY_AVAILABLE` y la siguiente lectura es correcta |
+| Paso de confirmado a agendado entre páginas | `409 RECONFIRM_TUTORING`. Si la tutoría aparece en ambas listas, `503 MANUAL_ENTRY_AVAILABLE`. La siguiente lectura es correcta |
 | Sesiones terminadas o canceladas, o tutoría a la misma hora que la clase | No restan tiempo de nuevo |
 | Sin ventanas sugeridas | Se conserva el horario personal. El plan manual de 31 días no consulta Boomerang |
 | Cancelación o última aceptación antes de cualquiera de las consultas, al revalidar una vista aprobada | `409 RECONFIRM_TUTORING`. Tras cancelar, la vista nueva libera la tutoría y conserva la clase |
+| Aceptación con hora anterior a otros 50 cambios y guardada después, antes de cada consulta | `409 RECONFIRM_TUTORING`. La vista nueva deja 30 min |
+| Permiso vencido durante cada consulta o antes de entregar | `403 TUTORING_ACCESS_DENIED`, sin más páginas |
 | Confirmación y agenda en dos momentos cualesquiera de la revalidación, con o sin otra tutoría ya agendada | `409 RECONFIRM_TUTORING`, o `503` si el lector ve la tutoría en sus dos listas. La vista nueva deja 30 min |
-| La comprobación final no responde | `503 MANUAL_ENTRY_AVAILABLE` |
+| Boomerang no responde o no envía la cabecera | `503 MANUAL_ENTRY_AVAILABLE` |
 | Permiso retirado durante la lectura | `403` y ninguna consulta más |
 
-**Comprobación final del ensayo.** Las consultas del lector no forman una sola instantánea. Una tutoría que cambia de estado puede faltar en las dos listas, y un cambio entre consultas puede dejar la misma huella con datos antiguos. Por eso el adaptador del ensayo, antes de entregar la vista y dentro del mismo límite de 5 s:
+**Comprobación final del ensayo.** Las consultas del lector no forman una sola instantánea, y releer páginas no lo resuelve: `updated` no sigue el orden en que se guardan los cambios, así que uno tardío puede quedar en una página ya leída. Por eso el adaptador del ensayo compara `X-Occupancy-Version` en todas las páginas que recibió el lector, sin consultas adicionales:
 
-1. Lee todas las páginas de `GET /intercambios` **sin filtrar por estado**, dos veces seguidas. Si no coinciden, lee otra vez. Las versiones solo aumentan, así que dos lecturas iguales son lo que Boomerang tenía entre ambas.
-2. Relee la primera página. Todo cambio lleva el intercambio al principio de la lista, de modo que ahí se ve cualquiera posterior. Si lo hay, vuelve al paso 1.
-3. Compara las tutorías de la ventana con las que vio el lector: identificador, estado, versión y sesiones. Si difieren, responde `409 RECONFIRM_TUTORING`. Si no puede terminar, `503 MANUAL_ENTRY_AVAILABLE`.
+- **Todas iguales.** Juntas son lo que Boomerang tenía en la última consulta.
+- **Alguna distinta.** Algo cambió durante la lectura: `409 RECONFIRM_TUTORING`.
+- **Falta la cabecera.** No se puede comprobar: `503 MANUAL_ENTRY_AVAILABLE`.
+
+El permiso se comprueba antes y después de cada consulta y al entregar la vista. Si venció, responde `403 TUTORING_ACCESS_DENIED` y no pide más páginas.
 
 **Qué garantiza cada parte.**
 
 | | Ensayo de G2 | Lector real de G3 (`e97823a`) |
 | --- | --- | --- |
-| Lectura coherente de las ocupaciones | Sí, con la comprobación anterior | No. Lee `confirmed` y después `scheduled`, y acepta la huella anterior si algo se confirma entre ambas |
-| Cambio posterior a la última consulta | Se detecta en la siguiente revalidación | Igual |
+| Lectura coherente de las ocupaciones | Sí, hasta la última consulta | No. Lee `confirmed` y después `scheduled`, y acepta la huella anterior si algo se confirma entre ambas |
+| Cambio guardado después de la última consulta | Se detecta en la siguiente revalidación | Igual |
 
-**Por acordar con G3.** Se propone que su lector adopte los tres pasos, que no requieren cambios en el contrato, y que entregue `503` con la entrada manual cuando no pueda validar. La alternativa es que Boomerang publique una versión por titular, lo que sí cambiaría el contrato.
+**Por acordar.** La cabecera es adicional y aún no figura en el contrato. Falta que G2 la apruebe y que G3 la compare en su lector.
 
 Solo salen del lector los intervalos, su estado y una huella. Leer 51 intercambios en dos páginas tarda menos de 0,1 s en local, lejos del límite de 5 s, por lo que no hace falta una proyección reducida.
 
