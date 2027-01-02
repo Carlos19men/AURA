@@ -9,4 +9,10 @@ export class AppController {
   getHello(): string {
     return this.appService.getHello();
   }
+
+  /** Liveness probe for containers and load balancers. */
+  @Get('health')
+  check(): { status: 'ok' } {
+    return { status: 'ok' };
+  }
 }

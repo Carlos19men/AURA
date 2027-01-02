@@ -15,11 +15,13 @@ import {
 } from '@prisma/client';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
-import { SyncnotesImportWorker } from './import-worker.service.js';
-import { MaterialAccessService } from './material-access.service.js';
-import { PrismaService } from './prisma.service.js';
+import { SyncnotesImportWorker } from './infrastructure/import-worker.service.js';
+import { MaterialAccessService } from './application/material-access.service.js';
+import { MaterialAccessRepository } from './infrastructure/persistence/material-access.repository.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
+import { ChatApiConfirmationVerifierAdapter } from '../common/confirmation/chat-api-confirmation-verifier.adapter.js';
 import { SyncnotesModule } from './syncnotes.module.js';
-import { SyncnotesService } from './syncnotes.service.js';
+import { SyncnotesService } from './application/syncnotes.service.js';
 
 interface StoredOwner {
   id: string;
@@ -664,6 +666,13 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
     })
       .overrideProvider(PrismaService)
       .useValue(store.prisma)
+      .overrideProvider(ChatApiConfirmationVerifierAdapter)
+      .useValue({
+        verifyConfirmation: vi.fn(async () => ({
+          verified: true,
+          mode: 'platform_auth' as const,
+        })),
+      })
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -675,7 +684,7 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
     await app.close();
   });
 
-  it('allows owner to logically retire material, preserves records, exposes purge policy, and immediately denies list/detail/content/consultation/operation for owner and viewer', async () => {
+  it('should retire material logically, preserve records, and deny subsequent access when owner confirms', async () => {
     const owner = store.seedOwner('owner-sn15-01', 'Ana Propietaria');
     const viewer = store.seedOwner('viewer-sn15-01', 'Luis Lector');
     const material = store.seedMaterial({
@@ -719,8 +728,8 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .set('x-owner-id', owner.id)
       .expect(200)
       .expect((res) => {
-        expect(res.body.items).toHaveLength(1);
-        expect(res.body.items[0].materialId).toBe(material.id);
+        expect(res.body.data.items).toHaveLength(1);
+        expect(res.body.data.items[0].materialId).toBe(material.id);
       });
 
     await request(server)
@@ -728,7 +737,7 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .set('x-owner-id', viewer.id)
       .expect(200)
       .expect((res) => {
-        expect(res.body.blockCount).toBe(1);
+        expect(res.body.data.blockCount).toBe(1);
       });
 
     await request(server)
@@ -740,8 +749,8 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       })
       .expect(200)
       .expect((res) => {
-        expect(res.body.answerStatus).toBe('answered');
-        expect(res.body.citations).toHaveLength(1);
+        expect(res.body.data.answerStatus).toBe('answered');
+        expect(res.body.data.citations).toHaveLength(1);
       });
 
     // Owner retires material with explicit confirmation and matching expectedVersion=2
@@ -753,7 +762,7 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .set('idempotency-key', 'idem-retire-owner-01')
       .expect(200);
 
-    expect(retireRes.body).toMatchObject({
+    expect(retireRes.body.data).toMatchObject({
       materialId: material.id,
       ownerId: owner.id,
       ownerExternalId: owner.externalId,
@@ -780,8 +789,8 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
         retentionUntil: null,
       },
     });
-    expect(typeof retireRes.body.retiredAt).toBe('string');
-    expect(retireRes.body.purgePolicy.summary).toContain('pending');
+    expect(typeof retireRes.body.data.retiredAt).toBe('string');
+    expect(retireRes.body.data.purgePolicy.summary).toContain('pending');
 
     // Verify logical retirement only: records are NOT physically deleted
     expect(store.materials.get(material.id)?.status).toBe(
@@ -799,7 +808,7 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
         .set('x-owner-id', actor.id)
         .expect(200)
         .expect((res) => {
-          expect(res.body.items).toEqual([]);
+          expect(res.body.data.items).toEqual([]);
         });
 
       await request(server)
@@ -839,8 +848,8 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
         })
         .expect(200)
         .expect((res) => {
-          expect(res.body.answerStatus).toBe('insufficient_evidence');
-          expect(res.body.citations).toEqual([]);
+          expect(res.body.data.answerStatus).toBe('insufficient_evidence');
+          expect(res.body.data.citations).toEqual([]);
         });
 
       await request(server)
@@ -853,7 +862,7 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
     }
   });
 
-  it('denies cross-user, explicit VIEWER, unauthenticated, and fake admin-scope retirement attempts without modifying material status', async () => {
+  it('should reject retirement with 401, 403, or 404 without modifying status when actor is unauthorized or material is missing', async () => {
     const owner = store.seedOwner('owner-auth-01');
     const viewer = store.seedOwner('viewer-auth-01');
     const outsider = store.seedOwner('outsider-auth-01');
@@ -929,7 +938,7 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .expect(200);
   });
 
-  it('enforces explicit confirmation and expectedVersion concurrency conflict checks', async () => {
+  it('should reject with 422 or 409 when confirmation or expectedVersion is missing, invalid, or stale', async () => {
     const owner = store.seedOwner('owner-version-01');
     const material = store.seedMaterial({ ownerId: owner.id });
     store.seedVersion({ materialId: material.id, versionNumber: 1 });
@@ -1029,12 +1038,12 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .set('x-confirmation-id', 'confirm-race-02')
       .expect(200)
       .expect((res) => {
-        expect(res.body.status).toBe('REVOKED');
-        expect(res.body.version).toBe(3);
+        expect(res.body.data.status).toBe('REVOKED');
+        expect(res.body.data.version).toBe(3);
       });
   });
 
-  it('makes repeated authorized retirement idempotent, detects idempotency-key conflicts, never restores access, and blocks queued worker retry', async () => {
+  it('should be idempotent on retry, reject key conflicts with 409, and fail queued workers when material is retired', async () => {
     const owner = store.seedOwner('owner-idem-01');
     const outsider = store.seedOwner('outsider-idem-01');
     const material1 = store.seedMaterial({ ownerId: owner.id });
@@ -1077,10 +1086,10 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .set('idempotency-key', 'retire-key-01')
       .expect(200);
 
-    expect(first.body.alreadyRevoked).toBe(false);
-    expect(first.body.idempotentReplay).toBe(false);
-    expect(first.body.previousStatus).toBe('ACTIVE');
-    const initialRetiredAt = first.body.retiredAt;
+    expect(first.body.data.alreadyRevoked).toBe(false);
+    expect(first.body.data.idempotentReplay).toBe(false);
+    expect(first.body.data.previousStatus).toBe('ACTIVE');
+    const initialRetiredAt = first.body.data.retiredAt;
 
     // Second authorized retry with same Idempotency-Key -> idempotent 200, stable retiredAt
     const second = await request(server)
@@ -1091,12 +1100,12 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .set('idempotency-key', 'retire-key-01')
       .expect(200);
 
-    expect(second.body.status).toBe('REVOKED');
-    expect(second.body.state).toBe('revoked');
-    expect(second.body.previousStatus).toBe('REVOKED');
-    expect(second.body.alreadyRevoked).toBe(true);
-    expect(second.body.idempotentReplay).toBe(true);
-    expect(second.body.retiredAt).toBe(initialRetiredAt);
+    expect(second.body.data.status).toBe('REVOKED');
+    expect(second.body.data.state).toBe('revoked');
+    expect(second.body.data.previousStatus).toBe('REVOKED');
+    expect(second.body.data.alreadyRevoked).toBe(true);
+    expect(second.body.data.idempotentReplay).toBe(true);
+    expect(second.body.data.retiredAt).toBe(initialRetiredAt);
 
     // Third authorized retry without Idempotency-Key -> still idempotent 200
     const third = await request(server)
@@ -1106,10 +1115,10 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .set('x-confirmation-id', 'confirm-idem-02')
       .expect(200);
 
-    expect(third.body.alreadyRevoked).toBe(true);
-    expect(third.body.idempotentReplay).toBe(true);
-    expect(third.body.idempotencyKey).toBeNull();
-    expect(third.body.retiredAt).toBe(initialRetiredAt);
+    expect(third.body.data.alreadyRevoked).toBe(true);
+    expect(third.body.data.idempotentReplay).toBe(true);
+    expect(third.body.data.idempotencyKey).toBeNull();
+    expect(third.body.data.retiredAt).toBe(initialRetiredAt);
 
     // Reusing same Idempotency-Key for a different material -> 409 IDEMPOTENCY_KEY_CONFLICT
     await request(server)
@@ -1157,7 +1166,7 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       });
   });
 
-  it('supports baseline expectedVersion=1 for materials without MaterialVersion rows and allows retiring ARCHIVED materials', async () => {
+  it('should accept expectedVersion=1 without versions and allow retiring when material is ARCHIVED', async () => {
     const owner = store.seedOwner('owner-baseline-01');
     const freshMaterial = store.seedMaterial({
       ownerId: owner.id,
@@ -1187,9 +1196,9 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .set('x-confirmation-id', 'confirm-base-01')
       .expect(200)
       .expect((res) => {
-        expect(res.body.version).toBe(1);
-        expect(res.body.status).toBe('REVOKED');
-        expect(res.body.affectedResources.versionsBlocked).toBe(0);
+        expect(res.body.data.version).toBe(1);
+        expect(res.body.data.status).toBe('REVOKED');
+        expect(res.body.data.affectedResources.versionsBlocked).toBe(0);
       });
 
     await request(server)
@@ -1199,9 +1208,9 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
       .set('x-confirmation-id', 'confirm-archived-01')
       .expect(200)
       .expect((res) => {
-        expect(res.body.previousStatus).toBe('ARCHIVED');
-        expect(res.body.status).toBe('REVOKED');
-        expect(res.body.alreadyRevoked).toBe(false);
+        expect(res.body.data.previousStatus).toBe('ARCHIVED');
+        expect(res.body.data.status).toBe('REVOKED');
+        expect(res.body.data.alreadyRevoked).toBe(false);
       });
   });
 });
@@ -1218,7 +1227,15 @@ databaseSuite(
     beforeAll(async () => {
       const moduleFixture = await Test.createTestingModule({
         imports: [SyncnotesModule],
-      }).compile();
+      })
+        .overrideProvider(ChatApiConfirmationVerifierAdapter)
+        .useValue({
+          verifyConfirmation: vi.fn(async () => ({
+            verified: true,
+            mode: 'platform_auth' as const,
+          })),
+        })
+        .compile();
 
       app = moduleFixture.createNestApplication();
       await app.init();
@@ -1240,7 +1257,7 @@ databaseSuite(
       await app.close();
     });
 
-    it('persists REVOKED retirement in PostgreSQL, enforces authorization/confirmation/expectedVersion/idempotency across restarts, and immediately blocks list/detail/content/consultation', async () => {
+    it('should persist REVOKED retirement and block access across restarts when run on PostgreSQL', async () => {
       const ownerA = await prisma.owner.create({
         data: {
           externalId: 'pg-sn15-owner-a',
@@ -1354,8 +1371,8 @@ databaseSuite(
         })
         .expect(200)
         .expect((res) => {
-          expect(res.body.answerStatus).toBe('answered');
-          expect(res.body.citations).toHaveLength(1);
+          expect(res.body.data.answerStatus).toBe('answered');
+          expect(res.body.data.citations).toHaveLength(1);
         });
 
       // 2. Unauthorized cross-user and viewer attempts rejected with 403
@@ -1401,7 +1418,7 @@ databaseSuite(
         .set('idempotency-key', 'pg-idem-retire-001')
         .expect(200);
 
-      expect(firstRetire.body).toMatchObject({
+      expect(firstRetire.body.data).toMatchObject({
         materialId: material.id,
         ownerId: ownerA.id,
         ownerExternalId: ownerA.externalId,
@@ -1450,14 +1467,23 @@ databaseSuite(
         .set('idempotency-key', 'pg-idem-retire-001')
         .expect(200);
 
-      expect(secondRetire.body.alreadyRevoked).toBe(true);
-      expect(secondRetire.body.idempotentReplay).toBe(true);
-      expect(secondRetire.body.retiredAt).toBe(firstRetire.body.retiredAt);
+      expect(secondRetire.body.data.alreadyRevoked).toBe(true);
+      expect(secondRetire.body.data.idempotentReplay).toBe(true);
+      expect(secondRetire.body.data.retiredAt).toBe(firstRetire.body.data.retiredAt);
 
       const freshService = new SyncnotesService(
         prisma,
         importWorker,
-        new MaterialAccessService(prisma),
+        new MaterialAccessService(new MaterialAccessRepository(prisma)),
+        undefined,
+        undefined,
+        undefined,
+        {
+          verifyConfirmation: vi.fn(async () => ({
+            verified: true,
+            mode: 'platform_auth' as const,
+          })),
+        },
       );
       const afterRestartRetry = await freshService.retireMaterial(
         material.id,
@@ -1470,7 +1496,7 @@ databaseSuite(
       expect(afterRestartRetry.status).toBe('REVOKED');
       expect(afterRestartRetry.alreadyRevoked).toBe(true);
       expect(afterRestartRetry.idempotentReplay).toBe(true);
-      expect(afterRestartRetry.retiredAt).toBe(firstRetire.body.retiredAt);
+      expect(afterRestartRetry.retiredAt).toBe(firstRetire.body.data.retiredAt);
 
       // 7. Immediate denial across list, detail, content, consultation, and operation for ownerA & viewerB
       for (const actor of [ownerA, viewerB]) {
@@ -1479,7 +1505,7 @@ databaseSuite(
           .set('x-owner-id', actor.id)
           .expect(200)
           .expect((res) => {
-            expect(res.body.items).toEqual([]);
+            expect(res.body.data.items).toEqual([]);
           });
 
         await request(server)
@@ -1519,8 +1545,8 @@ databaseSuite(
           })
           .expect(200)
           .expect((res) => {
-            expect(res.body.answerStatus).toBe('insufficient_evidence');
-            expect(res.body.citations).toEqual([]);
+            expect(res.body.data.answerStatus).toBe('insufficient_evidence');
+            expect(res.body.data.citations).toEqual([]);
           });
 
         await request(server)

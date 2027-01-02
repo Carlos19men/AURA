@@ -1,0 +1,55 @@
+:root {
+  /* UCAB colours: the three lozenges of the isotype plus a deep blue for actions. */
+  --color-ucab-yellow: #ffc526;
+  --color-ucab-blue: #40b4e5;
+  --color-ucab-green: #047732;
+  --color-primary: #0b4f8a;
+  --color-primary-hover: #083d6b;
+
+  /* Surfaces and text */
+  --color-canvas: #f6f9fb;
+  --color-surface: #ffffff;
+  /* Glass is only for controls that content scrolls under: tabs, composer, mobile buttons. */
+  --color-glass: rgba(255, 255, 255, 0.74);
+  --blur-glass: blur(20px) saturate(1.4);
+  --color-tint: #dfedf5;
+  --color-hover: rgba(19, 35, 58, 0.06);
+  --color-text: #13233a;
+  --color-text-muted: #3f4f63;
+  --color-line-strong: #7f8d9e;
+  --color-scrim: rgba(19, 35, 58, 0.32);
+
+  /* States */
+  --color-error: #a32020;
+  --color-warning: #6f4e00;
+  --color-ok: #04602a;
+
+  /* Spacing (4px base) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-16: 64px;
+
+  --radius: 12px;
+  --radius-large: 22px;
+  --radius-pill: 999px;
+  --shadow-float: 0 1px 2px rgba(19, 52, 84, 0.05), 0 10px 30px rgba(19, 52, 84, 0.09);
+  --shadow-popover: 0 18px 50px rgba(19, 52, 84, 0.18);
+
+  /* Typography */
+  --font-family: 'Commissioner Variable', system-ui, sans-serif;
+  --text-small: 0.875rem;
+  --text-base: 1rem;
+  --text-large: 1.125rem;
+  --text-title: 2rem;
+  --text-display: 2.75rem;
+
+  /* Layout */
+  --sidebar-width: 260px;
+  --content-width: 760px;
+  --control-height: 42px;
+}

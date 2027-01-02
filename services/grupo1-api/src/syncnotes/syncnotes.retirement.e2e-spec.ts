@@ -16,8 +16,9 @@ import {
 } from '@prisma/client';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
+import { ChatApiConfirmationVerifierAdapter } from '../common/confirmation/chat-api-confirmation-verifier.adapter.js';
 import { AppModule } from '../app.module.js';
-import { PrismaService } from './prisma.service.js';
+import { PrismaService } from './infrastructure/prisma.service.js';
 
 interface E2eOwner {
   id: string;
@@ -507,6 +508,13 @@ describe('DELETE /api/v1/syncnotes/materials/:materialId (e2e - SN-15)', () => {
     })
       .overrideProvider(PrismaService)
       .useValue(stub.prismaStub)
+      .overrideProvider(ChatApiConfirmationVerifierAdapter)
+      .useValue({
+        verifyConfirmation: vi.fn(async () => ({
+          verified: true,
+          mode: 'platform_auth' as const,
+        })),
+      })
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -517,7 +525,7 @@ describe('DELETE /api/v1/syncnotes/materials/:materialId (e2e - SN-15)', () => {
     await app.close();
   });
 
-  it('executes full end-to-end logical retirement lifecycle: authorization, confirmation, expectedVersion conflict, idempotent retry, immediate revocation across list/detail/content/consultation, and purge policy', async () => {
+  it('should execute full logical retirement lifecycle with auth, confirmation, version conflict, idempotent retry, revocation, and purge policy when deleting material', async () => {
     const server = app.getHttpServer() as App;
     const { ownerA, viewerB, outsiderC, matA, opA } = stub;
 
@@ -535,8 +543,8 @@ describe('DELETE /api/v1/syncnotes/materials/:materialId (e2e - SN-15)', () => {
       })
       .expect(200)
       .expect((res) => {
-        expect(res.body.answerStatus).toBe('answered');
-        expect(res.body.citations).toHaveLength(1);
+        expect(res.body.data.answerStatus).toBe('answered');
+        expect(res.body.data.citations).toHaveLength(1);
       });
 
     // 2. Cross-user & viewer & unauthenticated retirement denied
@@ -599,7 +607,7 @@ describe('DELETE /api/v1/syncnotes/materials/:materialId (e2e - SN-15)', () => {
       .set('idempotency-key', 'e2e-idem-01')
       .expect(200);
 
-    expect(retireFirst.body).toMatchObject({
+    expect(retireFirst.body.data).toMatchObject({
       materialId: matA.id,
       status: 'REVOKED',
       state: 'revoked',
@@ -638,7 +646,7 @@ describe('DELETE /api/v1/syncnotes/materials/:materialId (e2e - SN-15)', () => {
       .set('idempotency-key', 'e2e-idem-01')
       .expect(200);
 
-    expect(retireRetry.body).toMatchObject({
+    expect(retireRetry.body.data).toMatchObject({
       materialId: matA.id,
       status: 'REVOKED',
       state: 'revoked',
@@ -646,7 +654,7 @@ describe('DELETE /api/v1/syncnotes/materials/:materialId (e2e - SN-15)', () => {
       version: 2,
       alreadyRevoked: true,
       idempotentReplay: true,
-      retiredAt: retireFirst.body.retiredAt,
+      retiredAt: retireFirst.body.data.retiredAt,
     });
 
     // 6. All list/detail/content/consultation/operation paths immediately deny access
@@ -656,7 +664,7 @@ describe('DELETE /api/v1/syncnotes/materials/:materialId (e2e - SN-15)', () => {
         .set('x-owner-id', actor.id)
         .expect(200)
         .expect((res) => {
-          expect(res.body.items).toEqual([]);
+          expect(res.body.data.items).toEqual([]);
         });
 
       await request(server)
@@ -696,8 +704,8 @@ describe('DELETE /api/v1/syncnotes/materials/:materialId (e2e - SN-15)', () => {
         })
         .expect(200)
         .expect((res) => {
-          expect(res.body.answerStatus).toBe('insufficient_evidence');
-          expect(res.body.citations).toEqual([]);
+          expect(res.body.data.answerStatus).toBe('insufficient_evidence');
+          expect(res.body.data.citations).toEqual([]);
         });
 
       await request(server)
@@ -710,7 +718,7 @@ describe('DELETE /api/v1/syncnotes/materials/:materialId (e2e - SN-15)', () => {
     }
   });
 
-  it('exposes DELETE /api/v1/syncnotes/materials/{materialId} with explicit confirmation, conflict, and purge policy in Swagger', () => {
+  it('should expose DELETE /materials/{materialId} with confirmation, conflict, and purge policy in Swagger when generating OpenAPI spec', () => {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('Grupo 1 API')
       .setVersion('0.0.1')

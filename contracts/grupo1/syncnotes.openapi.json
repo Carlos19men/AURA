@@ -389,7 +389,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/MaterialPage"
+                      "$ref": "#/components/schemas/MaterialListResponse"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/Meta"
@@ -685,7 +685,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/Operation"
+                      "$ref": "#/components/schemas/OperationStatus"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/Meta"
@@ -964,7 +964,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/Material"
+                      "$ref": "#/components/schemas/MaterialDetailResponse"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/Meta"
@@ -1282,7 +1282,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/Withdrawn"
+                      "$ref": "#/components/schemas/RetireMaterialResponse"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/Meta"
@@ -1384,6 +1384,26 @@
                   "detail": "Ejemplo sin datos personales.",
                   "instance": "/requests/req-example-01",
                   "code": "VERSION_OR_IDEMPOTENCY_CONFLICT",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "CONFIRMATION_EXPIRED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "CONFIRMATION_EXPIRED",
+                  "status": 410,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "CONFIRMATION_EXPIRED",
                   "requestId": "req-example-01",
                   "retryable": false
                 }
@@ -1551,7 +1571,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/Content"
+                      "$ref": "#/components/schemas/MaterialContentResponse"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/Meta"
@@ -1830,7 +1850,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/Answer"
+                      "$ref": "#/components/schemas/ConsultationResponse"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/Meta"
@@ -3840,6 +3860,15 @@
           "statusUrl": {
             "type": "string",
             "format": "uri-reference"
+          },
+          "materialId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
@@ -4598,6 +4627,1661 @@
         "required": [
           "productId",
           "destination"
+        ]
+      },
+      "SyncnotesError": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "OperationStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "processing",
+              "succeeded",
+              "failed"
+            ]
+          },
+          "statusUrl": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "materialId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "completedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resultRefs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResultRef"
+            }
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SyncnotesError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "operationId",
+          "status",
+          "statusUrl",
+          "materialId",
+          "createdAt",
+          "updatedAt",
+          "startedAt",
+          "completedAt",
+          "expiresAt",
+          "resultRefs",
+          "error"
+        ]
+      },
+      "MaterialSourceSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sourceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "sourceType": {
+            "type": "string",
+            "enum": [
+              "UPLOAD",
+              "EXTERNAL_REFERENCE"
+            ]
+          },
+          "documentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fileName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fileSize": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sourceId",
+          "sourceType",
+          "documentId",
+          "format",
+          "fileName",
+          "fileSize",
+          "purpose"
+        ]
+      },
+      "MaterialSourceDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sourceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "sourceType": {
+            "type": "string",
+            "enum": [
+              "UPLOAD",
+              "EXTERNAL_REFERENCE"
+            ]
+          },
+          "documentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fileName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fileSize": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mediaType": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "extension": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "declaredMetadata": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "sourceId",
+          "sourceType",
+          "documentId",
+          "format",
+          "fileName",
+          "fileSize",
+          "purpose",
+          "mediaType",
+          "extension",
+          "declaredMetadata",
+          "createdAt"
+        ]
+      },
+      "MaterialVersionSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "versionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "materialId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "versionNumber": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "processing",
+              "ready",
+              "failed"
+            ]
+          },
+          "checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blockCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "contentUrl": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "versionId",
+          "materialId",
+          "versionNumber",
+          "status",
+          "checksum",
+          "blockCount",
+          "contentUrl",
+          "createdAt"
+        ]
+      },
+      "MaterialContentBlock": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "blockId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "materialId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "versionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "versionNumber": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "blockType": {
+            "type": "string",
+            "enum": [
+              "TEXT",
+              "CODE",
+              "FORMULA",
+              "TABLE"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "locator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sourceLocator": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": true
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sourceId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "documentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "blockId",
+          "materialId",
+          "versionId",
+          "versionNumber",
+          "ordinal",
+          "blockType",
+          "kind",
+          "text",
+          "language",
+          "level",
+          "locator",
+          "sourceLocator",
+          "sourceId",
+          "documentId",
+          "createdAt"
+        ]
+      },
+      "MaterialListItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "materialId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "ownerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "ownerExternalId": {
+            "type": "string"
+          },
+          "contributorName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ownedByMe": {
+            "type": "boolean"
+          },
+          "subjectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "periodId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "nrc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "teacherName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termCut": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "PRIVATE",
+              "SHARED"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "const": "ACTIVE"
+          },
+          "accessRole": {
+            "type": "string",
+            "enum": [
+              "OWNER",
+              "VIEWER"
+            ]
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "versionStatus": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "processing",
+                  "ready",
+                  "failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MaterialSourceSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "materialId",
+          "ownerId",
+          "ownerExternalId",
+          "contributorName",
+          "ownedByMe",
+          "subjectId",
+          "periodId",
+          "title",
+          "visibility",
+          "status",
+          "accessRole",
+          "version",
+          "versionStatus",
+          "url",
+          "source",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "MaterialListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaterialListItem"
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "hasMore"
+        ]
+      },
+      "MaterialDetailResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "materialId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "ownerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "ownerExternalId": {
+            "type": "string"
+          },
+          "ownerDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contributorName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subjectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "periodId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "nrc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "teacherName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termCut": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "PRIVATE",
+              "SHARED"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "const": "ACTIVE"
+          },
+          "accessRole": {
+            "type": "string",
+            "enum": [
+              "OWNER",
+              "VIEWER"
+            ]
+          },
+          "retentionUntil": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "versionStatus": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "processing",
+                  "ready",
+                  "failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currentVersion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MaterialVersionSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "availableVersions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaterialVersionSummary"
+            }
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MaterialSourceDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaterialSourceDetail"
+            }
+          },
+          "url": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "contentUrl": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "materialId",
+          "ownerId",
+          "ownerExternalId",
+          "ownerDisplayName",
+          "contributorName",
+          "subjectId",
+          "periodId",
+          "title",
+          "visibility",
+          "status",
+          "accessRole",
+          "retentionUntil",
+          "version",
+          "versionStatus",
+          "currentVersion",
+          "availableVersions",
+          "source",
+          "sources",
+          "url",
+          "contentUrl",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "MaterialContentResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "materialId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "ownerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "ownerExternalId": {
+            "type": "string"
+          },
+          "ownerDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contributorName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subjectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "periodId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "nrc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "teacherName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termCut": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "PRIVATE",
+              "SHARED"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "const": "ACTIVE"
+          },
+          "accessRole": {
+            "type": "string",
+            "enum": [
+              "OWNER",
+              "VIEWER"
+            ]
+          },
+          "retentionUntil": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "contentUrl": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "version": {
+            "$ref": "#/components/schemas/MaterialVersionSummary"
+          },
+          "currentVersion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MaterialVersionSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "availableVersions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaterialVersionSummary"
+            }
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MaterialSourceDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaterialSourceDetail"
+            }
+          },
+          "blockCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaterialContentBlock"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "materialId",
+          "ownerId",
+          "ownerExternalId",
+          "ownerDisplayName",
+          "contributorName",
+          "subjectId",
+          "periodId",
+          "title",
+          "visibility",
+          "status",
+          "accessRole",
+          "retentionUntil",
+          "url",
+          "contentUrl",
+          "version",
+          "currentVersion",
+          "availableVersions",
+          "source",
+          "sources",
+          "blockCount",
+          "blocks",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "ConsultationAppliedFilters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subjectId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "periodId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "materialId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nrc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "teacherName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termCut": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdFrom": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdTo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "subjectId",
+          "periodId",
+          "materialId"
+        ]
+      },
+      "ConsultationCitation": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "materialId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "fragmentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "blockId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "versionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "versionNumber": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sourceVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "ownerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "ownerExternalId": {
+            "type": "string"
+          },
+          "ownerDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contributorName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "authorId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "subjectId": {
+            "type": "string"
+          },
+          "periodId": {
+            "type": "string"
+          },
+          "nrc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "teacherName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termCut": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "blockType": {
+            "type": "string",
+            "enum": [
+              "TEXT",
+              "CODE",
+              "FORMULA",
+              "TABLE"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "locator": {
+            "type": "string"
+          },
+          "sourceLocator": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": true
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "contentUrl": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "sourceId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "documentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "excerpt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "materialId",
+          "fragmentId",
+          "blockId",
+          "versionId",
+          "versionNumber",
+          "sourceVersion",
+          "ownerId",
+          "ownerExternalId",
+          "ownerDisplayName",
+          "contributorName",
+          "authorId",
+          "title",
+          "subjectId",
+          "periodId",
+          "ordinal",
+          "blockType",
+          "kind",
+          "locator",
+          "sourceLocator",
+          "url",
+          "contentUrl",
+          "sourceId",
+          "documentId",
+          "excerpt"
+        ]
+      },
+      "ConsultationResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "answerStatus": {
+            "type": "string",
+            "enum": [
+              "answered",
+              "insufficient_evidence"
+            ]
+          },
+          "answer": {
+            "type": "string"
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConsultationCitation"
+            }
+          },
+          "limitations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "question": {
+            "type": "string"
+          },
+          "appliedFilters": {
+            "$ref": "#/components/schemas/ConsultationAppliedFilters"
+          }
+        },
+        "required": [
+          "answerStatus",
+          "answer",
+          "citations",
+          "limitations",
+          "question",
+          "appliedFilters"
+        ]
+      },
+      "MaterialPurgePolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "const": "logical_retirement_only"
+          },
+          "status": {
+            "type": "string",
+            "const": "not_performed_pending_custody_policy"
+          },
+          "physicalPurgePerformed": {
+            "type": "boolean",
+            "const": false
+          },
+          "externalOriginalsDeleted": {
+            "type": "boolean",
+            "const": false
+          },
+          "retentionUntil": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "status",
+          "physicalPurgePerformed",
+          "externalOriginalsDeleted",
+          "retentionUntil",
+          "summary"
+        ]
+      },
+      "MaterialRetirementAffectedResources": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "versionsBlocked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "contentBlocksBlocked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "viewerPermissionsBlocked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "operationsBlocked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "externalSourceDocumentIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "derivedProductsNote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "versionsBlocked",
+          "contentBlocksBlocked",
+          "viewerPermissionsBlocked",
+          "operationsBlocked",
+          "externalSourceDocumentIds",
+          "derivedProductsNote"
+        ]
+      },
+      "RetireMaterialResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "materialId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "ownerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "ownerExternalId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "const": "REVOKED"
+          },
+          "state": {
+            "type": "string",
+            "const": "revoked"
+          },
+          "previousStatus": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "ARCHIVED",
+              "REVOKED"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "alreadyRevoked": {
+            "type": "boolean"
+          },
+          "idempotentReplay": {
+            "type": "boolean"
+          },
+          "confirmationId": {
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retiredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "affectedResources": {
+            "$ref": "#/components/schemas/MaterialRetirementAffectedResources"
+          },
+          "purgePolicy": {
+            "$ref": "#/components/schemas/MaterialPurgePolicy"
+          }
+        },
+        "required": [
+          "materialId",
+          "ownerId",
+          "ownerExternalId",
+          "status",
+          "state",
+          "previousStatus",
+          "version",
+          "alreadyRevoked",
+          "idempotentReplay",
+          "confirmationId",
+          "idempotencyKey",
+          "retiredAt",
+          "affectedResources",
+          "purgePolicy"
         ]
       }
     }

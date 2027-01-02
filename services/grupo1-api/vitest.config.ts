@@ -8,6 +8,11 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.spec.ts'],
+    env: {
+      G1_AUTH_MODE: 'local_double',
+      // Las pruebas nunca llaman al proveedor real, aunque la clave esté exportada.
+      GEMINI_API_KEY: '',
+    },
     // Las suites de persistencia comparten la base PostgreSQL local y limpian
     // sus datos; ejecutarlas en paralelo provoca carreras entre suites.
     fileParallelism: false,

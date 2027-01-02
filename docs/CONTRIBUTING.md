@@ -11,6 +11,12 @@ protección técnica de las ramas se configura en GitHub por el administrador.
    respuestas, eventos, permisos, errores o compatibilidad.
 3. Trabaja solo sobre el área asignada y conserva los cambios de otras personas.
 
+Para tareas `CHAT-*`/`SA-*`/`SN-*`, identifica primero el issue `AUR-*` vigente
+en Linear y lee sus criterios y archivos permitidos; consulta la
+[correspondencia del repositorio](ESTADO_IMPLEMENTACION.md). Los planes históricos
+no asignan trabajo. Registra por separado commit, pruebas y evidencia real: un
+commit no equivale a un issue aceptado o marcado Done.
+
 ## Ramas
 
 `main` contiene las entregas integradas que promociona el administrador.

@@ -1,6 +1,9 @@
 services:
+  # PostgreSQL with pgvector, on the same Alpine base so existing volumes stay valid.
   postgres:
-    image: postgres:17-alpine
+    image: ${AURA_IMAGE_PREFIX:-aura}/postgres:${AURA_IMAGE_TAG:-local}
+    build:
+      context: postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-aura_platform}
@@ -16,22 +19,154 @@ services:
       timeout: 3s
       retries: 10
 
+  chat-postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${CHAT_DB_NAME:-aura_chat}
+      POSTGRES_USER: ${CHAT_DB_USER:-aura_chat}
+      POSTGRES_PASSWORD: ${CHAT_DB_PASSWORD:-change-me-locally}
+    volumes:
+      - chat-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Recording queue (BullMQ) and domain event streams.
+  redis:
+    image: redis:7.2-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   grupo1-api:
+    image: ${AURA_IMAGE_PREFIX:-aura}/grupo1-api:${AURA_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: services/grupo1-api/Dockerfile
     restart: unless-stopped
     environment:
       PORT: 3000
+      REDIS_URL: redis://redis:6379
       DATABASE_URL: postgresql://${POSTGRES_USER:-aura_platform}:${POSTGRES_PASSWORD:-change-me-locally}@postgres:5432/${POSTGRES_DB:-aura_platform}?schema=public
+      G1_AUTH_MODE: integrated
+      AURA_DELEGATED_TOKEN_SECRET: ${AURA_DELEGATED_TOKEN_SECRET:?Define AURA_DELEGATED_TOKEN_SECRET in the root .env}
+      AURA_DELEGATED_TOKEN_ISSUER: aura.chat-api
+      CHAT_API_INTERNAL_URL: http://chat-api:3001
+      # Opcional: sin clave, SyncNotes busca solo por palabras.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      SYNCACADEMIA_CURSOR_SECRET: ${SYNCACADEMIA_CURSOR_SECRET:?Define SYNCACADEMIA_CURSOR_SECRET in the root .env}
+      CANVAS_BASE_URL: ${CANVAS_BASE_URL:-https://modulo7.ucab.edu.ve}
+      CANVAS_TOKEN_ENCRYPTION_KEY: ${CANVAS_TOKEN_ENCRYPTION_KEY:-}
+      GOOGLE_TOKEN_ENCRYPTION_KEY: ${GOOGLE_TOKEN_ENCRYPTION_KEY:-}
+      GOOGLE_CALENDAR_CLIENT_ID: ${GOOGLE_CALENDAR_CLIENT_ID:-}
+      GOOGLE_CALENDAR_CLIENT_SECRET: ${GOOGLE_CALENDAR_CLIENT_SECRET:-}
+      GOOGLE_CALENDAR_REDIRECT_URI: ${GOOGLE_CALENDAR_REDIRECT_URI:-http://localhost:3001/calendar/google/callback}
+      SYNCNOTES_CURSOR_SECRET: ${SYNCNOTES_CURSOR_SECRET:?Define SYNCNOTES_CURSOR_SECRET in the root .env}
     ports:
       - "127.0.0.1:${GRUPO1_API_PORT:-3000}:3000"
+    init: true
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 40s
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     command: >-
       sh -c "npm run prisma:migrate:deploy --workspace grupo1-api
+      && npm run prisma:seed --workspace grupo1-api
       && npm run start:prod --workspace grupo1-api"
+
+  # Volumes created by earlier images belong to root.
+  chat-documents-init:
+    image: postgres:17-alpine
+    command: chown -R 1000:1000 /data
+    volumes:
+      - chat-document-data:/data/documents
+      - chat-recording-data:/data/recordings
+
+  chat-api:
+    image: ${AURA_IMAGE_PREFIX:-aura}/chat-api:${AURA_IMAGE_TAG:-local}
+    build:
+      context: ../..
+      dockerfile: apps/chat-api/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ../../apps/chat-api/.env
+    environment:
+      PORT: 3001
+      REDIS_URL: redis://redis:6379
+      RECORDINGS_TEMP_DIR: /app/data/recordings
+      NOTION_TOKEN_ENCRYPTION_KEY: ${NOTION_TOKEN_ENCRYPTION_KEY:-}
+      CHAT_DATABASE_URL: postgresql://${CHAT_DB_USER:-aura_chat}:${CHAT_DB_PASSWORD:-change-me-locally}@chat-postgres:5432/${CHAT_DB_NAME:-aura_chat}?schema=public
+      CHAT_WEB_URL: ${CHAT_WEB_URL:-http://localhost:5173}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:3001/auth/google/callback}
+      AURA_DELEGATED_TOKEN_SECRET: ${AURA_DELEGATED_TOKEN_SECRET:?Define AURA_DELEGATED_TOKEN_SECRET in the root .env}
+      AURA_DELEGATED_TOKEN_ISSUER: aura.chat-api
+      G1_API_BASE_URL: http://grupo1-api:3000
+      GOOGLE_CALENDAR_CLIENT_ID: ${GOOGLE_CALENDAR_CLIENT_ID:-}
+      GOOGLE_CALENDAR_REDIRECT_URI: ${GOOGLE_CALENDAR_REDIRECT_URI:-http://localhost:3001/calendar/google/callback}
+      CHAT_DOCUMENT_STORAGE_DIR: /app/data/documents
+    ports:
+      - "127.0.0.1:${CHAT_API_PORT:-3001}:3001"
+    init: true
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3001/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 40s
+    volumes:
+      - chat-document-data:/app/data/documents
+      - chat-recording-data:/app/data/recordings
+    depends_on:
+      chat-postgres:
+        condition: service_healthy
+      chat-documents-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    command: >-
+      sh -c "npm run prisma:migrate:deploy --workspace chat-api
+      && npm run start:prod --workspace chat-api"
+
+  chat-web:
+    image: ${AURA_IMAGE_PREFIX:-aura}/chat-web:${AURA_IMAGE_TAG:-local}
+    build:
+      context: ../..
+      dockerfile: apps/chat-web/Dockerfile
+    restart: unless-stopped
+    environment:
+      CHAT_API_URL: http://chat-api:3001
+    ports:
+      - "127.0.0.1:${CHAT_WEB_PORT:-5173}:5173"
+    depends_on:
+      chat-api:
+        condition: service_healthy
+    init: true
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:5173/"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
 
 volumes:
   postgres-data:
+  chat-postgres-data:
+  chat-document-data:
+  chat-recording-data:
+  redis-data:
