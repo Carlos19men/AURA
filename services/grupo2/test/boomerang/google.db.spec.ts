@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { FREE_BUSY } from '../../src/boomerang/availability/adapters.js';
 import { GoogleFreeBusy } from '../../src/boomerang/providers/freebusy.js';
 import { GoogleMeetings } from '../../src/boomerang/providers/meetings.js';
@@ -235,6 +235,29 @@ it('BM-07 · a removal that ends after the lost creation does not declare the ev
   await drain();
   expect(states()).toEqual(['cancelled']);
   expect((await x.events()).map(e => e.state)).toEqual(['removed', 'removed']);
+});
+
+it('BM-07 · a cancellation accepted during the last check of the permission prevents the invitation', async () => {
+  const x = await confirmed();
+  const known = connections.of.bind(connections);
+  let cancelled = false;
+  const spy = vi.spyOn(connections, 'of').mockImplementation(async owner => {
+    const readings = google.requests.filter(r => r.path.endsWith('/freeBusy')).length;
+    // Both calendars were read for the search, and again just before the first invitation.
+    if (readings === 4 && !cancelled) {
+      cancelled = true;
+      await x.cancel(0, { expectedVersion: 1, reason: null });
+    }
+    return known(owner);
+  });
+  try {
+    await worker.tick();
+  } finally {
+    spy.mockRestore();
+  }
+  expect(cancelled).toBe(true);
+  expect(creations()).toEqual([]);
+  expect(await x.stored()).toMatchObject({ state: 'cancelled' });
 });
 
 it('BM-07 · an invitation is removed although the process that asked for it stopped', async () => {

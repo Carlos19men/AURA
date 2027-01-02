@@ -222,12 +222,13 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
         if (!windows.length) throw new ProblemException('STATE_CONFLICT');
       }
     }));
-    // Last, because reading the calendars takes time.
+    // Again, because reading the calendars takes time.
+    await this.assertPermitted(meetings);
+    // Last, because a cancellation is final as soon as it is saved.
     const current = await this.jobs.transaction(async db => {
       const [row] = await db.$queryRaw<{ state: string }[]>`SELECT state FROM grupo2.exchanges WHERE id=${id}`;
       return row?.state === 'confirmed' && await this.holds(db, attempt);
     });
-    await this.assertPermitted(meetings);
     if (!current || +this.clock() >= ends) throw new ProblemException('STATE_CONFLICT');
   }
 
