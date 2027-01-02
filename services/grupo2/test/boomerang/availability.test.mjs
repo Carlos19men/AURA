@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { availabilityReader } from '../../dist/boomerang/availability/adapters.js';
+import { availabilityReader, freeBusyReader } from '../../dist/boomerang/availability/adapters.js';
 import { AvailabilityReader } from '../../dist/boomerang/availability/reader.js';
 import { ProblemException } from '../../dist/shared/problem.js';
 
@@ -25,9 +25,10 @@ test('BM-02 · only local mode uses the synthetic hours and busy slots, includin
     return { calendar, preferences: { ...prefs, campusIds: ['campus-example-01'] } };
   } };
   const clock = () => new Date(at('07:30'));
-  const integrated = availabilityReader({ mode: 'integrated' }, profiles, clock);
+  const started = mode => availabilityReader({ mode }, profiles, clock, freeBusyReader({ mode }, clock));
+  const integrated = started('integrated');
   await assert.rejects(integrated.read('self', range), { code: 'DEPENDENCY_UNAVAILABLE' });
-  const local = availabilityReader({ mode: 'local' }, profiles, clock);
+  const local = started('local');
   const result = await local.read('self', { from: at('10:15'), to: '2026-12-15T13:00:00Z' });
   assert.ok(validate(result), JSON.stringify(validate.errors));
   assert.deepEqual(result.windows, [

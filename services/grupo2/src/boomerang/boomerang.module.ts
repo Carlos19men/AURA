@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { CLOCK, type Clock } from '../shared/clock.js';
 import { APP_CONFIG, type AppConfig } from '../shared/config.js';
 import { ACADEMIC_CATALOG, LocalAcademicCatalog } from './academic-catalog.js';
-import { availabilityReader } from './availability/adapters.js';
+import { availabilityReader, FREE_BUSY, freeBusyReader } from './availability/adapters.js';
 import { AvailabilityController } from './availability/availability.controller.js';
 import { AvailabilityReader } from './availability/reader.js';
 import { CALENDAR_CONNECTIONS, LocalCalendarConnections, noCalendarConnections } from './calendar.js';
@@ -33,7 +33,8 @@ import { TopicsController } from './topics/topics.controller.js';
       useFactory: (config: AppConfig, clock: Clock) => (config.mode === 'local' ? new LocalCalendarConnections(clock) : noCalendarConnections),
     },
     Profiles,
-    { provide: AvailabilityReader, inject: [APP_CONFIG, Profiles, CLOCK], useFactory: availabilityReader },
+    { provide: AvailabilityReader, inject: [APP_CONFIG, Profiles, CLOCK, FREE_BUSY], useFactory: availabilityReader },
+    { provide: FREE_BUSY, inject: [APP_CONFIG, CLOCK], useFactory: freeBusyReader },
     Topics,
   ],
 })

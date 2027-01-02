@@ -2,7 +2,7 @@ import { unavailable } from '../../operations/database.js';
 import type { Clock } from '../../shared/clock.js';
 import type { AppConfig } from '../../shared/config.js';
 import type { Profiles } from '../profiles/profiles.js';
-import { AvailabilityReader } from './reader.js';
+import { type AvailabilityPorts, AvailabilityReader } from './reader.js';
 import type { Interval, Range } from './windows.js';
 
 // Synthetic fixtures for present and future dates in Caracas (UTC-04:00).
@@ -19,7 +19,17 @@ function daily({ from, to }: Range, start: string, end: string): Interval[] {
   return intervals;
 }
 
-export function availabilityReader(config: AppConfig, profiles: Profiles, clock: Clock) {
+/** Busy hours of one student's calendar. */
+export type ReadFreeBusy = AvailabilityPorts['freeBusy'];
+export const FREE_BUSY = Symbol('FREE_BUSY');
+
+/** Integrated mode until someone holds the students' authorizations (D04). Then it is `GoogleFreeBusy`. */
+export const freeBusyReader = (config: AppConfig, clock: Clock): ReadFreeBusy => (_subject, range) => {
+  if (config.mode !== 'local') return unavailable();
+  return Promise.resolve({ busy: daily(range, '09:00', '10:15'), readAt: clock().toISOString() });
+};
+
+export function availabilityReader(config: AppConfig, profiles: Profiles, clock: Clock, freeBusy: ReadFreeBusy) {
   return new AvailabilityReader({
     clock,
     profile: (subject, signal) => profiles.forAvailability(subject, signal),
@@ -33,9 +43,6 @@ export function availabilityReader(config: AppConfig, profiles: Profiles, clock:
         online: daily(range, '08:00', '18:00'),
       });
     },
-    freeBusy: (_subject, range) => {
-      if (config.mode !== 'local') return unavailable();
-      return Promise.resolve({ busy: daily(range, '09:00', '10:15'), readAt: clock().toISOString() });
-    },
+    freeBusy,
   });
 }
