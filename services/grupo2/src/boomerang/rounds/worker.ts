@@ -14,11 +14,13 @@ import { optionFor, RoundMatcher, venueFits, type Profile, type Span, type Venue
 import { planRoundForJob } from './plan.js';
 import { bookings, candidates, capture, conflict, freeOfBookings, type Input, marginMs, persist } from './repository.js';
 import { fits, type RoundOption } from './selection.js';
+import { enqueueWeeklyRound, parseWeeklySchedule } from './weekly.js';
 
 @Injectable()
 export class ManualRounds implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly stop = new AbortController();
   private running?: Promise<void>;
+  private readonly weekly: number | null;
 
   constructor(
     @Inject(Jobs) private readonly jobs: Jobs,
@@ -28,14 +30,22 @@ export class ManualRounds implements OnApplicationBootstrap, OnModuleDestroy {
     @Inject(AvailabilityReader) private readonly calendar: AvailabilityReader,
     @Inject(CALENDAR_CONNECTIONS) private readonly connections: CalendarConnections,
     @Inject(RoundMatcher) private readonly matcher: RoundMatcher,
-  ) {}
+  ) {
+    this.weekly = parseWeeklySchedule(config.weeklyRound);
+  }
+
+  private readonly prepare = async (db: Sql, jobId: string, note: string | null) => {
+    // Never turn an absent BM-03 implementation into a successful empty round.
+    if (!this.matcher.generate || !this.catalog || !this.connections.roundSubjects) throw conflict();
+    await capture(db, jobId, note, this.clock(), this.connections.roundSubjects(), this.catalog);
+  };
 
   start(call: Call) {
-    return enqueueManualRound(this.jobs, call, this.clock, async (db, jobId, note) => {
-      // Never turn an absent BM-03 implementation into a successful empty round.
-      if (!this.matcher.generate || !this.catalog || !this.connections.roundSubjects) throw conflict();
-      await capture(db, jobId, note, this.clock(), this.connections.roundSubjects(), this.catalog);
-    });
+    return enqueueManualRound(this.jobs, call, this.clock, this.prepare);
+  }
+
+  schedule() {
+    return enqueueWeeklyRound(this.jobs, this.clock, this.weekly, this.prepare);
   }
 
   onApplicationBootstrap() {
@@ -49,7 +59,16 @@ export class ManualRounds implements OnApplicationBootstrap, OnModuleDestroy {
 
   private async loop() {
     const { signal } = this.stop;
+    let nextPoll = 0;
     while (!signal.aborted) {
+      if (this.weekly !== null && performance.now() >= nextPoll) {
+        nextPoll = performance.now() + 60_000;
+        try {
+          await this.schedule();
+        } catch {
+          Logger.error('Weekly round could not be scheduled', ManualRounds.name);
+        }
+      }
       try {
         if (await this.tick()) continue;
       } catch {
@@ -103,6 +122,7 @@ export class ManualRounds implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   private async execute(job: Lease) {
+    const dispatch = performance.now();
     const started = this.clock();
     const { input, rows, previous } = await this.jobs.transaction(async db => {
       const [input] = await db.$queryRaw<Input[]>`SELECT * FROM grupo2.round_inputs WHERE job_id=${job.id}`;
@@ -112,7 +132,9 @@ export class ManualRounds implements OnApplicationBootstrap, OnModuleDestroy {
     });
     const owners = new Map(rows.map(p => [p.id, p.owner]));
     const renew = () => this.jobs.renew(job, 0, input.roster.length);
+    const reading = performance.now();
     const venues = await this.windows(input, owners, renew, previous.busy);
+    const firstRead = performance.now() - reading;
     const windows = new Map<string, Span[] | null>();
     const people = new Map<string, Profile>();
     for (const { owner: _owner, ...p } of rows) {
@@ -131,12 +153,23 @@ export class ManualRounds implements OnApplicationBootstrap, OnModuleDestroy {
     if (people.size && ![...windows.values()].some(Boolean)) return unavailable();
     if (!this.matcher.generate) return unavailable();
     if (!await renew()) throw conflict();
+    const generating = performance.now();
     const proposals = await this.matcher.generate({ ...structuredClone(snapshot), renew });
     const options = proposals.map(p => optionFor(p, people)).filter(o =>
       venueFits(o, venues) && freeOfBookings(o, previous.busy));
-    const plan = await planRoundForJob(options, snapshot, { now: () => +this.clock(), renew });
+    const optimizing = performance.now();
+    const plan = await planRoundForJob(options, snapshot, { now: () => +this.clock(), renew }, this.config.optimizerPython)
+      .catch((error: unknown) => {
+        const optimizationMs = performance.now() - optimizing;
+        Logger.warn({ event: 'round.optimization_failed', optimizationMs,
+          optimizationUnder600s: optimizationMs < 600_000 }, ManualRounds.name);
+        throw error;
+      });
+    const optimizationMs = performance.now() - optimizing;
     const participants = new Set(plan.selected.flatMap(o => o.members.map(m => m.id)));
+    const rereading = performance.now();
     const latest = await this.windows(input, new Map([...owners].filter(([id]) => participants.has(id))), renew);
+    const calendarMs = firstRead + performance.now() - rereading;
     for (const option of plan.selected) {
       if (option.members.some(m => !latest.get(m.id))) return unavailable();
       if (!venueFits(option, latest)) throw conflict();
@@ -146,6 +179,7 @@ export class ManualRounds implements OnApplicationBootstrap, OnModuleDestroy {
     // Jobs.finish fences this transaction with the current lease and commits
     // the operation result together with the entire proposal set and outbox.
     return async (db: Sql) => {
+      const writing = performance.now();
       const ids = JSON.stringify([...participants]);
       await db.$queryRaw`SELECT participant_id FROM grupo2.profiles
         WHERE participant_id IN (SELECT jsonb_array_elements_text(${ids}::jsonb)) ORDER BY participant_id FOR UPDATE`;
@@ -162,8 +196,17 @@ export class ManualRounds implements OnApplicationBootstrap, OnModuleDestroy {
       const now = this.clock();
       if (now >= input.response_deadline) throw conflict();
       const { eligibleParticipants, matchedParticipants, skippedCalendarUnavailable, solution } = plan;
-      return persist(db, input, started, now, owners, plan.selected,
-        { eligibleParticipants, matchedParticipants, skippedCalendarUnavailable, solution });
+      const result = await persist(db, input, started, now, owners, plan.selected,
+        { eligibleParticipants, matchedParticipants, skippedCalendarUnavailable, solution }, this.weekly);
+      const done = performance.now();
+      Logger.log({
+        event: 'round.plan', engine: this.config.optimizerPython ? 'cp-sat' : 'reference',
+        eligibleParticipants, matchedParticipants, options: options.length, selected: plan.selected.length,
+        prioritized: plan.prioritizedParticipants, quality: plan.quality, solution,
+        calendarMs, generationMs: optimizing - generating, optimizationMs, persistenceMs: done - writing,
+        workerMs: done - dispatch, optimizationUnder600s: optimizationMs < 600_000,
+      }, ManualRounds.name);
+      return result;
     };
   }
 }
