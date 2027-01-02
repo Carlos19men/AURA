@@ -130,7 +130,7 @@ Para descartar todos los candidatos se envía `{"expectedVersion":2,"decision":{
 | Componente probado | Qué debe integrarse después |
 | --- | --- |
 | BM-02 calcula disponibilidad desde horarios y ocupaciones, con límite local de diez consultas por minuto | Conectado al perfil de BM-01. Faltan Calendar, horarios acordados y cuota compartida entre procesos |
-| BM-03 genera parejas, tríos y cadenas con horarios. BM-04 y BM-06 comparten la ejecución de rondas manuales y semanales, con selección opcional mediante CP-SAT, y permiten consultar rondas e intercambios propios. BM-05 recoge respuestas y cancelaciones, vence propuestas y simula la agenda | Quedan la aprobación de D08, los adaptadores de producción y Google Calendar (D04) |
+| BM-03 genera parejas, tríos y cadenas con horarios. BM-04 y BM-06 comparten la ejecución de rondas manuales y semanales, con selección opcional mediante CP-SAT, y permiten consultar rondas e intercambios propios. BM-05 recoge respuestas y cancelaciones, vence propuestas y simula la agenda | Quedan la aprobación de D08, los adaptadores de producción y la cuenta real de Google (D04) |
 | BM-08 cierra sesiones, recoge valoraciones y publica el balance y el libro local de puntos | Falta acordar la regla real de puntos (D08) |
 | INT-01 contrasta el simulador con el lector de VeritasAcademia por HTTP local | Rige el primer vencimiento entre permiso, operación terminada y auditoría. Para ampliar la vigencia haría falta un comprobante verificable acordado con AURA |
 | A-04 comprueba por HTTP, con el lector y el planificador de ChronoStudy, las consultas, respuestas y cancelaciones de intercambios | Falta que G3 compare `X-Occupancy-Version` en su lector y repetir con disponibilidad completa de Calendar |
@@ -235,11 +235,75 @@ Toda cancelación avisa a cada integrante. Cancela las sesiones que no llegaron 
 - **Transacción única.** El [cambio de estado](src/boomerang/exchanges/transitions.ts) actualiza el intercambio, sus sesiones, la prioridad y un aviso por integrante. Una aceptación parcial no genera aviso.
 - **Motivo.** Se guarda junto a quien canceló. Ninguna lectura ni aviso lo muestra.
 - **Trabajo en segundo plano.** El [ejecutor](src/boomerang/scheduling/worker.ts) vence las propuestas y pasa los intercambios de `confirmed` a `scheduled`. Si el calendario falla, reintenta cada minuto. Desiste a las 24 horas de la confirmación o dos horas antes de la primera sesión, lo que ocurra primero. Después de ese límite no reintenta, aunque el calendario se recupere. El primer intento se hace siempre que no haya empezado ninguna sesión.
-- **Eventos huérfanos.** Al cancelar un intercambio confirmado o agendado se retiran sus eventos, con reintentos. Si había un intento en curso, la retirada espera a que termine.
-- **Calendario.** `Meetings` es el punto de conexión para Google (D04). El doble local devuelve enlaces de un dominio reservado. En modo integrado no hay adaptador y no se crean eventos. El adaptador real debe usar un identificador por sesión y respetar la señal de cancelación.
-- **Antes de conectar Google.** El ejecutor hace una tarea de calendario por vez, con un máximo de 20 segundos. Una caída con muchos intercambios pendientes retrasaría también los vencimientos, así que habrá que separarlos. La retirada de eventos se repite sin límite y necesitará uno.
+- **Eventos huérfanos.** Al cancelar un intercambio confirmado o agendado se retiran sus eventos, con reintentos durante 24 horas. Si había un intento en curso, la retirada espera a que termine.
+- **Calendario.** `Meetings` es el punto de conexión con Google y se describe en BM-07. El doble local devuelve enlaces de un dominio reservado.
 
 Pruebas: [exchanges.db.spec.ts](test/boomerang/exchanges.db.spec.ts) para las decisiones y [scheduling.db.spec.ts](test/boomerang/scheduling.db.spec.ts) para vencimientos y agenda.
+
+### Google Calendar y Meet · BM-07
+
+Aplicar primero la [décima](prisma/migrations/202701020001_calendar_events/migration.sql), la [undécima](prisma/migrations/202701020002_removal_start/migration.sql) y la [duodécima migración](prisma/migrations/202701020004_event_sent/migration.sql). Solo añaden columnas opcionales: el identificador, el estado y el envío del evento de cada sesión, y el inicio de la retirada.
+
+**Si el entorno ya agendó con una versión anterior de BM-07**, detener sus trabajadores antes de aplicar la duodécima migración. Después, y antes de iniciar los nuevos, contar las sesiones heredadas:
+
+```sql
+SELECT count(*) AS pendientes_previos
+FROM grupo2.sessions
+WHERE event_state = 'requested' AND event_id IS NOT NULL AND event_sent_at IS NULL;
+```
+
+Esas filas no dicen si la invitación salió, y el trabajador nuevo las trataría como nunca enviadas. Si hay alguna, preparar una migración de datos revisada que las marque como enviadas, con `coalesce(exchanges.confirmed_at, CURRENT_TIMESTAMP)` como fecha estimada. No rellenar las que cree el trabajador nuevo. Una instalación sin actividad anterior no necesita este paso.
+
+**Sin conexión real hasta resolver D04.** El modo local conserva los dobles y el integrado responde 503. El servicio no guarda credenciales. Los adaptadores de [`src/boomerang/providers`](src/boomerang/providers) reciben de la plataforma cuentas prestadas con permiso, vencimiento y señal de revocación.
+
+| Adaptador | Cuenta | Permiso | Uso |
+| --- | --- | --- | --- |
+| `GoogleFreeBusy`, en `FREE_BUSY` | La del propio estudiante | `calendar.freebusy` | Horas ocupadas, sin títulos ni invitados |
+| `GoogleMeetings`, en `MEETINGS` | La organizadora dedicada | `calendar.events.owned` | Crear, buscar y retirar eventos |
+
+Para conectarlos, plataforma debe entregar la cuenta de cada estudiante, la organizadora con su calendario y el correo institucional de cada integrante. También debe implementar `CalendarConnections`. Un permiso que figure como `revoked` impide agendar.
+
+**Al agendar**, en cada intento:
+
+1. Se guarda el identificador de cada evento antes de llamar a Google.
+2. Se busca cada evento por su identificador. Así se recupera el que se creó aunque se perdiera la respuesta. Un evento con otra hora, otros invitados o cancelado no se acepta.
+3. Se crean los que faltan. Google envía las invitaciones, que muestran el correo de ambos.
+4. El intercambio pasa a `scheduled` cuando existen todos los eventos y todos los enlaces de Meet. Google puede tardar en crear un enlace.
+
+**Comprobación previa.** Se repite al empezar, justo antes de cada cambio en Google y antes de publicar los enlaces. Exige que:
+
+- el intercambio siga `confirmed`, este ejecutor conserve el turno y no haya vencido el plazo;
+- todos los integrantes conserven el permiso, lo que se prueba leyendo su calendario. El estado local del permiso se mira otra vez después de esas lecturas y, al crear un evento, también después de anotar el envío, porque esa escritura puede esperar por otra transacción. Si falla, la anotación se deshace;
+- las sesiones sin evento sigan libres. Si alguien ocupó la hora, no se crea nada más ni se mueve la sesión.
+
+Al publicar, con el intercambio ya bloqueado, se vuelve a mirar el estado local del permiso, sin llamar a Google. Si alguien lo retiró, los enlaces no se muestran y los eventos se retiran al vencer el plazo.
+
+Un calendario ilegible también impide publicar, aunque ya existan los eventos. Lo que ocurra con una petición en curso se corrige después retirando el evento.
+
+Los límites y la cancelación son los de BM-05. Los vencimientos de propuestas tienen un ciclo aparte y no esperan a Google.
+
+| `sessions.event_state` | Significado |
+| --- | --- |
+| `requested` | Se pidió o se iba a pedir. Si `event_sent_at` tiene valor, el evento puede existir o aparecer después |
+| `created` | Google confirmó el evento |
+| `removed` | Retirado, o nunca existió |
+| `remove_failed` | No se pudo retirar, o no se pudo confirmar, en 24 h desde el primer intento. Requiere conciliación |
+
+**Creación incierta.** Justo antes de enviar cada invitación se comprueban en una misma sentencia el estado y el turno, y se anota el envío en `event_sent_at`. Una cancelación guardada antes impide el envío. Si llega después, encuentra la anotación:
+
+- **No se envió, o Google la rechazó.** Basta una búsqueda.
+- **Se envió y no hubo respuesta clara.** La invitación puede aparecer más tarde, así que no encontrarla no prueba nada. Se sigue buscando durante 24 h, con las pausas de abajo.
+
+**Conciliación.** Las pausas entre intentos de retirada crecen desde un minuto. El último intento es a las 24 h del primero y, si falla, registra un error con el intercambio y el motivo. El motivo `UNCONFIRMED` indica que nunca se encontró: conviene buscarla a mano en el calendario organizador. Una vez resuelta la causa, pedir un nuevo intento:
+
+```sql
+UPDATE grupo2.exchanges SET next_attempt_at = now(), removal_started_at = NULL
+WHERE state = 'cancelled' AND id IN (SELECT exchange_id FROM grupo2.sessions WHERE event_state = 'remove_failed');
+```
+
+**Errores de Google.** Un permiso retirado o insuficiente da `EXTERNAL_AUTHORIZATION_REQUIRED`. Una caída o un límite dan `DEPENDENCY_UNAVAILABLE` tras dos reintentos breves. Un calendario ilegible nunca cuenta como libre. Si Google no reconoce un evento que había confirmado, no se da por retirado. Por eso no se debe cambiar el calendario organizador mientras haya tutorías agendadas. Crear un evento o pedir su enlace nunca se repite de inmediato, tampoco ante un límite de cuota. El siguiente intento vuelve a comprobarlo todo. Un evento movido a mano en Google impide agendar y se retira al vencer el plazo.
+
+**Pendiente.** El evento indica la sede por su identificador. Faltan su nombre, que depende del catálogo común (D03), y el aula, que ningún flujo asigna. Los avisos por correo con enlaces de un uso (RF-CS-09) esperan el canal y la página pública de D04. Falta probar con una cuenta autorizada. [google.db.spec.ts](test/boomerang/google.db.spec.ts) usa un [Google simulado](test/boomerang/google-fake.ts) con sus respuestas documentadas.
 
 ### Eventos recuperables · INT-03
 

@@ -263,6 +263,7 @@ model Exchange {
   cancelledBy String? @map("cancelled_by")
   cancelNote String? @map("cancel_note")
   nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz(3)
+  removalStartedAt DateTime? @map("removal_started_at") @db.Timestamptz(3)
   members ExchangeMember[]
 
   @@index([roundId])
@@ -306,6 +307,9 @@ model TutoringSession {
   roomText String? @map("room_text")
   meetingUrl String? @map("meeting_url")
   state String
+  eventId String? @unique @map("event_id")
+  eventState String? @map("event_state")
+  eventSentAt DateTime? @map("event_sent_at") @db.Timestamptz(3)
 
   @@unique([exchangeId, teacherId])
   @@unique([exchangeId, learnerId])
