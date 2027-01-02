@@ -17,15 +17,27 @@ export const maps = {
   authorships: [{ author: { display_name: 'Beatriz Paz Ríos' } }], biblio: { volume: '2', first_page: '5', last_page: '9' },
   primary_location: { source: { display_name: 'Cartas' } },
 };
+export const redesBibtex = `@article{-1,
+  author = {Vega, A},
+  title = {Redes del Orinoco},
+  journal = {Datos},
+  date = {2022},
+  year = {2022},
+  pages = {10--18},
+  volume = {4}
+}
+`;
 export const json = (body: unknown, init?: ResponseInit) => new Response(JSON.stringify(body), init);
 
-/** Answers as both indexes do. `interrupt` replaces an answer to rehearse a failure. */
+/** Answers as the three providers do. `interrupt` replaces an answer to rehearse a failure. */
 export class FakeProviders {
   readonly calls: URL[] = [];
+  readonly bodies: string[] = [];
   interrupt: (url: URL, signal: AbortSignal) => Response | Promise<Response> | undefined = () => undefined;
 
   readonly transport = (async (input: URL, init: RequestInit) => {
     this.calls.push(input);
+    if (init.body instanceof URLSearchParams) this.bodies.push(init.body.toString());
     return await this.interrupt(input, init.signal!) ?? this.answer(input);
   }) as typeof fetch;
 
@@ -42,8 +54,11 @@ export class FakeProviders {
       return json({ message: { items: [networks, education].filter(({ title }) => query.includes(title[0]!.replace(/<.*?>/g, '').split(' ')[0]!)
         || query.includes('9780306406157') && title === education.title) } });
     }
-    if (path !== '/works') return path === '/works/doi:10.9999/map' ? json(maps) : json({ error: 'Not Found' }, { status: 404 });
-    return json({ results: url.searchParams.get('filter')?.includes('mapas') ? [maps] : [] });
+    if (url.hostname === 'api.openalex.org') {
+      if (path !== '/works') return path === '/works/doi:10.9999/map' ? json(maps) : json({ error: 'Not Found' }, { status: 404 });
+      return json({ results: url.searchParams.get('filter')?.includes('mapas') ? [maps] : [] });
+    }
+    return new Response(redesBibtex);
   }
 }
 

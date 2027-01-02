@@ -4,7 +4,7 @@ import { LocalAnalyzer } from '../../src/refcheck/analysis/analysis.js';
 import { connect } from '../../src/refcheck/providers/lookups.js';
 import { FakeProviders, json, maps, MemoryCache } from './providers-fake.js';
 
-const settings = { mailto: 'equipo@example.org', openAlexKey: 'clave-sintetica' };
+const settings = { mailto: 'equipo@example.org', openAlexKey: 'clave-sintetica', grobidUrl: undefined as string | undefined };
 const later = new Date('2027-01-05T00:00:00Z');
 const unavailable = { code: 'DEPENDENCY_UNAVAILABLE' };
 const redes = 'Vega, A. M. (2022). Redes del Orinoco. Datos, 4, 10-18.';
@@ -22,9 +22,9 @@ afterEach(() => {
 });
 
 async function audit(rows: string[], { options = settings } = {}) {
-  const { crossref, openalex } = connect(options, cache, web.transport);
+  const { crossref, openalex, read } = connect(options, cache, web.transport);
   const analyzer = new LocalAnalyzer(() => new Date(), { crossref, openalex, sib_local: null },
-    () => Promise.resolve({ search: null, dataAsOf: null, missing: 'not_configured' }));
+    () => Promise.resolve({ search: null, dataAsOf: null, missing: 'not_configured' }), read);
   const running = analyzer.analyze(rows.map((rawText, i) => ({ id: `r${i + 1}`, position: i + 1, rawText })), 'auto', () => Promise.resolve());
   let done = false;
   const settled = running.then(() => { done = true; }, () => { done = true; });
@@ -163,5 +163,31 @@ describe('RC-06 · outages never look like missing works', () => {
     vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
     web.interrupt = url => url.hostname.includes('openalex') ? new Response('', { status: 500 }) : undefined;
     await expect(only('Ávila, J. (2018). Colecciones emergentes.')).rejects.toMatchObject(unavailable);
+  });
+});
+
+describe('RC-06 · GROBID', () => {
+  const options = { ...settings, grobidUrl: 'http://grobid.test/' };
+  const text = 'Vega, A. Redes del Orinoco. Datos 2022; 4: 10-18.';
+
+  it('receives only the reference, without consolidation, and its fields are used', async () => {
+    const result = await only(text, options);
+    expect(web.bodies).toEqual([new URLSearchParams({ citations: text, consolidateCitations: '0' }).toString()]);
+    expect(result.rawText).toBe(text);
+    expect(result.parsed).toMatchObject({ title: 'Redes del Orinoco', authors: ['Vega, A.'], year: 2022, container: 'Datos', volume: '4', pages: '10-18' });
+    expect(result.matchedRecord?.record.doi).toBe('10.9999/red');
+  });
+
+  it('uses the built-in parser when GROBID is down, without waiting for every reference', async () => {
+    vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+    web.interrupt = url => url.hostname === 'grobid.test' ? new Response('', { status: 503 }) : undefined;
+    const { results } = await audit(Array.from({ length: 40 }, () => redes), { options });
+    expect(results[0]!.status).toBe('verified');
+    expect(web.to('grobid').length).toBeLessThanOrEqual(12);
+  });
+
+  it('ignores a title that the student did not write', async () => {
+    web.interrupt = url => url.hostname === 'grobid.test' ? new Response('@misc{-1,\n  title = {Otra cosa}\n}\n') : undefined;
+    expect((await only(redes, options)).parsed.title).toBe('Redes del Orinoco');
   });
 });
