@@ -15,6 +15,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { vi } from 'vitest';
+import type { GeminiOcrClient } from '../infrastructure/gemini-ocr.client.js';
 import { PrismaService } from '../infrastructure/prisma.service.js';
 import { ExtractionRepository } from '../infrastructure/persistence/extraction.repository.js';
 import { SyncnotesModule } from '../syncnotes.module.js';
@@ -624,6 +625,51 @@ describe('PdfExtractionService (SN-07)', () => {
       errorCode: 'PDF_OCR_REQUIRED',
       versionId: result.versionId,
     });
+  });
+
+  it('should keep the page of each paragraph when a scanned PDF is read', async () => {
+    const store = createInMemoryExtractionStore();
+    const { owner, material } = store.seedPdfMaterial({ documentId: 'doc-ocr-02' });
+    const readPages = vi
+      .fn()
+      .mockResolvedValueOnce([
+        { page: 2, text: 'Ley de Ohm.\n\nV = I x R\nen un resistor.' },
+        { page: 9, text: 'Página que no existe.' },
+      ])
+      .mockRejectedValueOnce(new Error('quota'));
+    const service = new PdfExtractionService(
+      new ExtractionRepository(store.prisma as unknown as PrismaService),
+      undefined,
+      undefined,
+      undefined,
+      { canRead: () => true, readPages } as unknown as GeminiOcrClient,
+    );
+    const extract = () =>
+      service.extractMaterialPdf({
+        materialId: material.id,
+        ownerId: owner.id,
+        content: buildTestPdf([
+          { hasImageXObject: true, paintImage: true },
+          { hasImageXObject: true, paintImage: true },
+        ]),
+      });
+
+    const read = await extract();
+    expect(read).toMatchObject({
+      status: 'extracted',
+      requiresReview: true,
+      pagesWithoutText: [1],
+      error: null,
+    });
+    expect(
+      read.blocks.map(({ text, sourceLocator }) => [text, sourceLocator.page]),
+    ).toEqual([
+      ['Ley de Ohm.', 2],
+      [expect.stringContaining('en un resistor.'), 2],
+    ]);
+
+    const unavailable = await extract();
+    expect(unavailable.error).toMatchObject({ code: 'PDF_OCR_REQUIRED' });
   });
 
   it('should record FAILED version and EXTRACT operation when PDF has blank pages or is corrupt', async () => {

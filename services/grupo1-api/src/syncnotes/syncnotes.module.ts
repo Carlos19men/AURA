@@ -9,6 +9,7 @@ import { SyncnotesSemanticSearchService } from './application/syncnotes-semantic
 import { SyncnotesRetirementService } from './application/syncnotes-retirement.service.js';
 import { SyncnotesRepository } from './infrastructure/persistence/syncnotes.repository.js';
 import { GeminiEmbeddingsClient } from './infrastructure/gemini-embeddings.client.js';
+import { GeminiOcrClient } from './infrastructure/gemini-ocr.client.js';
 import { PrismaService } from './infrastructure/prisma.service.js';
 import {
   SYNCNOTES_IMPORT_JOB_EXECUTOR,
@@ -87,6 +88,7 @@ import {
       useExisting: ChatDocumentReader,
     },
     ExtractionRepository,
+    GeminiOcrClient,
     PdfExtractionService,
     {
       provide: SYNCNOTES_XLSX_DOCUMENT_READER,

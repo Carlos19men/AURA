@@ -112,7 +112,8 @@ export class GeminiEmbeddingsClient {
   }
 }
 
-function readGeminiApiKey(): string | null {
+/** Returns the trimmed Gemini key, or null when it is not set. */
+export function readGeminiApiKey(): string | null {
   const raw = process.env[GEMINI_API_KEY_ENV];
   if (typeof raw !== 'string') {
     return null;

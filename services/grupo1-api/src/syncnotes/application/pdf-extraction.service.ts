@@ -16,6 +16,8 @@ import {
 } from '../syncnotes.constants.js';
 import { ExtractionRepository } from '../infrastructure/persistence/extraction.repository.js';
 import { extractPdfContent } from '../domain/pdf-parser.js';
+import { applyOcrPages } from '../domain/pdf/pdf-ocr.js';
+import { GeminiOcrClient } from '../infrastructure/gemini-ocr.client.js';
 import { SYNCNOTES_PDF_DOCUMENT_READER } from '../domain/pdf-extraction.types.js';
 import {
   SyncnotesDomainEventPublisherService,
@@ -72,6 +74,8 @@ export class PdfExtractionService {
     @Optional()
     @Inject(SYNCNOTES_CLOCK)
     clock?: SyncnotesClock,
+    @Optional()
+    private readonly ocrClient?: GeminiOcrClient,
   ) {
     this.clock = clock ?? SYSTEM_SYNCNOTES_CLOCK;
     this.eventPublisher =
@@ -169,7 +173,7 @@ export class PdfExtractionService {
     }
 
     try {
-      const rawResult = extractPdfContent(resolvedBinary.buffer, {
+      const parsedResult = extractPdfContent(resolvedBinary.buffer, {
         documentId: validatedSource.documentId,
         fallbackTitle: material.title,
         maxPages: input.maxPages,
@@ -177,6 +181,11 @@ export class PdfExtractionService {
         declaredMetadata: validatedSource.declaredMetadata,
         requiresOcr: input.requiresOcr ?? resolvedBinary.requiresOcr,
       });
+      const rawResult = await this.readScannedPages(
+        parsedResult,
+        resolvedBinary.buffer,
+        validatedSource.documentId,
+      );
 
       if (rawResult.status !== SyncnotesPipelineStatus.EXTRACTED) {
         const errorCode: PdfExtractionErrorCode =
@@ -285,6 +294,29 @@ export class PdfExtractionService {
         errorCode: SyncnotesErrorCode.PDF_EXTRACTION_FAILED,
         errorMessage,
       });
+    }
+  }
+
+  /** Reads a scanned PDF; when it cannot, the document stays marked as needing OCR. */
+  private async readScannedPages(
+    result: RawPdfExtractionResult,
+    pdf: Buffer,
+    documentId: string,
+  ): Promise<RawPdfExtractionResult> {
+    if (!result.ocrRequired || !this.ocrClient?.canRead(pdf)) {
+      return result;
+    }
+    try {
+      return applyOcrPages(
+        result,
+        await this.ocrClient.readPages(pdf),
+        documentId,
+      );
+    } catch (error) {
+      const detail =
+        error instanceof Error ? error.message : UNKNOWN_ERROR_MESSAGE;
+      this.logger.warn(`Scanned PDF could not be read: ${detail}`);
+      return result;
     }
   }
 
