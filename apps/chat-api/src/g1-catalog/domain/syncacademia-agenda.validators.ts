@@ -149,8 +149,12 @@ function validateClassOccurrence(item: unknown, index: number, errors: string[])
   validateSource(item.source, `${prefix}.source`, errors);
 }
 
-function validateEvaluation(item: unknown, index: number, errors: string[]): void {
-  const prefix = `output.data.evaluations[${index}]`;
+/** Validates a single OpenAPI `Evaluation` object at the provided error prefix. */
+export function validateEvaluationAtPath(
+  item: unknown,
+  prefix: string,
+  errors: string[],
+): void {
   if (!isPlainRecord(item)) {
     errors.push(`${prefix} must be an object.`);
     return;
@@ -162,7 +166,9 @@ function validateEvaluation(item: unknown, index: number, errors: string[]): voi
   if (typeof item.title !== 'string') {
     errors.push(`${prefix}.title must be a string.`);
   }
-  requireIsoDateTimeField(item, 'dueAt', prefix, errors);
+  if (item.dueAt !== null) {
+    requireIsoDateTimeField(item, 'dueAt', prefix, errors);
+  }
   if (typeof item.kind !== 'string') {
     errors.push(`${prefix}.kind must be a string.`);
   }
@@ -184,6 +190,10 @@ function validateEvaluation(item: unknown, index: number, errors: string[]): voi
     errors.push(`${prefix}.version must be an integer >= 1.`);
   }
   validateSource(item.source, `${prefix}.source`, errors);
+}
+
+function validateEvaluation(item: unknown, index: number, errors: string[]): void {
+  validateEvaluationAtPath(item, `output.data.evaluations[${index}]`, errors);
 }
 
 function validateAcademicDate(item: unknown, index: number, errors: string[]): void {
@@ -321,22 +331,26 @@ export function validateSyncacademiaAgendaOutput(
     }
   }
 
+  validateSyncacademiaMeta(meta, errors);
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: payload };
+}
+
+/** Validates a SyncAcademia `Meta` block at `output.meta`. */
+export function validateSyncacademiaMeta(meta: unknown, errors: string[]): void {
   if (!isPlainRecord(meta)) {
     errors.push('output.meta must be an object.');
-  } else {
-    requireNonEmptyString(meta, 'requestId', 'output.meta', errors);
-    requireIsoDateTimeField(meta, 'generatedAt', 'output.meta', errors);
-    if (
-      typeof meta.completeness !== 'string' ||
-      !(SYNCACADEMIA_ALLOWED_COMPLETENESS as readonly string[]).includes(meta.completeness)
-    ) {
-      errors.push(
-        `output.meta.completeness must be one of: ${SYNCACADEMIA_ALLOWED_COMPLETENESS.join(', ')}.`,
-      );
-    }
-    validateStringArray(meta.warnings, 'output.meta.warnings', errors);
-    validateStringArray(meta.missingFields, 'output.meta.missingFields', errors);
+    return;
   }
-
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: payload };
+  requireNonEmptyString(meta, 'requestId', 'output.meta', errors);
+  requireIsoDateTimeField(meta, 'generatedAt', 'output.meta', errors);
+  if (
+    typeof meta.completeness !== 'string' ||
+    !(SYNCACADEMIA_ALLOWED_COMPLETENESS as readonly string[]).includes(meta.completeness)
+  ) {
+    errors.push(
+      `output.meta.completeness must be one of: ${SYNCACADEMIA_ALLOWED_COMPLETENESS.join(', ')}.`,
+    );
+  }
+  validateStringArray(meta.warnings, 'output.meta.warnings', errors);
+  validateStringArray(meta.missingFields, 'output.meta.missingFields', errors);
 }
