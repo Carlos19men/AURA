@@ -4,12 +4,15 @@ import {
   ChatApiErrorKind,
   consultNotes as consultNotesApi,
   createConversation,
+  deleteConversation as deleteConversationApi,
   createNotesImport,
   getConversation,
   listConversations,
   listNotesImports,
   refreshNotesImportStatus,
+  renameConversation as renameConversationApi,
   sendConversationMessage,
+  stopConversationAnswer,
 } from '../api/chat-api-client';
 import {
   ChatMessageRole,
@@ -25,7 +28,12 @@ import type {
   ImportReference,
   NotesImportInput,
 } from '../api/chat-api.types';
-import { CONVERSATION_COPY } from '../constants/copy';
+import { CONVERSATION_COPY, LIMIT_COPY } from '../constants/copy';
+import { RATE_LIMIT_CODE } from '../utils/rate-limit';
+import { applyProgress, createLiveTurn, type LiveTurn } from '../utils/live-turn';
+
+/** Holds the live turn of a conversation that chat-api has not created yet. */
+const NEW_CONVERSATION_KEY = '';
 
 /** Loading state constants for the active conversation. */
 export const LoadStatus = {
@@ -44,6 +52,7 @@ interface PendingReconciliation {
 }
 
 const LLM_ERROR_COPY_BY_CODE: Record<string, string> = {
+  MESSAGE_RATE_LIMIT_EXCEEDED: LIMIT_COPY.REACHED,
   [LlmErrorCode.LLM_NOT_CONFIGURED]: CONVERSATION_COPY.LLM_NOT_CONFIGURED,
   [LlmErrorCode.LLM_QUOTA_EXCEEDED]: CONVERSATION_COPY.LLM_QUOTA_EXCEEDED,
   [LlmErrorCode.LLM_TIMEOUT]: CONVERSATION_COPY.LLM_TIMEOUT,
@@ -62,6 +71,7 @@ function getExplicitLlmErrorMessage(error: unknown): string | null {
 }
 
 const CONSULT_ERROR_COPY_BY_CODE: Record<string, string> = {
+  [RATE_LIMIT_CODE]: LIMIT_COPY.REACHED,
   [G1ErrorCode.G1_INVALID_INPUT]: CONVERSATION_COPY.CONSULT_VALIDATION_ERROR,
   [G1ErrorCode.G1_OPERATION_NOT_ALLOWED]: CONVERSATION_COPY.CONSULT_FORBIDDEN,
   [G1ErrorCode.G1_OPERATION_FORBIDDEN_FOR_CALLER]: CONVERSATION_COPY.CONSULT_FORBIDDEN,
@@ -106,6 +116,7 @@ function getExplicitConsultErrorMessage(error: unknown): string {
 }
 
 const IMPORT_ERROR_COPY_BY_CODE: Record<string, string> = {
+  [RATE_LIMIT_CODE]: LIMIT_COPY.REACHED,
   [DocumentErrorCode.DOCUMENT_NOT_FOUND]: CONVERSATION_COPY.IMPORT_DOCUMENT_NOT_FOUND,
   [DocumentErrorCode.DOCUMENT_EXPIRED]: CONVERSATION_COPY.IMPORT_DOCUMENT_NOT_FOUND,
   IMPORT_NOT_FOUND: CONVERSATION_COPY.IMPORT_NOT_FOUND,
@@ -187,6 +198,7 @@ export interface UseConversationResult {
   imports: ImportReference[];
   sessionExpired: boolean;
   isSending: boolean;
+  liveTurn: LiveTurn | null;
   isConsulting: boolean;
   isCreatingImport: boolean;
   refreshingImportId: string | null;
@@ -198,6 +210,11 @@ export interface UseConversationResult {
   retryLoad: () => void;
   selectConversation: (conversationId: string) => Promise<void>;
   startNewConversation: () => Promise<void>;
+  renameConversation: (conversationId: string, title: string) => Promise<boolean>;
+  deleteConversation: (conversationId: string) => Promise<boolean>;
+  stopAnswer: () => Promise<void>;
+  /** Drops a withdrawn note from the imports on screen. */
+  forgetMaterial: (materialId: string) => void;
   sendMessage: (content: string) => Promise<boolean>;
   consultNotes: (input: ConsultNotesInput) => Promise<boolean>;
   createImport: (input: NotesImportInput) => Promise<boolean>;
@@ -252,6 +269,7 @@ export function useConversation(): UseConversationResult {
   const [imports, setImports] = useState<ImportReference[]>([]);
   const [sessionExpired, setSessionExpired] = useState(false);
   const [isSending, setIsSending] = useState(false);
+  const [liveTurn, setLiveTurn] = useState<LiveTurn | null>(null);
   const [isConsulting, setIsConsulting] = useState(false);
   const [isCreatingImport, setIsCreatingImport] = useState(false);
   const [refreshingImportId, setRefreshingImportId] = useState<string | null>(null);
@@ -267,6 +285,7 @@ export function useConversation(): UseConversationResult {
   const importsRef = useRef<ImportReference[]>([]);
   const inFlightRef = useRef(false);
   const sendingIdsRef = useRef<Set<string>>(new Set());
+  const liveTurnsRef = useRef<Map<string, LiveTurn>>(new Map());
   const creatingImportRef = useRef(false);
   const refreshingImportIdRef = useRef<string | null>(null);
   const sessionExpiredRef = useRef(false);
@@ -322,24 +341,33 @@ export function useConversation(): UseConversationResult {
     if (shouldActivate) {
       setActiveConversationId(created.id);
     }
-    setConversations((previous) => [
-      created,
-      ...previous.filter((item) => item.id !== created.id),
-    ]);
+    setConversations((previous) => [created, ...previous.filter((item) => item.id !== created.id)]);
+  }, []);
+
+  /** Shows the title the server takes from the first question. */
+  const refreshTitles = useCallback(async (): Promise<void> => {
+    const updated = await listConversations().catch(() => null);
+    if (updated && isMountedRef.current) {
+      setConversations(updated);
+    }
   }, []);
 
   const syncSendingState = useCallback((): void => {
     const activeId = conversationIdRef.current;
-    const isActiveSending = activeId !== null ? sendingIdsRef.current.has(activeId) : inFlightRef.current;
+    const isActiveSending =
+      activeId !== null ? sendingIdsRef.current.has(activeId) : inFlightRef.current;
     if (isMountedRef.current) {
       setIsSending(isActiveSending);
+      setLiveTurn(liveTurnsRef.current.get(activeId ?? NEW_CONVERSATION_KEY) ?? null);
     }
   }, []);
 
   const expireSession = useCallback((): void => {
     conversationIdRef.current = null;
     sendingIdsRef.current.clear();
+    liveTurnsRef.current.clear();
     if (isMountedRef.current) {
+      setLiveTurn(null);
       setActiveConversationId(null);
       setConversations([]);
       setIsSending(false);
@@ -399,8 +427,7 @@ export function useConversation(): UseConversationResult {
   useEffect(() => {
     let active = true;
     const navigationToken = navigationTokenRef.current;
-    const isCurrent = (): boolean =>
-      active && navigationTokenRef.current === navigationToken;
+    const isCurrent = (): boolean => active && navigationTokenRef.current === navigationToken;
 
     const load = async (): Promise<void> => {
       setLoadStatus(LoadStatus.LOADING);
@@ -463,7 +490,14 @@ export function useConversation(): UseConversationResult {
     return () => {
       active = false;
     };
-  }, [clearPendingReconciliation, expireSession, loadConversationDetail, reloadToken, replaceImports, replaceMessages]);
+  }, [
+    clearPendingReconciliation,
+    expireSession,
+    loadConversationDetail,
+    reloadToken,
+    replaceImports,
+    replaceMessages,
+  ]);
 
   const selectConversation = useCallback(
     async (conversationId: string): Promise<void> => {
@@ -567,6 +601,79 @@ export function useConversation(): UseConversationResult {
     replaceMessages,
     syncSendingState,
   ]);
+
+  const renameConversation = useCallback(
+    async (conversationId: string, title: string): Promise<boolean> => {
+      try {
+        const renamed = await renameConversationApi(conversationId, title);
+        setConversations((previous) =>
+          previous.map((item) => (item.id === conversationId ? renamed : item)),
+        );
+        return true;
+      } catch (error) {
+        if (isUnauthorizedError(error)) {
+          expireSession();
+        }
+        return false;
+      }
+    },
+    [expireSession],
+  );
+
+  const deleteConversation = useCallback(
+    async (conversationId: string): Promise<boolean> => {
+      try {
+        await deleteConversationApi(conversationId);
+      } catch (error) {
+        if (isUnauthorizedError(error)) {
+          expireSession();
+          return false;
+        }
+        const wasAlreadyDeleted =
+          error instanceof ChatApiError && error.kind === ChatApiErrorKind.NOT_FOUND;
+        if (!wasAlreadyDeleted) {
+          return false;
+        }
+      }
+
+      setConversations((previous) => previous.filter((item) => item.id !== conversationId));
+      if (conversationIdRef.current === conversationId) {
+        navigationTokenRef.current += 1;
+        conversationIdRef.current = null;
+        setActiveConversationId(null);
+        setLastConsultation(null);
+        setSendError(null);
+        setConsultError(null);
+        setImportError(null);
+        clearPendingReconciliation();
+        replaceMessages([]);
+        replaceImports([]);
+        syncSendingState();
+        setLoadStatus(LoadStatus.READY);
+      }
+      return true;
+    },
+    [clearPendingReconciliation, expireSession, replaceImports, replaceMessages, syncSendingState],
+  );
+
+  const stopAnswer = useCallback(async (): Promise<void> => {
+    const conversationId = conversationIdRef.current;
+    if (!conversationId) {
+      return;
+    }
+    try {
+      await stopConversationAnswer(conversationId);
+    } catch {
+      setSendError(CONVERSATION_COPY.STOP_ERROR);
+    }
+  }, []);
+
+  const forgetMaterial = useCallback(
+    (materialId: string): void => {
+      replaceImports(importsRef.current.filter((item) => item.materialId !== materialId));
+    },
+    [replaceImports],
+  );
 
   const retryLoad = useCallback((): void => {
     if (inFlightRef.current) {
@@ -681,13 +788,15 @@ export function useConversation(): UseConversationResult {
       let conversationId = initialConversationId;
       let targetConversationId: string | null = initialConversationId;
 
+      const liveTurns = liveTurnsRef.current;
+      let turnKey = initialConversationId ?? NEW_CONVERSATION_KEY;
+      liveTurns.set(turnKey, createLiveTurn(content));
       if (initialConversationId !== null) {
         sendingIdsRef.current.add(initialConversationId);
-        syncSendingState();
       } else {
         inFlightRef.current = true;
-        setIsSending(true);
       }
+      syncSendingState();
 
       try {
         if (!conversationId) {
@@ -696,16 +805,31 @@ export function useConversation(): UseConversationResult {
           targetConversationId = created.id;
           sendingIdsRef.current.add(created.id);
           inFlightRef.current = false;
+          liveTurns.delete(turnKey);
+          turnKey = created.id;
+          liveTurns.set(turnKey, createLiveTurn(content));
           registerImplicitConversation(created);
           syncSendingState();
         }
 
         const resolvedTargetId = conversationId;
-        const response = await sendConversationMessage(resolvedTargetId, content);
+        const response = await sendConversationMessage(resolvedTargetId, content, (event) => {
+          const turn = liveTurns.get(turnKey);
+          if (turn) {
+            liveTurns.set(turnKey, applyProgress(turn, event));
+            syncSendingState();
+          }
+        });
         if (!isMountedRef.current) {
           return true;
         }
 
+        const answeredTurn = liveTurns.get(turnKey);
+        if (answeredTurn) {
+          liveTurns.set(turnKey, { ...answeredTurn, messageId: response.assistantMessage.id });
+        }
+
+        void refreshTitles();
         if (conversationIdRef.current === resolvedTargetId) {
           replaceMessages(
             appendUniqueMessages(messagesRef.current, [
@@ -764,6 +888,9 @@ export function useConversation(): UseConversationResult {
         setSendError(CONVERSATION_COPY.SEND_ERROR);
         return false;
       } finally {
+        if (!liveTurns.get(turnKey)?.messageId) {
+          liveTurns.delete(turnKey);
+        }
         if (targetConversationId !== null) {
           sendingIdsRef.current.delete(targetConversationId);
         } else {
@@ -775,6 +902,7 @@ export function useConversation(): UseConversationResult {
     [
       expireSession,
       reconcileWithServer,
+      refreshTitles,
       registerImplicitConversation,
       replaceMessages,
       syncSendingState,
@@ -815,6 +943,7 @@ export function useConversation(): UseConversationResult {
           return true;
         }
 
+        void refreshTitles();
         if (conversationIdRef.current === conversationId) {
           replaceMessages(
             appendUniqueMessages(messagesRef.current, [
@@ -862,7 +991,7 @@ export function useConversation(): UseConversationResult {
         }
       }
     },
-    [expireSession, registerImplicitConversation, replaceMessages],
+    [expireSession, refreshTitles, registerImplicitConversation, replaceMessages],
   );
 
   const createImport = useCallback(
@@ -1008,6 +1137,7 @@ export function useConversation(): UseConversationResult {
     imports,
     sessionExpired,
     isSending,
+    liveTurn,
     isConsulting,
     isCreatingImport,
     refreshingImportId,
@@ -1019,6 +1149,10 @@ export function useConversation(): UseConversationResult {
     retryLoad,
     selectConversation,
     startNewConversation,
+    renameConversation,
+    deleteConversation,
+    stopAnswer,
+    forgetMaterial,
     sendMessage,
     consultNotes,
     createImport,

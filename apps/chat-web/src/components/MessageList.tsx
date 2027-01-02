@@ -2,7 +2,12 @@ import { ChatMessageRole, NotesAnswerStatus } from '../api/chat-api.types';
 import type { ConversationMessage, MessageCitation } from '../api/chat-api.types';
 import { CONVERSATION_COPY } from '../constants/copy';
 import { useAcademicLabels } from '../hooks/useAcademicLabels';
+import type { LiveTurn } from '../utils/live-turn';
+import { AssistantActivity } from './AssistantActivity';
 import { MessageMarkdown } from './MessageMarkdown';
+
+/** Locators such as "block:3" are internal positions, useless to the student. */
+const INTERNAL_LOCATOR = /^block:/i;
 
 const MESSAGE_ITEM_CLASS: Record<ChatMessageRole, string> = {
   [ChatMessageRole.USER]: 'message-item message-item-user',
@@ -29,7 +34,7 @@ function formatCitationMetadata(
 ): string[] {
   const metadata: string[] = [];
 
-  if (citation.locator) {
+  if (citation.locator && !INTERNAL_LOCATOR.test(citation.locator)) {
     metadata.push(`${CONVERSATION_COPY.CITATION_LOCATOR_LABEL}: ${citation.locator}`);
   }
   if (citation.subjectId) {
@@ -42,9 +47,6 @@ function formatCitationMetadata(
   }
   if (typeof citation.versionNumber === 'number') {
     metadata.push(`${CONVERSATION_COPY.CITATION_VERSION_LABEL}: v${citation.versionNumber}`);
-  }
-  if (citation.documentId) {
-    metadata.push(`${CONVERSATION_COPY.CITATION_DOCUMENT_LABEL}: ${citation.documentId}`);
   }
   if (citation.contributorName) {
     metadata.push(`${CONVERSATION_COPY.CITATION_CONTRIBUTOR_LABEL}: ${citation.contributorName}`);
@@ -74,10 +76,13 @@ function groupByMaterial(citations: MessageCitation[]) {
 /** Props for the {@link MessageList} component. */
 export interface MessageListProps {
   messages: ConversationMessage[];
+  /** Turn answered a moment ago, whose text may still be being written. */
+  liveTurn?: LiveTurn | null;
+  typedText?: string;
 }
 
 /** Renders persisted conversation messages styled by role, with safe Markdown for assistant responses. */
-export function MessageList({ messages }: MessageListProps) {
+export function MessageList({ messages, liveTurn = null, typedText }: MessageListProps) {
   const labels = useAcademicLabels(messages.some((message) => message.citations?.length));
 
   if (messages.length === 0) {
@@ -96,96 +101,75 @@ export function MessageList({ messages }: MessageListProps) {
         const isInsufficient = message.answerStatus === NotesAnswerStatus.INSUFFICIENT_EVIDENCE;
         const isAnsweredNotes = message.answerStatus === NotesAnswerStatus.ANSWERED;
 
+        const sources = groupByMaterial(citations);
         const isUser = message.role === ChatMessageRole.USER;
+        const isLive = liveTurn?.messageId === message.id;
+        const steps = isLive ? liveTurn.steps : [];
+        const content = isLive ? (typedText ?? message.content) : message.content;
+        const isTyping = content.length < message.content.length;
+        // The steps already say that the notes were read.
+        const hasStatus = !isUser && (isInsufficient || (isAnsweredNotes && steps.length === 0));
 
         return (
           <li key={message.id} className={MESSAGE_ITEM_CLASS[message.role]}>
-            {!isUser ? <div className="message-orb" aria-hidden="true" /> : null}
+            {!isUser ? <div className="message-mark" aria-hidden="true" /> : null}
             <div className={isUser ? 'message-body-user' : 'message-body'}>
-              <div className={isUser ? 'visually-hidden' : 'message-header'}>
-                <span className="message-author">{MESSAGE_AUTHOR_LABEL[message.role]}</span>
+              <div className={hasStatus ? 'message-header' : 'visually-hidden'}>
+                <span className="visually-hidden">{MESSAGE_AUTHOR_LABEL[message.role]}</span>
                 {isInsufficient ? (
-                  <span className="message-status-badge message-status-insufficient">
+                  <span className="badge badge-warning">
                     {CONVERSATION_COPY.ANSWER_STATUS_INSUFFICIENT}
                   </span>
                 ) : null}
                 {isAnsweredNotes ? (
-                  <span className="message-status-badge message-status-answered">
-                    {CONVERSATION_COPY.ANSWER_STATUS_ANSWERED}
-                  </span>
+                  <span className="helper-text">{CONVERSATION_COPY.ANSWER_STATUS_ANSWERED}</span>
                 ) : null}
               </div>
 
               {isUser ? (
                 <p className="message-content message-content-user">{message.content}</p>
               ) : (
-                <div className="message-content message-markdown">
-                  <MessageMarkdown content={message.content} />
-                </div>
+                <>
+                  <AssistantActivity steps={steps} isWorking={false} />
+                  <div className={isTyping ? 'message-content is-typing' : 'message-content'}>
+                    <MessageMarkdown content={content} />
+                  </div>
+                </>
               )}
 
-              {citations.length > 0 ? (
-                <section
-                  className="message-citations"
-                  aria-label={CONVERSATION_COPY.CITATIONS_HEADING}
-                >
-                  <h3 className="visually-hidden">{CONVERSATION_COPY.CITATIONS_HEADING}</h3>
-                  <div className="source-chips">
-                    {groupByMaterial(citations).map(({ citation, count }, index) => {
+              {!isTyping && sources.length > 0 ? (
+                <details className="disclosure">
+                  <summary>
+                    {CONVERSATION_COPY.CITATIONS_HEADING} ({sources.length})
+                  </summary>
+                  <ul className="citation-list">
+                    {sources.map(({ citation, count }, index) => {
                       const metadata = formatCitationMetadata(citation, labels);
-                      const label = citation.title || citation.materialId;
 
                       return (
-                        <article
-                          key={getCitationKey(citation, index)}
-                          className="source-chip-wrapper"
-                        >
-                          <span className="source-chip" title={metadata.join(' · ') || label}>
-                            <svg
-                              width="15"
-                              height="15"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="1.6"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              aria-hidden="true"
-                            >
-                              <path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zm0 13a3 3 0 0 1 3-3h11" />
-                            </svg>
-                            <span>{label}</span>
-                          </span>
+                        <li key={getCitationKey(citation, index)}>
+                          <strong>{citation.title || CONVERSATION_COPY.CITATION_UNTITLED}</strong>
                           {metadata.length > 0 ? (
-                            <p className="citation-meta">{metadata.join(' · ')}</p>
+                            <p className="helper-text">{metadata.join(' · ')}</p>
                           ) : null}
                           {count > 1 ? (
-                            <p className="citation-meta">
+                            <p className="helper-text">
                               {count} {CONVERSATION_COPY.CITATION_FRAGMENTS}
                             </p>
                           ) : null}
-                          {citation.excerpt ? (
-                            <blockquote className="citation-excerpt">{citation.excerpt}</blockquote>
-                          ) : null}
-                        </article>
+                          {citation.excerpt ? <blockquote>{citation.excerpt}</blockquote> : null}
+                        </li>
                       );
                     })}
-                  </div>
-                </section>
+                  </ul>
+                </details>
               ) : null}
 
-              {limitations.length > 0 ? (
-                <section
-                  className="message-limitations"
-                  aria-label={CONVERSATION_COPY.LIMITATIONS_HEADING}
-                >
-                  <h3 className="message-section-heading">
-                    {CONVERSATION_COPY.LIMITATIONS_HEADING}
-                  </h3>
+              {!isTyping && limitations.length > 0 ? (
+                <section className="notice" aria-label={CONVERSATION_COPY.LIMITATIONS_HEADING}>
+                  <h3 className="field-label">{CONVERSATION_COPY.LIMITATIONS_HEADING}</h3>
                   {limitations.map((limitation, index) => (
-                    <p key={`${message.id}-lim-${index}`} className="message-limitation-item">
-                      {limitation}
-                    </p>
+                    <p key={`${message.id}-lim-${index}`}>{limitation}</p>
                   ))}
                 </section>
               ) : null}
