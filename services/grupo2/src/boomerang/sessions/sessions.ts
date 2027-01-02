@@ -84,10 +84,17 @@ export class Sessions {
 
   async balance(call: Call) {
     if (!call.actor.permissions.has('boomerang:read')) throw new ProblemException('ACCESS_DENIED');
+    // The view has one row per participant. LIMIT keeps the lateral lookup scoped to that
+    // participant so PostgreSQL can use both partial indexes before grouping sessions.
     const [row] = await this.jobs.transaction(db => db.$queryRaw<Totals[]>`
       SELECT coalesce(b.taught,0) AS taught, coalesce(b.received,0) AS received, coalesce(b.completed,0) AS completed,
         coalesce(b.ratings,0) AS ratings, b.reputation
-      FROM grupo2.profiles p LEFT JOIN grupo2.session_balances b ON b.participant_id=p.participant_id
+      FROM grupo2.profiles p
+      LEFT JOIN LATERAL (
+        SELECT taught,received,completed,ratings,reputation
+        FROM grupo2.session_balances WHERE participant_id=p.participant_id
+        LIMIT 1
+      ) b ON true
       WHERE p.owner=${call.actor.subject}`);
     if (!row) throw missing();
     return { hoursTaught: row.taught / 60, hoursReceived: row.received / 60, balanceHours: (row.taught - row.received) / 60,

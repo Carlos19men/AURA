@@ -308,7 +308,25 @@ describe('BM-08 · reputation and local ledger', () => {
     expect(await read(learner, movements)).toEqual({ items: [], page: { nextCursor: null } });
   });
 
-  it('distinguishes a missing profile from an empty account', async () => {
+  it('only counts the current participant, even when the owner has a previous balance', async () => {
+    const { id, teacher, learner } = await scheduled();
+    clock.now = end;
+    expect((await rate(id, learner, yes(4))).status).toBe(200);
+    expect(await read(teacher, balance)).toMatchObject({
+      hoursTaught: 0.75, completedSessions: 1, reputation: { ratingsCount: 1 },
+    });
+
+    // Same owner, new participant ID. The old exchange stays visible to the other member.
+    await jobs.transaction(db => db.$executeRaw`UPDATE grupo2.profiles SET participant_id=${teacher + '-new'}
+      WHERE owner=${teacher + '-private'}`);
+    expect(await read(teacher, balance)).toMatchObject({
+      hoursTaught: 0, hoursReceived: 0, balanceHours: 0, completedSessions: 0,
+      reputation: { average: null, ratingsCount: 0 },
+    });
+    expect(await read(learner, balance)).toMatchObject({ hoursReceived: 0.75, completedSessions: 1 });
+  });
+
+  it('returns 404 for a missing profile', async () => {
     const missing = randomUUID();
     await read(missing, balance, '', 404);
     await read(missing, points, '', 404);
