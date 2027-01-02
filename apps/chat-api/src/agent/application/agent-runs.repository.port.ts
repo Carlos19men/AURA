@@ -6,6 +6,7 @@ export interface AgentRunsRepositoryPort {
   markRunning(runId: string, startedAt: Date): Promise<AgentRunRecord>;
   markSucceeded(runId: string, finishedAt: Date): Promise<AgentRunRecord>;
   markFailed(runId: string, finishedAt: Date, errorCode: string): Promise<AgentRunRecord>;
+  markCancelled(runId: string, finishedAt: Date): Promise<AgentRunRecord>;
   listRunsByConversation(conversationId: string, ownerId: string): Promise<AgentRunRecord[]>;
   recordToolCall(input: RecordAgentToolCallInput): Promise<void>;
 }

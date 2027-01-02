@@ -1,8 +1,4 @@
-import {
-  LLM_ERROR_HTTP_STATUS,
-  LLM_ERROR_MESSAGES,
-  LlmErrorCode,
-} from '../providers.constants.js';
+import { LLM_ERROR_HTTP_STATUS, LLM_ERROR_MESSAGES, LlmErrorCode } from '../providers.constants.js';
 
 /** Conversation role understood by LLM providers. */
 export const LlmRole = {
@@ -61,6 +57,10 @@ export interface LlmGenerateInput {
   responseSchema?: Record<string, unknown>;
   tools?: LlmToolDeclaration[];
   disableToolCalling?: boolean;
+  /** When present, the provider streams and reports each visible text fragment as it arrives. */
+  onTextDelta?: (delta: string) => void;
+  /** Cancels the request from outside, on top of `timeoutMs`. */
+  signal?: AbortSignal;
 }
 
 /** Optional token usage metadata reported by the provider. */

@@ -101,6 +101,8 @@ interface GeminiErrorEnvelope {
 
 type FetchFn = typeof fetch;
 
+const SSE_DATA_PREFIX = 'data:';
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -128,9 +130,7 @@ function toGeminiSchema(value: unknown): unknown {
   return converted;
 }
 
-function mapDeclarations(
-  tools: LlmToolDeclaration[],
-): GeminiGenerateRequest['tools'] {
+function mapDeclarations(tools: LlmToolDeclaration[]): GeminiGenerateRequest['tools'] {
   return [
     {
       functionDeclarations: tools.map((tool) => ({
@@ -274,6 +274,45 @@ function extractResponse(payload: GeminiGenerateResponse): {
   };
 }
 
+/** Reads a Gemini SSE stream into one payload, reporting visible text as it arrives. */
+async function readStreamedPayload(
+  response: Response,
+  onTextDelta: (delta: string) => void,
+): Promise<GeminiGenerateResponse> {
+  const parts: GeminiContentPart[] = [];
+  const merged: GeminiGenerateResponse = { candidates: [{ content: { parts } }] };
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  const readLine = (line: string): void => {
+    if (!line.startsWith(SSE_DATA_PREFIX)) {
+      return;
+    }
+    const chunk = JSON.parse(line.slice(SSE_DATA_PREFIX.length)) as GeminiGenerateResponse;
+    const candidate = chunk.candidates?.[0];
+    for (const part of candidate?.content?.parts ?? []) {
+      parts.push(part);
+      if (part.thought !== true && part.text) {
+        onTextDelta(part.text);
+      }
+    }
+    if (candidate?.finishReason) {
+      merged.candidates![0].finishReason = candidate.finishReason;
+    }
+    merged.usageMetadata = chunk.usageMetadata ?? merged.usageMetadata;
+    merged.modelVersion = chunk.modelVersion ?? merged.modelVersion;
+  };
+
+  for await (const bytes of response.body ?? []) {
+    buffer += decoder.decode(bytes as Uint8Array, { stream: true });
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() ?? '';
+    lines.forEach(readLine);
+  }
+  readLine(buffer);
+  return merged;
+}
+
 /** Gemini REST adapter implementing {@link LlmProviderPort} exclusively from the backend. */
 @Injectable()
 export class GeminiLlmAdapter implements LlmProviderPort {
@@ -339,7 +378,8 @@ export class GeminiLlmAdapter implements LlmProviderPort {
       requestBody.tools = mapDeclarations(input.tools);
     }
 
-    const endpoint = `${GEMINI_API_BASE_URL}/models/${encodeURIComponent(model)}:generateContent`;
+    const method = input.onTextDelta ? 'streamGenerateContent?alt=sse' : 'generateContent';
+    const endpoint = `${GEMINI_API_BASE_URL}/models/${encodeURIComponent(model)}:${method}`;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       controller.abort();
@@ -354,7 +394,9 @@ export class GeminiLlmAdapter implements LlmProviderPort {
           [GEMINI_API_KEY_HEADER]: apiKey,
         },
         body: JSON.stringify(requestBody),
-        signal: controller.signal,
+        signal: input.signal
+          ? AbortSignal.any([controller.signal, input.signal])
+          : controller.signal,
       });
     } catch (error) {
       if (isAbortError(error)) {
@@ -362,18 +404,29 @@ export class GeminiLlmAdapter implements LlmProviderPort {
       }
       throw new LlmProviderError(LlmErrorCode.LLM_PROVIDER_UNAVAILABLE);
     } finally {
-      clearTimeout(timer);
-    }
-
-    if (!response.ok) {
-      throw await this.mapHttpError(response);
+      // A streamed answer is still arriving here, so its deadline must stay armed.
+      if (!input.onTextDelta) {
+        clearTimeout(timer);
+      }
     }
 
     let payload: GeminiGenerateResponse;
     try {
-      payload = (await response.json()) as GeminiGenerateResponse;
-    } catch {
-      throw new LlmProviderError(LlmErrorCode.LLM_PROVIDER_UNAVAILABLE);
+      if (!response.ok) {
+        throw await this.mapHttpError(response);
+      }
+      payload = input.onTextDelta
+        ? await readStreamedPayload(response, input.onTextDelta)
+        : ((await response.json()) as GeminiGenerateResponse);
+    } catch (error) {
+      if (error instanceof LlmProviderError) {
+        throw error;
+      }
+      throw new LlmProviderError(
+        isAbortError(error) ? LlmErrorCode.LLM_TIMEOUT : LlmErrorCode.LLM_PROVIDER_UNAVAILABLE,
+      );
+    } finally {
+      clearTimeout(timer);
     }
 
     const { text, finishReason, toolCalls } = extractResponse(payload);

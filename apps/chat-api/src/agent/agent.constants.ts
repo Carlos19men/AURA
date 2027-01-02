@@ -14,6 +14,9 @@ export const AgentRunStatus = {
 
 export type AgentRunStatus = (typeof AgentRunStatus)[keyof typeof AgentRunStatus];
 
+/** Reply saved when the student stops the answer before any text was written. */
+export const AGENT_STOPPED_MESSAGE = 'Detuviste esta respuesta.';
+
 /** Stable machine-readable result states for persisted agent tool calls. */
 export const AgentToolResultStatus = {
   SUCCEEDED: 'SUCCEEDED',

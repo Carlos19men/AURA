@@ -29,6 +29,7 @@ import {
   AGENT_ERROR_HTTP_STATUS,
   AGENT_ERROR_MESSAGES,
   AGENT_RUNS_REPOSITORY,
+  AGENT_STOPPED_MESSAGE,
   AgentErrorCode,
   AgentToolResultStatus,
   AURA_SYSTEM_PROMPT,
@@ -188,8 +189,7 @@ export class AgentExecutionService {
         DEFAULT_GEMINI_MAX_CONTEXT_CHARS,
       timeoutMs:
         this.configService.get<number>(EnvKey.GEMINI_TIMEOUT_MS) ?? DEFAULT_GEMINI_TIMEOUT_MS,
-      maxSteps:
-        this.configService.get<number>(EnvKey.GEMINI_MAX_STEPS) ?? DEFAULT_GEMINI_MAX_STEPS,
+      maxSteps: this.configService.get<number>(EnvKey.GEMINI_MAX_STEPS) ?? DEFAULT_GEMINI_MAX_STEPS,
       maxOutputTokens:
         this.configService.get<number>(EnvKey.GEMINI_MAX_OUTPUT_TOKENS) ??
         DEFAULT_GEMINI_MAX_OUTPUT_TOKENS,
@@ -207,12 +207,13 @@ export class AgentExecutionService {
   /**
    * Executes one bounded turn against the configured LLM provider, running allowed G1 tools
    * for requested function calls, and persists run state transitions
-   * (QUEUED -> RUNNING -> SUCCEEDED | FAILED).
+   * (QUEUED -> RUNNING -> SUCCEEDED | FAILED | CANCELLED).
    */
   async executeTurn(input: ExecuteAgentTurnInput): Promise<ExecuteAgentTurnResult> {
     const limits = this.getExecutionLimits();
     const queuedRun = await this.agentRunsRepository.createRun(input.conversationId);
     const runningRun = await this.agentRunsRepository.markRunning(queuedRun.id, new Date());
+    let writtenText = '';
 
     try {
       const boundedMessages = buildBoundedContext(input.history, {
@@ -236,6 +237,7 @@ export class AgentExecutionService {
       let stepsExecuted = 0;
 
       while (true) {
+        input.signal?.throwIfAborted();
         if (stepsExecuted >= limits.maxSteps) {
           throw new HttpException(
             {
@@ -250,12 +252,25 @@ export class AgentExecutionService {
         stepsExecuted += 1;
         const remainingTimeoutMs = Math.max(1, stepDeadline - Date.now());
         const isLastStep = stepsExecuted >= limits.maxSteps;
+        const { onProgress } = input;
+        writtenText = '';
+        onProgress?.({ type: 'thinking' });
         const generation = await this.llmProvider.generateResponse({
           messages: workingMessages,
           systemPrompt,
           maxOutputTokens: limits.maxOutputTokens,
           timeoutMs: remainingTimeoutMs,
+          ...(input.signal ? { signal: input.signal } : {}),
           ...(isLastStep ? { disableToolCalling: true } : { tools: [...declaredTools] }),
+          // After a failed document read the text is replaced below, so it must never be shown.
+          ...(onProgress && !documentReadFailureCode
+            ? {
+                onTextDelta: (text: string) => {
+                  writtenText += text;
+                  onProgress({ type: 'delta', text });
+                },
+              }
+            : {}),
         });
 
         const toolCalls = generation.toolCalls ?? [];
@@ -265,9 +280,11 @@ export class AgentExecutionService {
             ? getDocumentReadFailureMessage(documentReadFailureCode)
             : generation.text;
           const metadata = documentReadFailureCode
-            ? buildAssistantMetadata(NotesAnswerStatus.INSUFFICIENT_EVIDENCE, [], [
-                'No se pudo recuperar el contenido del documento seleccionado desde SyncNotes.',
-              ])
+            ? buildAssistantMetadata(
+                NotesAnswerStatus.INSUFFICIENT_EVIDENCE,
+                [],
+                ['No se pudo recuperar el contenido del documento seleccionado desde SyncNotes.'],
+              )
             : buildAssistantMetadata(answerStatus, citations, limitations);
           const assistantMessage = metadata
             ? await input.persistAssistantMessage(finalText, metadata)
@@ -292,6 +309,7 @@ export class AgentExecutionService {
 
         for (const call of toolCalls) {
           const toolStartedAt = Date.now();
+          onProgress?.({ type: 'tool', name: call.name, status: 'running' });
           const toolResult = await executeG1AgentTool(call, {
             user: input.user,
             g1CatalogExecutor: this.g1CatalogExecutor,
@@ -307,6 +325,11 @@ export class AgentExecutionService {
           });
           const durationMs = Math.max(0, Date.now() - toolStartedAt);
           const errorCode = getToolErrorCode(toolResult.output);
+          onProgress?.({
+            type: 'tool',
+            name: call.name,
+            status: errorCode ? 'failed' : 'succeeded',
+          });
           const isDocumentTool = DOCUMENT_READ_TOOL_NAMES.has(call.name);
           if (isDocumentTool) {
             if (!errorCode && toolResult.consultation) {
@@ -360,6 +383,15 @@ export class AgentExecutionService {
         }
       }
     } catch (error) {
+      if (input.signal?.aborted) {
+        return {
+          assistantMessage: await input.persistAssistantMessage(
+            writtenText.trim() || AGENT_STOPPED_MESSAGE,
+          ),
+          run: await this.agentRunsRepository.markCancelled(runningRun.id, new Date()),
+          model: null,
+        };
+      }
       throw await this.handleFailure(runningRun.id, input.conversationId, error);
     }
   }

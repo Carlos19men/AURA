@@ -482,4 +482,72 @@ describe('GeminiLlmAdapter', () => {
       httpStatus: 502,
     });
   });
+
+  it('should report text as it arrives and return the whole answer when a listener is given', async () => {
+    const events = [
+      { candidates: [{ content: { parts: [{ text: 'razonando', thought: true }] } }] },
+      { candidates: [{ content: { parts: [{ text: 'La nube ' }] } }] },
+      {
+        candidates: [
+          {
+            content: {
+              parts: [
+                { text: 'es rápida ñ' },
+                { functionCall: { name: 'agenda', args: { a: 1 } } },
+              ],
+            },
+            finishReason: 'STOP',
+          },
+        ],
+        usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 4, totalTokenCount: 7 },
+      },
+    ];
+    const bytes = new TextEncoder().encode(
+      events.map((event) => `data: ${JSON.stringify(event)}\r\n\r\n`).join(''),
+    );
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            // One byte at a time: every line and the multi-byte letters get split.
+            bytes.forEach((byte) => controller.enqueue(Uint8Array.of(byte)));
+            controller.close();
+          },
+        }),
+      ),
+    );
+    const onTextDelta = vi.fn<(delta: string) => void>();
+
+    const result = await new GeminiLlmAdapter(createConfig(), fetchMock).generateResponse({
+      messages: [{ role: LlmRole.USER, content: 'Hola' }],
+      onTextDelta,
+    });
+
+    expect(String(fetchMock.mock.calls[0][0])).toContain(':streamGenerateContent?alt=sse');
+    expect(onTextDelta.mock.calls.flat()).toEqual(['La nube ', 'es rápida ñ']);
+    expect(result.text).toBe('La nube es rápida ñ');
+    expect(result.toolCalls?.[0]).toMatchObject({ name: 'agenda', arguments: { a: 1 } });
+    expect(result.usage?.totalTokens).toBe(7);
+  });
+
+  it('should throw LLM_TIMEOUT when the answer stalls halfway', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+      const body = new ReadableStream({
+        start(controller) {
+          init?.signal?.addEventListener('abort', () =>
+            controller.error(new DOMException('Aborted', 'AbortError')),
+          );
+        },
+      });
+      return new Response(body);
+    });
+
+    await expect(
+      new GeminiLlmAdapter(createConfig(), fetchMock).generateResponse({
+        messages: [{ role: LlmRole.USER, content: 'Hola' }],
+        timeoutMs: 20,
+        onTextDelta: vi.fn(),
+      }),
+    ).rejects.toMatchObject({ code: LlmErrorCode.LLM_TIMEOUT });
+  });
 });

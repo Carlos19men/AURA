@@ -1,8 +1,13 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
+import { AGENT_STOPPED_MESSAGE } from '../agent.constants.js';
 import { ConfigService } from '@nestjs/config';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EnvKey } from '../../common/constants/app.constants.js';
-import { ChatMessageRole, ChatUserRole, NotesAnswerStatus } from '../../conversations/conversations.constants.js';
+import {
+  ChatMessageRole,
+  ChatUserRole,
+  NotesAnswerStatus,
+} from '../../conversations/conversations.constants.js';
 import type { ConversationMessage } from '../../conversations/domain/conversations.types.js';
 import { DelegatedAudience } from '../../auth/domain/delegated-token.types.js';
 import type { AuthenticatedUser } from '../../auth/domain/session.types.js';
@@ -28,10 +33,7 @@ import {
   AgentRunStatus,
   AgentToolResultStatus,
 } from '../agent.constants.js';
-import type {
-  AgentRunRecord,
-  AssistantMessageMetadata,
-} from '../domain/agent.types.js';
+import type { AgentRunRecord, AssistantMessageMetadata } from '../domain/agent.types.js';
 import { AgentExecutionService } from './agent-execution.service.js';
 import type { AgentRunsRepositoryPort } from './agent-runs.repository.port.js';
 
@@ -66,6 +68,7 @@ describe('AgentExecutionService', () => {
   let markRunningMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['markRunning']>>;
   let markSucceededMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['markSucceeded']>>;
   let markFailedMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['markFailed']>>;
+  let markCancelledMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['markCancelled']>>;
   let listRunsMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['listRunsByConversation']>>;
   let recordToolCallMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['recordToolCall']>>;
   let service: AgentExecutionService;
@@ -101,6 +104,11 @@ describe('AgentExecutionService', () => {
           errorCode,
         }),
       );
+    markCancelledMock = vi
+      .fn<AgentRunsRepositoryPort['markCancelled']>()
+      .mockImplementation(async (runId, finishedAt) =>
+        makeRun({ id: runId, status: AgentRunStatus.CANCELLED, finishedAt }),
+      );
     listRunsMock = vi.fn<AgentRunsRepositoryPort['listRunsByConversation']>().mockResolvedValue([]);
     recordToolCallMock = vi
       .fn<AgentRunsRepositoryPort['recordToolCall']>()
@@ -117,6 +125,7 @@ describe('AgentExecutionService', () => {
       markRunning: markRunningMock,
       markSucceeded: markSucceededMock,
       markFailed: markFailedMock,
+      markCancelled: markCancelledMock,
       listRunsByConversation: listRunsMock,
       recordToolCall: recordToolCallMock,
     };
@@ -143,6 +152,35 @@ describe('AgentExecutionService', () => {
       g1CatalogExecutor,
       documentsUseCase,
     );
+  });
+
+  it.each([
+    { written: 'Serverless es', saved: 'Serverless es' },
+    { written: '', saved: AGENT_STOPPED_MESSAGE },
+  ])('should keep "$saved" as the reply when the student stops', async ({ written, saved }) => {
+    const stop = new AbortController();
+    generateResponseMock.mockImplementation(async ({ onTextDelta, signal }) => {
+      if (written) {
+        onTextDelta?.(written);
+      }
+      stop.abort();
+      signal?.throwIfAborted();
+      throw new Error('The request was not cancelled.');
+    });
+    const persistAssistantMessage = vi.fn().mockResolvedValue({ content: saved });
+
+    const result = await service.executeTurn({
+      signal: stop.signal,
+      onProgress: vi.fn(),
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      history: [],
+      persistAssistantMessage,
+    });
+
+    expect(persistAssistantMessage).toHaveBeenCalledExactlyOnceWith(saved);
+    expect(result.run.status).toBe(AgentRunStatus.CANCELLED);
+    expect(markFailedMock).not.toHaveBeenCalled();
   });
 
   it('should persist QUEUED -> RUNNING -> SUCCEEDED transitions and assistant message on success', async () => {
@@ -342,8 +380,7 @@ describe('AgentExecutionService', () => {
       },
     );
     const persistedMetadata = persistAssistantMessage.mock.calls[0]?.[1] as
-      | AssistantMessageMetadata
-      | undefined;
+      AssistantMessageMetadata | undefined;
     expect(persistedMetadata?.citations?.[0]).not.toHaveProperty('url');
     expect(persistedMetadata?.citations?.[0]).not.toHaveProperty('authorizationToken');
     expect(result.run.status).toBe(AgentRunStatus.SUCCEEDED);
@@ -509,7 +546,11 @@ describe('AgentExecutionService', () => {
       user: OWNER_USER,
       history: [userMessage],
       importedDocuments: [
-        { documentId: 'doc-1', documentName: 'Juan_Perez_apuntes_calculo.pdf', status: 'succeeded' },
+        {
+          documentId: 'doc-1',
+          documentName: 'Juan_Perez_apuntes_calculo.pdf',
+          status: 'succeeded',
+        },
       ],
       resolveImportedDocument,
       persistAssistantMessage,
@@ -530,7 +571,9 @@ describe('AgentExecutionService', () => {
       {
         answerStatus: NotesAnswerStatus.INSUFFICIENT_EVIDENCE,
         citations: [],
-        limitations: ['No se pudo recuperar el contenido del documento seleccionado desde SyncNotes.'],
+        limitations: [
+          'No se pudo recuperar el contenido del documento seleccionado desde SyncNotes.',
+        ],
       },
     );
     expect(persistAssistantMessage).not.toHaveBeenCalledWith(
@@ -853,8 +896,7 @@ describe('AgentExecutionService', () => {
     });
 
     const persistedMetadata = persistAssistantMessage.mock.calls[0]?.[1] as
-      | AssistantMessageMetadata
-      | undefined;
+      AssistantMessageMetadata | undefined;
     expect(persistedMetadata?.citations).toHaveLength(2);
     expect(
       persistedMetadata?.citations?.every(
@@ -1019,8 +1061,7 @@ describe('AgentExecutionService', () => {
     });
 
     const persistedMetadata = persistAssistantMessage.mock.calls[0]?.[1] as
-      | AssistantMessageMetadata
-      | undefined;
+      AssistantMessageMetadata | undefined;
     expect(persistedMetadata?.citations).toHaveLength(2);
     expect(
       persistedMetadata?.citations?.every(
@@ -1295,7 +1336,12 @@ describe('AgentExecutionService', () => {
           answerStatus: NotesAnswerStatus.ANSWERED,
           answer: 'Derivadas e integrales.',
           citations: [
-            { materialId: 'mat-calc', title: 'Cálculo.pdf', locator: 'página 1', excerpt: 'Límites' },
+            {
+              materialId: 'mat-calc',
+              title: 'Cálculo.pdf',
+              locator: 'página 1',
+              excerpt: 'Límites',
+            },
           ],
           limitations: [],
         },
@@ -1545,5 +1591,65 @@ describe('AgentExecutionService', () => {
         },
       },
     });
+  });
+
+  it('should report each step in order when the caller follows the progress', async () => {
+    const message: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000010',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: '¿Qué es serverless?',
+      sequence: 1,
+      createdAt: new Date('2026-12-27T15:00:00.000Z'),
+    };
+    generateResponseMock
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+            arguments: { question: '¿Qué es serverless?' },
+          },
+        ],
+      })
+      .mockImplementationOnce(async ({ onTextDelta }) => {
+        onTextDelta?.('Es un ');
+        onTextDelta?.('modelo.');
+        return { text: 'Es un modelo.', model: 'gemini' };
+      });
+    g1ExecuteMock.mockResolvedValue({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+      service: DelegatedAudience.SYNCNOTES,
+      method: G1HttpMethod.POST,
+      resolvedPath: '/api/v1/syncnotes/consultas',
+      status: 200,
+      durationMs: 1,
+      data: {
+        answerStatus: NotesAnswerStatus.ANSWERED,
+        answer: 'Es un modelo.',
+        citations: [],
+        limitations: [],
+      },
+    });
+    const onProgress = vi.fn();
+
+    await service.executeTurn({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      history: [message],
+      persistAssistantMessage: vi.fn().mockResolvedValue(message),
+      onProgress,
+    });
+
+    const name = G1OperationId.SYNCNOTES_CONSULTAR_APUNTES;
+    expect(onProgress.mock.calls.flat()).toEqual([
+      { type: 'thinking' },
+      { type: 'tool', name, status: 'running' },
+      { type: 'tool', name, status: 'succeeded' },
+      { type: 'thinking' },
+      { type: 'delta', text: 'Es un ' },
+      { type: 'delta', text: 'modelo.' },
+    ]);
   });
 });
