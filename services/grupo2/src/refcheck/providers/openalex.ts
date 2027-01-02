@@ -1,13 +1,13 @@
 import { fold } from '../analysis/parse.js';
 import type { ProviderClient } from './client.js';
 import type { Provider } from './source.js';
-import { isYear, plain, type Work } from './works.js';
+import { isYear, plain, printable, type Work } from './works.js';
 
 const fields = 'id,doi,display_name,publication_year,authorships,biblio,primary_location';
 
 interface Item {
   id?: unknown; doi?: unknown; display_name?: unknown; publication_year?: unknown;
-  authorships?: { author?: { display_name?: unknown } | null }[];
+  authorships?: ({ author?: { display_name?: unknown } | null } | null)[];
   biblio?: { volume?: unknown; first_page?: unknown; last_page?: unknown } | null;
   primary_location?: { source?: { display_name?: unknown } | null } | null;
 }
@@ -18,14 +18,14 @@ function work(item: Item): Work[] {
   const [first, last] = [plain(item.biblio?.first_page), plain(item.biblio?.last_page)];
   return [{
     id: item.id.replace(/^.*\//, ''), url: item.id, titles: [title],
-    authors: (item.authorships ?? []).flatMap(({ author }) => {
-      const name = plain(author?.display_name);
+    authors: (item.authorships ?? []).flatMap(value => {
+      const name = plain(value?.author?.display_name);
       return name ? [{ name }] : [];
     }),
     years: [item.publication_year].filter(isYear),
     container: plain(item.primary_location?.source?.display_name), volume: plain(item.biblio?.volume),
     pages: first && last && first !== last ? `${first}-${last}` : first,
-    doi: typeof item.doi === 'string' ? item.doi.replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').toLowerCase() : null,
+    doi: typeof item.doi === 'string' ? printable(item.doi).replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').toLowerCase() : null,
     isbns: [],
   }];
 }
@@ -36,9 +36,9 @@ export class OpenAlex implements Provider {
   async byDoi(doi: string, signal: AbortSignal) {
     const item = await this.get(`works/doi:${encodeURIComponent(doi)}`, {}, signal, (body: Item) => {
       if (typeof body.id !== 'string') throw new SyntaxError('Unexpected answer');
-      return body;
+      return work(body);
     });
-    return item ? work(item) : [];
+    return item ?? [];
   }
 
   async byText({ title }: Parameters<Provider['byText']>[0], signal: AbortSignal) {
@@ -46,14 +46,14 @@ export class OpenAlex implements Provider {
     const words = fold(title).slice(0, 500);
     const items = await this.get('works', { filter: `title.search:${words}`, per_page: '5' }, signal, (body: { results?: Item[] }) => {
       if (!Array.isArray(body.results)) throw new SyntaxError('Unexpected answer');
-      return body.results;
+      return body.results.flatMap(work);
     });
-    return (items ?? []).flatMap(work);
+    return items ?? [];
   }
 
   private get<B, T>(path: string, query: Record<string, string>, signal: AbortSignal, pick: (body: B) => T) {
     const url = new URL(`https://api.openalex.org/${path}`);
     url.search = new URLSearchParams({ ...query, select: fields, ...this.key && { api_key: this.key } }).toString();
-    return this.client.call(url, {}, async response => pick(await response.json() as B), signal);
+    return this.client.call(url, { byId: path !== 'works' }, async response => pick(await response.json() as B), signal);
   }
 }

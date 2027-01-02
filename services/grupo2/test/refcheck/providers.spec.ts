@@ -179,6 +179,18 @@ describe('RC-06 · quotas and cache', () => {
   });
 });
 
+describe('RC-06 · imperfect metadata', () => {
+  it('does not stop an audit for an empty author or a character that cannot be saved', async () => {
+    const title = 'Redes\u0000 del \ud800Orinoco';
+    web.interrupt = url => url.hostname.includes('crossref')
+      ? json({ message: { items: [{ DOI: '10.9999/red', title: [title], author: [null, { family: 'Vega', given: 'A. M.' }], issued: { 'date-parts': [[2022]] } }] } })
+      : json({ results: [{ ...maps, authorships: [null, { author: null }] }] });
+    expect(await only(redes)).toMatchObject({ status: 'verified', matchedRecord: { record: { title: 'Redes del Orinoco', authors: ['Vega, A. M.'] } } });
+    expect(await only('Paz, B. (2020). Mapas de Caracas.')).toMatchObject({ candidates: [{ source: 'openalex' }] });
+    expect(JSON.stringify([...cache.saved.values()])).not.toMatch(/\\u0000|\\ud800/);
+  });
+});
+
 describe('RC-06 · a limit stops every call', () => {
   it('sends nothing until the time in Retry-After is over, and then keeps its pace', async () => {
     const starts: number[] = [];
@@ -206,6 +218,7 @@ describe('RC-06 · outages never look like missing works', () => {
     ['an answer with no message', () => json({}), 4],
     ['a sustained timeout', hang, 4],
     ['a daily quota that returns in hours', () => new Response('', { status: 429, headers: { 'retry-after': '36000' } }), 1],
+    ['a search address that no longer exists', () => new Response('', { status: 404 }), 1],
     ['a rejected request', () => new Response('', { status: 403 }), 1],
   ])('fails after bounded attempts: %s', async (_, interrupt, calls) => {
     const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);

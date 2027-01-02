@@ -1,28 +1,28 @@
 import type { ProviderClient } from './client.js';
 import type { Provider } from './source.js';
-import { isYear, plain, type Author, type Work } from './works.js';
+import { isYear, plain, printable, type Author, type Work } from './works.js';
 
 const fields = 'DOI,title,original-title,subtitle,author,issued,published-print,published-online,container-title,publisher,volume,page,ISBN';
 const bookTypes = ['book', 'monograph', 'edited-book', 'reference-book'];
 
 interface Item {
   DOI?: unknown; title?: unknown[]; 'original-title'?: unknown[]; subtitle?: unknown[];
-  author?: { family?: unknown; given?: unknown; name?: unknown }[];
+  author?: ({ family?: unknown; given?: unknown; name?: unknown } | null)[];
   issued?: Dated; 'published-print'?: Dated; 'published-online'?: Dated;
   'container-title'?: unknown[]; publisher?: unknown; volume?: unknown; page?: unknown; ISBN?: unknown[];
 }
 type Dated = { 'date-parts'?: unknown[][] };
 
 function work(item: Item): Work[] {
-  const doi = typeof item.DOI === 'string' ? item.DOI.toLowerCase() : null;
+  const doi = typeof item.DOI === 'string' ? printable(item.DOI).toLowerCase() : null;
   const main = [...item.title ?? [], ...item['original-title'] ?? []].map(plain).filter(title => title !== null);
   // Some entries cannot be compared, such as a registered work that still has no title.
   if (!doi || !main.length) return [];
   const subtitle = plain(item.subtitle?.[0]);
   const titles = subtitle ? [...main, `${main[0]}: ${subtitle}`] : main;
   const authors = (item.author ?? []).flatMap((value): Author[] => {
-    const family = plain(value.family) ?? plain(value.name);
-    return family ? [{ family, given: plain(value.given) ?? '' }] : [];
+    const family = plain(value?.family) ?? plain(value?.name);
+    return family ? [{ family, given: plain(value?.given) ?? '' }] : [];
   });
   const years = [item.issued, item['published-print'], item['published-online']].map(date => date?.['date-parts']?.[0]?.[0]).filter(isYear);
   return [{
@@ -42,9 +42,9 @@ export class Crossref implements Provider {
   async byDoi(doi: string, signal: AbortSignal) {
     const item = await this.get(`works/${encodeURIComponent(doi)}`, {}, signal, (message: Item) => {
       if (typeof message.DOI !== 'string') throw new SyntaxError('Unexpected answer');
-      return message;
+      return work(message);
     });
-    return item ? work(item) : [];
+    return item ?? [];
   }
 
   byIsbn(isbn: string, signal: AbortSignal) {
@@ -58,14 +58,14 @@ export class Crossref implements Provider {
   private async list(query: Record<string, string>, signal: AbortSignal) {
     const items = await this.get('works', { ...query, rows: '5', select: fields }, signal, (message: { items?: Item[] }) => {
       if (!Array.isArray(message.items)) throw new SyntaxError('Unexpected answer');
-      return message.items;
+      return message.items.flatMap(work);
     });
-    return (items ?? []).flatMap(work);
+    return items ?? [];
   }
 
   private get<M, T>(path: string, query: Record<string, string>, signal: AbortSignal, pick: (message: M) => T) {
     const url = new URL(path, 'https://api.crossref.org/');
     url.search = new URLSearchParams({ ...query, ...this.mailto && { mailto: this.mailto } }).toString();
-    return this.client.call(url, {}, async response => pick((await response.json() as { message: M }).message), signal);
+    return this.client.call(url, { byId: path !== 'works' }, async response => pick((await response.json() as { message: M }).message), signal);
   }
 }

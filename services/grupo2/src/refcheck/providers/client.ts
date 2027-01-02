@@ -35,8 +35,8 @@ export class ProviderClient {
   constructor(readonly name: string, private readonly limits: Limits,
     private readonly transport: typeof fetch = fetch) {}
 
-  /** Only a 404 means that the record does not exist. Anything else that is not a valid answer is an outage. */
-  async call<T>(url: URL, init: RequestInit, read: (response: Response) => Promise<T>, signal: AbortSignal): Promise<T | null> {
+  /** With `byId`, a 404 means that the record does not exist. Anything else that is not a valid answer is an outage. */
+  async call<T>(url: URL, init: RequestInit & { byId?: boolean }, read: (response: Response) => Promise<T>, signal: AbortSignal): Promise<T | null> {
     await this.enter();
     try {
       const reply = await this.persist(url, init, read, signal);
@@ -63,7 +63,7 @@ export class ProviderClient {
     } while (Date.now() < this.restUntil);
   }
 
-  private async persist<T>(url: URL, init: RequestInit, read: (response: Response) => Promise<T>, signal: AbortSignal): Promise<Reply<T>> {
+  private async persist<T>(url: URL, { byId = false, ...init }: RequestInit & { byId?: boolean }, read: (response: Response) => Promise<T>, signal: AbortSignal): Promise<Reply<T>> {
     const { attempts } = this.limits;
     let reason = '';
     for (let attempt = 1; attempt <= attempts; attempt++) {
@@ -75,7 +75,7 @@ export class ProviderClient {
         const response = await this.transport(url, { ...init, signal: AbortSignal.any([signal, limit.signal]) });
         if (response.ok) return { found: true, value: await read(response) };
         await response.body?.cancel();
-        if (response.status === 404) return { found: false };
+        if (response.status === 404 && byId) return { found: false };
         reason = `HTTP_${response.status}`;
         if (response.status !== 429 && response.status < 500) break;
         wait = Math.max(wait, retryAfter(response.headers.get('retry-after')));

@@ -17,9 +17,11 @@ export interface Work {
 export type Author = { family: string; given: string } | { name: string };
 
 const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+/** PostgreSQL rejects a NUL or half of a surrogate pair. */
+export const printable = (value: string) => value.replace(/[\p{Cc}\p{Cs}]/gu, ' ').trim();
 /** Titles arrive with markup such as <i> and escaped characters. */
 export const plain = (value: unknown) => typeof value === 'string'
-  ? value.replace(/<\/?[a-z][^<>]*>/gi, '').replace(/&(\w+);/g, (all, name: string) => entities[name] ?? all).replace(/\s+/g, ' ').trim() || null
+  ? printable(value).replace(/<\/?[a-z][^<>]*>/gi, '').replace(/&(\w+);/g, (all, name: string) => entities[name] ?? all).replace(/\s+/g, ' ').trim() || null
   : null;
 export const isYear = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 1000 && Number(value) <= 2100;
 
