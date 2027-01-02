@@ -23,6 +23,10 @@ import {
   validateSyncacademiaAgendaOutput,
 } from './syncacademia-agenda.validators.js';
 import {
+  validateSyncacademiaGetEvaluationInput,
+  validateSyncacademiaGetEvaluationOutput,
+} from './syncacademia-evaluation.validators.js';
+import {
   validateSyncacademiaConfirmScheduleInput,
   validateSyncacademiaConfirmScheduleOutput,
   validateSyncacademiaGetDraftInput,
@@ -286,8 +290,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       summary: 'Retrieve details of a specific academic evaluation.',
       category: G1OperationCategory.AGENT_TOOL,
       agentExposed: true,
-      enabled: false,
-      implementationStatus: G1ImplementationStatus.PENDING_G1,
+      enabled: true,
+      implementationStatus: G1ImplementationStatus.IMPLEMENTED,
       effect: G1OperationEffect.QUERY,
       requiredScopes: [DelegatedScope.SYNCACADEMIA_READ],
       allowedRoles: USER_AND_ADMIN_ROLES,
@@ -296,6 +300,8 @@ export const G1_OPERATIONS_CATALOG: Readonly<Record<G1OperationId, G1OperationDe
       timeoutMs: 3_000,
       expectedSuccessStatus: 200,
       errorStatuses: STANDARD_G1_ERROR_STATUSES,
+      validateInput: validateSyncacademiaGetEvaluationInput,
+      validateOutput: validateSyncacademiaGetEvaluationOutput,
     }),
 
     [G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS]: Object.freeze({
