@@ -35,7 +35,18 @@ createdb -h "$PGHOST" aura_g3_demo
 export DATABASE_URL="postgresql://$PGUSER@localhost:$PGPORT/aura_g3_demo?host=$PGHOST&schema=grupo3"
 npm run build --silent
 npm run db:migrate --silent
-if [[ "${1:-}" == --test ]]; then
+if [[ "${1:-}" == --aura-test ]]; then
+  aura="$(cd "${2:?Pass a trusted, compiled AURA checkout}" && pwd -P)"
+  check="$PWD/examples/interactive/aura-check.mjs"
+  [[ ! -e "$aura/.env" && ! -e "$aura/apps/chat-api/.env" ]] || { echo 'Use an isolated checkout without .env.' >&2; exit 1; }
+  createdb -h "$PGHOST" aura_chat_demo
+  chat="postgresql://$PGUSER@localhost:$PGPORT/aura_chat_demo?host=$PGHOST&schema=public"
+  cd "$aura"
+  env -i PATH="$PATH" HOME="$PGHOST" CHAT_DATABASE_URL="$chat" npm run prisma:migrate:deploy -w chat-api --silent
+  cd "$PGHOST"
+  env -i PATH="$PATH" HOME="$PGHOST" NODE_ENV=test CHAT_DATABASE_URL="$chat" DATABASE_URL="$DATABASE_URL" \
+    AURA_BUILD="$aura" node --test "$check"
+elif [[ "${1:-}" == --test ]]; then
   node --test examples/interactive/check.mjs
 else
   node examples/interactive/server.mjs

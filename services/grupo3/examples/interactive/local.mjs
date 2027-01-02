@@ -124,7 +124,7 @@ export function localDrafts() {
   return { uploads, documents, refCheck };
 }
 
-export async function openLocalServices() {
+export async function startApi(platform) {
   const url = process.env.DATABASE_URL;
   if (
     !/^postgresql:\/\/aura_demo@localhost:5432\/aura_g3_demo\?host=\/tmp\/aura-g3\.[a-zA-Z0-9]{8}&schema=grupo3$/.test(
@@ -134,21 +134,7 @@ export async function openLocalServices() {
     throw new Error('Use run.sh to start a disposable database.');
   }
   const db = new Database({ datasourceUrl: url });
-  const requests = new Map();
-  const linked = new Set();
   const { uploads, documents, refCheck } = localDrafts();
-  const platform = {
-    onRevocation() {
-      return () => {};
-    },
-    async verify(token, audience) {
-      const entry = requests.get(token);
-      return entry?.audience === audience ? entry : null;
-    },
-    async confirmation(id) {
-      return requests.get(id)?.approval ?? null;
-    },
-  };
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(Platform)
     .useValue(platform)
@@ -166,6 +152,26 @@ export async function openLocalServices() {
   const app = module.createNestApplication({ logger: false });
   await app.listen(0, '127.0.0.1');
   const origin = await app.getUrl();
+
+  return { db, planner: app.get(StudyPlanner), uploads, origin, close: () => app.close() };
+}
+
+export async function openLocalServices() {
+  const requests = new Map();
+  const linked = new Set();
+  const platform = {
+    onRevocation() {
+      return () => {};
+    },
+    async verify(token, audience) {
+      const entry = requests.get(token);
+      return entry?.audience === audience ? entry : null;
+    },
+    async confirmation(id) {
+      return requests.get(id)?.approval ?? null;
+    },
+  };
+  const { origin, uploads, db, planner, close } = await startApi(platform);
 
   // Mint credentials for exactly one internal HTTP call. Never trust headers from the page.
   async function call(ownerId, path, action) {
@@ -219,5 +225,5 @@ export async function openLocalServices() {
       if (action?.bytes && uploads.delete(action.body.documentId)) action.bytes.fill(0);
     }
   }
-  return { db, planner: app.get(StudyPlanner), call, linked, close: () => app.close() };
+  return { db, planner, call, linked, close };
 }

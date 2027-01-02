@@ -157,3 +157,22 @@ it('scopes rate limits to the student and service', async () => {
   await expect(guard.read(headers, 'chronostudy:read')).rejects.toMatchObject({ status: 429 });
   await expect(guard.read(headers, 'veritas:read')).resolves.toBe(session.ownerId);
 });
+
+it('passes the authenticated write context to the platform for confirmation verification', async () => {
+  const calls: unknown[][] = [];
+  const grant = { ...confirmation, operation: 'chronostudy_revise', target: 'original-plan' };
+  const guard = new Access({
+    verify: async () => ({ ...session, scopes: ['chronostudy:revise'] }),
+    async confirmation(...args) {
+      calls.push(args);
+      return grant;
+    },
+  });
+  await guard.write(
+    { ...headers, 'x-student-id': 'another' },
+    'chronostudy_revise',
+    grant.body,
+    grant.target,
+  );
+  expect(calls).toEqual([['action', { ...grant, key: 'attempt' }]]);
+});

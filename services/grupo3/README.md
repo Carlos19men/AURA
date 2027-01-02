@@ -54,6 +54,18 @@ node services/grupo3/examples/aura.mjs \
 
 At that revision both G1 controls passed. The issuer rejected `g3.chronostudy`, `g3.veritas`, `g2.refcheck` and `g2.boomerang` with `DELEGATED_AUDIENCE_INVALID`. The diagnostic reports how many G3 operations reach authorization. A signed credential alone cannot confirm a write. [Access](src/shared/access.ts) selects the expected audience from the operation and rechecks session validity after confirmation. AURA must supply the verifier, independent provider grants, confirmation lookup and revocation delivery before activation. Never forward a G3 token to G1 or G2.
 
+#### Chat confirmation rehearsal (A-01, INT-01)
+
+Use a separate trusted checkout without environment files. It needs the generated Prisma client for chat, both compiled services above and an issuer that accepts the G3 audiences and scopes. The unmodified issuer in [develop 40eae61](https://github.com/Carlos19men/AURA/commit/40eae6130efd095afed914f995f3c18416ceaa6a) does not meet that prerequisite. The diagnostic above can check it before the rehearsal.
+
+```sh
+bash services/grupo3/examples/interactive/run.sh --aura-test "$AURA"
+```
+
+The [rehearsal](examples/interactive/aura-check.mjs) runs on loopback with two synthetic students, fresh PostgreSQL databases and an ephemeral signing key. The chat issues the sessions, delegations and pending, approved or rejected confirmations. G3 supplies the authenticated owner, operation, target, payload and idempotency key to the [test adapter](examples/interactive/aura-chat.mjs). It verifies the signed credential and asks chat to verify the canonical hash of `{ target, body }` under version `v1`. The target is the parent plan ID for a revision and the empty string otherwise. Neither a caller-supplied owner nor an approval ID alone authorizes an operation.
+
+All seven operations run over HTTP. The checks cover rejected writes, changed inputs, retries, private downloads without a second confirmation, session termination and deletion. The fixture simulates sign-in, the revocation notification, file storage, catalog responses and elapsed retention time. The production server keeps its default access policy. Shared deployment, document lifetimes and live delivery of revocations require Platform approval.
+
 ### SyncAcademia simulation
 
 The [offline example](examples/syncacademia.mjs) uses synthetic Group 1 responses and a fixed clock. It calculates a preview and checks a changed deadline without saving a plan. At difficulty 3, mastery 2 and a minimum of 25 minutes, 12.5% gives 60 minutes and 0% gives 25. An unknown weight stays pending. A personal estimate affects only this preview. If every weight is unknown and none is estimated, the result contains no plan.

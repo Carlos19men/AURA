@@ -18,6 +18,12 @@ export type Confirmation = {
   refCheck?: { auditId: string; version: number };
   expiresAt: number;
 };
+export type ConfirmationRequest = Pick<
+  Confirmation,
+  'ownerId' | 'operation' | 'target' | 'body' | 'expiresAt'
+> & {
+  key: string;
+};
 const permission = {
   chronostudy_create: 'chronostudy:create',
   chronostudy_revise: 'chronostudy:revise',
@@ -32,7 +38,7 @@ export class Platform {
   async verify(_credential: string, _audience: Audience): Promise<Delegation | null> {
     return null;
   }
-  async confirmation(_id: string): Promise<Confirmation | null> {
+  async confirmation(_id: string, _expected: ConfirmationRequest): Promise<Confirmation | null> {
     return null;
   }
 }
@@ -119,7 +125,14 @@ export class Access {
       id.length > 128
     )
       throw new Fault(400, 'MISSING_WRITE_HEADERS');
-    const grant = await this.platform.confirmation(id);
+    const grant = await this.platform.confirmation(id, {
+      ownerId,
+      operation,
+      target,
+      body,
+      key,
+      expiresAt: session.expiresAt,
+    });
     if (session.expiresAt <= Date.now()) throw new Fault(401, 'INVALID_DELEGATION');
     if (session.revoked) throw new Fault(403, 'INSUFFICIENT_PERMISSION');
     if (
