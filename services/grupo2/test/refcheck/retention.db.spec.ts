@@ -266,6 +266,66 @@ describe('RC-08 · document permissions', () => {
     expect(asked()).toEqual([0, 1, 2, 0]);
   });
 
+  describe('the same call twice', () => {
+    /** Starts a deletion that stays in the custodian until `settle`. */
+    const held = async (key: string) => {
+      let settle: (error?: Error) => void = () => undefined;
+      const call = vi.spyOn(custodian, 'revokeAll').mockImplementation(() => new Promise((resolve, reject) => {
+        settle = error => { if (error) reject(error); else resolve(); };
+      }));
+      const first = deleteAll(student, key);
+      await vi.waitFor(() => { expect(call).toHaveBeenCalledOnce(); });
+      return { call, first, settle: (error?: Error) => { settle(error); } };
+    };
+
+    it.each([[true, undefined], [false, new Error('down')]])('gives both the answer of the custodian: %s', async (confirmed, error) => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const key = randomUUID();
+      const { call, first, settle } = await held(key);
+      let answered = false;
+      const second = deleteAll(student, key).finally(() => { answered = true; });
+      await sleep(300);
+      expect(answered).toBe(false);
+      settle(error);
+      const replies = await Promise.all([first, second]);
+      expect(replies.map(({ data }) => data)).toEqual(Array(2).fill({ deletedAudits: 0, revokedShares: 0, externalAuthorizationsRevoked: confirmed }));
+      expect((await deleteAll(student, key)).data).toEqual(replies[0].data);
+      expect(call).toHaveBeenCalledOnce();
+    });
+
+    it('gives both the same answer in time when the custodian hangs', async () => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const key = randomUUID();
+      const before = performance.now();
+      const { first } = await held(key);
+      const replies = await Promise.all([first, deleteAll(student, key)]);
+      expect(performance.now() - before).toBeLessThan(2900);
+      expect(replies.map(({ data }) => data)).toEqual(Array(2).fill({ deletedAudits: 0, revokedShares: 0, externalAuthorizationsRevoked: false }));
+    });
+
+    it('answers a retry in time when the process of the first call is gone, and keeps that answer', async () => {
+      const key = randomUUID();
+      expect((await deleteAll(student, key)).status).toBe(200);
+      // What the first call leaves when it ends before the custodian answers.
+      await jobs.transaction(db => db.$executeRaw`UPDATE grupo2.receipts SET result=jsonb_set(result,'{externalAuthorizationsRevoked}','null') WHERE subject=${student}`);
+      const before = performance.now();
+      const retry = await deleteAll(student, key);
+      expect(performance.now() - before).toBeLessThan(2900);
+      expect(retry.data).toEqual({ deletedAudits: 0, revokedShares: 0, externalAuthorizationsRevoked: false });
+      expect((await deleteAll(student, key)).data).toEqual(retry.data);
+    });
+
+    it('a late confirmation does not change an answer that was already given', async () => {
+      const key = randomUUID();
+      const { first, settle } = await held(key);
+      await jobs.transaction(db => db.$executeRaw`UPDATE grupo2.receipts SET result=jsonb_set(result,'{externalAuthorizationsRevoked}','false') WHERE subject=${student}`);
+      settle();
+      expect((await first).data).toMatchObject({ externalAuthorizationsRevoked: false });
+      // The permissions are gone anyway, so nothing is left to retry.
+      expect(await log()).toMatchObject([{ external_revoked: true, revoke_owner: null }]);
+    });
+  });
+
   it('survives a custodian that throws instead of rejecting', async () => {
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     vi.spyOn(custodian, 'revokeAll').mockImplementation(() => { throw new Error('broken'); });

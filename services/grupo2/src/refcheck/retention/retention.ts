@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { forget, type Sql, unavailable } from '../../operations/database.js';
 import { Jobs } from '../../operations/jobs.js';
@@ -16,6 +17,9 @@ const RECORD_LIFETIME = 30 * 24 * HOUR;
 const MAX_DELETIONS_PER_HOUR = 5;
 // The whole call has 3 seconds in the contract.
 const CUSTODIAN_MS = 1500;
+// A repeated call waits a little longer than the first one can take.
+const REPLAY_MS = CUSTODIAN_MS + 500;
+const POLL_MS = 100;
 // Audits wait while the worker retries revocations.
 const RETRY_MS = 10_000;
 const BATCH = 200;
@@ -25,6 +29,11 @@ interface DataDeletion {
   revokedShares: number;
   externalAuthorizationsRevoked: boolean;
 }
+
+/** Null in the receipt until the custodian answers or its time is over. Nobody receives it like that. */
+type Receipt = Omit<DataDeletion, 'externalAuthorizationsRevoked'> & { externalAuthorizationsRevoked: boolean | null };
+
+const isSettled = (receipt: Receipt): receipt is DataDeletion => receipt.externalAuthorizationsRevoked !== null;
 
 interface Deletion {
   kind: 'audit' | 'all_data';
@@ -69,7 +78,7 @@ export class Retention {
   async deleteAll(call: Call): Promise<DataDeletion> {
     const owner = call.actor.subject;
     let pending: { id: string; requested: Date } | null = null;
-    const result = await this.writes.execute<DataDeletion>(call, {
+    const result = await this.writes.execute<Receipt>(call, {
       apply: async ({ db }) => {
         if (!db) return unavailable();
         const now = this.clock();
@@ -90,13 +99,41 @@ export class Retention {
         await forget(db, owner, 'refcheck');
         const id = await this.record(db, call, { kind: 'all_data', audits: visible.length, shares, revokeOwner: this.custodian ? owner : null }, now);
         if (this.custodian) pending = { id, requested: now };
-        return { deletedAudits: visible.length, revokedShares: shares, externalAuthorizationsRevoked: false };
+        return { deletedAudits: visible.length, revokedShares: shares, externalAuthorizationsRevoked: this.custodian ? null : false };
       },
       authorizeReplay: () => Promise.resolve(),
     });
     // A Google failure must not bring the data back, so this runs after the commit. A replay never gets here.
-    if (!pending) return result;
-    return { ...result, externalAuthorizationsRevoked: await this.revokeExternal(pending, owner, call.idempotencyKey) };
+    if (pending) return this.settle(call, await this.revokeExternal(pending, owner));
+    return isSettled(result) ? result : this.awaitFirst(call);
+  }
+
+  /** Waits for the call that is asking the custodian. If that call is gone, the answer is that nothing was confirmed. */
+  private async awaitFirst(call: Call): Promise<DataDeletion> {
+    const started = performance.now();
+    while (performance.now() - started < REPLAY_MS) {
+      await sleep(POLL_MS);
+      const receipt = await this.jobs.transaction((db) => this.receiptOf(db, call));
+      if (isSettled(receipt)) return receipt;
+    }
+    return this.settle(call, false);
+  }
+
+  /** The first answer stays. Every call with the same key returns the stored one. */
+  private settle(call: Call, revoked: boolean): Promise<DataDeletion> {
+    return this.jobs.transaction(async (db) => {
+      await db.$executeRaw`UPDATE grupo2.receipts SET result=jsonb_set(result,'{externalAuthorizationsRevoked}',to_jsonb(${revoked}::boolean))
+        WHERE subject=${call.actor.subject} AND kind=${call.operationId} AND key=${call.idempotencyKey}
+          AND result->'externalAuthorizationsRevoked'='null'::jsonb`;
+      const receipt = await this.receiptOf(db, call);
+      return isSettled(receipt) ? receipt : unavailable();
+    });
+  }
+
+  private async receiptOf(db: Sql, call: Call) {
+    const [row] = await db.$queryRaw<{ result: Receipt }[]>`SELECT result FROM grupo2.receipts
+      WHERE subject=${call.actor.subject} AND kind=${call.operationId} AND key=${call.idempotencyKey}`;
+    return row?.result ?? unavailable();
   }
 
   /** Runs every hour. Removes what reached its limit and retries the revocations that the custodian did not confirm. */
@@ -146,17 +183,10 @@ export class Retention {
     }
   }
 
-  /** `key` is the one of the call that is still waiting, whose receipt must match its answer. */
-  private async revokeExternal({ id, requested }: { id: string; requested: Date }, owner: string, key?: string) {
+  private async revokeExternal({ id, requested }: { id: string; requested: Date }, owner: string) {
     try {
       await within(CUSTODIAN_MS, async (signal) => this.custodian?.revokeAll(owner, requested, signal));
-      await this.jobs.transaction(async (db) => {
-        await db.$executeRaw`UPDATE grupo2.deletion_log SET external_revoked=true, revoke_owner=NULL WHERE id=${id}`;
-        if (key) {
-          await db.$executeRaw`UPDATE grupo2.receipts SET result=jsonb_set(result,'{externalAuthorizationsRevoked}','true')
-            WHERE subject=${owner} AND kind='refcheck_eliminar_datos' AND key=${key}`;
-        }
-      });
+      await this.jobs.transaction((db) => db.$executeRaw`UPDATE grupo2.deletion_log SET external_revoked=true, revoke_owner=NULL WHERE id=${id}`);
       return true;
     } catch {
       // The message can carry user data.
