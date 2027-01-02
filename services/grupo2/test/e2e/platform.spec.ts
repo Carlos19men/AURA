@@ -1,17 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { type OperationId, policyOf } from '../../src/shared/operations.js';
+import { policyOf } from '../../src/shared/operations.js';
 import { type App, contractError, OPERATION_IDS, signToken, specOf, startApp, tokenFor } from '../http/harness.js';
 
 // INT-04 preflight. Exercise the real guards with synthetic identities, without a platform or broker.
 const secret = randomUUID();
 const issuer = 'aura.chat-api';
-const pending = new Set<OperationId>([
-  'boomerang_consultar_mapa_demanda', 'boomerang_eliminar_datos',
-  'refcheck_compartir_reporte', 'refcheck_revocar_comparticion', 'refcheck_eliminar_auditoria', 'refcheck_eliminar_datos',
-]);
 let app: App;
+let local: App;
 beforeAll(async () => {
+  local = await startApp({ doubles: false, limited: false });
   app = await startApp({
     doubles: false, limited: false,
     env: {
@@ -20,7 +18,7 @@ beforeAll(async () => {
     },
   });
 });
-afterAll(() => app.close());
+afterAll(async () => { await Promise.all([app?.close(), local?.close()]); });
 
 it('keeps internal routes out of the contract candidates for chat tools', () => {
   for (const id of OPERATION_IDS) {
@@ -43,15 +41,20 @@ it.each(OPERATION_IDS)('%s isolates the delegated audience and correlates reject
     expect(reply.body).toMatchObject({ code, requestId });
     if (String(status) in specOf(id).responses) expect(contractError(id, status, reply.body)).toBeNull();
   };
-  if (pending.has(id)) {
-    // Detect a newly implemented controller so it enters the full matrix on the next change.
+  // The HTTP matrix owns the inventory. Both modes must expose exactly the same controllers.
+  const route = await local.call(id);
+  if (route.status === 404) {
     await check(tokenFor(id), 404, 'RESOURCE_NOT_FOUND');
     return;
   }
+  expect(route.status).toBe(401);
   await check(tokenFor(id), 401, 'AUTHENTICATION_REQUIRED');
-  for (const audience of ['g1.syncnotes', other]) {
+  for (const audience of ['g1.syncnotes', 'g1.syncacademia', other]) {
     await check(delegated(audience, permission), 401, 'AUTHENTICATION_REQUIRED');
   }
   await check(delegated(service, ''), 403, 'ACCESS_DENIED');
-  if (permission.endsWith(':admin')) await check(delegated(service, permission, 'USER'), 403, 'ACCESS_DENIED');
+  if (/:(admin|coordination)$/.test(permission)) await check(delegated(service, permission, 'USER'), 403, 'ACCESS_DENIED');
+  if (policyOf(id).method !== 'GET') {
+    await check(delegated(service, permission), 422, 'INVALID_OR_INSUFFICIENT_INPUT');
+  }
 });
