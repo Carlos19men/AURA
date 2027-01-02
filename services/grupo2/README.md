@@ -80,13 +80,13 @@ Un DOI erróneo tiene prioridad sobre duplicidad. Solo un candidato inequívoco 
 Con `REFCHECK_PROVIDERS=public` el análisis consulta índices reales. Aplicar antes la [migración de la caché](prisma/migrations/202701020010_lookup_cache/migration.sql). Cada referencia sigue estos pasos:
 
 1. **Campos.** GROBID recibe solo esa referencia y se le pide no consultar a terceros. Si falta, falla o devuelve un título que no está en el texto, se usa el intérprete propio. Tras un fallo descansa cinco minutos.
-2. **Crossref.** Busca por DOI. Si no hay DOI, no existe o lleva a otra obra, busca por título, dos apellidos y año. Una entrada con solo ISBN se busca por ISBN.
-3. **OpenAlex.** Se omite si Crossref confirma el identificador o si coinciden exactamente título, autores y año.
+2. **Crossref.** Busca por DOI. Si no hay DOI, no existe o lleva a otra obra, busca por título, dos apellidos y año. Los nombres completos y las iniciales compatibles cuentan como el mismo autor. Una entrada con solo ISBN se busca por ISBN.
+3. **OpenAlex.** No busca por ISBN, así que en ese caso figura como `not_queried`. Se omite si Crossref confirma el identificador o si coinciden exactamente título, autores y año.
 4. **Catálogo local.** Con la misma regla.
 
-- **Datos enviados.** El DOI, el ISBN o el título, los apellidos y el año. Nunca el documento, su cuerpo ni la identidad del estudiante.
-- **Caché.** La tabla `lookup_cache` guarda metadatos públicos bajo un hash de la consulta. Una obra encontrada dura 30 días y una ausencia, un día. `retrievedAt` es la fecha de la consulta original.
-- **Fallos.** Hasta cuatro intentos por consulta, de 10 s cada uno, con espera creciente. Se respeta `Retry-After` hasta 60 s. Si el índice sigue caído, el trabajo falla con `DEPENDENCY_UNAVAILABLE` y no se publica ningún diagnóstico. Solo un 404 o una lista vacía significan que no hay coincidencia.
+- **Datos enviados.** El DOI, el ISBN o el título, los apellidos y el año. Nunca el documento ni la identidad del estudiante. Cada línea pegada se trata como una referencia: si alguien pega otro texto, sus primeras palabras pueden enviarse como título.
+- **Caché.** La tabla `lookup_cache` guarda metadatos públicos bajo un hash de la consulta. Una obra encontrada dura 30 días. Una ausencia, o unos resultados que no se parecen a la entrada, un día. `retrievedAt` es la fecha de la consulta original.
+- **Fallos.** Hasta cuatro intentos por consulta, de 10 s cada uno, con espera creciente. Ante un 429 se detienen todas las consultas a ese índice y se respeta `Retry-After` hasta 60 s. Si el índice sigue caído, el trabajo falla con `DEPENDENCY_UNAVAILABLE` y no se publica ningún diagnóstico. Solo un 404 al buscar por DOI o una lista vacía significan que no hay coincidencia.
 - **Estado.** `GET /fuentes` informa de la última consulta de este proceso y no gasta cuota.
 
 | Proveedor | Límite aplicado | Cuota |
@@ -96,7 +96,7 @@ Con `REFCHECK_PROVIDERS=public` el análisis consulta índices reales. Aplicar a
 
 **Prueba real, 2 de enero de 2027, sin dirección ni clave.** Se consultaron ocho referencias: siete públicas y una inventada. Seis se identificaron, una quedó en `doubtful` con candidatos y la inventada, en `not_found`. Hubo 13 peticiones en 15 s. Una búsqueda en Crossref tardó unos 2,5 s. A ese ritmo, sin `CROSSREF_MAILTO` una lista de más de unas 200 obras nuevas supera los 600 s y el trabajo vence. GROBID solo se probó con respuestas simuladas según el formato de la versión 0.9.1.
 
-**Límites conocidos.** El puntaje sigue siendo `synthetic-v1`. Una lista abreviada con «et al.» aparece como discrepancia de autores. Un DOI que no esté en ninguno de los dos índices, como algunos de DataCite, se informa como `wrong_doi` y requiere revisión. OpenAlex no busca por ISBN.
+**Límites conocidos.** El puntaje sigue siendo `synthetic-v1`. Una lista abreviada con «et al.» aparece como discrepancia de autores. Un DOI que no esté en ninguno de los dos índices, como algunos de DataCite, se informa como `wrong_doi` y requiere revisión. Lo mismo ocurre si el índice registra el DOI sin título. No hay un tope de consultas por trabajo: lo limitan los 600 s y las 300 referencias.
 
 ### Cruce de citas local · RC-05
 
