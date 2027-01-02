@@ -1,22 +1,31 @@
 // Consumer expectations only. No network, credentials or production authorization.
 import { now, student } from './fixtures.mjs';
 
-function permission(grant, scope) {
-  if (grant.revoked || grant.scope!==scope || grant.owner!==student || grant.expiresAt<=now) throw Error('denied');
+function permission(grant, service) {
+  if (!grant || grant.revoked!==false || grant.audience!=='g2.'+service || grant.scope!==service+':read' ||
+      grant.owner!==student || !Number.isFinite(grant.expiresAt) || grant.expiresAt<=now) throw Error('denied');
 }
 
-export function links({audit,pages,again,grant}) {
-  permission(grant,'refcheck:read');
+function complete(meta) {
+  return meta?.completeness==='complete' && Array.isArray(meta.missingFields) && !meta.missingFields.length;
+}
+
+export function links({operation,audit,pages,again,grant}) {
+  permission(grant,'refcheck');
   if (!audit||!pages||!again) throw Error('unavailable');
-  if (!grant.completed || grant.document!=='draft-01') throw Error('denied');
+  const proof=operation?.data;
+  if (!grant.completed || grant.document!=='draft-01' || grant.purpose!=='veritas' || !complete(operation?.meta) ||
+      !proof?.operationId || proof.operationId!==grant.operationId || proof.kind!=='refcheck_iniciar_auditoria' ||
+      proof.status!=='succeeded' || !proof.resultRefs?.some(r=>r.kind==='audit' && r.resourceId===grant.auditId)) throw Error('denied');
+  if (!(Date.parse(proof.expiresAt)>now)) throw Error('stale');
   for (const {data:a} of [audit,again]) {
     if (a.ownerId!==grant.owner || a.access!=='owner' || a.auditId!==grant.auditId ||
-        a.version!==grant.version || Date.parse(a.expiresAt)<=now) throw Error('stale');
+        a.version!==grant.version || !(Date.parse(a.expiresAt)>now)) throw Error('stale');
   }
   const seen=new Set();
   const items=pages.flatMap(({data,meta},i)=>{
     const next=data.page.nextCursor;
-    if (meta.completeness!=='complete'||meta.missingFields.length||data.items.length>50||
+    if (!complete(meta)||data.items.length>50||
         seen.has(next)||(next===null)!==(i===pages.length-1)) throw Error('incomplete');
     seen.add(next);
     return data.items;
@@ -33,20 +42,28 @@ export function links({audit,pages,again,grant}) {
     ({referenceId,version,doi:m.record.doi,source:m.source,retrievedAt:m.retrievedAt}))};
 }
 
-export function tutoring({slots,lists,grant}) {
-  permission(grant,'boomerang:read');
-  if (!slots||!lists||lists.length!==2)throw Error('unavailable');
+export function tutoring({slots,lists,listHeaders,grant}) {
+  permission(grant,'boomerang');
+  if (!slots || !Array.isArray(lists) || lists.length!==2) throw Error('unavailable');
+  if (!complete(slots.meta) || !Array.isArray(slots.data?.windows) ||
+      !Array.isArray(listHeaders) || listHeaders.length!==lists.length) throw Error('incomplete');
+  const versions=listHeaders.map(headers=>new Headers(headers).get('X-Occupancy-Version'));
+  if (!versions.every(v=>v && /^[0-9a-f]{64}$/.test(v))) throw Error('incomplete');
+  if (versions[0]!==versions[1]) throw Error('stale');
   const windows=slots.data.windows.map(({startAt:start,endAt:end})=>({start,end}));
   const seen=new Map();
-  for (const {data} of lists) {
-    if(data.page.nextCursor!==null)throw Error('incomplete');
+  for (const [i,list] of lists.entries()) {
+    const data=list?.data;
+    if (!complete(list?.meta) || data?.page?.nextCursor!==null || !Array.isArray(data.items) ||
+        data.items.length>50) throw Error('incomplete');
     for(const x of data.items){
+      if (x?.state!==['confirmed','scheduled'][i] || !Array.isArray(x.sessions) || !x.sessions.length) throw Error('incomplete');
       for(const s of x.sessions){
         const key=s.sessionId;
         const old=seen.get(key);
         if(old && old.version!==x.version)throw Error('stale');
-        if(x.state==='cancelled'||['cancelled','not_held','completed'].includes(s.state))continue;
-        if(!['confirmed','scheduled'].includes(x.state))continue;
+        if(['cancelled','not_held','completed'].includes(s.state))continue;
+        if(!['proposed','scheduled'].includes(s.state) || !(Date.parse(s.startAt)<Date.parse(s.endAt))) throw Error('incomplete');
         const start=Math.max(Date.parse(slots.data.from),Date.parse(s.startAt));
         const end=Math.min(Date.parse(slots.data.to),Date.parse(s.endAt));
         if(start<end)seen.set(key,{version:x.version,state:x.state,

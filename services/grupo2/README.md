@@ -245,68 +245,49 @@ Los contratos se verifican aparte, según [su informe](../../contracts/grupo2/ve
 
 ## Casos para el Grupo 3
 
-Desde la raíz, `npm run test:contracts -w grupo2-api` ejecuta [los escenarios A-03 y A-04](test/contracts/README.md) sin servidores ni credenciales.
+Desde la raíz, `npm run test:contracts -w grupo2-api` prueba [A-03 y A-04](test/contracts/README.md) sin servidores ni credenciales. Para repetir los ensayos con los lectores reales, usar dos copias de confianza del repositorio. La referencia de G3 probada es [3e26e23](https://github.com/Carlos19men/AURA/commit/3e26e236820b2234bb9370bff63fd19e9c3bb5c3) de `api/grupo3`.
 
-Para repetir INT-01, compilar G2 y el lector de G3 en dos copias separadas del repositorio. Usar la base desechable de G2 ya migrada con `G2_TEST_DATABASE_URL`, sin otros consumidores. Desde la raíz de G2, sustituir la ruta del último argumento por el archivo compilado local de G3.
+1. En la raíz de la copia de G3, aquí `../AURA-G3`, ejecutar `npm ci` y `npm run build -w grupo3-api`. Los comandos de abajo cargan módulos de esa copia.
+2. En la raíz de G2 ejecutar `npm ci`, `npm run prisma:generate -w grupo2-api` y `npm run build -w grupo2-api`.
+3. Para A-03 y A-04 por HTTP, apuntar `DATABASE_URL` y `G2_TEST_DATABASE_URL` a la misma base desechable terminada en `_test`, con `?schema=grupo2`, sin otros consumidores ni intercambios pendientes. Ejecutar `npm run prisma:deploy -w grupo2-api`. Los ensayos levantan Nest en la interfaz local y usan PostgreSQL. La identidad y el consentimiento se simulan.
+
+### A-03 · RefCheck y VeritasAcademia
 
 ```sh
 node services/grupo2/test/integration/a03/interop.mjs ../AURA-G3/services/grupo3/dist/veritas/refcheck.js
 ```
 
-El ensayo inicia Nest en la interfaz local, crea una auditoría sintética y compara las lecturas de 50 y 1 referencias. Se espera un solo vínculo, sin la referencia con discrepancia de año. Un DOI repetido, un cambio de versión o la revocación impiden reutilizarlo. La prueba limpia los datos de su usuario temporal y simula el consentimiento. El comando `npm run test:reuse -w grupo2-api` cubre además la expiración del trabajo y los límites de lectura sin necesitar G3.
+El lector recorre 50 + 1 referencias y conserva un DOI único verificado. Se comprueban discrepancias, duplicados, versión, revocación y el instante exacto en que vence primero el consentimiento, la operación completada o la auditoría. `npm run test:reuse -w grupo2-api` permite probar la reutilización sin G3.
 
-**Vigencia de A-03.** El adaptador entrega titular, borrador, finalidad, permiso, operación, auditoría y versión. Usa el menor de los tres `expiresAt` devueltos durante toda la lectura y el análisis. Revalida el permiso y la versión al entregar. Aunque la auditoría siga disponible hasta 90 días, al vencer la operación a los siete días se descarta el vínculo. Una revisión independiente requiere nueva confirmación.
+Una segunda auditoría compara ambas exportaciones con el mismo ejemplo y metadatos externos simulados. Díaz precede a Vega en APA 7 y Vega a Díaz en IEEE. RefCheck conserva «Notas inéditas» como `as_written` y enumera el duplicado omitido. VeritasAcademia indica las omisiones y exporta las dos referencias completas. Ver [criterios de reutilización](../../contracts/grupo2/REFCHECK.md#51-reutilización-autorizada-por-veritasacademia-a-03).
 
-**Ensayo de A-04 con ChronoStudy.** Usar la misma copia compilada de G3 que para INT-01. Desde la raíz de G2 ejecutar el comando siguiente, ajustando la ruta a G3.
+### A-04 · Boomerang y ChronoStudy
+
+El primer comando usa datos sintéticos en memoria. El segundo comprueba por HTTP la [cabecera de Boomerang](../../contracts/grupo2/BOOMERANG.md) en las rutas de BM-05. Las propuestas, las confirmaciones de plataforma y el calendario se simulan. Se comprueba el rechazo de disponibilidad parcial y se simula cobertura completa para las demás pruebas. D04 requiere repetirlas con Google Calendar real.
 
 ```sh
 node services/grupo2/test/integration/a04/interop.mjs ../AURA-G3/services/grupo3/dist/chronostudy/boomerang-reader.js
-```
-
-El primer ensayo usa ejemplos de API-06 sin base de datos. Comprueba `confirmed`, `scheduled`, reconfirmación, ocupación personal, disponibilidad parcial y revocación.
-
-El segundo ensayo requiere G2 compilado y `G2_TEST_DATABASE_URL` sobre una base aislada terminada en `_test`, migrada con `?schema=grupo2`, sin intercambios pendientes ni consumidores concurrentes. Ejecutar desde la raíz del repositorio.
-
-```sh
 node services/grupo2/test/integration/a04/http.mjs ../AURA-G3/services/grupo3/dist/chronostudy/boomerang-reader.js
 ```
 
-El lector y el planificador de ChronoStudy consultan la API real de Boomerang. Las respuestas y cancelaciones pasan por las rutas de BM-05. Se simulan la identidad, las confirmaciones, el calendario y las propuestas que publicaría una ronda.
+**Prueba del proveedor.** En el ensayo HTTP el adaptador de G2 compara las versiones al terminar la lectura. Si el lector anterior detecta la misma tutoría en dos listas antes de comparar versiones, puede ofrecer entrada manual. Pasar este ensayo solo acredita el comportamiento con el adaptador.
 
-| Caso | Resultado esperado |
+**Aceptación del lector.** Los dos comandos siguientes exigen que ChronoStudy compare las cabeceras por sí mismo y detenga la lectura en la primera diferencia. En `3e26e23` el lector acepta dos listas vacías con versiones distintas. La prueba estricta detecta ese caso. Repetir ambos comandos tras actualizar el lector y la propagación del conflicto en G3.
+
+```sh
+node services/grupo2/test/integration/a04/interop.mjs ../AURA-G3/services/grupo3/dist/chronostudy/boomerang-reader.js --require-reader
+node services/grupo2/test/integration/a04/http.mjs ../AURA-G3/services/grupo3/dist/chronostudy/boomerang-reader.js --require-reader
+```
+
+| Caso | Resultado esperado del lector |
 | --- | --- |
-| Meta de 80 min, ventana de 3 h, clase del minuto 30 al 120 y tutoría del 120 al 180 | 80 min con la propuesta, 30 al confirmar, 30 al agendar y 80 al cancelar. El plan anterior no cambia |
-| Cambio de estado o cancelación después de la vista previa | `409 RECONFIRM_TUTORING` |
-| Paso de confirmado a agendado entre páginas | `409 RECONFIRM_TUTORING`. Si la tutoría aparece en ambas listas, `503 MANUAL_ENTRY_AVAILABLE`. La siguiente lectura es correcta |
-| Sesiones terminadas o canceladas, o tutoría a la misma hora que la clase | No restan tiempo de nuevo |
-| Sin ventanas sugeridas | Se conserva el horario personal. El plan manual de 31 días no consulta Boomerang |
-| Cancelación o última aceptación antes de cualquiera de las consultas, al revalidar una vista aprobada | `409 RECONFIRM_TUTORING`. Tras cancelar, la vista nueva libera la tutoría y conserva la clase |
-| Aceptación con hora anterior a otros 50 cambios y guardada después, antes de cada consulta | `409 RECONFIRM_TUTORING`. La vista nueva deja 30 min |
-| Permiso vencido durante cada consulta o antes de entregar | `403 TUTORING_ACCESS_DENIED`, sin más páginas |
-| Confirmación y agenda en dos momentos cualesquiera de la revalidación, con o sin otra tutoría ya agendada | `409 RECONFIRM_TUTORING`, o `503` si el lector ve la tutoría en sus dos listas. La vista nueva deja 30 min |
-| Boomerang no responde o no envía la cabecera | `503 MANUAL_ENTRY_AVAILABLE` |
-| Permiso retirado durante la lectura | `403` y ninguna consulta más |
+| Meta de 80 min, ventana de 3 h, clase del minuto 30 al 120 y tutoría del 120 al 180 | 80 min con la propuesta, 30 al confirmar, 30 al agendar y 80 al cancelar. El plan anterior no cambia. |
+| Sesiones terminadas, canceladas o solapadas con la clase | No restan tiempo de nuevo. Sin ventanas sugeridas se mantiene el horario personal. |
+| Cambia `X-Occupancy-Version` entre páginas de `confirmed` o `scheduled`, incluso vacías | Descartar la lectura y pedir `409 RECONFIRM_TUTORING`. Incluye confirmaciones tardías, cambios de estado y cancelaciones durante la paginación. |
+| Cabecera ausente, repetida o inválida, proveedor caído o disponibilidad parcial | `503 MANUAL_ENTRY_AVAILABLE`. Conservar el plan previo. |
+| Revocación o vencimiento antes de entregar | `403 TUTORING_ACCESS_DENIED` sin más consultas. |
 
-**Comprobación final del ensayo.** Las consultas del lector no forman una sola instantánea, y releer páginas no lo resuelve: `updated` no sigue el orden en que se guardan los cambios, así que uno tardío puede quedar en una página ya leída. Por eso el adaptador del ensayo compara `X-Occupancy-Version` en todas las páginas que recibió el lector, sin consultas adicionales:
-
-- **Todas iguales.** Juntas son lo que Boomerang tenía en la última consulta.
-- **Alguna distinta.** Algo cambió durante la lectura: `409 RECONFIRM_TUTORING`.
-- **Falta la cabecera.** No se puede comprobar: `503 MANUAL_ENTRY_AVAILABLE`.
-
-El permiso se comprueba antes y después de cada consulta y al entregar la vista. Si venció, responde `403 TUTORING_ACCESS_DENIED` y no pide más páginas.
-
-**Qué garantiza cada parte.**
-
-| | Ensayo de G2 | Lector real de G3 (`e97823a`) |
-| --- | --- | --- |
-| Lectura coherente de las ocupaciones | Sí, hasta la última consulta | No. Lee `confirmed` y después `scheduled`, y acepta la huella anterior si algo se confirma entre ambas |
-| Cambio guardado después de la última consulta | Se detecta en la siguiente revalidación | Igual |
-
-**Por acordar con G3.** La cabecera ya figura en [el contrato](../../contracts/grupo2/BOOMERANG.md). Falta que G3 la compare en su lector. Hasta entonces, la compara el adaptador del ensayo.
-
-Solo salen del lector los intervalos, su estado y una huella. Leer 51 intercambios en dos páginas tarda menos de 0,1 s en local, lejos del límite de 5 s, por lo que no hace falta una proyección reducida.
-
-**Pendiente de D04.** Boomerang marca como parcial la disponibilidad simulada y ChronoStudy la rechaza, como debe. El ensayo la declara completa para continuar. Hay que repetirlo con Google Calendar.
+Comparar la versión solo dentro de una lectura del mismo titular, sin consultas adicionales. Una actualización posterior a la última consulta se comprueba al revalidar la vista previa mediante su sello. El lector solo entrega intervalos, estado y huella. El plan manual de 31 días no consulta Boomerang.
 
 Para revisar el resto con `npm run test:db -w grupo2-api`, comprobar en `audits.db.spec.ts` el recorrido por HTTP desde la selección de candidato hasta APA e IEEE, en `intake.db.spec.ts` la ausencia del texto centinela de Docs en los registros y en `catalog.db.spec.ts` las cinco muestras MARCXML reducidas del SIB. Una importación con versión anterior debe devolver 409 y el retiro de una ficha debe conservar el diagnóstico de la auditoría anterior.
 

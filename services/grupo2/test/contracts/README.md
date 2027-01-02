@@ -4,12 +4,15 @@ Desde la raíz, ejecutar `npm run test:contracts -w grupo2-api` después de inst
 
 | Recorrido | Entrada o cambio | Resultado mínimo |
 | --- | --- | --- |
-| A-03 | Cabecera de titular y páginas de 50 y 1. Índice SIB manual parcial con páginas completas. | Un vínculo para 10.0000/unique con auditoría, referencia, versiones, fuente y fecha. |
+| A-03 | Operación completada para la auditoría, cabecera de titular y páginas de 50 y 1. Índice SIB manual parcial con páginas completas. | Un vínculo para 10.0000/unique con auditoría, referencia, versiones, fuente y fecha. |
+| A-03 | Vence el permiso, el comprobante de la operación o la auditoría. | Interrumpir la reutilización en el primer vencimiento. El indicador de finalización por sí solo resulta insuficiente. |
 | A-03 | DOI duplicado entre páginas, año distinto con 0,97, duda o falta DOI | Excluirlos. Sin manuscrito, nombres, candidatos ni referencias en bruto. |
 | A-03 | Cambia versión, cursor repetido, consentimiento vencido, otro borrador, lectura incompleta o caído el proveedor | Descartar y ofrecer revisión independiente. |
 | A-04 | Ventanas y dos consultas de intercambios por estado | Solo ventanas y sesiones con estado e intervalo. Una sesión propuesta de intercambio confirmado sí ocupa. Sin identidades, materia, ubicación ni URL. |
+| A-04 | Versiones distintas entre confirmadas y agendadas, incluso si una página está vacía. | Descartar la lectura y pedir reconfirmación. Una lectura nueva puede tener otra versión. |
+| A-04 | Falta la versión, viene duplicada o malformada, o se recibe una lista o disponibilidad parcial. | Descartar la vista y ofrecer el plan manual. |
 | A-04 | Tras cancelar desaparece del filtro de confirmadas. La otra sigue agendada. | Liberar solo ese tramo. Cero ventanas es una respuesta válida. Si cae la fuente, conservar el plan previo. |
-| Ambos | Titular diferente o permiso revocado | No compartir datos. |
+| Ambos | Titular, audiencia o permiso incorrectos, revocación o vencimiento ausente, inválido o alcanzado | Denegar el acceso. |
 | Ambos | Falta un campo requerido | Rechazo por esquema. Una versión cambiada cumple el esquema y falla por regla de negocio. |
 
-Las cuatro lecturas son cabecera, referencias, disponibilidad e intercambios. La segunda página y los dos filtros no son operaciones nuevas. INT-01 e INT-02 deben contrastar estos ejemplos con los consumidores reales.
+En `a04()`, cada objeto de `listHeaders` contiene la cabecera HTTP `X-Occupancy-Version` de la respuesta en la misma posición de `lists`. Los cuerpos conservan el esquema de OpenAPI. La proyección compara ambas versiones solo durante una lectura y exige una página completa por filtro en este ejemplo. La paginación con cursores, las consultas concurrentes y la vigencia durante la entrega se prueban en los [ensayos de integración](../../README.md#casos-para-el-grupo-3). Estos ejemplos expresan el comportamiento esperado por G2 y requieren validación independiente del lector de G3.
