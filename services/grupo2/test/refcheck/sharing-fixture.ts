@@ -17,6 +17,7 @@ export const DOUBTFUL = 'Ríos, P. (2019). Datos en redes.';
 export const SHARE = 'refcheck_compartir_reporte';
 export const REVOKE = 'refcheck_revocar_comparticion';
 export const DELETE_ONE = 'refcheck_eliminar_auditoria';
+export const DELETE_ALL = 'refcheck_eliminar_datos';
 
 interface Options { sub?: string; key?: string; confirmed?: boolean }
 

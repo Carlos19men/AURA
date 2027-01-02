@@ -1,18 +1,43 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
-import { type Sql, unavailable } from '../../operations/database.js';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { forget, type Sql, unavailable } from '../../operations/database.js';
+import { Jobs } from '../../operations/jobs.js';
 import { CLOCK, type Clock } from '../../shared/clock.js';
 import type { Call } from '../../shared/http.js';
 import { ProblemException } from '../../shared/problem.js';
-import { WriteExecutor } from '../../shared/write-executor.js';
+import { RECEIPT_TTL_MS, WriteExecutor } from '../../shared/write-executor.js';
+import { lockIntake } from '../intake/intake.js';
 import { lockOwnAudit } from '../shares/shares.js';
+import { DOCUMENT_CUSTODIAN, type DocumentCustodian } from './custodian.js';
 
+const HOUR = 60 * 60 * 1000;
+const MAX_DELETIONS_PER_HOUR = 5;
+// The whole call has 3 seconds in the contract.
+const CUSTODIAN_MS = 1500;
+
+interface DataDeletion {
+  deletedAudits: number;
+  revokedShares: number;
+  externalAuthorizationsRevoked: boolean;
+}
+
+interface Deletion {
+  kind: 'audit' | 'all_data';
+  audits: number;
+  shares: number;
+  /** Set while the custodian still has to confirm. */
+  revokeOwner: string | null;
+}
 
 /** Deletes audits on request. Nothing deleted here can be recovered. */
 @Injectable()
 export class Retention {
+  private readonly logger = new Logger(Retention.name);
+
   constructor(
+    @Inject(Jobs) private readonly jobs: Jobs,
     @Inject(WriteExecutor) private readonly writes: WriteExecutor,
+    @Inject(DOCUMENT_CUSTODIAN) private readonly custodian: DocumentCustodian | null,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
@@ -29,11 +54,77 @@ export class Retention {
         await db.$executeRaw`DELETE FROM grupo2.outbox WHERE topic='refcheck.auditoria.finalizada.v1' AND resource_id=${audit.job_id}`;
         const shares = await this.activeShares(db, [audit.id], now);
         await db.$executeRaw`DELETE FROM grupo2.audits WHERE id=${audit.id}`;
-        await this.record(db, call, shares, now);
+        await this.record(db, call, { kind: 'audit', audits: 1, shares, revokeOwner: null }, now);
         return { auditId: audit.id, state: 'deleted' as const };
       },
       authorizeReplay: () => Promise.resolve(),
     });
+  }
+
+  async deleteAll(call: Call): Promise<DataDeletion> {
+    const owner = call.actor.subject;
+    let pending: { id: string; requested: Date } | null = null;
+    const result = await this.writes.execute<DataDeletion>(call, {
+      apply: async ({ db }) => {
+        if (!db) return unavailable();
+        const now = this.clock();
+        // An audit that starts now waits, so it is either stopped here or belongs to the time after the deletion.
+        await lockIntake(db, owner);
+        await this.limit(db, owner, now);
+        // The jobs go first: a worker that is publishing ends before its audit is looked for.
+        await this.jobs.cancel(db, 'refcheck_iniciar_auditoria', owner);
+        await db.$executeRaw`DELETE FROM grupo2.audit_inputs i USING grupo2.jobs j WHERE j.id=i.job_id AND j.owner=${owner}`;
+        const audits = await db.$queryRaw<{ id: string; expires: Date }[]>`
+          SELECT id, expires FROM grupo2.audits WHERE owner=${owner} ORDER BY id FOR UPDATE`;
+        const visible = audits.filter(({ expires }) => expires > now).map(({ id }) => id);
+        const shares = await this.activeShares(db, visible, now);
+        await db.$executeRaw`DELETE FROM grupo2.audits WHERE owner=${owner}`;
+        await db.$executeRaw`DELETE FROM grupo2.outbox WHERE topic='refcheck.auditoria.finalizada.v1' AND recipient=${owner}
+          AND payload->'data'->>'auditId' IS NOT NULL`;
+        // Last, to include the receipts of the writes that the locks above waited for.
+        await forget(db, owner, 'refcheck');
+        const id = await this.record(db, call, { kind: 'all_data', audits: visible.length, shares, revokeOwner: this.custodian ? owner : null }, now);
+        if (this.custodian) pending = { id, requested: now };
+        return { deletedAudits: visible.length, revokedShares: shares, externalAuthorizationsRevoked: false };
+      },
+      authorizeReplay: () => Promise.resolve(),
+    });
+    // A Google failure must not bring the data back, so this runs after the commit. A replay never gets here.
+    if (!pending) return result;
+    return { ...result, externalAuthorizationsRevoked: await this.revokeExternal(pending, owner, call.idempotencyKey) };
+  }
+
+  /** `key` is the one of the call that is still waiting, whose receipt must match its answer. */
+  private async revokeExternal({ id, requested }: { id: string; requested: Date }, owner: string, key: string | undefined) {
+    try {
+      const signal = AbortSignal.timeout(CUSTODIAN_MS);
+      const expired = new Promise<never>((_, reject) => {
+        signal.addEventListener('abort', () => { reject(new Error('timeout')); }, { once: true });
+      });
+      await Promise.race([this.custodian?.revokeAll(owner, requested, signal), expired]);
+      await this.jobs.transaction(async (db) => {
+        await db.$executeRaw`UPDATE grupo2.deletion_log SET external_revoked=true, revoke_owner=NULL WHERE id=${id}`;
+        if (key) {
+          await db.$executeRaw`UPDATE grupo2.receipts SET result=jsonb_set(result,'{externalAuthorizationsRevoked}','true')
+            WHERE subject=${owner} AND kind='refcheck_eliminar_datos' AND key=${key}`;
+        }
+      });
+      return true;
+    } catch {
+      // The message can carry user data.
+      this.logger.warn(`deletion=${id} document revocation not confirmed`);
+      return false;
+    }
+  }
+
+  /** The receipts live for a day, so they also tell how many deletions the last hour had. */
+  private async limit(db: Sql, owner: string, now: Date) {
+    const since = new Date(now.getTime() - HOUR + RECEIPT_TTL_MS);
+    const [recent] = await db.$queryRaw<{ n: number; oldest: Date | null }[]>`SELECT count(*)::int AS n, min(expires) AS oldest
+      FROM grupo2.receipts WHERE subject=${owner} AND kind='refcheck_eliminar_datos' AND expires>${since}`;
+    if (recent?.oldest && recent.n >= MAX_DELETIONS_PER_HOUR) {
+      throw new ProblemException('RATE_LIMITED', { retryAfterSeconds: Math.ceil((recent.oldest.getTime() - since.getTime()) / 1000) });
+    }
   }
 
   private async activeShares(db: Sql, audits: string[], now: Date) {
@@ -42,8 +133,10 @@ export class Retention {
     return row?.n ?? 0;
   }
 
-  private record(db: Sql, call: Call, shares: number, now: Date) {
-    return db.$executeRaw`INSERT INTO grupo2.deletion_log(id,kind,request_id,deleted_audits,revoked_shares,external_revoked,occurred)
-      VALUES(${randomUUID()},'audit',${call.requestId},1,${shares}::int,false,${now})`;
+  private async record(db: Sql, call: Call, { kind, audits, shares, revokeOwner }: Deletion, now: Date) {
+    const id = randomUUID();
+    await db.$executeRaw`INSERT INTO grupo2.deletion_log(id,kind,request_id,deleted_audits,revoked_shares,external_revoked,revoke_owner,occurred)
+      VALUES(${id},${kind},${call.requestId},${audits}::int,${shares}::int,false,${revokeOwner},${now})`;
+    return id;
   }
 }

@@ -1,5 +1,6 @@
 import { JobFailure } from '../../operations/model.js';
 import { ProblemException } from '../../shared/problem.js';
+import type { DocumentCustodian } from '../retention/custodian.js';
 
 export interface Selection {
   kind: 'google_docs';
@@ -14,17 +15,24 @@ export interface DocumentReader {
 
 export const DOCUMENT_READER = Symbol('DOCUMENT_READER');
 
+const DEMO_OWNER = 'student-a';
+
 // A fixed grant over one synthetic document. There is no URL or token input.
-export class LocalDocuments implements DocumentReader {
+export class LocalDocuments implements DocumentReader, DocumentCustodian {
   private revoked = false;
 
   authorize(owner: string, file: Selection) {
-    if (this.revoked || owner !== 'student-a' || file.connectionId !== 'demo-local' || file.externalDocumentId !== 'demo-ieee') {
+    if (this.revoked || owner !== DEMO_OWNER || file.connectionId !== 'demo-local' || file.externalDocumentId !== 'demo-ieee') {
       throw new ProblemException('EXTERNAL_AUTHORIZATION_REQUIRED');
     }
   }
 
   revoke() { this.revoked = true; }
+
+  revokeAll(owner: string) {
+    if (owner === DEMO_OWNER) this.revoke();
+    return Promise.resolve();
+  }
 
   read(owner: string, file: Selection) {
     this.authorize(owner, file);

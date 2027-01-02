@@ -6,6 +6,12 @@ import { Retention } from './retention.js';
 export class RetentionController {
   constructor(@Inject(Retention) private readonly retention: Retention) {}
 
+  @Delete()
+  @Operation('refcheck_eliminar_datos')
+  all(@CurrentCall() call: Call) {
+    return this.retention.deleteAll(call);
+  }
+
   @Delete(':auditId')
   @Operation('refcheck_eliminar_auditoria')
   one(@CurrentCall() call: Call) {

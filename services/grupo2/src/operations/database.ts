@@ -71,6 +71,8 @@ export class PostgresStore implements WriteStore {
   }
 }
 
+/** Keeps the receipts of deletions: they hold no content, and repeating the same call must give the same answer. */
 export async function forget(db: Sql, subject: string, service: 'refcheck' | 'boomerang') {
-  await db.$executeRaw`DELETE FROM grupo2.receipts WHERE subject=${subject} AND split_part(kind,'_',1)=${service}`;
+  await db.$executeRaw`DELETE FROM grupo2.receipts WHERE subject=${subject} AND split_part(kind,'_',1)=${service}
+    AND split_part(kind,'_',2)<>'eliminar'`;
 }

@@ -1,9 +1,15 @@
 import { randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { REFERENCE_ANALYZER, type ReferenceAnalyzer } from '../../src/refcheck/intake/analyzer.js';
+import { DOCUMENT_CUSTODIAN, type DocumentCustodian } from '../../src/refcheck/retention/custodian.js';
 import { NOW } from '../http/harness.js';
-import { DELETE_ONE, startSharing } from './sharing-fixture.js';
+import { DAY, DELETE_ALL, DELETE_ONE, startSharing } from './sharing-fixture.js';
 
-const { clock, jobs, run, person, get, write, audit, share, close } = await startSharing('rc08r');
+const { app, clock, jobs, worker, run, person, get, write, start, poll, audit, share, close } = await startSharing('rc08r');
+const custodian = app.get<DocumentCustodian>(DOCUMENT_CUSTODIAN);
+const analyzer = app.get<ReferenceAnalyzer>(REFERENCE_ANALYZER);
+const analyze = analyzer.analyze.bind(analyzer);
 const DETAIL = 'refcheck_consultar_auditoria';
 const TUTOR = 'tutor.demo@ucab.edu.ve';
 let student = '';
@@ -11,6 +17,7 @@ let tutor = '';
 
 const deleteOne = (sub: string, auditId: string, { expectedVersion = 1, key = randomUUID() as string } = {}) =>
   write(DELETE_ONE, sub, { auditId }, { query: { expectedVersion }, key });
+const deleteAll = (sub: string, key: string = randomUUID()) => write(DELETE_ALL, sub, {}, { key });
 const status = async (auditId: string, sub: string) => (await get(DETAIL, `/${auditId}`, sub)).status;
 
 /** Every stored row that belongs to a student or names one of the given values, as text. */
@@ -71,4 +78,135 @@ it('RC-08 · deletes the stored answer of a correction together with its audit',
   expect(await corrections()).toBe(2);
   expect((await deleteOne(student, auditId, { expectedVersion: 2 })).status).toBe(200);
   expect(await corrections()).toBe(1);
+});
+
+describe('RC-08 · deleting all data', () => {
+  it('accepts a student without data', async () => {
+    expect(await deleteAll(student)).toMatchObject({ status: 200, data: { deletedAudits: 0, revokedShares: 0, externalAuthorizationsRevoked: true } });
+  });
+
+  it('deletes only the data of that student, counts what was visible and can be repeated', async () => {
+    const other = person();
+    const foreign = await audit(other);
+    await share(other, foreign, TUTOR);
+    const ids = [await audit(student), await audit(student)];
+    for (const id of ids) await share(student, id, TUTOR);
+    await share(student, ids[0]!, 'segundo@ucab.edu.ve');
+    const key = randomUUID();
+    const reply = await deleteAll(student, key);
+    expect(reply.data).toEqual({ deletedAudits: 2, revokedShares: 3, externalAuthorizationsRevoked: true });
+    for (const id of ids) expect([await status(id, student), await status(id, tutor)]).toEqual([404, 404]);
+    expect([await status(foreign, other), await status(foreign, tutor)]).toEqual([200, 200]);
+    const rows = await stored(student);
+    expect(rows.map(({ source }) => source)).toEqual(['receipts']);
+    expect(rows[0]?.row).not.toContain('@');
+
+    // A repeated call must not reach what was created later.
+    const later = await audit(student);
+    expect((await deleteAll(student, key)).data).toEqual(reply.data);
+    expect(await status(later, student)).toBe(200);
+    expect(await log()).toEqual([{ kind: 'all_data', deleted_audits: 2, revoked_shares: 3, external_revoked: true, revoke_owner: null }]);
+  });
+
+  it('also removes an expired audit that the hourly purge has not reached, without counting it', async () => {
+    await share(student, await audit(student), TUTOR);
+    clock.now = new Date(+NOW + 90 * DAY);
+    expect((await deleteAll(student)).data).toMatchObject({ deletedAudits: 0, revokedShares: 0 });
+    expect((await stored(student)).filter(({ source }) => source === 'audits')).toEqual([]);
+  });
+
+  it('stops a queued audit and drops its text', async () => {
+    const statusUrl = await start(student);
+    expect((await deleteAll(student)).data).toMatchObject({ deletedAudits: 0 });
+    expect(await poll(statusUrl, student)).toMatchObject({ status: 'failed', resultRefs: [], error: { code: 'STATE_CONFLICT', retryable: false } });
+    expect((await stored(student)).filter(({ source }) => source === 'inputs')).toEqual([]);
+    expect(await worker.tick()).toBe(false);
+    expect((await stored(student)).filter(({ source }) => source === 'audits')).toEqual([]);
+  });
+
+  it('stops an audit in progress, which can no longer publish', async () => {
+    const statusUrl = await start(student);
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    vi.spyOn(analyzer, 'analyze').mockImplementationOnce(async (entries, style) => {
+      // The worker already has the text and will not report again before publishing.
+      const result = await analyze(entries, style, () => Promise.resolve());
+      expect((await deleteAll(student)).status).toBe(200);
+      return result;
+    });
+    await worker.tick();
+    expect(await poll(statusUrl, student)).toMatchObject({ status: 'failed', error: { code: 'STATE_CONFLICT' } });
+    const left = await stored(student);
+    expect(left.map(({ source }) => source).sort()).toEqual(['outbox', 'receipts']);
+    expect(left.find(({ source }) => source === 'outbox')?.row).toContain('"auditId": null');
+    // The student can work again.
+    expect(await status(await audit(student), student)).toBe(200);
+  });
+
+  it('leaves nothing behind when a publication and the deletion collide', async () => {
+    for (let i = 0; i < 5; i++) {
+      const owner = person();
+      await start(owner);
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const [, reply] = await Promise.all([worker.tick(), deleteAll(owner)]);
+      expect(reply.status).toBe(200);
+      const sources = (await stored(owner)).map(({ source }) => source);
+      expect(sources.filter(source => ['audits', 'references', 'inputs'].includes(source))).toEqual([]);
+    }
+  });
+
+  it('leaves no copy of a correction that was being saved', async () => {
+    for (let i = 0; i < 5; i++) {
+      const owner = person();
+      const auditId = await audit(owner);
+      const save = await correct(owner, auditId);
+      const [saved, reply] = await Promise.all([save(), deleteAll(owner)]);
+      expect([200, 404]).toContain(saved.status);
+      expect(reply.status).toBe(200);
+      expect((await stored(owner)).map(({ source }) => source)).toEqual(['receipts']);
+    }
+  });
+
+  it('allows five an hour', async () => {
+    for (let i = 0; i < 5; i++) expect((await deleteAll(student)).status).toBe(200);
+    const sixth = await deleteAll(student);
+    expect([sixth.status, sixth.code, sixth.headers.get('retry-after')]).toEqual([429, 'RATE_LIMITED', '3600']);
+    clock.now = new Date(+NOW + 3600_000);
+    expect((await deleteAll(student)).status).toBe(200);
+  });
+});
+
+describe('RC-08 · document permissions', () => {
+  it('deletes the data although the custodian is down, says so and remembers what is left', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const auditId = await audit(student);
+    const call = vi.spyOn(custodian, 'revokeAll').mockRejectedValue(new Error(`PRIVATE ${student}`));
+    const key = randomUUID();
+    const reply = await deleteAll(student, key);
+    expect(reply).toMatchObject({ status: 200, data: { deletedAudits: 1, externalAuthorizationsRevoked: false } });
+    expect(await status(auditId, student)).toBe(404);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(student);
+
+    expect(await log(student)).toHaveLength(1);
+    // Only what was granted before the deletion: the student may have connected again since then.
+    expect(call).toHaveBeenLastCalledWith(student, NOW, expect.any(AbortSignal));
+    expect((await deleteAll(student, key)).data).toEqual(reply.data);
+  });
+
+  it('does not wait for a custodian that hangs', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(custodian, 'revokeAll').mockReturnValue(new Promise(() => undefined));
+    const before = performance.now();
+    expect((await deleteAll(student)).data).toMatchObject({ externalAuthorizationsRevoked: false });
+    expect(performance.now() - before).toBeLessThan(2900);
+  });
+
+  it('never claims a revocation without a custodian, and keeps no name to retry', async () => {
+    const closed = await startSharing('rc08r-none', builder => { builder.overrideProvider(DOCUMENT_CUSTODIAN).useValue(null); });
+    try {
+      expect((await closed.write(DELETE_ALL, student, {})).data).toMatchObject({ externalAuthorizationsRevoked: false });
+      expect(await log(student)).toEqual([]);
+    } finally {
+      await closed.close();
+    }
+  });
 });

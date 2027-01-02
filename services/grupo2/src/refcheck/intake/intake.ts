@@ -22,6 +22,10 @@ interface AuditInput {
   source: { kind: 'pasted_references'; text: string } | Selection;
 }
 
+/** Serializes the starts of one student, and a deletion of all their data with them. */
+export const lockIntake = (db: Sql, owner: string) =>
+  db.$queryRaw`SELECT 1::int AS locked FROM pg_advisory_xact_lock(hashtextextended(${`refcheck-intake:${owner}`}, 0))`;
+
 @Injectable()
 export class AuditIntake {
   constructor(
@@ -69,7 +73,7 @@ export class AuditIntake {
   /** Applies the limits of a student to a new job. The lock makes simultaneous starts count each other. */
   private async admit(db: Sql, owner: string, id: string) {
     const now = this.clock();
-    await db.$queryRaw`SELECT 1::int AS locked FROM pg_advisory_xact_lock(hashtextextended(${`refcheck-intake:${owner}`}, 0))`;
+    await lockIntake(db, owner);
     const rows = await db.$queryRaw<{ active: number; recent: number; oldest: Date | null }[]>`
       SELECT count(*) FILTER (WHERE status IN ('queued','processing') AND deadline>${now})::int AS active,
         count(*) FILTER (WHERE created>${new Date(now.getTime() - HOUR)})::int AS recent,
