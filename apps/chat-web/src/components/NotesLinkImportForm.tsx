@@ -1,32 +1,14 @@
 import { useState, type FormEvent } from 'react';
+import { LIMIT_COPY, LINK_COPY } from '../constants/copy';
+import { RATE_LIMIT_CODE } from '../utils/rate-limit';
 import type { NotionConnection } from '../hooks/useNotionConnection';
+import { ErrorState } from './ErrorState';
 import { SavedNotionToken } from './SavedNotionToken';
 
 const LINKS_ENDPOINT = '/api/g1/syncnotes/links';
 
-const LINK_COPY = {
-  TITLE: 'Importar desde enlace',
-  DESCRIPTION: 'Registra un documento compartido de Google Docs o una página de Notion.',
-  URL_LABEL: 'Enlace del documento',
-  URL_PLACEHOLDER: 'https://docs.google.com/document/d/... o https://www.notion.so/...',
-  TOKEN_LABEL: 'Token de integración de Notion',
-  TOKEN_HELP:
-    'Crea una integración interna en Notion (Configuración > Integraciones), copia su token secreto y comparte la página con esa integración usando "Conectar con".',
-  TOKEN_PLACEHOLDER: 'ntn_...',
-  SUBMIT: 'Registrar enlace',
-  SUBMITTING: 'Registrando...',
-  SUCCESS: 'Enlace registrado y seleccionado para importar.',
-  ERROR_INVALID_URL: 'Solo se permiten enlaces HTTPS válidos de Google Docs o Notion.',
-  ERROR_TOKEN_REQUIRED: 'Ingresa el token de tu integración de Notion para importar esta página.',
-  ERROR_NOT_SHARED:
-    'El documento no está compartido para lectura o la integración de Notion no tiene acceso.',
-  ERROR_TOO_LARGE: 'El documento excede el tamaño máximo permitido.',
-  ERROR_TOO_SHORT: 'El documento es demasiado corto: debe tener al menos 1 KB de texto.',
-  ERROR_TIMEOUT: 'La descarga del documento tardó demasiado. Intenta de nuevo.',
-  ERROR_GENERIC: 'No se pudo registrar el enlace. Verifica la URL e intenta de nuevo.',
-} as const;
-
 const ERROR_BY_CODE: Record<string, string> = {
+  [RATE_LIMIT_CODE]: LIMIT_COPY.REACHED,
   LINK_INVALID_URL: LINK_COPY.ERROR_INVALID_URL,
   LINK_NOTION_TOKEN_REQUIRED: LINK_COPY.ERROR_TOKEN_REQUIRED,
   LINK_NOT_SHARED: LINK_COPY.ERROR_NOT_SHARED,
@@ -123,34 +105,36 @@ export function NotesLinkImportForm({
   };
 
   return (
-    <section className="notes-import-section" aria-label={LINK_COPY.TITLE}>
-      <h2 className="notes-import-heading">{LINK_COPY.TITLE}</h2>
+    <section className="section" aria-label={LINK_COPY.TITLE}>
+      <h2 className="section-title">{LINK_COPY.TITLE}</h2>
       <p className="helper-text">{LINK_COPY.DESCRIPTION}</p>
-      <form className="document-upload-form" onSubmit={(event) => void handleSubmit(event)}>
-        <label className="message-form-label" htmlFor="notes-link-url">
-          {LINK_COPY.URL_LABEL}
-        </label>
-        <input
-          className="document-upload-select"
-          id="notes-link-url"
-          type="url"
-          value={url}
-          onChange={(event) => setUrl(event.target.value)}
-          placeholder={LINK_COPY.URL_PLACEHOLDER}
-          disabled={isBlocked || isSubmitting}
-          required
-        />
+      <form className="form" onSubmit={(event) => void handleSubmit(event)}>
+        <div className="field">
+          <label className="field-label" htmlFor="notes-link-url">
+            {LINK_COPY.URL_LABEL}
+          </label>
+          <input
+            className="input"
+            id="notes-link-url"
+            type="url"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+            placeholder={LINK_COPY.URL_PLACEHOLDER}
+            disabled={isBlocked || isSubmitting}
+            required
+          />
+        </div>
         {isNotion && notion?.saved ? (
           <SavedNotionToken onForget={() => void notion.forget()} />
         ) : null}
         {showNotionToken ? (
-          <div>
-            <label className="message-form-label" htmlFor="notes-link-notion-token">
+          <div className="field">
+            <label className="field-label" htmlFor="notes-link-notion-token">
               {LINK_COPY.TOKEN_LABEL}
             </label>
             <p className="helper-text">{LINK_COPY.TOKEN_HELP}</p>
             <input
-              className="document-upload-select"
+              className="input"
               id="notes-link-notion-token"
               type="password"
               value={notionToken}
@@ -170,8 +154,12 @@ export function NotesLinkImportForm({
           {isSubmitting ? LINK_COPY.SUBMITTING : LINK_COPY.SUBMIT}
         </button>
       </form>
-      {errorMessage ? <p role="alert">{errorMessage}</p> : null}
-      {successMessage ? <p role="status">{successMessage}</p> : null}
+      {errorMessage ? <ErrorState message={errorMessage} /> : null}
+      {successMessage ? (
+        <p className="notice" role="status">
+          {successMessage}
+        </p>
+      ) : null}
     </section>
   );
 }

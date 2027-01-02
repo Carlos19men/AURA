@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { LINK_COPY } from '../constants/copy';
 import { NotesLinkImportForm } from './NotesLinkImportForm';
 
 describe('NotesLinkImportForm', () => {
@@ -26,19 +27,21 @@ describe('NotesLinkImportForm', () => {
     const onRegistered = vi.fn();
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({ documentId: 'doc-42', fileName: 'google_docs-1AbCdEfG.md' }),
-          { status: 201, headers: { 'Content-Type': 'application/json' } },
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            JSON.stringify({ documentId: 'doc-42', fileName: 'google_docs-1AbCdEfG.md' }),
+            { status: 201, headers: { 'Content-Type': 'application/json' } },
+          ),
         ),
-      ),
     );
 
     render(<NotesLinkImportForm onRegistered={onRegistered} />);
     fireEvent.change(screen.getByLabelText('Enlace del documento'), {
       target: { value: 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Registrar enlace' }));
+    fireEvent.click(screen.getByRole('button', { name: LINK_COPY.SUBMIT }));
 
     await waitFor(() => {
       expect(onRegistered).toHaveBeenCalledWith({
@@ -63,7 +66,7 @@ describe('NotesLinkImportForm', () => {
     fireEvent.change(screen.getByLabelText('Enlace del documento'), {
       target: { value: 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Registrar enlace' }));
+    fireEvent.click(screen.getByRole('button', { name: LINK_COPY.SUBMIT }));
 
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toContain('no está compartido');

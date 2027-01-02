@@ -1,16 +1,22 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  deleteDocument,
   generateStudyGuide,
+  getStudyGuideMarkdown,
+  listStudyGuides,
   listSyncnotesMaterials,
   publishStudyGuideToNotion,
 } from '../api/chat-api-client';
-import { STUDY_GUIDE_COPY } from '../constants/copy';
+import { LIMIT_COPY, SAVED_GUIDE_COPY, STUDY_GUIDE_COPY } from '../constants/copy';
 import { StudyGuideSection } from './StudyGuideSection';
 
 vi.mock('../api/chat-api-client', () => ({
   listSyncnotesMaterials: vi.fn(),
   generateStudyGuide: vi.fn(),
+  listStudyGuides: vi.fn(() => Promise.resolve([])),
+  getStudyGuideMarkdown: vi.fn(),
+  deleteDocument: vi.fn(),
   publishStudyGuideToNotion: vi.fn(),
 }));
 
@@ -30,6 +36,47 @@ describe('StudyGuideSection', () => {
     rerender(<StudyGuideSection refreshKey={1} />);
 
     expect(await screen.findByRole('checkbox', { name: /Recién/ })).toBeTruthy();
+  });
+
+  it('should open and delete a saved guide', async () => {
+    vi.mocked(listSyncnotesMaterials).mockResolvedValueOnce({ items: [] });
+    vi.mocked(listStudyGuides).mockResolvedValueOnce([
+      { documentId: 'doc-7', fileName: 'Derivadas.md', createdAt: '2027-01-02T15:00:00.000Z' },
+    ]);
+    vi.mocked(getStudyGuideMarkdown).mockResolvedValueOnce('# Regla de la cadena');
+    vi.mocked(deleteDocument).mockResolvedValueOnce();
+
+    render(<StudyGuideSection />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Abrir guía: Derivadas/ }));
+    expect(await screen.findByText('Regla de la cadena')).toBeTruthy();
+    expect(getStudyGuideMarkdown).toHaveBeenCalledWith('doc-7');
+
+    fireEvent.click(screen.getByRole('button', { name: SAVED_GUIDE_COPY.BACK_BUTTON }));
+    expect(screen.queryByText('Regla de la cadena')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Eliminar guía: Derivadas/ }));
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: SAVED_GUIDE_COPY.DELETE_DIALOG_CONFIRM,
+      }),
+    );
+    await waitFor(() => expect(screen.queryByText('Derivadas')).toBeNull());
+    expect(deleteDocument).toHaveBeenCalledWith('doc-7');
+  });
+
+  it('should explain the usage limit when the student reaches it', async () => {
+    vi.mocked(listSyncnotesMaterials).mockResolvedValueOnce({
+      items: [{ materialId: 'mat-1', title: 'Apunte 1', ownedByMe: true }],
+    });
+    vi.mocked(generateStudyGuide).mockRejectedValueOnce(
+      Object.assign(new Error('limit'), { code: 'RATE_LIMIT_EXCEEDED' }),
+    );
+
+    render(<StudyGuideSection />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Apunte 1/i }));
+    fireEvent.click(screen.getByRole('button', { name: STUDY_GUIDE_COPY.GENERATE_BUTTON }));
+
+    expect(await screen.findByText(LIMIT_COPY.REACHED)).toBeTruthy();
   });
 
   it('should generate and render a study guide when materials are selected', async () => {
@@ -80,7 +127,9 @@ describe('StudyGuideSection', () => {
 
     const urlInput = await screen.findByLabelText(STUDY_GUIDE_COPY.NOTION_URL_LABEL);
     const tokenInput = screen.getByLabelText(STUDY_GUIDE_COPY.NOTION_TOKEN_LABEL);
-    fireEvent.change(urlInput, { target: { value: 'https://www.notion.so/Parent-0123456789abcdef0123456789abcdef' } });
+    fireEvent.change(urlInput, {
+      target: { value: 'https://www.notion.so/Parent-0123456789abcdef0123456789abcdef' },
+    });
     fireEvent.change(tokenInput, { target: { value: 'secret-token' } });
     fireEvent.click(screen.getByRole('button', { name: STUDY_GUIDE_COPY.NOTION_PUBLISH_BUTTON }));
 
@@ -91,6 +140,8 @@ describe('StudyGuideSection', () => {
         notionToken: 'secret-token',
       });
     });
-    expect(await screen.findByRole('link', { name: STUDY_GUIDE_COPY.NOTION_OPEN_LINK })).toBeTruthy();
+    expect(
+      await screen.findByRole('link', { name: STUDY_GUIDE_COPY.NOTION_OPEN_LINK }),
+    ).toBeTruthy();
   });
 });

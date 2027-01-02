@@ -1,12 +1,18 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { RECORDING_COPY } from '../constants/copy';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { LIMIT_COPY, RECORDING_COPY } from '../constants/copy';
+import { RATE_LIMIT_CODE } from '../utils/rate-limit';
+import { ErrorState } from './ErrorState';
+import { FilePicker } from './FilePicker';
+import { LoadingState } from './LoadingState';
 import { MessageMarkdown } from './MessageMarkdown';
 
 const RECORDINGS_ENDPOINT = '/api/g1/syncnotes/recordings';
 const POLL_INTERVAL_MS = 3_000;
-const ACCEPTED_AUDIO_EXTENSIONS = '.mp3,.m4a,.wav,.ogg,.opus,audio/mpeg,audio/mp4,audio/wav,audio/ogg';
+const ACCEPTED_AUDIO_EXTENSIONS =
+  '.mp3,.m4a,.wav,.ogg,.opus,audio/mpeg,audio/mp4,audio/wav,audio/ogg';
 
 const ERROR_BY_CODE: Record<string, string> = {
+  [RATE_LIMIT_CODE]: LIMIT_COPY.REACHED,
   RECORDING_UNSUPPORTED_FORMAT: RECORDING_COPY.ERROR_UNSUPPORTED,
   RECORDING_SIGNATURE_MISMATCH: RECORDING_COPY.ERROR_SIGNATURE,
   RECORDING_TOO_LARGE: RECORDING_COPY.ERROR_TOO_LARGE,
@@ -114,8 +120,7 @@ export function NotesAudioRecordingSection({
     }
   };
 
-  const handleFileChange = (event: ChangeEvent<HTMLInputElement>): void => {
-    const file = event.target.files?.[0] ?? null;
+  const handleFileSelect = (file: File | null): void => {
     setSelectedFile(file);
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -191,29 +196,24 @@ export function NotesAudioRecordingSection({
   };
 
   return (
-    <section className="notes-import-section" aria-label={RECORDING_COPY.TITLE}>
-      <h2 className="notes-import-heading">{RECORDING_COPY.TITLE}</h2>
+    <section className="section" aria-label={RECORDING_COPY.TITLE}>
+      <h2 className="section-title">{RECORDING_COPY.TITLE}</h2>
       <p className="helper-text">{RECORDING_COPY.DESCRIPTION}</p>
-      <form className="document-upload-form" onSubmit={(event) => void handleSubmit(event)}>
-        <div className="document-upload-field">
-          <label className="message-form-label" htmlFor="notes-audio-recording-file">
-            {RECORDING_COPY.FILE_LABEL}
-          </label>
-          <input
-            className="document-upload-select"
-            id="notes-audio-recording-file"
-            type="file"
-            accept={ACCEPTED_AUDIO_EXTENSIONS}
-            onChange={handleFileChange}
-            disabled={isBlocked || isBusy}
-          />
-        </div>
-        <div className="document-upload-field">
-          <label className="message-form-label" htmlFor="notes-audio-recording-vocabulary">
+      <form className="form" onSubmit={(event) => void handleSubmit(event)}>
+        <FilePicker
+          label={RECORDING_COPY.FILE_LABEL}
+          accept={ACCEPTED_AUDIO_EXTENSIONS}
+          file={selectedFile}
+          onSelect={handleFileSelect}
+          disabled={isBlocked || isBusy}
+          isBusy={isBusy}
+        />
+        <div className="field">
+          <label className="field-label" htmlFor="notes-audio-recording-vocabulary">
             {RECORDING_COPY.VOCABULARY_LABEL}
           </label>
           <input
-            className="document-upload-select"
+            className="input"
             id="notes-audio-recording-vocabulary"
             type="text"
             maxLength={2000}
@@ -223,21 +223,29 @@ export function NotesAudioRecordingSection({
             disabled={isBlocked || isBusy}
           />
         </div>
-        <button
-          type="submit"
-          className="button button-primary"
-          disabled={isBlocked || isBusy || !selectedFile}
-        >
-          {isBusy ? RECORDING_COPY.SUBMIT_BUSY : RECORDING_COPY.SUBMIT_BUTTON}
-        </button>
+        {selectedFile ? (
+          <button type="submit" className="button button-primary" disabled={isBlocked || isBusy}>
+            {isBusy ? RECORDING_COPY.SUBMIT_BUSY : RECORDING_COPY.SUBMIT_BUTTON}
+          </button>
+        ) : null}
       </form>
-      {progressMessage ? <p role="status">{progressMessage}</p> : null}
-      {errorMessage ? <p role="alert">{errorMessage}</p> : null}
-      {successMessage ? <p role="status">{successMessage}</p> : null}
+      {progressMessage ? <LoadingState message={progressMessage} /> : null}
+      {errorMessage ? <ErrorState message={errorMessage} /> : null}
+      {successMessage ? (
+        <p className="notice" role="status">
+          {successMessage}
+        </p>
+      ) : null}
       {result ? (
-        <div>
-          {result.truncated ? <p role="status">{RECORDING_COPY.TRUNCATED_NOTICE}</p> : null}
-          <MessageMarkdown content={result.markdown} />
+        <div className="result">
+          {result.truncated ? (
+            <p className="helper-text" role="status">
+              {RECORDING_COPY.TRUNCATED_NOTICE}
+            </p>
+          ) : null}
+          <div className="message-content">
+            <MessageMarkdown content={result.markdown} />
+          </div>
           <div className="actions">
             <button type="button" className="button button-secondary" onClick={handleDownload}>
               {RECORDING_COPY.DOWNLOAD_BUTTON}

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DocumentPurpose, NotesImportStatus } from '../api/chat-api.types';
 import type { AcademicOptionItem, ImportReference, SubjectOptionItem } from '../api/chat-api.types';
-import { CONVERSATION_COPY } from '../constants/copy';
+import { APP_COPY, CONVERSATION_COPY } from '../constants/copy';
 import { NotesImportPanel } from './NotesImportPanel';
 
 const SUBJECTS: SubjectOptionItem[] = [
@@ -54,7 +54,17 @@ describe('NotesImportPanel', () => {
       />,
     );
 
-    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
+    // The only text inputs are the optional details, folded by default.
+    for (const input of screen.getAllByRole('textbox')) {
+      expect(input.closest('details')?.open).toBe(false);
+    }
+    for (const name of [
+      CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL,
+      CONVERSATION_COPY.IMPORT_PERIOD_ID_LABEL,
+    ]) {
+      expect(screen.queryByRole('textbox', { name })).toBeNull();
+    }
+    expect(screen.queryByDisplayValue('doc-1')).toBeNull();
     expect(screen.getByText('apuntes.pdf')).toBeTruthy();
     expect(
       screen.getByRole('combobox', { name: CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL }),
@@ -159,7 +169,7 @@ describe('NotesImportPanel', () => {
     );
 
     expect(screen.getByText(CONVERSATION_COPY.IMPORT_OPTIONS_ERROR)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_OPTIONS_RETRY }));
+    fireEvent.click(screen.getByRole('button', { name: APP_COPY.RETRY_BUTTON }));
     expect(onRetryOptions).toHaveBeenCalledTimes(1);
   });
 

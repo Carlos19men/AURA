@@ -2,15 +2,18 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { DocumentPurpose, NotesImportStatus } from '../api/chat-api.types';
 import type {
-  AcademicOptionItem, SubjectOptionItem,
+  AcademicOptionItem,
   ImportReference,
   NotesImportInput,
   NotesImportPurpose,
+  SubjectOptionItem,
 } from '../api/chat-api.types';
 import { CONVERSATION_COPY } from '../constants/copy';
 import { ErrorState } from './ErrorState';
+import { FileTile } from './FileTile';
 import { LoadingState } from './LoadingState';
 import { MaterialShareControl } from './MaterialShareControl';
+import { SkeletonRows } from './Skeleton';
 
 /** Interval in milliseconds between automatic status polls for pending imports. */
 export const IMPORT_STATUS_POLL_INTERVAL_MS = 3_000;
@@ -43,10 +46,10 @@ const STATUS_LABEL_BY_VALUE: Record<NotesImportStatus, string> = {
 };
 
 const STATUS_CLASS_BY_VALUE: Record<NotesImportStatus, string> = {
-  [NotesImportStatus.QUEUED]: 'import-status-queued',
-  [NotesImportStatus.PROCESSING]: 'import-status-processing',
-  [NotesImportStatus.SUCCEEDED]: 'import-status-succeeded',
-  [NotesImportStatus.FAILED]: 'import-status-failed',
+  [NotesImportStatus.QUEUED]: 'badge-queued',
+  [NotesImportStatus.PROCESSING]: 'badge-processing',
+  [NotesImportStatus.SUCCEEDED]: 'badge-succeeded',
+  [NotesImportStatus.FAILED]: 'badge-failed',
 };
 
 const IMPORT_FAILURE_COPY_BY_CODE: Record<string, string> = {
@@ -128,6 +131,7 @@ export interface NotesImportPanelProps {
   isBlocked?: boolean;
   onCreateImport: (input: NotesImportInput) => Promise<boolean>;
   onRefreshImport: (importId: string) => Promise<boolean>;
+  isLoadingImports?: boolean;
 }
 
 /**
@@ -157,6 +161,7 @@ export function NotesImportPanel({
   isBlocked = false,
   onCreateImport,
   onRefreshImport,
+  isLoadingImports = false,
 }: NotesImportPanelProps) {
   const headingId = useId();
   const subjectSelectId = useId();
@@ -171,7 +176,6 @@ export function NotesImportPanel({
   const [teacherName, setTeacherName] = useState('');
   const [termCut, setTermCut] = useState('');
   const [topic, setTopic] = useState('');
-  const [showClassification, setShowClassification] = useState(false);
   const submittingRef = useRef(false);
   const isPollingRef = useRef(false);
   const pollCursorRef = useRef(0);
@@ -297,57 +301,60 @@ export function NotesImportPanel({
     : subjects;
   const hasOptions = subjects.length > 0 && periods.length > 0;
   const isOptionsEmpty = !isLoadingOptions && !optionsError && !hasOptions;
+  const selectClassName = isLoadingOptions ? 'input input-loading' : 'input';
+  const hasDocument = documentId.trim().length > 0;
   const isFormDisabled = isCreatingImport || isBlocked;
-  const isSelectDisabled = isFormDisabled || isLoadingOptions || Boolean(optionsError) || !hasOptions;
+  const isSelectDisabled =
+    isFormDisabled || isLoadingOptions || Boolean(optionsError) || !hasOptions;
   const isSubmitDisabled =
     isFormDisabled ||
     isLoadingOptions ||
     Boolean(optionsError) ||
     !hasOptions ||
-    documentId.trim().length === 0 ||
+    !hasDocument ||
     subjectId.trim().length === 0 ||
     periodId.trim().length === 0;
 
   return (
-    <section className="notes-import-section" aria-labelledby={headingId}>
-      <h2 id={headingId} className="notes-import-heading">
+    <section className="section" aria-labelledby={headingId}>
+      <h2 id={headingId} className="section-title">
         {CONVERSATION_COPY.IMPORT_SECTION_TITLE}
       </h2>
-      <p className="helper-text notes-import-description">
-        {CONVERSATION_COPY.IMPORT_SECTION_DESCRIPTION}
-      </p>
-
       {importError ? <ErrorState message={importError} /> : null}
-      {isLoadingOptions ? <LoadingState message={CONVERSATION_COPY.IMPORT_OPTIONS_LOADING} /> : null}
-      {optionsError ? (
-        <ErrorState message={optionsError} onRetry={onRetryOptions} />
+      {isLoadingOptions ? (
+        <span className="visually-hidden" role="status">
+          {CONVERSATION_COPY.IMPORT_OPTIONS_LOADING}
+        </span>
       ) : null}
-      {isOptionsEmpty ? <p className="helper-text">{CONVERSATION_COPY.IMPORT_OPTIONS_EMPTY}</p> : null}
+      {optionsError ? <ErrorState message={optionsError} onRetry={onRetryOptions} /> : null}
+      {isOptionsEmpty ? (
+        <p className="helper-text">{CONVERSATION_COPY.IMPORT_OPTIONS_EMPTY}</p>
+      ) : null}
       {isCreatingImport ? <LoadingState message={CONVERSATION_COPY.IMPORT_CREATING} /> : null}
       {refreshingImportId !== null ? (
         <LoadingState message={CONVERSATION_COPY.IMPORT_REFRESHING} />
       ) : null}
 
-      <form className="notes-import-form" onSubmit={handleSubmit} aria-busy={isCreatingImport}>
-        <div className="document-upload-field">
-          <span className="message-form-label">
-            {CONVERSATION_COPY.IMPORT_SELECTED_DOCUMENT_LABEL}
-          </span>
-          <p className="helper-text">
-            {documentId.trim().length > 0
-              ? documentName.trim() || CONVERSATION_COPY.IMPORT_SELECTED_DOCUMENT_LABEL
-              : CONVERSATION_COPY.IMPORT_NO_DOCUMENT_SELECTED}
-          </p>
-        </div>
+      <form className="form" onSubmit={handleSubmit} aria-busy={isCreatingImport}>
+        {hasDocument ? (
+          <div className="file-chosen">
+            <FileTile fileName={documentName} />
+            <span className="item-title">
+              {documentName.trim() || CONVERSATION_COPY.IMPORT_SELECTED_DOCUMENT_LABEL}
+            </span>
+          </div>
+        ) : (
+          <p className="helper-text">{CONVERSATION_COPY.IMPORT_NO_DOCUMENT_SELECTED}</p>
+        )}
 
-        <div className="notes-import-grid">
-          <div className="document-upload-field">
-            <label className="message-form-label" htmlFor={subjectSelectId}>
+        <div className="form-grid">
+          <div className="field">
+            <label className="field-label" htmlFor={subjectSelectId}>
               {CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL}
             </label>
             <select
               id={subjectSelectId}
-              className="document-upload-select"
+              className={selectClassName}
               value={subjectId}
               onChange={handleSubjectChange}
               disabled={isSelectDisabled}
@@ -361,13 +368,13 @@ export function NotesImportPanel({
             </select>
           </div>
 
-          <div className="document-upload-field">
-            <label className="message-form-label" htmlFor={periodSelectId}>
+          <div className="field">
+            <label className="field-label" htmlFor={periodSelectId}>
               {CONVERSATION_COPY.IMPORT_PERIOD_ID_LABEL}
             </label>
             <select
               id={periodSelectId}
-              className="document-upload-select"
+              className={selectClassName}
               value={periodId}
               onChange={handlePeriodChange}
               disabled={isSelectDisabled}
@@ -382,70 +389,42 @@ export function NotesImportPanel({
           </div>
         </div>
 
-        <div className="document-upload-field">
-          <label className="message-form-label" htmlFor={purposeSelectId}>
-            {CONVERSATION_COPY.IMPORT_PURPOSE_LABEL}
-          </label>
-          <select
-            id={purposeSelectId}
-            className="document-upload-select"
-            value={purpose}
-            onChange={handlePurposeChange}
-            disabled={isFormDisabled}
-          >
-            {IMPORT_PURPOSE_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <button
-          type="button"
-          className="button button-secondary"
-          aria-expanded={showClassification}
-          onClick={() => setShowClassification((prev) => !prev)}
-          disabled={isFormDisabled}
-        >
-          {`${CONVERSATION_COPY.IMPORT_NRC_LABEL} · ${CONVERSATION_COPY.IMPORT_TEACHER_LABEL} · ${CONVERSATION_COPY.IMPORT_TERM_CUT_LABEL} · ${CONVERSATION_COPY.IMPORT_TOPIC_LABEL}`}
-        </button>
-
-        {showClassification ? (
-          <div className="notes-import-grid">
-            <div className="document-upload-field">
-              <label className="message-form-label" htmlFor={nrcInputId}>
+        <details className="disclosure">
+          <summary>{CONVERSATION_COPY.IMPORT_DETAILS}</summary>
+          <div className="form-grid">
+            <div className="field">
+              <label className="field-label" htmlFor={nrcInputId}>
                 {CONVERSATION_COPY.IMPORT_NRC_LABEL}
               </label>
               <input
                 id={nrcInputId}
-                className="message-input"
+                className="input"
                 type="text"
                 value={nrc}
                 onChange={(event) => setNrc(event.target.value)}
                 disabled={isFormDisabled}
               />
             </div>
-            <div className="document-upload-field">
-              <label className="message-form-label" htmlFor={teacherInputId}>
+            <div className="field">
+              <label className="field-label" htmlFor={teacherInputId}>
                 {CONVERSATION_COPY.IMPORT_TEACHER_LABEL}
               </label>
               <input
                 id={teacherInputId}
-                className="message-input"
+                className="input"
                 type="text"
                 value={teacherName}
                 onChange={(event) => setTeacherName(event.target.value)}
                 disabled={isFormDisabled}
               />
             </div>
-            <div className="document-upload-field">
-              <label className="message-form-label" htmlFor={termCutSelectId}>
+            <div className="field">
+              <label className="field-label" htmlFor={termCutSelectId}>
                 {CONVERSATION_COPY.IMPORT_TERM_CUT_LABEL}
               </label>
               <select
                 id={termCutSelectId}
-                className="document-upload-select"
+                className="input"
                 value={termCut}
                 onChange={(event) => setTermCut(event.target.value)}
                 disabled={isFormDisabled}
@@ -457,21 +436,39 @@ export function NotesImportPanel({
                 <option value="4">4</option>
               </select>
             </div>
-            <div className="document-upload-field">
-              <label className="message-form-label" htmlFor={topicInputId}>
+            <div className="field">
+              <label className="field-label" htmlFor={topicInputId}>
                 {CONVERSATION_COPY.IMPORT_TOPIC_LABEL}
               </label>
               <input
                 id={topicInputId}
-                className="message-input"
+                className="input"
                 type="text"
                 value={topic}
                 onChange={(event) => setTopic(event.target.value)}
                 disabled={isFormDisabled}
               />
             </div>
+            <div className="field">
+              <label className="field-label" htmlFor={purposeSelectId}>
+                {CONVERSATION_COPY.IMPORT_PURPOSE_LABEL}
+              </label>
+              <select
+                id={purposeSelectId}
+                className="input"
+                value={purpose}
+                onChange={handlePurposeChange}
+                disabled={isFormDisabled}
+              >
+                {IMPORT_PURPOSE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-        ) : null}
+        </details>
 
         <div>
           <button type="submit" className="button button-primary" disabled={isSubmitDisabled}>
@@ -482,15 +479,23 @@ export function NotesImportPanel({
         </div>
       </form>
 
-      <div className="notes-import-list-container">
-        <h3 id={listHeadingId} className="notes-import-list-heading">
+      <div className="form">
+        <h3 id={listHeadingId} className="section-title">
           {CONVERSATION_COPY.IMPORT_LIST_HEADING}
         </h3>
 
-        {imports.length === 0 ? (
+        {isLoadingImports ? (
+          <SkeletonRows
+            label={CONVERSATION_COPY.IMPORT_LIST_LOADING}
+            count={2}
+            leading={<span className="file-tile bone" />}
+          />
+        ) : null}
+        {!isLoadingImports && imports.length === 0 ? (
           <p className="helper-text">{CONVERSATION_COPY.IMPORT_LIST_EMPTY}</p>
-        ) : (
-          <ul className="import-list" aria-labelledby={listHeadingId}>
+        ) : null}
+        {!isLoadingImports && imports.length > 0 ? (
+          <ul className="item-list" aria-labelledby={listHeadingId}>
             {imports.map((item) => {
               const isRefreshingThis = refreshingImportId === item.importId;
               const isRefreshDisabled = refreshingImportId !== null || isBlocked;
@@ -499,10 +504,11 @@ export function NotesImportPanel({
               const failureReason = getImportFailureReason(item);
 
               return (
-                <li key={item.importId} className="import-item">
-                  <div className="import-item-header">
-                    <span className="import-document-name">{item.documentName}</span>
-                    <span className={`import-status-badge ${statusClassName}`}>{statusLabel}</span>
+                <li key={item.importId} className="item">
+                  <div className="item-row">
+                    <FileTile fileName={item.documentName} />
+                    <span className="item-title">{item.documentName}</span>
+                    <span className={`badge ${statusClassName}`}>{statusLabel}</span>
                   </div>
 
                   {failureReason ? (
@@ -511,19 +517,21 @@ export function NotesImportPanel({
                     </p>
                   ) : null}
 
-                  <div className="import-item-actions">
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      disabled={isRefreshDisabled}
-                      onClick={() => {
-                        void onRefreshImport(item.importId);
-                      }}
-                    >
-                      {isRefreshingThis
-                        ? CONVERSATION_COPY.IMPORT_REFRESH_BUTTON_BUSY
-                        : CONVERSATION_COPY.IMPORT_REFRESH_BUTTON}
-                    </button>
+                  <div className="actions">
+                    {isPendingImportStatus(item.status) ? (
+                      <button
+                        type="button"
+                        className="button button-text"
+                        disabled={isRefreshDisabled}
+                        onClick={() => {
+                          void onRefreshImport(item.importId);
+                        }}
+                      >
+                        {isRefreshingThis
+                          ? CONVERSATION_COPY.IMPORT_REFRESH_BUTTON_BUSY
+                          : CONVERSATION_COPY.IMPORT_REFRESH_BUTTON}
+                      </button>
+                    ) : null}
                     {item.status === NotesImportStatus.SUCCEEDED && item.materialId ? (
                       <MaterialShareControl materialId={item.materialId} />
                     ) : null}
@@ -532,7 +540,7 @@ export function NotesImportPanel({
               );
             })}
           </ul>
-        )}
+        ) : null}
       </div>
     </section>
   );

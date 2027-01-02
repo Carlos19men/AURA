@@ -16,7 +16,7 @@ import {
   NOTES_PAGE_COPY,
   SIDEBAR_COPY,
 } from '../constants/copy';
-import { ROUTES } from '../constants/routes';
+import { NOTES_ADD_ROUTE, ROUTES } from '../constants/routes';
 import { createFakeChatApi } from '../test-utils/fake-chat-api';
 
 const EXISTING_CONVERSATION: ConversationDetail = {
@@ -78,10 +78,7 @@ function renderAtRoute(initialEntry: string) {
   );
 }
 
-function stubConsultResponses(
-  baseFetch: typeof globalThis.fetch,
-  overrides: ConsultOverride[],
-) {
+function stubConsultResponses(baseFetch: typeof globalThis.fetch, overrides: ConsultOverride[]) {
   let nextSequence = 100;
   let nextId = 1;
   const queue = [...overrides];
@@ -89,17 +86,13 @@ function stubConsultResponses(
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const method = (init?.method ?? 'GET').toUpperCase();
-    const consultMatch = /^\/api\/conversations\/([^/]+)\/g1\/syncnotes\/consultations$/.exec(
-      url,
-    );
+    const consultMatch = /^\/api\/conversations\/([^/]+)\/g1\/syncnotes\/consultations$/.exec(url);
 
     if (method === 'POST' && consultMatch && queue.length > 0) {
       const override = queue.shift()!;
       const conversationId = decodeURIComponent(consultMatch[1]);
       const body =
-        typeof init?.body === 'string'
-          ? (JSON.parse(init.body) as Record<string, unknown>)
-          : {};
+        typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
       const question = typeof body.question === 'string' ? body.question : '';
       const now = '2026-12-30T04:00:00.000Z';
       const payload: ConsultNotesResponse = {
@@ -146,7 +139,8 @@ describe('NotesView (CHAT-12 / AUR-74)', () => {
     const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
     const fetchMock = stubConsultResponses(api.fetch, [
       {
-        answer: 'Según tus apuntes, la derivada mide la razón de cambio instantánea de una función.',
+        answer:
+          'Según tus apuntes, la derivada mide la razón de cambio instantánea de una función.',
         citations: [
           {
             materialId: 'mat-pdf-calculo',
@@ -195,9 +189,7 @@ describe('NotesView (CHAT-12 / AUR-74)', () => {
     await within(resultRegion).findByText(
       'Según tus apuntes, la derivada mide la razón de cambio instantánea de una función.',
     );
-    expect(
-      within(resultRegion).getByText('¿Qué mide la derivada según mis apuntes?'),
-    ).toBeTruthy();
+    expect(within(resultRegion).getByText('¿Qué mide la derivada según mis apuntes?')).toBeTruthy();
     expect(within(resultRegion).getByText(CONVERSATION_COPY.ANSWER_STATUS_ANSWERED)).toBeTruthy();
     expect(within(resultRegion).getByText('Juan_Perez_apuntes_calculo.pdf')).toBeTruthy();
     expect(within(resultRegion).getByText(/Ubicación: página 1/)).toBeTruthy();
@@ -580,7 +572,7 @@ describe('NotesView — estado de importaciones (CHAT-14 / AUR-77)', () => {
     });
     vi.stubGlobal('fetch', api.fetch);
 
-    renderAtRoute(ROUTES.NOTES);
+    renderAtRoute(NOTES_ADD_ROUTE);
     const firstList = await screen.findByRole('list', {
       name: CONVERSATION_COPY.IMPORT_LIST_HEADING,
     });
@@ -589,7 +581,7 @@ describe('NotesView — estado de importaciones (CHAT-14 / AUR-77)', () => {
 
     // Recargar la vista: recupera la misma importación en "Procesando" sin volver a importar.
     cleanup();
-    renderAtRoute(ROUTES.NOTES);
+    renderAtRoute(NOTES_ADD_ROUTE);
 
     const reloadedList = await screen.findByRole('list', {
       name: CONVERSATION_COPY.IMPORT_LIST_HEADING,
@@ -601,9 +593,7 @@ describe('NotesView — estado de importaciones (CHAT-14 / AUR-77)', () => {
 
     // Tres actualizaciones consecutivas de estado.
     api.setNextImportRefreshOutcome({ status: NotesImportStatus.PROCESSING });
-    fireEvent.click(
-      screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }));
     await waitFor(() => {
       expect(api.refreshImportGetCount).toBe(1);
       const btn = screen.getByRole('button', {
@@ -613,9 +603,7 @@ describe('NotesView — estado de importaciones (CHAT-14 / AUR-77)', () => {
     });
 
     api.setNextImportRefreshOutcome({ status: NotesImportStatus.PROCESSING });
-    fireEvent.click(
-      screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }));
     await waitFor(() => {
       expect(api.refreshImportGetCount).toBe(2);
       const btn = screen.getByRole('button', {
@@ -628,13 +616,12 @@ describe('NotesView — estado de importaciones (CHAT-14 / AUR-77)', () => {
       status: NotesImportStatus.SUCCEEDED,
       materialId: 'mat-syncnotes-final-processing',
     });
-    fireEvent.click(
-      screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }));
 
     const importList = screen.getByRole('list', { name: CONVERSATION_COPY.IMPORT_LIST_HEADING });
     await within(importList).findByText(CONVERSATION_COPY.IMPORT_STATUS_SUCCEEDED);
     expect(within(importList).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryByText('mat-syncnotes-final-processing')).toBeNull();
     expect(screen.queryByText('op-syncnotes-processing-1')).toBeNull();
     expect(api.createImportPostCount).toBe(0);
     expect(api.refreshImportGetCount).toBe(3);
@@ -661,15 +648,13 @@ describe('NotesView — estado de importaciones (CHAT-14 / AUR-77)', () => {
     });
     vi.stubGlobal('fetch', api.fetch);
 
-    renderAtRoute(ROUTES.NOTES);
+    renderAtRoute(NOTES_ADD_ROUTE);
     await screen.findByRole('list', { name: CONVERSATION_COPY.IMPORT_LIST_HEADING });
     expect(screen.queryByText('op-syncnotes-g1-down-1')).toBeNull();
 
     // Grupo 1 detenido (503) al actualizar estado.
     api.setNextImportRefreshFailure('g1-unavailable-503');
-    fireEvent.click(
-      screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }));
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain(CONVERSATION_COPY.IMPORT_UNAVAILABLE);

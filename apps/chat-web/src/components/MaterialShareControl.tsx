@@ -8,6 +8,7 @@ import {
 } from '../api/chat-api-client';
 import type { MaterialShareItem } from '../api/chat-api.types';
 import { CONVERSATION_COPY } from '../constants/copy';
+import { Bone } from './Skeleton';
 
 /** Props for {@link MaterialShareControl}. */
 export interface MaterialShareControlProps {
@@ -80,10 +81,10 @@ export function MaterialShareControl({ materialId }: MaterialShareControlProps) 
   };
 
   return (
-    <div className="material-share-control">
+    <div className="share">
       <button
         type="button"
-        className="button button-secondary"
+        className="button button-text"
         onClick={handleToggle}
         aria-expanded={isOpen}
       >
@@ -91,13 +92,14 @@ export function MaterialShareControl({ materialId }: MaterialShareControlProps) 
       </button>
 
       {isOpen ? (
-        <div className="material-share-panel">
-          <form onSubmit={(event) => void handleShare(event)}>
-            <label className="message-form-label" htmlFor={inputId}>
+        <div className="share-panel">
+          <form className="input-row" onSubmit={(event) => void handleShare(event)}>
+            <label className="field-label" htmlFor={inputId}>
               {CONVERSATION_COPY.SHARE_EMAIL_LABEL}
             </label>
             <input
               id={inputId}
+              className="input"
               type="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
@@ -114,21 +116,27 @@ export function MaterialShareControl({ materialId }: MaterialShareControlProps) 
             </button>
           </form>
 
-          {error ? <p role="alert">{error}</p> : null}
+          {error ? (
+            <p className="error-text" role="alert">
+              {error}
+            </p>
+          ) : null}
 
-          <h4>{CONVERSATION_COPY.SHARE_LIST_HEADING}</h4>
+          <h4 className="field-label">{CONVERSATION_COPY.SHARE_LIST_HEADING}</h4>
           {isLoading ? (
-            <p className="helper-text">…</p>
+            <p className="helper-text">
+              <Bone width={24} />
+            </p>
           ) : items.length === 0 ? (
             <p className="helper-text">{CONVERSATION_COPY.SHARE_LIST_EMPTY}</p>
           ) : (
-            <ul>
+            <ul className="share-list">
               {items.map((item) => (
                 <li key={item.granteeId}>
                   <span>{item.granteeName ?? item.granteeId}</span>
                   <button
                     type="button"
-                    className="button button-secondary"
+                    className="button button-text"
                     onClick={() => void handleRevoke(item.granteeId)}
                   >
                     {CONVERSATION_COPY.SHARE_REVOKE_BUTTON}

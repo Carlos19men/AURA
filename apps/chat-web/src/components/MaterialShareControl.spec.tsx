@@ -4,9 +4,8 @@ import * as chatApiClient from '../api/chat-api-client';
 import { MaterialShareControl } from './MaterialShareControl';
 
 vi.mock('../api/chat-api-client', async () => {
-  const actual = await vi.importActual<typeof import('../api/chat-api-client')>(
-    '../api/chat-api-client',
-  );
+  const actual =
+    await vi.importActual<typeof import('../api/chat-api-client')>('../api/chat-api-client');
   return {
     ...actual,
     listMaterialShares: vi.fn(),
@@ -50,10 +49,7 @@ describe('MaterialShareControl', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Dar acceso' }));
 
     await waitFor(() => {
-      expect(chatApiClient.shareMaterial).toHaveBeenCalledWith(
-        'mat-1',
-        'maria@est.ucab.edu.ve',
-      );
+      expect(chatApiClient.shareMaterial).toHaveBeenCalledWith('mat-1', 'maria@est.ucab.edu.ve');
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Quitar' }));

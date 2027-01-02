@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { useSearchParams } from 'react-router';
 import { ChatApiError, ChatApiErrorKind, getNotesImportOptions } from '../api/chat-api-client';
 import { NotesImportStatus } from '../api/chat-api.types';
 import type { AcademicOptionItem, SubjectOptionItem } from '../api/chat-api.types';
@@ -11,14 +11,30 @@ import { NotesConsultationForm } from '../components/NotesConsultationForm';
 import { NotesImportPanel } from '../components/NotesImportPanel';
 import { NotesLinkImportForm } from '../components/NotesLinkImportForm';
 import { PrivateDocumentUpload } from '../components/PrivateDocumentUpload';
-import { SessionExpiredState } from '../components/SessionExpiredState';
-import { SharedMaterialsSection } from '../components/SharedMaterialsSection';
+import { SavedNotesSection } from '../components/SavedNotesSection';
 import { StudyGuideSection } from '../components/StudyGuideSection';
-import { APP_COPY, CONVERSATION_COPY, NOTES_PAGE_COPY } from '../constants/copy';
-import { ROUTES } from '../constants/routes';
+import { TabPanel, Tabs, type TabOption } from '../components/Tabs';
+import { WorkspaceView } from '../components/WorkspaceView';
+import { CONVERSATION_COPY, NOTES_PAGE_COPY } from '../constants/copy';
+import { NOTES_TAB_PARAM, NotesTab } from '../constants/routes';
 import { LoadStatus } from '../hooks/useConversation';
 import { useNotionConnection } from '../hooks/useNotionConnection';
 import { useWorkspace } from '../hooks/WorkspaceContext';
+
+type NotesSource = 'file' | 'link' | 'audio';
+
+const NOTES_TABS: readonly TabOption<NotesTab>[] = [
+  { id: NotesTab.ASK, label: NOTES_PAGE_COPY.TAB_ASK },
+  { id: NotesTab.ADD, label: NOTES_PAGE_COPY.TAB_ADD },
+  { id: NotesTab.GUIDE, label: NOTES_PAGE_COPY.TAB_GUIDE },
+  { id: NotesTab.SAVED, label: NOTES_PAGE_COPY.TAB_SAVED },
+];
+
+const SOURCE_TABS: readonly TabOption<NotesSource>[] = [
+  { id: 'file', label: NOTES_PAGE_COPY.SOURCE_FILE, icon: 'notes' },
+  { id: 'link', label: NOTES_PAGE_COPY.SOURCE_LINK, icon: 'link' },
+  { id: 'audio', label: NOTES_PAGE_COPY.SOURCE_AUDIO, icon: 'microphone' },
+];
 
 /** Dedicated view for uploading, importing, and consulting private study notes with citations. */
 export function NotesView() {
@@ -37,15 +53,18 @@ export function NotesView() {
     importPurpose,
     setImportPurpose,
     effectiveSessionExpired,
-    isReady,
+    isContentVisible,
     isUploadBlocked,
     loadStatus,
-    handleSessionRevalidate,
     handleUploadSessionExpired,
     handleDocumentUploaded,
   } = useWorkspace();
 
   const notion = useNotionConnection();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get(NOTES_TAB_PARAM);
+  const activeTab = NOTES_TABS.find((option) => option.id === requestedTab)?.id ?? NotesTab.ASK;
+  const [source, setSource] = useState<NotesSource>('file');
   const [subjects, setSubjects] = useState<SubjectOptionItem[]>([]);
   const [periods, setPeriods] = useState<AcademicOptionItem[]>([]);
   const [isLoadingOptions, setIsLoadingOptions] = useState(false);
@@ -70,142 +89,149 @@ export function NotesView() {
   }, [handleUploadSessionExpired]);
 
   useEffect(() => {
-    if (!isReady) {
+    if (!isContentVisible) {
       return;
     }
     void loadImportOptions();
-  }, [isReady, loadImportOptions]);
+  }, [isContentVisible, loadImportOptions]);
 
   // Each finished import adds a note the study guide can use.
   const completedImports = conversation.imports.filter(
     (item) => item.status === NotesImportStatus.SUCCEEDED,
   ).length;
 
+  const [retiredCount, setRetiredCount] = useState(0);
+  const handleRetired = (materialId: string): void => {
+    conversation.forgetMaterial(materialId);
+    setRetiredCount((count) => count + 1);
+  };
+
+  const isHistoryLoading = loadStatus === LoadStatus.LOADING;
   const isSessionExpiredWithConsultDraft =
-    effectiveSessionExpired && loadStatus !== LoadStatus.LOADING && consultDraft.length > 0;
-  const showConsultationForm = isReady || isSessionExpiredWithConsultDraft;
-  const isConsultationBlocked = isUploadBlocked || conversation.isSending;
+    effectiveSessionExpired && !isHistoryLoading && consultDraft.length > 0;
+  const showConsultationForm = isContentVisible || isSessionExpiredWithConsultDraft;
+  const isConsultationBlocked = isHistoryLoading || isUploadBlocked || conversation.isSending;
+
+  const selectForImport = (document: { documentId: string; fileName: string }): void => {
+    setImportDocumentId(document.documentId);
+    setImportDocumentName(document.fileName);
+  };
 
   return (
-    <section className="workspace-view">
-      <div className="workspace-view-header">
-        <h1 className="heading">{NOTES_PAGE_COPY.TITLE}</h1>
-        <p className="chat-subtitle">{NOTES_PAGE_COPY.SUBTITLE}</p>
-      </div>
-
-      {loadStatus === LoadStatus.LOADING ? (
-        <LoadingState message={APP_COPY.LOADING_MESSAGES} />
-      ) : null}
-
-      {effectiveSessionExpired && loadStatus !== LoadStatus.LOADING ? (
-        <SessionExpiredState
-          message={
-            isSessionExpiredWithConsultDraft
-              ? CONVERSATION_COPY.SESSION_EXPIRED_SEND
-              : CONVERSATION_COPY.SESSION_EXPIRED
-          }
-          onRetry={handleSessionRevalidate}
-        />
-      ) : null}
-
-      {loadStatus === LoadStatus.ERROR && !effectiveSessionExpired ? (
-        <ErrorState message={CONVERSATION_COPY.LOAD_ERROR} onRetry={conversation.retryLoad} />
-      ) : null}
-
-      {isReady ? (
-        <>
-          <PrivateDocumentUpload
-            onSessionExpired={handleUploadSessionExpired}
-            onUploaded={handleDocumentUploaded}
-            isBlocked={isUploadBlocked}
-          />
-          <NotesLinkImportForm
-            notion={notion}
-            onRegistered={({ documentId, fileName }) => {
-              setImportDocumentId(documentId);
-              setImportDocumentName(fileName);
-            }}
-            isBlocked={isUploadBlocked}
-          />
-          <NotesAudioRecordingSection
-            onRegistered={({ documentId, fileName }) => {
-              setImportDocumentId(documentId);
-              setImportDocumentName(fileName);
-            }}
-            isBlocked={isUploadBlocked}
-          />
-          <NotesImportPanel
-            documentId={importDocumentId}
-            documentName={importDocumentName}
-            onDocumentIdChange={setImportDocumentId}
-            onDocumentNameChange={setImportDocumentName}
-            subjectId={importSubjectId}
-            onSubjectIdChange={setImportSubjectId}
-            periodId={importPeriodId}
-            onPeriodIdChange={setImportPeriodId}
-            subjects={subjects}
-            periods={periods}
-            isLoadingOptions={isLoadingOptions}
-            optionsError={optionsError}
-            onRetryOptions={() => {
-              void loadImportOptions();
-            }}
-            purpose={importPurpose}
-            onPurposeChange={setImportPurpose}
-            imports={conversation.imports}
-            isCreatingImport={conversation.isCreatingImport}
-            refreshingImportId={conversation.refreshingImportId}
-            importError={conversation.importError}
-            isBlocked={isUploadBlocked}
-            onCreateImport={conversation.createImport}
-            onRefreshImport={conversation.refreshImport}
-          />
-        </>
-      ) : null}
-
-      <SharedMaterialsSection />
-
-      <StudyGuideSection refreshKey={completedImports} notion={notion} />
-
+    <WorkspaceView
+      title={NOTES_PAGE_COPY.TITLE}
+      subtitle={NOTES_PAGE_COPY.SUBTITLE}
+      sessionExpiredMessage={
+        isSessionExpiredWithConsultDraft ? CONVERSATION_COPY.SESSION_EXPIRED_SEND : undefined
+      }
+    >
       {showConsultationForm ? (
         <>
-          <NotesConsultationForm
-            question={consultDraft}
-            onQuestionChange={setConsultDraft}
-            onSubmit={conversation.consultNotes}
-            isConsulting={conversation.isConsulting}
-            isBlocked={isConsultationBlocked}
+          <Tabs
+            label={NOTES_PAGE_COPY.TABS_LABEL}
+            options={NOTES_TABS}
+            active={activeTab}
+            onChange={(tab) => setSearchParams({ [NOTES_TAB_PARAM]: tab }, { replace: true })}
           />
-          {isReady && conversation.isConsulting ? (
-            <LoadingState message={CONVERSATION_COPY.CONSULTING} />
-          ) : null}
-          {isReady && conversation.consultError ? (
-            <ErrorState message={conversation.consultError} />
-          ) : null}
-          {isReady ? (
-            <section
-              className="notes-consult-result"
-              aria-label={CONVERSATION_COPY.CONSULT_RESULT_LABEL}
-              aria-live="polite"
-            >
-              {conversation.lastConsultation ? (
-                <MessageList
-                  messages={[
-                    conversation.lastConsultation.userMessage,
-                    conversation.lastConsultation.assistantMessage,
-                  ]}
+
+          <TabPanel id={NotesTab.ASK} active={activeTab}>
+            <NotesConsultationForm
+              question={consultDraft}
+              onQuestionChange={setConsultDraft}
+              onSubmit={conversation.consultNotes}
+              isConsulting={conversation.isConsulting}
+              isBlocked={isConsultationBlocked}
+            />
+            {isContentVisible && conversation.isConsulting ? (
+              <LoadingState message={CONVERSATION_COPY.CONSULTING} />
+            ) : null}
+            {isContentVisible && conversation.consultError ? (
+              <ErrorState message={conversation.consultError} />
+            ) : null}
+            {isContentVisible ? (
+              <section aria-label={CONVERSATION_COPY.CONSULT_RESULT_LABEL} aria-live="polite">
+                {conversation.lastConsultation ? (
+                  <MessageList
+                    messages={[
+                      conversation.lastConsultation.userMessage,
+                      conversation.lastConsultation.assistantMessage,
+                    ]}
+                  />
+                ) : null}
+              </section>
+            ) : null}
+          </TabPanel>
+
+          <TabPanel id={NotesTab.ADD} active={activeTab}>
+            {isContentVisible ? (
+              <>
+                <Tabs
+                  label={NOTES_PAGE_COPY.SOURCES_LABEL}
+                  options={SOURCE_TABS}
+                  active={source}
+                  onChange={setSource}
+                  variant="choice"
                 />
-              ) : null}
-            </section>
-          ) : null}
+                <TabPanel id="file" active={source}>
+                  <PrivateDocumentUpload
+                    onSessionExpired={handleUploadSessionExpired}
+                    onUploaded={handleDocumentUploaded}
+                    isBlocked={isUploadBlocked}
+                  />
+                </TabPanel>
+                <TabPanel id="link" active={source}>
+                  <NotesLinkImportForm
+                    notion={notion}
+                    onRegistered={selectForImport}
+                    isBlocked={isUploadBlocked}
+                  />
+                </TabPanel>
+                <TabPanel id="audio" active={source}>
+                  <NotesAudioRecordingSection
+                    onRegistered={selectForImport}
+                    isBlocked={isUploadBlocked}
+                  />
+                </TabPanel>
+                <NotesImportPanel
+                  documentId={importDocumentId}
+                  documentName={importDocumentName}
+                  onDocumentIdChange={setImportDocumentId}
+                  onDocumentNameChange={setImportDocumentName}
+                  subjectId={importSubjectId}
+                  onSubjectIdChange={setImportSubjectId}
+                  periodId={importPeriodId}
+                  onPeriodIdChange={setImportPeriodId}
+                  subjects={subjects}
+                  periods={periods}
+                  isLoadingOptions={isLoadingOptions}
+                  optionsError={optionsError}
+                  onRetryOptions={() => {
+                    void loadImportOptions();
+                  }}
+                  purpose={importPurpose}
+                  onPurposeChange={setImportPurpose}
+                  imports={conversation.imports}
+                  isCreatingImport={conversation.isCreatingImport}
+                  refreshingImportId={conversation.refreshingImportId}
+                  importError={conversation.importError}
+                  isBlocked={isUploadBlocked || isHistoryLoading}
+                  isLoadingImports={isHistoryLoading}
+                  onCreateImport={conversation.createImport}
+                  onRefreshImport={conversation.refreshImport}
+                />
+              </>
+            ) : null}
+          </TabPanel>
+
+          <TabPanel id={NotesTab.GUIDE} active={activeTab}>
+            <StudyGuideSection refreshKey={completedImports + retiredCount} notion={notion} />
+          </TabPanel>
+
+          <TabPanel id={NotesTab.SAVED} active={activeTab}>
+            <SavedNotesSection refreshKey={completedImports} onRetired={handleRetired} />
+          </TabPanel>
         </>
       ) : null}
-
-      <div className="actions">
-        <Link className="button button-secondary" to={ROUTES.CONVERSATION}>
-          {NOTES_PAGE_COPY.BACK_TO_CHAT}
-        </Link>
-      </div>
-    </section>
+    </WorkspaceView>
   );
 }

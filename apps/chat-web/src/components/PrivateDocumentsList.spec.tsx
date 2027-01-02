@@ -3,13 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { deleteDocument, listDocuments } from '../api/chat-api-client';
 import { DocumentPurpose, DocumentStatus } from '../api/chat-api.types';
 import type { DocumentListItem } from '../api/chat-api.types';
-import { MATERIALS_LIST_COPY } from '../constants/copy';
+import { DIALOG_COPY, MATERIALS_LIST_COPY } from '../constants/copy';
 import { PrivateDocumentsList } from './PrivateDocumentsList';
 
 vi.mock('../api/chat-api-client', async () => {
-  const actual = await vi.importActual<typeof import('../api/chat-api-client')>(
-    '../api/chat-api-client',
-  );
+  const actual =
+    await vi.importActual<typeof import('../api/chat-api-client')>('../api/chat-api-client');
   return {
     ...actual,
     listDocuments: vi.fn(),
@@ -41,7 +40,7 @@ describe('PrivateDocumentsList', () => {
     vi.clearAllMocks();
   });
 
-  it('should list own files with name, type, date and status when loaded', async () => {
+  it('should list own files with name, type and date when loaded', async () => {
     mockedListDocuments.mockResolvedValueOnce({
       items: [
         createDocumentItem(),
@@ -59,9 +58,10 @@ describe('PrivateDocumentsList', () => {
 
     expect(await screen.findByText('apuntes-nube.pdf')).toBeTruthy();
     expect(screen.getByText('horario.xlsx')).toBeTruthy();
-    expect(screen.getByText(MATERIALS_LIST_COPY.TYPE_PDF)).toBeTruthy();
-    expect(screen.getByText(MATERIALS_LIST_COPY.TYPE_XLSX)).toBeTruthy();
-    expect(screen.getAllByText(MATERIALS_LIST_COPY.STATUS_AVAILABLE)).toHaveLength(2);
+    const [firstRow, secondRow] = screen.getAllByRole('listitem');
+    expect(firstRow.textContent).toContain(MATERIALS_LIST_COPY.TYPE_PDF);
+    expect(firstRow.textContent).toMatch(/20\d\d/);
+    expect(secondRow.textContent).toContain(MATERIALS_LIST_COPY.TYPE_XLSX);
   });
 
   it('should load the next page when load more is clicked', async () => {
@@ -104,10 +104,8 @@ describe('PrivateDocumentsList', () => {
 
     const dialog = screen.getByRole('dialog');
     expect(dialog).toBeTruthy();
-    expect(dialog.textContent).toContain(MATERIALS_LIST_COPY.DELETE_DIALOG_NOTES_IMPACT);
-    expect(document.activeElement).toBe(
-      screen.getByRole('button', { name: MATERIALS_LIST_COPY.DELETE_DIALOG_CANCEL }),
-    );
+    expect(dialog.textContent).toContain(MATERIALS_LIST_COPY.DELETE_DIALOG_IMPACT);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: DIALOG_COPY.CANCEL }));
 
     fireEvent.keyDown(document, { key: 'Escape' });
 

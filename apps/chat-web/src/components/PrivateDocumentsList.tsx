@@ -10,7 +10,9 @@ import type { DocumentListItem, StoredDocument } from '../api/chat-api.types';
 import { MATERIALS_LIST_COPY } from '../constants/copy';
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
 import { ErrorState } from './ErrorState';
-import { LoadingState } from './LoadingState';
+import { FileTile } from './FileTile';
+import { Icon } from './Icon';
+import { SkeletonRows } from './Skeleton';
 
 const DOCUMENTS_PAGE_SIZE = 20;
 const PDF_EXTENSION = '.pdf';
@@ -39,11 +41,13 @@ function formatDocumentDate(isoTimestamp: string): string {
   });
 }
 
-function formatDocumentStatus(status: DocumentStatus): string {
-  if (status === DocumentStatus.AVAILABLE) {
-    return MATERIALS_LIST_COPY.STATUS_AVAILABLE;
+/** "PDF, 12 dic 2026", plus the status only when the file is not available. */
+function formatDocumentDetails(item: DocumentListItem): string {
+  const details = [formatDocumentType(item.extension), formatDocumentDate(item.createdAt)];
+  if (item.status !== DocumentStatus.AVAILABLE) {
+    details.push(item.status);
   }
-  return status;
+  return details.join(', ');
 }
 
 /** Props for {@link PrivateDocumentsList}. */
@@ -199,69 +203,59 @@ export function PrivateDocumentsList({
   };
 
   return (
-    <section className="document-list-section" aria-labelledby={headingId}>
-      <h2 id={headingId} className="document-upload-heading">
+    <section className="section" aria-labelledby={headingId}>
+      <h2 id={headingId} className="section-title">
         {MATERIALS_LIST_COPY.TITLE}
       </h2>
-      <p className="helper-text document-upload-description">{MATERIALS_LIST_COPY.DESCRIPTION}</p>
-
-      {isLoading ? <LoadingState message={MATERIALS_LIST_COPY.LOADING} /> : null}
-
-      {loadError ? (
-        <ErrorState message={loadError} onRetry={loadInitial} />
+      {isLoading ? (
+        <SkeletonRows
+          label={MATERIALS_LIST_COPY.LOADING}
+          count={4}
+          leading={<span className="file-tile bone" />}
+        />
       ) : null}
+
+      {loadError ? <ErrorState message={loadError} onRetry={loadInitial} /> : null}
 
       {!isLoading && !loadError && items.length === 0 ? (
         <p className="helper-text">{MATERIALS_LIST_COPY.EMPTY}</p>
       ) : null}
 
       {!isLoading && items.length > 0 ? (
-        <div className="document-list-table-wrapper">
-          <table className="document-list-table">
-            <thead>
-              <tr>
-                <th scope="col">{MATERIALS_LIST_COPY.COLUMN_NAME}</th>
-                <th scope="col">{MATERIALS_LIST_COPY.COLUMN_TYPE}</th>
-                <th scope="col">{MATERIALS_LIST_COPY.COLUMN_DATE}</th>
-                <th scope="col">{MATERIALS_LIST_COPY.COLUMN_STATUS}</th>
-                <th scope="col">{MATERIALS_LIST_COPY.COLUMN_ACTIONS}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item) => (
-                <tr key={item.documentId}>
-                  <td>{item.fileName}</td>
-                  <td>{formatDocumentType(item.extension)}</td>
-                  <td>{formatDocumentDate(item.createdAt)}</td>
-                  <td>{formatDocumentStatus(item.status)}</td>
-                  <td>
-                    {onImport ? (
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        onClick={() => {
-                          onImport(item);
-                        }}
-                      >
-                        {MATERIALS_LIST_COPY.IMPORT_BUTTON}
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      onClick={() => {
-                        setDeleteError(null);
-                        setPendingDelete(item);
-                      }}
-                    >
-                      {MATERIALS_LIST_COPY.DELETE_BUTTON}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="item-list" aria-labelledby={headingId}>
+          {items.map((item) => (
+            <li key={item.documentId} className="item item-row">
+              <FileTile fileName={item.fileName} />
+              <div className="item-text">
+                <span className="item-title">{item.fileName}</span>
+                <span className="helper-text">{formatDocumentDetails(item)}</span>
+              </div>
+              <div className="actions">
+                {onImport ? (
+                  <button
+                    type="button"
+                    className="button button-text"
+                    onClick={() => onImport(item)}
+                  >
+                    {MATERIALS_LIST_COPY.IMPORT_BUTTON}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={MATERIALS_LIST_COPY.DELETE_BUTTON}
+                  title={MATERIALS_LIST_COPY.DELETE_BUTTON}
+                  onClick={() => {
+                    setDeleteError(null);
+                    setPendingDelete(item);
+                  }}
+                >
+                  <Icon name="trash" />
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
       ) : null}
 
       {!isLoading && nextCursor ? (
@@ -279,7 +273,8 @@ export function PrivateDocumentsList({
 
       {pendingDelete ? (
         <ConfirmDeleteDialog
-          fileName={pendingDelete.fileName}
+          itemName={pendingDelete.fileName}
+          copy={MATERIALS_LIST_COPY}
           isDeleting={isDeleting}
           error={deleteError}
           onCancel={() => {

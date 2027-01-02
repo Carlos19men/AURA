@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RECORDING_COPY } from '../constants/copy';
 import { NotesAudioRecordingSection } from './NotesAudioRecordingSection';
 
 describe('NotesAudioRecordingSection', () => {
@@ -28,7 +29,7 @@ describe('NotesAudioRecordingSection', () => {
 
     render(<NotesAudioRecordingSection onRegistered={onRegistered} />);
 
-    const input = screen.getByLabelText(/Grabación de clase/i);
+    const input = screen.getByLabelText(RECORDING_COPY.FILE_LABEL);
     const file = new File([new Uint8Array([0x49, 0x44, 0x33])], 'clase.mp3', {
       type: 'audio/mpeg',
     });
@@ -40,7 +41,7 @@ describe('NotesAudioRecordingSection', () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Usar en SyncNotes' }));
+    fireEvent.click(screen.getByRole('button', { name: RECORDING_COPY.USE_IN_SYNCNOTES_BUTTON }));
     expect(onRegistered).toHaveBeenCalledWith({
       documentId: 'doc-123',
       fileName: 'clase.md',

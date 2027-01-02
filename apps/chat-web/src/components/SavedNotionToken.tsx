@@ -5,7 +5,7 @@ export function SavedNotionToken({ onForget }: { onForget: () => void }) {
   return (
     <p className="helper-text">
       {NOTION_SAVED_COPY.SAVED}{' '}
-      <button type="button" className="button button-secondary" onClick={onForget}>
+      <button type="button" className="button button-text" onClick={onForget}>
         {NOTION_SAVED_COPY.REPLACE}
       </button>
     </p>

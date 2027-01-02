@@ -31,10 +31,7 @@ function buildImport(overrides: Partial<ImportReference> = {}): ImportReference 
   };
 }
 
-function renderPanel(
-  imports: ImportReference[],
-  overrides: Partial<NotesImportPanelProps> = {},
-) {
+function renderPanel(imports: ImportReference[], overrides: Partial<NotesImportPanelProps> = {}) {
   const props: NotesImportPanelProps = {
     documentId: '',
     onDocumentIdChange: vi.fn(),
@@ -131,17 +128,17 @@ describe('NotesImportPanel', () => {
     expect(rows).toHaveLength(4);
 
     const expected = [
-      { label: CONVERSATION_COPY.IMPORT_STATUS_QUEUED, className: 'import-status-queued' },
-      { label: CONVERSATION_COPY.IMPORT_STATUS_PROCESSING, className: 'import-status-processing' },
-      { label: CONVERSATION_COPY.IMPORT_STATUS_SUCCEEDED, className: 'import-status-succeeded' },
-      { label: CONVERSATION_COPY.IMPORT_STATUS_FAILED, className: 'import-status-failed' },
+      { label: CONVERSATION_COPY.IMPORT_STATUS_QUEUED, className: 'badge-queued' },
+      { label: CONVERSATION_COPY.IMPORT_STATUS_PROCESSING, className: 'badge-processing' },
+      { label: CONVERSATION_COPY.IMPORT_STATUS_SUCCEEDED, className: 'badge-succeeded' },
+      { label: CONVERSATION_COPY.IMPORT_STATUS_FAILED, className: 'badge-failed' },
     ];
 
     const seenLabels = new Set<string>();
     const seenClasses = new Set<string>();
 
     expected.forEach((spec, index) => {
-      const badge = rows[index].querySelector('.import-status-badge');
+      const badge = rows[index].querySelector('.badge');
       expect(badge).not.toBeNull();
       expect(badge?.textContent).toBe(spec.label);
       expect(badge?.classList.contains(spec.className)).toBe(true);
@@ -227,24 +224,23 @@ describe('NotesImportPanel', () => {
     }
   });
 
-  it.each([
-    NotesImportStatus.QUEUED,
-    NotesImportStatus.PROCESSING,
-    NotesImportStatus.SUCCEEDED,
-  ])('does not display a failure reason when import status is %s', (status) => {
-    const nonFailed = buildImport({
-      status,
-      errorCode: 'PDF_CORRUPT',
-      errorMessage: TECHNICAL_ENGLISH_ERROR,
-    });
+  it.each([NotesImportStatus.QUEUED, NotesImportStatus.PROCESSING, NotesImportStatus.SUCCEEDED])(
+    'does not display a failure reason when import status is %s',
+    (status) => {
+      const nonFailed = buildImport({
+        status,
+        errorCode: 'PDF_CORRUPT',
+        errorMessage: TECHNICAL_ENGLISH_ERROR,
+      });
 
-    expect(getImportFailureReason(nonFailed)).toBeNull();
+      expect(getImportFailureReason(nonFailed)).toBeNull();
 
-    const { container } = renderPanel([nonFailed]);
-    expect(container.querySelector('.import-error-detail')).toBeNull();
-    expect(screen.queryByText(CONVERSATION_COPY.IMPORT_FAILURE_CORRUPTED)).toBeNull();
-    expect(screen.queryByText(TECHNICAL_ENGLISH_ERROR)).toBeNull();
-  });
+      const { container } = renderPanel([nonFailed]);
+      expect(container.querySelector('.import-error-detail')).toBeNull();
+      expect(screen.queryByText(CONVERSATION_COPY.IMPORT_FAILURE_CORRUPTED)).toBeNull();
+      expect(screen.queryByText(TECHNICAL_ENGLISH_ERROR)).toBeNull();
+    },
+  );
 
   it('should hide raw operation and material IDs from the import status list', () => {
     const item = buildImport({
@@ -257,11 +253,9 @@ describe('NotesImportPanel', () => {
 
     expect(screen.queryByText('op-secret-uuid-1234')).toBeNull();
     expect(screen.queryByText('mat-secret-uuid-5678')).toBeNull();
-    expect(screen.queryByText(CONVERSATION_COPY.IMPORT_OPERATION_LABEL)).toBeNull();
-    expect(screen.queryByText(CONVERSATION_COPY.IMPORT_MATERIAL_LABEL)).toBeNull();
     expect(
-      screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }),
-    ).not.toBeNull();
+      screen.queryByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }),
+    ).toBeNull();
   });
 
   it('should poll pending imports automatically and stop when none remain', async () => {
