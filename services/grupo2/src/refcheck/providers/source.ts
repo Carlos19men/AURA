@@ -13,7 +13,7 @@ export interface Provider {
   byText(text: { title: string; authors: string[]; year: number | null }, signal: AbortSignal): Promise<Work[]>;
 }
 
-const close = (work: Work, input: BibRecord) => records(work, input).some(record => score(input, record) >= scoring.doubtfulThreshold);
+const reaches = (threshold: number, work: Work, input: BibRecord) => records(work, input).some(record => score(input, record) >= threshold);
 
 /** Searches one provider and asks only once for the same work. */
 export class CachedSource implements Search {
@@ -31,7 +31,8 @@ export class CachedSource implements Search {
     if (doi) {
       const set = await this.once(`doi:${doi}`, () => this.provider.byDoi(doi, signal), works => works.length > 0);
       sets.push(set);
-      if (set.works.some(work => close(work, input))) return hits(sets, input);
+      // The DOI can lead to another work, so the rest of the entry has to agree.
+      if (set.works.some(work => reaches(scoring.verifiedThreshold, work, input))) return hits(sets, input);
     }
     // A title without letters, such as a dash, is not a search.
     if (title && fold(title)) {
@@ -40,7 +41,7 @@ export class CachedSource implements Search {
       // Two surnames tell works apart, and citation styles cut long lists.
       const authors = input.authors.slice(0, 2).map(name => name.split(',')[0]!.trim());
       const key = ['text', fold(title), ...authors.map(fold), input.year ?? ''].join('|');
-      const resembles = (work: Work) => close(work, text);
+      const resembles = (work: Work) => reaches(scoring.doubtfulThreshold, work, text);
       const { works, fetched } = await this.once(key, () => this.provider.byText({ title, authors, year: input.year }, signal), all => all.some(resembles));
       // Filtered after reading, because entries that share the search can list more authors.
       sets.push({ works: works.filter(resembles), fetched });

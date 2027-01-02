@@ -351,4 +351,22 @@ describe('RC-06 · second review', () => {
       .toEqual(same ? [] : [['isbn', written, official]]);
     expect(result.status).toBe(same ? 'verified' : 'with_discrepancies');
   });
+
+  it.each(['Mora, L.', 'Mora, A.'])('looks for the cited work when its DOI leads to another one with a similar title: %s', async cited => {
+    const other = { DOI: '10.9999/bajo', title: ['Redes del Orinoco bajo'], author: [{ family: 'Mora', given: cited.slice(6) }], issued: { 'date-parts': [[2018]] } };
+    web.interrupt = url => url.hostname.includes('crossref') && url.pathname === '/works' ? json({ message: { items: [other] } }) : undefined;
+    const result = await only(cited + ' (2018). Redes del Orinoco bajo. doi:10.9999/red');
+    expect(result).toMatchObject({ status: 'wrong_doi', matchProbability: 1, matchedRecord: { record: { doi: '10.9999/bajo' } } });
+    expect(result.discrepancies).toEqual([{ field: 'doi', writtenValue: '10.9999/red', officialValue: '10.9999/bajo', source: 'crossref' }]);
+  });
+
+  it.each([
+    ['only the year differs', 'Vega, A. M. (2021). Redes del Orinoco. doi:10.9999/red', ['year']],
+    ['only the author differs', 'Mora, L. (2022). Redes del Orinoco. doi:10.9999/red', ['authors']],
+    ['the same title with another author and year', 'Mora, L. (2018). Redes del Orinoco. doi:10.9999/red', ['authors', 'year']],
+  ])('trusts the DOI when %s', async (_, text, fields) => {
+    const result = await only(text);
+    expect(result).toMatchObject({ status: 'with_discrepancies', matchedRecord: { record: { doi: '10.9999/red' } } });
+    expect(result.discrepancies.map(({ field }) => field)).toEqual(fields);
+  });
 });

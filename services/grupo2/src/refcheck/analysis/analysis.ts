@@ -22,12 +22,20 @@ function similarity(a: string, b: string) {
 
 const authors = (r: BibRecord) => r.authors.join('; ');
 const sameId = (p: BibRecord, r: BibRecord) => p.doi && r.doi ? p.doi === r.doi : Boolean(p.isbn && p.isbn === r.isbn);
+const surnames = (r: BibRecord) => r.authors.flatMap(name => fold(name.split(',')[0] ?? '').split(' ')).filter(Boolean);
+/** Other authors and another year, under a title that is only similar. */
+function isAnother(p: BibRecord, r: BibRecord) {
+  const [written, official] = [surnames(p), surnames(r)];
+  return fold(p.title ?? '') !== fold(r.title ?? '') && p.year !== null && r.year !== null && p.year !== r.year
+    && written.length > 0 && official.length > 0 && !written.some(name => official.includes(name));
+}
+
 export function score(p: BibRecord, r: BibRecord) {
   const title = similarity(p.title ?? '', r.title ?? '');
   const author = similarity(authors(p), authors(r));
   const exact = sameId(p, r);
-  if (exact && (!p.title || title >= 0.8)) return p.year && r.year && p.year !== r.year ? 0.97 : 1;
-  // An identifier on its own cannot overrule a contradictory title.
+  if (exact && (!p.title || (title >= 0.8 && !isAnother(p, r)))) return p.year && r.year && p.year !== r.year ? 0.97 : 1;
+  // An identifier on its own cannot overrule a contradictory entry.
   return Math.round(100 * (0.68 * title + 0.22 * author + (p.year && p.year === r.year ? 0.1 : 0))) / 100;
 }
 
