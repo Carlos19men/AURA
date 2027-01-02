@@ -10,7 +10,7 @@ import { DOCUMENT_CUSTODIAN, type DocumentCustodian } from '../../src/refcheck/r
 import { Retention } from '../../src/refcheck/retention/retention.js';
 import { APP_CONFIG } from '../../src/shared/config.js';
 import { NOW } from '../http/harness.js';
-import { DAY, DELETE_ALL, DELETE_ONE, startSharing } from './sharing-fixture.js';
+import { DAY, DELETE_ALL, DELETE_ONE, DOUBTFUL, startSharing } from './sharing-fixture.js';
 
 const { app, clock, jobs, worker, run, person, get, write, start, poll, audit, share, close } = await startSharing('rc08r');
 const retention = app.get(Retention);
@@ -34,6 +34,9 @@ const stored = (owner: string) => jobs.transaction(db => db.$queryRaw<{ source: 
   UNION ALL SELECT 'inputs', row_to_json(i)::text FROM grupo2.audit_inputs i JOIN grupo2.jobs j ON j.id=i.job_id WHERE j.owner=${owner}
   UNION ALL SELECT 'receipts', row_to_json(t)::text FROM grupo2.receipts t WHERE subject=${owner}
   UNION ALL SELECT 'outbox', row_to_json(o)::text FROM grupo2.outbox o WHERE recipient=${owner}`);
+/** What a deletion of all data may leave: receipts without content. */
+const leftovers = async (owner: string) => [...new Set((await stored(owner)).map(({ source, row }) =>
+  source === 'receipts' ? (JSON.parse(row) as { kind: string }).kind : source))].sort();
 const correct = async (sub: string, auditId: string) => {
   const { items } = (await get('refcheck_listar_referencias', `/${auditId}/referencias`, sub)).body.data as
     { items: { referenceId: string; candidates: { candidateId: string }[] }[] };
@@ -87,6 +90,22 @@ it('RC-08 · deletes the stored answer of a correction together with its audit',
   expect(await corrections()).toBe(1);
 });
 
+it.each(['one', 'all'])('RC-08 · repeating the start of an audit does not bring it back after deleting %s', async scope => {
+  const key = randomUUID();
+  const text = `${DOUBTFUL} PRIVATE`;
+  const statusUrl = await start(student, text, key);
+  await worker.tick();
+  const auditId = (await poll(statusUrl, student)).resultRefs[0]?.resourceId ?? '';
+  expect((await (scope === 'one' ? deleteOne(student, auditId) : deleteAll(student))).status).toBe(200);
+  clock.now = new Date(+NOW + DAY - 1);
+  expect(await start(student, text, key)).toBe(statusUrl);
+  expect(await worker.tick()).toBe(false);
+  expect((await get('refcheck_listar_auditorias', '', student)).body.data).toMatchObject({ items: [] });
+  const rows = await stored(student);
+  expect(rows.filter(({ source }) => ['audits', 'references', 'inputs'].includes(source))).toEqual([]);
+  expect(JSON.stringify(rows)).not.toContain('PRIVATE');
+});
+
 describe('RC-08 · deleting all data', () => {
   it('accepts a student without data', async () => {
     expect(await deleteAll(student)).toMatchObject({ status: 200, data: { deletedAudits: 0, revokedShares: 0, externalAuthorizationsRevoked: true } });
@@ -104,9 +123,8 @@ describe('RC-08 · deleting all data', () => {
     expect(reply.data).toEqual({ deletedAudits: 2, revokedShares: 3, externalAuthorizationsRevoked: true });
     for (const id of ids) expect([await status(id, student), await status(id, tutor)]).toEqual([404, 404]);
     expect([await status(foreign, other), await status(foreign, tutor)]).toEqual([200, 200]);
-    const rows = await stored(student);
-    expect(rows.map(({ source }) => source)).toEqual(['receipts']);
-    expect(rows[0]?.row).not.toContain('@');
+    expect(await leftovers(student)).toEqual([DELETE_ALL, 'refcheck_iniciar_auditoria']);
+    expect(JSON.stringify(await stored(student))).not.toContain('@');
 
     // A repeated call must not reach what was created later.
     const later = await audit(student);
@@ -143,7 +161,7 @@ describe('RC-08 · deleting all data', () => {
     await worker.tick();
     expect(await poll(statusUrl, student)).toMatchObject({ status: 'failed', error: { code: 'STATE_CONFLICT' } });
     const left = await stored(student);
-    expect(left.map(({ source }) => source).sort()).toEqual(['outbox', 'receipts']);
+    expect(await leftovers(student)).toEqual(['outbox', DELETE_ALL, 'refcheck_iniciar_auditoria']);
     expect(left.find(({ source }) => source === 'outbox')?.row).toContain('"auditId": null');
     // The student can work again.
     expect(await status(await audit(student), student)).toBe(200);
@@ -169,7 +187,7 @@ describe('RC-08 · deleting all data', () => {
       const [saved, reply] = await Promise.all([save(), deleteAll(owner)]);
       expect([200, 404]).toContain(saved.status);
       expect(reply.status).toBe(200);
-      expect((await stored(owner)).map(({ source }) => source)).toEqual(['receipts']);
+      expect(await leftovers(owner)).toEqual([DELETE_ALL, 'refcheck_iniciar_auditoria']);
     }
   });
 

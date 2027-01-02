@@ -211,7 +211,8 @@ Las cuatro exigen ser propietario, `Idempotency-Key` y `X-Confirmation-Id`.
 - **Auditoría en curso.** Su trabajo termina `failed` con `STATE_CONFLICT` y ya no puede publicar. Los trabajos conservan identificadores y estado durante sus siete días.
 - **Permisos de documentos.** Se retiran después de borrar los datos. `externalAuthorizationsRevoked` es `true` solo si el custodio lo confirma en 1,5 s. Si no, es `false` y se reintenta cada hora durante 30 días, empezando por quien lleva más tiempo esperando y hasta diez segundos por pasada. Después se registra un error. El custodio recibe la fecha del borrado para no retirar permisos posteriores.
 - **Repetir la misma clave.** No borra nada más. Si se repite mientras se consulta al custodio, responde `false`; después de confirmarse, `true`.
-- **Qué queda.** `deletion_log` guarda durante 30 días el tipo, la solicitud, la fecha y los conteos. El identificador del estudiante solo permanece mientras falte confirmar la retirada de permisos. El recibo mínimo dura 24 horas.
+- **Repetir el inicio de una auditoría borrada.** Con la misma clave, durante 24 horas, devuelve la operación original y no crea otra auditoría. Ese recibo no guarda texto ni destinatarios.
+- **Qué queda.** `deletion_log` guarda durante 30 días el tipo, la solicitud, la fecha y los conteos. El identificador del estudiante solo permanece mientras falte confirmar la retirada de permisos. Los recibos mínimos del borrado y de los inicios duran 24 horas.
 
 **Limpieza cada hora.** El ejecutor de auditorías borra las vencidas, el correo de los destinatarios 30 días después de terminar su acceso y los registros de borrado de más de 30 días. Si un paso falla, se registra y los demás continúan.
 

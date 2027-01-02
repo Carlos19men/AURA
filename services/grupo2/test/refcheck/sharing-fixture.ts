@@ -63,8 +63,8 @@ export async function startSharing(prefix: string, configure?: (builder: Testing
     return { status: reply.status, code: reply.body.code, data: reply.body.data, headers: reply.headers };
   }
 
-  const start = async (sub: string, text = DOUBTFUL) => {
-    const reply = await send('POST', ROOT, { ...headersOf('refcheck_iniciar_auditoria', sub), 'idempotency-key': randomUUID() },
+  const start = async (sub: string, text = DOUBTFUL, key: string = randomUUID()) => {
+    const reply = await send('POST', ROOT, { ...headersOf('refcheck_iniciar_auditoria', sub), 'idempotency-key': key },
       { label: null, styleHint: 'auto', source: { kind: 'pasted_references', text } });
     expect(reply.status).toBe(202);
     return (reply.body.data as { statusUrl: string }).statusUrl;
