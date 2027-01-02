@@ -80,13 +80,14 @@ Un DOI erróneo tiene prioridad sobre duplicidad. Solo un candidato inequívoco 
 Con `REFCHECK_PROVIDERS=public` el análisis consulta índices reales. Aplicar antes la [migración de la caché](prisma/migrations/202701020010_lookup_cache/migration.sql). Cada referencia sigue estos pasos:
 
 1. **Campos.** GROBID recibe solo esa referencia y se le pide no consultar a terceros. Si falta, falla o devuelve un título que no está en el texto, se usa el intérprete propio. Tras un fallo descansa cinco minutos.
-2. **Crossref.** Busca por DOI. Si no hay DOI, no existe o lleva a otra obra, busca por título, dos apellidos y año. Los nombres completos y las iniciales compatibles cuentan como el mismo autor. Una entrada con solo ISBN se busca por ISBN.
+2. **Crossref.** Busca por DOI. Si no hay DOI, no existe o lleva a otra obra, busca por título, dos apellidos y año. Se entiende que lleva a otra obra si el título no coincide o si solo se parece y además difieren los autores y el año. Los nombres completos y las iniciales compatibles cuentan como el mismo autor. Una entrada con solo ISBN se busca por ISBN.
 3. **OpenAlex.** No busca por ISBN, así que en ese caso figura como `not_queried`. Se omite si Crossref confirma el identificador o si coinciden exactamente título, autores y año.
 4. **Catálogo local.** Con la misma regla.
 
-- **Datos enviados.** El DOI, el ISBN o el título, los apellidos y el año. Nunca el documento ni la identidad del estudiante. Cada línea pegada se trata como una referencia: si alguien pega otro texto, sus primeras palabras pueden enviarse como título.
+- **Datos enviados.** El DOI, el ISBN o el título, los apellidos y el año. De un enlace se envía solo el identificador de su ruta, sin los parámetros ni el fragmento. Nunca el documento ni la identidad del estudiante. Cada línea pegada se trata como una referencia: si alguien pega otro texto, sus primeras palabras pueden enviarse como título.
 - **Caché.** La tabla `lookup_cache` guarda metadatos públicos bajo un hash de la consulta. Una obra encontrada dura 30 días. Una ausencia, o unos resultados que no se parecen a la entrada, un día. `retrievedAt` es la fecha de la consulta original.
-- **Fallos.** Hasta cuatro intentos por consulta, de 10 s cada uno, con espera creciente. Ante un 429 se detienen todas las consultas a ese índice y se respeta `Retry-After` hasta 60 s. Si el índice sigue caído, el trabajo falla con `DEPENDENCY_UNAVAILABLE` y no se publica ningún diagnóstico. Solo un 404 al buscar por DOI o una lista vacía significan que no hay coincidencia.
+- **Fallos.** Hasta cuatro intentos por consulta, de 10 s cada uno, con espera creciente. Ante un 429 o un `Retry-After` se detienen todas las consultas a ese índice. Si pide más de 60 s, las auditorías fallan enseguida, sin volver a llamar hasta que pase ese tiempo, con un máximo de 24 h. Si el índice sigue caído, el trabajo falla con `DEPENDENCY_UNAVAILABLE` y no se publica ningún diagnóstico. Solo un 404 al buscar por DOI o una lista vacía significan que no hay coincidencia. Una lista con algún elemento sin identificador cuenta como fallo y no se guarda.
+- **ISBN.** Un ISBN-10 válido equivale al ISBN-13 que empieza por 978. Cualquier otra diferencia se informa con el valor del índice.
 - **Estado.** `GET /fuentes` informa de la última consulta de este proceso y no gasta cuota.
 
 | Proveedor | Límite aplicado | Cuota |
