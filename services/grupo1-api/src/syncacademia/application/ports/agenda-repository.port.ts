@@ -3,6 +3,7 @@ import type {
   PersistedActiveAcademicLoad,
   PersistedAgendaPeriod,
 } from '../../domain/agenda.types.js';
+import type { PersistedAcademicEvaluation } from '../../domain/evaluation-query.types.js';
 
 /** Injection token for the SyncAcademia agenda read repository. */
 export const AGENDA_REPOSITORY_PORT = Symbol('AGENDA_REPOSITORY_PORT');
@@ -22,4 +23,11 @@ export interface AgendaRepositoryPort {
     from: Date,
     to: Date,
   ): Promise<PersistedAcademicDateReference[]>;
+
+  findAcademicEvaluationsForSubjects(
+    periodExternalId: string,
+    subjectIds: readonly string[],
+    from: Date,
+    to: Date,
+  ): Promise<Array<PersistedAcademicEvaluation & { dueAt: Date }>>;
 }

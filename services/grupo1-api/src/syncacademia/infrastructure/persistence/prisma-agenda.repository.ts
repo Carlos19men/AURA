@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   AcademicClassModality,
+  AcademicEvaluationState as PrismaEvaluationState,
   AcademicLoadStatus,
 } from '@prisma/client';
 import { UUID_V1_TO_V5_PATTERN } from '../../../common/constants/http.constants.js';
@@ -11,7 +12,19 @@ import type {
   PersistedActiveAcademicLoad,
   PersistedAgendaPeriod,
 } from '../../domain/agenda.types.js';
-import { ScheduleClassModality } from '../../domain/syncacademia.enums.js';
+import type { PersistedAcademicEvaluation } from '../../domain/evaluation-query.types.js';
+import {
+  AcademicEvaluationState,
+  ScheduleClassModality,
+} from '../../domain/syncacademia.enums.js';
+
+const PRISMA_EVALUATION_STATE_TO_DOMAIN: Record<
+  PrismaEvaluationState,
+  AcademicEvaluationState
+> = {
+  [PrismaEvaluationState.SCHEDULED]: AcademicEvaluationState.SCHEDULED,
+  [PrismaEvaluationState.CANCELLED]: AcademicEvaluationState.CANCELLED,
+};
 
 const PRISMA_MODALITY_TO_DOMAIN: Record<
   AcademicClassModality,
@@ -151,5 +164,50 @@ export class PrismaAgendaRepository implements AgendaRepositoryPort {
         validUntil: true,
       },
     });
+  }
+
+  async findAcademicEvaluationsForSubjects(
+    periodExternalId: string,
+    subjectIds: readonly string[],
+    from: Date,
+    to: Date,
+  ): Promise<Array<PersistedAcademicEvaluation & { dueAt: Date }>> {
+    if (subjectIds.length === 0) {
+      return [];
+    }
+
+    const rows = await this.prisma.academicEvaluation.findMany({
+      where: {
+        periodId: periodExternalId,
+        subjectId: { in: [...subjectIds] },
+        dueAt: { gte: from, lt: to },
+      },
+      orderBy: [{ dueAt: 'asc' }, { externalId: 'asc' }],
+      select: {
+        externalId: true,
+        subjectId: true,
+        courseOfferingId: true,
+        periodId: true,
+        title: true,
+        dueAt: true,
+        kind: true,
+        weightPercent: true,
+        state: true,
+        version: true,
+        sourceExternalId: true,
+        sourceTitle: true,
+        sourceDocumentId: true,
+        sourceVersion: true,
+        validationScope: true,
+        reviewedAt: true,
+        validFrom: true,
+        validUntil: true,
+      },
+    });
+
+    return rows.map((row) => ({
+      ...row,
+      state: PRISMA_EVALUATION_STATE_TO_DOMAIN[row.state],
+    }));
   }
 }
