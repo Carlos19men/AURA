@@ -32,6 +32,7 @@ services:
       retries: 10
 
   grupo1-api:
+    image: ${AURA_IMAGE_PREFIX:-aura}/grupo1-api:${AURA_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: services/grupo1-api/Dockerfile
@@ -55,6 +56,13 @@ services:
       SYNCNOTES_CURSOR_SECRET: ${SYNCNOTES_CURSOR_SECRET:?Define SYNCNOTES_CURSOR_SECRET in the root .env}
     ports:
       - "127.0.0.1:${GRUPO1_API_PORT:-3000}:3000"
+    init: true
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 40s
     depends_on:
       postgres:
         condition: service_healthy
@@ -63,7 +71,15 @@ services:
       && npm run prisma:seed --workspace grupo1-api
       && npm run start:prod --workspace grupo1-api"
 
+  # Volumes created by earlier images belong to root.
+  chat-documents-init:
+    image: postgres:17-alpine
+    command: chown -R 1000:1000 /data
+    volumes:
+      - chat-document-data:/data
+
   chat-api:
+    image: ${AURA_IMAGE_PREFIX:-aura}/chat-api:${AURA_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: apps/chat-api/Dockerfile
@@ -83,27 +99,44 @@ services:
       CHAT_DOCUMENT_STORAGE_DIR: /app/data/documents
     ports:
       - "127.0.0.1:${CHAT_API_PORT:-3001}:3001"
+    init: true
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3001/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 40s
     volumes:
       - chat-document-data:/app/data/documents
     depends_on:
       chat-postgres:
         condition: service_healthy
+      chat-documents-init:
+        condition: service_completed_successfully
     command: >-
       sh -c "npm run prisma:migrate:deploy --workspace chat-api
       && npm run start:prod --workspace chat-api"
 
   chat-web:
+    image: ${AURA_IMAGE_PREFIX:-aura}/chat-web:${AURA_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: apps/chat-web/Dockerfile
     restart: unless-stopped
     environment:
-      VITE_CHAT_API_URL: http://chat-api:3001
-      CHAT_WEB_ALLOWED_HOST: ${CHAT_WEB_ALLOWED_HOST:-}
+      CHAT_API_URL: http://chat-api:3001
     ports:
       - "127.0.0.1:${CHAT_WEB_PORT:-5173}:5173"
     depends_on:
-      - chat-api
+      chat-api:
+        condition: service_healthy
+    init: true
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:5173/"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
 
 volumes:
   postgres-data:

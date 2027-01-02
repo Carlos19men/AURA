@@ -1,4 +1,4 @@
-FROM node:22-alpine
+FROM node:22-alpine AS build
 
 WORKDIR /app
 
@@ -11,8 +11,13 @@ COPY apps/chat-web apps/chat-web
 
 RUN npm run build --workspace chat-web
 
-WORKDIR /app/apps/chat-web
+# Static files plus the same-origin /api proxy, without root.
+FROM nginxinc/nginx-unprivileged:1.29-alpine
+
+ENV CHAT_API_URL=http://chat-api:3001 \
+  NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
+
+COPY apps/chat-web/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /app/apps/chat-web/dist /usr/share/nginx/html
 
 EXPOSE 5173
-
-CMD ["npm", "run", "preview", "--", "--host", "0.0.0.0", "--port", "5173"]
