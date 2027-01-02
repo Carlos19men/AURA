@@ -6,6 +6,7 @@ import { APP_CONFIG, type AppConfig } from '../../shared/config.js';
 import { ProblemException } from '../../shared/problem.js';
 import { FREE_BUSY, type ReadFreeBusy } from '../availability/adapters.js';
 import { calculateAvailability } from '../availability/windows.js';
+import { CALENDAR_CONNECTIONS, type CalendarConnections } from '../calendar.js';
 import { advance, dissolve, lockExchange, membersOf } from '../exchanges/transitions.js';
 import { marginMs } from '../rounds/repository.js';
 import { type Meeting, type MeetingEvent, MEETINGS, type Meetings } from './meetings.js';
@@ -32,6 +33,7 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(MEETINGS) private readonly meetings: Meetings,
     @Inject(FREE_BUSY) private readonly freeBusy: ReadFreeBusy,
+    @Inject(CALENDAR_CONNECTIONS) private readonly connections: CalendarConnections,
   ) {}
 
   onApplicationBootstrap() {
@@ -116,7 +118,7 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
     // A late confirmation still gets one attempt, as long as no session has started.
     if (+this.clock() < (retry ? limit : first)) {
       try {
-        await this.arrange(meetings, events, AbortSignal.timeout(timeoutMs));
+        await this.arrange(id, meetings, events, AbortSignal.timeout(timeoutMs));
       } catch (error) {
         reason = reasonOf(error);
       }
@@ -147,7 +149,7 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /** Fills `events` as it goes, because those created before a failure exist too. */
-  private async arrange(meetings: Meeting[], events: Map<string, MeetingEvent>, signal: AbortSignal) {
+  private async arrange(id: string, meetings: Meeting[], events: Map<string, MeetingEvent>, signal: AbortSignal) {
     // The answer of an earlier attempt may have been lost, so look before creating.
     for (const meeting of meetings) {
       const event = await this.meetings.find(meeting, signal);
@@ -157,6 +159,9 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
     const missing = meetings.filter(m => !events.has(m.sessionId));
     await this.assertFree(missing, signal);
     for (const meeting of missing) {
+      // Google invites at once, so look for a cancellation before each event.
+      const [current] = await this.jobs.transaction(db => db.$queryRaw<{ state: string }[]>`SELECT state FROM grupo2.exchanges WHERE id=${id}`);
+      if (current?.state !== 'confirmed') throw new ProblemException('STATE_CONFLICT');
       events.set(meeting.sessionId, await this.meetings.create(meeting, signal));
     }
   }
@@ -169,6 +174,7 @@ export class ExchangeWorker implements OnApplicationBootstrap, OnModuleDestroy {
       for (const owner of meeting.attendees) people.set(owner, [...people.get(owner) ?? [], meeting]);
     }
     await Promise.all([...people].map(async ([owner, own]) => {
+      if ((await this.connections.of(owner)).state === 'revoked') throw new ProblemException('EXTERNAL_AUTHORIZATION_REQUIRED');
       const [from, to] = [Math.min(...own.map(m => +m.startAt)), Math.max(...own.map(m => +m.endAt))];
       const reading = await this.freeBusy(owner, { from: new Date(from).toISOString(), to: new Date(to).toISOString() }, signal);
       for (const { startAt, endAt } of own) {

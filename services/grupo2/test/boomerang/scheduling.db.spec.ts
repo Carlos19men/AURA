@@ -1,5 +1,7 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FREE_BUSY, type ReadFreeBusy } from '../../src/boomerang/availability/adapters.js';
+import { CALENDAR_CONNECTIONS, type LocalCalendarConnections } from '../../src/boomerang/calendar.js';
 import { localMeetings, type Meeting, MEETINGS, type Meetings } from '../../src/boomerang/scheduling/meetings.js';
 import { NOW } from '../http/harness.js';
 import { at, DEADLINE, startExchanges } from './exchange-fixture.js';
@@ -25,9 +27,10 @@ const meetings: Meetings = {
 const plans = new Map<string, { startAt: string; endAt: string }[] | null>();
 const freeBusy: ReadFreeBusy = owner => plans.get(owner) === null ? Promise.reject(new Error('private detail'))
   : Promise.resolve({ busy: plans.get(owner) ?? [], readAt: NOW.toISOString() });
-const { clock, worker, exchange, jobs, close } = await startExchanges(builder => {
+const { app, clock, worker, exchange, jobs, close } = await startExchanges(builder => {
   builder.overrideProvider(MEETINGS).useValue(meetings).overrideProvider(FREE_BUSY).useValue(freeBusy);
 });
+const connections: LocalCalendarConnections = app.get(CALENDAR_CONNECTIONS);
 afterAll(close);
 beforeEach(() => {
   clock.now = NOW;
@@ -377,5 +380,34 @@ describe('BM-05 · calendar', () => {
     await drain();
     expect(existing.size).toBe(0);
     expect(await x.events()).toMatchObject([{ state: 'removed' }, { state: 'removed' }]);
+  });
+
+  it('sends no more invitations once someone cancels', async () => {
+    const x = await confirmed();
+    let created = 0;
+    calendar.create = async (meeting, signal) => {
+      created++;
+      await x.cancel(1, { expectedVersion: 1, reason: null });
+      return localMeetings.create(meeting, signal);
+    };
+    await worker.tick();
+    expect(created).toBe(1);
+    clock.now = new Date(+NOW + minute);
+    await drain();
+    expect(existing.size).toBe(0);
+  });
+
+  it('creates nothing for a member whose permission is known to be revoked, and logs only the reason', async () => {
+    const x = await confirmed();
+    const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => {});
+    connections.set(x.people[0] + '-private', 'revoked');
+    await drain();
+    expect(existing.size).toBe(0);
+    expect(warn.mock.calls.map(([text]) => text as string)).toEqual([`exchange=${x.id} calendar events were not created reason=EXTERNAL_AUTHORIZATION_REQUIRED`]);
+    warn.mockRestore();
+    connections.set(x.people[0] + '-private', 'connected');
+    clock.now = new Date(+NOW + minute);
+    await drain();
+    expect(await x.read()).toMatchObject({ state: 'scheduled' });
   });
 });

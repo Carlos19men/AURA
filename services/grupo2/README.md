@@ -210,14 +210,14 @@ Aplicar primero la [décima](prisma/migrations/202701020001_calendar_events/migr
 | `GoogleFreeBusy`, en `FREE_BUSY` | La del propio estudiante | `calendar.freebusy` | Horas ocupadas, sin títulos ni invitados |
 | `GoogleMeetings`, en `MEETINGS` | La organizadora dedicada | `calendar.events.owned` | Crear, buscar y retirar eventos |
 
-Para conectarlos, plataforma debe entregar la cuenta de cada estudiante, la organizadora con su calendario y el correo institucional de cada integrante. También debe implementar `CalendarConnections`.
+Para conectarlos, plataforma debe entregar la cuenta de cada estudiante, la organizadora con su calendario y el correo institucional de cada integrante. También debe implementar `CalendarConnections`. Un permiso que figure como `revoked` impide agendar.
 
 **Al agendar**, en cada intento:
 
 1. Se guarda el identificador de cada evento antes de llamar a Google.
 2. Se busca cada evento por su identificador. Así se recupera el que se creó aunque se perdiera la respuesta.
 3. Se consulta la disponibilidad de ambos integrantes para los que faltan. Si alguien ocupó la hora, no se crea nada ni se mueve la sesión.
-4. Se crean los que faltan y Google envía las invitaciones, que muestran el correo de ambos.
+4. Se crean los que faltan, comprobando antes de cada uno que nadie canceló. Google envía las invitaciones, que muestran el correo de ambos.
 5. El intercambio pasa a `scheduled` cuando existen todos los eventos y todos los enlaces de Meet. Google puede tardar en crear un enlace.
 
 Los límites y la cancelación son los de BM-05. Los vencimientos de propuestas tienen un ciclo aparte y no esperan a Google.
