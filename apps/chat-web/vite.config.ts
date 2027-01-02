@@ -57,6 +57,8 @@ export default defineConfig(({ mode }) => {
     },
     preview: {
       proxy,
+      // vite preview rejects unknown Host headers; set the public domain when deploying.
+      allowedHosts: process.env.CHAT_WEB_ALLOWED_HOST ? [process.env.CHAT_WEB_ALLOWED_HOST] : [],
     },
   };
 });

@@ -31,9 +31,11 @@ import type { DocumentsRepositoryPort } from './application/documents.repository
 import {
   AllowedDocumentExtension,
   AllowedDocumentMediaType,
+  DOCUMENT_ERROR_MESSAGES,
   DOCUMENTS_REPOSITORY,
   DocumentErrorCode,
   DocumentPurpose,
+  MILLISECONDS_PER_DAY,
 } from './documents.constants.js';
 import { DocumentsModule } from './documents.module.js';
 import type { CreateStoredDocumentInput, StoredDocumentRecord } from './domain/documents.types.js';
@@ -82,6 +84,7 @@ describe('Private documents endpoints (e2e)', () => {
   let previousStorageDirEnv: string | undefined;
   let sessions: Map<string, StoredSessionWithUser>;
   let documents: Map<string, StoredDocumentRecord>;
+  let configValues: Record<string, unknown>;
   let failNextRepoCreate = false;
 
   beforeEach(async () => {
@@ -162,7 +165,7 @@ describe('Private documents endpoints (e2e)', () => {
       },
     };
 
-    const configValues: Record<string, unknown> = {
+    configValues = {
       [EnvKey.AURA_DELEGATED_TOKEN_SECRET]: INTERNAL_SECRET,
       [EnvKey.CHAT_DOCUMENT_STORAGE_DIR]: tempDir,
       [EnvKey.CHAT_MAX_DOCUMENT_BYTES]: TEST_MAX_BYTES,
@@ -599,6 +602,130 @@ describe('Private documents endpoints (e2e)', () => {
       .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
     expect(invalidUuid.status).toBe(HttpStatus.BAD_REQUEST);
     expect(invalidUuid.body.code).toBe(DocumentErrorCode.DOCUMENT_INVALID_ID);
+  });
+
+  it('should accept a valid PDF of exactly TEST_MAX_BYTES and reject TEST_MAX_BYTES + 1 without writing new files', async () => {
+    const exactMaxPdf = Buffer.concat([
+      VALID_PDF_BYTES,
+      Buffer.alloc(TEST_MAX_BYTES - VALID_PDF_BYTES.length, 0x20),
+    ]);
+    expect(exactMaxPdf.length).toBe(TEST_MAX_BYTES);
+
+    const exactUpload = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .attach('file', exactMaxPdf, {
+        filename: 'exacto.pdf',
+        contentType: AllowedDocumentMediaType.PDF,
+      });
+    expect(exactUpload.status).toBe(HttpStatus.CREATED);
+    expect(exactUpload.body.sizeBytes).toBe(TEST_MAX_BYTES);
+
+    const filesAfterExactUpload = readdirSync(tempDir).sort();
+
+    const oversizedByOnePdf = Buffer.concat([exactMaxPdf, Buffer.from([0x20])]);
+    expect(oversizedByOnePdf.length).toBe(TEST_MAX_BYTES + 1);
+
+    const rejectedUpload = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .attach('file', oversizedByOnePdf, {
+        filename: 'excede-un-byte.pdf',
+        contentType: AllowedDocumentMediaType.PDF,
+      });
+    expect(rejectedUpload.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+    expect(rejectedUpload.body.code).toBe(DocumentErrorCode.DOCUMENT_TOO_LARGE);
+    expect(rejectedUpload.body.message).toBe(
+      DOCUMENT_ERROR_MESSAGES[DocumentErrorCode.DOCUMENT_TOO_LARGE],
+    );
+    expect(readdirSync(tempDir).sort()).toEqual(filesAfterExactUpload);
+  });
+
+  it('should reject XLSX bytes uploaded with PDF extension and MIME type without writing files', async () => {
+    const disguisedPdf = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .attach('file', VALID_XLSX_BYTES, {
+        filename: 'apuntes.pdf',
+        contentType: AllowedDocumentMediaType.PDF,
+      });
+
+    expect(disguisedPdf.status).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
+    expect(disguisedPdf.body.code).toBe(DocumentErrorCode.DOCUMENT_SIGNATURE_MISMATCH);
+    expect(readdirSync(tempDir)).toEqual([]);
+  });
+
+  it('should expire a document based on CHAT_DOCUMENT_RETENTION_DAYS and still allow owner deletion', async () => {
+    configValues[EnvKey.CHAT_DOCUMENT_RETENTION_DAYS] = 1;
+
+    const uploaded = await request(app.getHttpServer())
+      .post(DOCUMENTS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .field('purpose', DocumentPurpose.ACADEMIC_NOTES)
+      .attach('file', VALID_PDF_BYTES, {
+        filename: 'retencion.pdf',
+        contentType: AllowedDocumentMediaType.PDF,
+      });
+    expect(uploaded.status).toBe(HttpStatus.CREATED);
+
+    const documentId = uploaded.body.documentId as string;
+    const createdAtMs = Date.parse(uploaded.body.createdAt as string);
+    const expiresAtMs = Date.parse(uploaded.body.expiresAt as string);
+    expect(expiresAtMs - createdAtMs).toBe(MILLISECONDS_PER_DAY);
+
+    const ownerTokenHash = hashSessionToken(OWNER_SESSION_TOKEN);
+    const ownerSession = sessions.get(ownerTokenHash);
+    expect(ownerSession).toBeDefined();
+    if (ownerSession) {
+      sessions.set(ownerTokenHash, {
+        ...ownerSession,
+        expiresAt: new Date(expiresAtMs + 60 * 60 * 1000),
+      });
+    }
+
+    try {
+      vi.useFakeTimers({ toFake: ['Date'] });
+
+      vi.setSystemTime(new Date(expiresAtMs - 1_000));
+      const metaBeforeExpiry = await request(app.getHttpServer())
+        .get(`${DOCUMENTS_URL}/${documentId}`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+      expect(metaBeforeExpiry.status).toBe(HttpStatus.OK);
+
+      vi.setSystemTime(new Date(expiresAtMs));
+      const metaAtExpiry = await request(app.getHttpServer())
+        .get(`${DOCUMENTS_URL}/${documentId}`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+      expect(metaAtExpiry.status).toBe(HttpStatus.NOT_FOUND);
+      expect(metaAtExpiry.body.code).toBe(DocumentErrorCode.DOCUMENT_NOT_FOUND);
+
+      const contentAtExpiry = await request(app.getHttpServer())
+        .get(`${DOCUMENTS_URL}/${documentId}/content`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+      expect(contentAtExpiry.status).toBe(HttpStatus.GONE);
+      expect(contentAtExpiry.body.code).toBe(DocumentErrorCode.DOCUMENT_EXPIRED);
+
+      const simulatedTime = String(Date.now());
+      const internalSignature = createHmac('sha256', INTERNAL_SECRET)
+        .update(`aura.internal-document-read.v1\n${documentId}\n${OWNER_ID}\n${simulatedTime}`)
+        .digest('hex');
+      const internalReadAtExpiry = await request(app.getHttpServer())
+        .get(`/internal/documents/${documentId}/content`)
+        .set({
+          'x-aura-document-owner': OWNER_ID,
+          'x-aura-document-time': simulatedTime,
+          'x-aura-document-signature': internalSignature,
+        });
+      expect(internalReadAtExpiry.status).toBe(HttpStatus.NOT_FOUND);
+
+      const ownerDeleteAtExpiry = await request(app.getHttpServer())
+        .delete(`${DOCUMENTS_URL}/${documentId}`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`);
+      expect(ownerDeleteAtExpiry.status).toBe(HttpStatus.NO_CONTENT);
+      expect(readdirSync(tempDir).some((name) => name.startsWith(documentId))).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('should return 404 on metadata and 410 without leaking bytes on content for an expired owner document, while returning 404 to another user', async () => {

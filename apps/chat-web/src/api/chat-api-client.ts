@@ -1,33 +1,97 @@
 import { API_BASE_PATH, REQUEST_TIMEOUT_MS } from '../constants/config';
 import {
   AcademicResourceKind,
+  ClassModality,
+  DocumentStatus,
   G1ErrorCode,
   LlmErrorCode,
   NotesImportStatus,
   ResourceValidationScope,
 } from './chat-api.types';
 import type {
+  AcademicReferenceInput,
+  AcademicOptionItem,
+  AgendaClassOccurrence,
+  AgendaQueryInput,
+  AgendaQueryResponse,
   ApiErrorPayload,
+  CanvasEnvelope,
+  CanvasStatusData,
+  CanvasSyncResultData,
+  GoogleCalendarEnvelope,
+  GoogleCalendarStatusData,
+  GoogleCalendarSyncResultData,
   ConsultNotesInput,
   ConsultNotesResponse,
   ConversationDetail,
   ConversationSummary,
+  DeleteEvaluationPlanData,
+  DocumentListItem,
+  DocumentListResponse,
   DocumentPurpose,
+  EvaluationPlan,
+  EvaluationPlanEnvelope,
+  EvaluationPlanListData,
+  ExtractedEvaluationPlan,
   ImportReference,
+  ListDocumentsInput,
+  MaterialShareListResponse,
+  SyncnotesMaterialListResponse,
+  GenerateStudyGuideInput,
+  GenerateStudyGuideResponse,
+  PublishStudyGuideNotionInput,
+  PublishStudyGuideNotionResponse,
+  MessageProgressEvent,
+  MessageStreamEvent,
   NotesImportInput,
+  NotesImportOptionsResponse,
   ResourceItem,
   ResourceQueryInput,
   ResourceQueryResponse,
+  SavedStudyGuide,
+  SaveEvaluationPlanInput,
   SendMessageResponse,
   SessionSummary,
   StoredDocument,
 } from './chat-api.types';
 
+/** Endpoint returning selectable subjects and periods for SyncNotes imports. */
+const NOTES_IMPORT_OPTIONS_PATH = '/g1/syncacademia/catalog';
+
+/** Endpoint returning the student's confirmed weekly agenda from SyncAcademia. */
+const AGENDA_PATH = '/g1/syncacademia/agenda';
+
+/** Endpoints managing the student's personal Canvas integration. */
+const CANVAS_STATUS_PATH = '/g1/syncacademia/integrations/canvas/status';
+const CANVAS_CONNECTION_PATH = '/g1/syncacademia/integrations/canvas/connection';
+const CANVAS_SYNC_PATH = '/g1/syncacademia/integrations/canvas/sync';
+
+/** Endpoints managing the student's Google Calendar integration. */
+const GOOGLE_CALENDAR_STATUS_PATH = '/g1/syncacademia/integrations/google-calendar/status';
+const GOOGLE_CALENDAR_CONNECTION_PATH = '/g1/syncacademia/integrations/google-calendar/connection';
+const GOOGLE_CALENDAR_SYNC_PATH = '/g1/syncacademia/integrations/google-calendar/sync';
+export const GOOGLE_CALENDAR_CONNECT_URL = `${API_BASE_PATH}/g1/syncacademia/integrations/google-calendar/connect`;
+
+/** Format of a live answer. */
+const EVENT_STREAM_MEDIA_TYPE = 'text/event-stream';
+const EVENT_SEPARATOR = '\n\n';
+const EVENT_DATA_PREFIX = 'data:';
+
 /** Extended timeout for message sends to allow backend Gemini execution (default 20s) to settle. */
 const SEND_MESSAGE_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 30_000);
 
+/** A first sync writes every item to Canvas or Google, far beyond the default timeout. */
+const SYNC_TIMEOUT_MS = 95_000;
+
 /** Extended timeout for private document multipart uploads. */
 const UPLOAD_DOCUMENT_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 30_000);
+
+/** Endpoints managing extracted and confirmed course evaluation plans. */
+const EVALUATION_PLANS_PATH = '/g1/syncacademia/evaluation-plans';
+const EVALUATION_PLANS_EXTRACT_PATH = '/g1/syncacademia/evaluation-plans/extract';
+
+/** Extended timeout allowing model-based PDF extraction to complete. */
+const EXTRACT_EVALUATION_PLAN_TIMEOUT_MS = 90_000;
 
 /** High-level error categories produced by the chat API client. */
 export const ChatApiErrorKind = {
@@ -61,9 +125,10 @@ export class ChatApiError extends Error {
 }
 
 interface RequestOptions {
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   timeoutMs?: number;
+  accept?: string;
 }
 
 function mapStatusToErrorKind(status: number): ChatApiErrorKind {
@@ -99,7 +164,7 @@ async function readErrorPayload(response: Response): Promise<ApiErrorPayload | n
   }
 }
 
-async function request<T>(path: string, options: RequestOptions): Promise<T> {
+async function fetchOk(path: string, options: RequestOptions): Promise<Response> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => {
     controller.abort();
@@ -107,7 +172,7 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
 
   const hasBody = options.body !== undefined;
   const headers: Record<string, string> = {
-    Accept: 'application/json',
+    Accept: options.accept ?? 'application/json',
   };
   if (hasBody) {
     headers['Content-Type'] = 'application/json';
@@ -142,6 +207,10 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
     });
   }
 
+  return response;
+}
+
+async function readJson<T>(response: Response): Promise<T> {
   if (response.status === 204) {
     return undefined as T;
   }
@@ -154,6 +223,49 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
       status: response.status,
       message: 'Received an invalid JSON response from chat-api.',
     });
+  }
+}
+
+async function request<T>(path: string, options: RequestOptions): Promise<T> {
+  return readJson<T>(await fetchOk(path, options));
+}
+
+/** Follows a live answer until its final event, reporting the progress in between. */
+async function readMessageStream(
+  body: ReadableStream<Uint8Array>,
+  onProgress: (event: MessageProgressEvent) => void,
+): Promise<SendMessageResponse> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  for (;;) {
+    const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }));
+    if (done) {
+      throw new ChatApiError({
+        kind: ChatApiErrorKind.NETWORK,
+        message: 'The live answer was interrupted.',
+      });
+    }
+    buffer += decoder.decode(value, { stream: true });
+    const blocks = buffer.split(EVENT_SEPARATOR);
+    buffer = blocks.pop() ?? '';
+
+    for (const block of blocks) {
+      const event = JSON.parse(block.slice(EVENT_DATA_PREFIX.length)) as MessageStreamEvent;
+      if (event.type === 'done') {
+        return event.result;
+      }
+      if (event.type === 'error') {
+        throw new ChatApiError({
+          kind: mapStatusToErrorKind(event.status),
+          status: event.status,
+          code: event.code,
+          message: event.message,
+        });
+      }
+      onProgress(event);
+    }
   }
 }
 
@@ -187,19 +299,51 @@ export function createConversation(): Promise<ConversationSummary> {
   });
 }
 
-/** Appends a user message and returns the persisted user/assistant messages and agent run. */
+/** Renames a conversation. */
+export function renameConversation(
+  conversationId: string,
+  title: string,
+): Promise<ConversationSummary> {
+  return request<ConversationSummary>(`/conversations/${encodeURIComponent(conversationId)}`, {
+    method: 'PATCH',
+    body: { title },
+  });
+}
+
+/** Deletes a conversation with its messages; the notes imported from it are kept. */
+export function deleteConversation(conversationId: string): Promise<void> {
+  return request<void>(`/conversations/${encodeURIComponent(conversationId)}`, {
+    method: 'DELETE',
+  });
+}
+
+/** Stops the answer being written; the text written so far becomes the reply. */
+export function stopConversationAnswer(conversationId: string): Promise<void> {
+  return request<void>(`/conversations/${encodeURIComponent(conversationId)}/messages/stop`, {
+    method: 'POST',
+  });
+}
+
+/**
+ * Appends a user message and returns the persisted user/assistant messages and agent run.
+ * `onProgress` follows the answer live when chat-api streams it.
+ */
 export async function sendConversationMessage(
   conversationId: string,
   content: string,
+  onProgress: (event: MessageProgressEvent) => void = () => undefined,
 ): Promise<SendMessageResponse> {
-  const result = await request<SendMessageResponse>(
-    `/conversations/${encodeURIComponent(conversationId)}/messages`,
-    {
-      method: 'POST',
-      body: { content },
-      timeoutMs: SEND_MESSAGE_TIMEOUT_MS,
-    },
-  );
+  const response = await fetchOk(`/conversations/${encodeURIComponent(conversationId)}/messages`, {
+    method: 'POST',
+    body: { content },
+    timeoutMs: SEND_MESSAGE_TIMEOUT_MS,
+    accept: `${EVENT_STREAM_MEDIA_TYPE}, application/json`,
+  });
+  const isStream = response.headers?.get('Content-Type')?.includes(EVENT_STREAM_MEDIA_TYPE);
+  const result =
+    isStream && response.body
+      ? await readMessageStream(response.body, onProgress)
+      : await readJson<SendMessageResponse>(response);
 
   if (
     !result ||
@@ -228,6 +372,12 @@ export async function consultNotes(
     ...(input.subjectId !== undefined ? { subjectId: input.subjectId } : {}),
     ...(input.periodId !== undefined ? { periodId: input.periodId } : {}),
     ...(input.materialId !== undefined ? { materialId: input.materialId } : {}),
+    ...(input.nrc !== undefined ? { nrc: input.nrc } : {}),
+    ...(input.teacherName !== undefined ? { teacherName: input.teacherName } : {}),
+    ...(input.termCut !== undefined ? { termCut: input.termCut } : {}),
+    ...(input.topic !== undefined ? { topic: input.topic } : {}),
+    ...(input.createdFrom !== undefined ? { createdFrom: input.createdFrom } : {}),
+    ...(input.createdTo !== undefined ? { createdTo: input.createdTo } : {}),
     ...(input.maxCitations !== undefined ? { maxCitations: input.maxCitations } : {}),
   };
 
@@ -290,6 +440,10 @@ export async function createNotesImport(
     subjectId: input.subjectId,
     periodId: input.periodId,
     ...(input.purpose !== undefined ? { purpose: input.purpose } : {}),
+    ...(input.nrc !== undefined ? { nrc: input.nrc } : {}),
+    ...(input.teacherName !== undefined ? { teacherName: input.teacherName } : {}),
+    ...(input.termCut !== undefined ? { termCut: input.termCut } : {}),
+    ...(input.topic !== undefined ? { topic: input.topic } : {}),
   };
 
   const result = await request<unknown>(
@@ -309,6 +463,41 @@ export async function createNotesImport(
   }
 
   return result;
+}
+
+function toOption(id: unknown, label: unknown): AcademicOptionItem {
+  if (typeof id !== 'string' || !id.trim() || typeof label !== 'string' || !label.trim()) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: G1ErrorCode.G1_INVALID_OUTPUT,
+      message: 'Received an invalid academic catalog from chat-api.',
+    });
+  }
+  return { id, label };
+}
+
+/** Fetches selectable subject and period options for SyncNotes imports. */
+export async function getNotesImportOptions(): Promise<NotesImportOptionsResponse> {
+  const result = await request<{ data?: { periods?: unknown; subjects?: unknown } }>(
+    NOTES_IMPORT_OPTIONS_PATH,
+    { method: 'GET' },
+  );
+  const { periods, subjects } = result?.data ?? {};
+  if (!Array.isArray(periods) || !Array.isArray(subjects)) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: G1ErrorCode.G1_INVALID_OUTPUT,
+      message: 'Received an incomplete academic catalog from chat-api.',
+    });
+  }
+
+  return {
+    periods: periods.map((period) => toOption(period?.periodId, period?.name)),
+    subjects: subjects.map((subject) => ({
+      ...toOption(subject?.subjectId, subject?.name),
+      periodId: toOption(subject?.periodId, subject?.name).id,
+    })),
+  };
 }
 
 /** Lists persisted SyncNotes import references for a conversation without invoking Grupo 1. */
@@ -526,6 +715,132 @@ export async function queryAcademicResources(
   return result;
 }
 
+const VALID_CLASS_MODALITIES = new Set<string>(Object.values(ClassModality));
+
+function isValidAgendaClass(candidate: unknown): candidate is AgendaClassOccurrence {
+  if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
+    return false;
+  }
+  const item = candidate as Partial<AgendaClassOccurrence>;
+  return (
+    typeof item.classId === 'string' &&
+    item.classId.trim().length > 0 &&
+    typeof item.subjectId === 'string' &&
+    item.subjectId.trim().length > 0 &&
+    (item.courseOfferingId === null || typeof item.courseOfferingId === 'string') &&
+    typeof item.title === 'string' &&
+    typeof item.startAt === 'string' &&
+    typeof item.endAt === 'string' &&
+    (item.room === null || typeof item.room === 'string') &&
+    (item.teacher === null || typeof item.teacher === 'string') &&
+    typeof item.modality === 'string' &&
+    VALID_CLASS_MODALITIES.has(item.modality)
+  );
+}
+
+function isValidAgendaResponse(candidate: unknown): candidate is AgendaQueryResponse {
+  if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
+    return false;
+  }
+  const root = candidate as Partial<AgendaQueryResponse>;
+  return (
+    typeof root.data === 'object' &&
+    root.data !== null &&
+    typeof root.data.periodId === 'string' &&
+    Array.isArray(root.data.classes) &&
+    root.data.classes.every(isValidAgendaClass) &&
+    Array.isArray(root.data.evaluations) &&
+    Array.isArray(root.data.academicDates) &&
+    typeof root.meta === 'object' &&
+    root.meta !== null &&
+    typeof root.meta.requestId === 'string' &&
+    typeof root.meta.generatedAt === 'string' &&
+    typeof root.meta.completeness === 'string' &&
+    VALID_COMPLETENESS.has(root.meta.completeness) &&
+    isStringArray(root.meta.warnings) &&
+    isStringArray(root.meta.missingFields)
+  );
+}
+
+/** Queries the student's confirmed weekly agenda from chat-api. */
+export async function queryAgenda(input: AgendaQueryInput): Promise<AgendaQueryResponse> {
+  const params = new URLSearchParams({
+    periodId: input.periodId,
+    from: input.from,
+    to: input.to,
+  });
+
+  const result = await request<unknown>(`${AGENDA_PATH}?${params.toString()}`, { method: 'GET' });
+  if (!isValidAgendaResponse(result)) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      code: G1ErrorCode.G1_INVALID_OUTPUT,
+      message: 'Received an invalid academic agenda response from chat-api.',
+    });
+  }
+
+  return result;
+}
+
+/** Fetches the authenticated student's Canvas connection status without exposing tokens. */
+export function getCanvasStatus(): Promise<CanvasEnvelope<CanvasStatusData>> {
+  return request<CanvasEnvelope<CanvasStatusData>>(CANVAS_STATUS_PATH, { method: 'GET' });
+}
+
+/** Connects a Canvas personal access token for the authenticated student. */
+export function connectCanvas(token: string): Promise<CanvasEnvelope<CanvasStatusData>> {
+  return request<CanvasEnvelope<CanvasStatusData>>(CANVAS_CONNECTION_PATH, {
+    method: 'POST',
+    body: { token },
+  });
+}
+
+/** Disconnects Canvas and removes the stored token and imported assignments. */
+export function disconnectCanvas(): Promise<CanvasEnvelope<CanvasStatusData>> {
+  return request<CanvasEnvelope<CanvasStatusData>>(CANVAS_CONNECTION_PATH, {
+    method: 'DELETE',
+  });
+}
+
+/** Triggers a manual synchronization of active Canvas courses and due assignments. */
+export function syncCanvas(): Promise<CanvasEnvelope<CanvasSyncResultData>> {
+  return request<CanvasEnvelope<CanvasSyncResultData>>(CANVAS_SYNC_PATH, {
+    method: 'POST',
+    timeoutMs: SYNC_TIMEOUT_MS,
+  });
+}
+
+/** Fetches the authenticated student's Google Calendar status without exposing tokens. */
+export function getGoogleCalendarStatus(): Promise<
+  GoogleCalendarEnvelope<GoogleCalendarStatusData>
+> {
+  return request<GoogleCalendarEnvelope<GoogleCalendarStatusData>>(GOOGLE_CALENDAR_STATUS_PATH, {
+    method: 'GET',
+  });
+}
+
+/** Disconnects Google Calendar and removes the stored encrypted OAuth credentials. */
+export function disconnectGoogleCalendar(): Promise<
+  GoogleCalendarEnvelope<GoogleCalendarStatusData>
+> {
+  return request<GoogleCalendarEnvelope<GoogleCalendarStatusData>>(
+    GOOGLE_CALENDAR_CONNECTION_PATH,
+    {
+      method: 'DELETE',
+    },
+  );
+}
+
+/** Triggers a manual synchronization of classes and Canvas deadlines to Google Calendar. */
+export function syncGoogleCalendar(): Promise<
+  GoogleCalendarEnvelope<GoogleCalendarSyncResultData>
+> {
+  return request<GoogleCalendarEnvelope<GoogleCalendarSyncResultData>>(GOOGLE_CALENDAR_SYNC_PATH, {
+    method: 'POST',
+    timeoutMs: SYNC_TIMEOUT_MS,
+  });
+}
+
 /**
  * Uploads a private PDF or XLSX document via same-origin multipart/form-data.
  * Intentionally omits Content-Type so the browser sets the multipart boundary.
@@ -606,6 +921,63 @@ export async function uploadDocument(
   return candidate as StoredDocument;
 }
 
+const VALID_DOCUMENT_STATUSES = new Set<string>(Object.values(DocumentStatus));
+
+function isValidDocumentListItem(candidate: unknown): candidate is DocumentListItem {
+  if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
+    return false;
+  }
+  const item = candidate as Partial<DocumentListItem>;
+  return (
+    typeof item.documentId === 'string' &&
+    item.documentId.trim().length > 0 &&
+    typeof item.fileName === 'string' &&
+    typeof item.mediaType === 'string' &&
+    typeof item.extension === 'string' &&
+    typeof item.sizeBytes === 'number' &&
+    typeof item.createdAt === 'string' &&
+    typeof item.expiresAt === 'string' &&
+    typeof item.status === 'string' &&
+    VALID_DOCUMENT_STATUSES.has(item.status)
+  );
+}
+
+/** Lists active private documents owned by the authenticated session user. */
+export async function listDocuments(input: ListDocumentsInput = {}): Promise<DocumentListResponse> {
+  const params = new URLSearchParams();
+  if (input.limit !== undefined) {
+    params.set('limit', String(input.limit));
+  }
+  const trimmedCursor = input.cursor?.trim();
+  if (trimmedCursor) {
+    params.set('cursor', trimmedCursor);
+  }
+  const queryString = params.toString();
+  const path = queryString ? `/documents?${queryString}` : '/documents';
+
+  const result = await request<unknown>(path, { method: 'GET' });
+  if (typeof result !== 'object' || result === null || Array.isArray(result)) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      message: 'Received an invalid documents list response from chat-api.',
+    });
+  }
+
+  const candidate = result as Partial<DocumentListResponse>;
+  if (
+    !Array.isArray(candidate.items) ||
+    !candidate.items.every(isValidDocumentListItem) ||
+    (candidate.nextCursor !== null && typeof candidate.nextCursor !== 'string')
+  ) {
+    throw new ChatApiError({
+      kind: ChatApiErrorKind.SERVER,
+      message: 'Received an incomplete documents list response from chat-api.',
+    });
+  }
+
+  return candidate as DocumentListResponse;
+}
+
 /** Deletes a private document owned by the authenticated session user. */
 export async function deleteDocument(documentId: string): Promise<void> {
   const controller = new AbortController();
@@ -642,4 +1014,135 @@ export async function deleteDocument(documentId: string): Promise<void> {
       message: payload?.message ?? `Request failed with status ${response.status}.`,
     });
   }
+}
+
+/** Extracts draft evaluations from an uploaded PDF using a 90s timeout. */
+export function extractEvaluationPlan(
+  documentId: string,
+): Promise<EvaluationPlanEnvelope<ExtractedEvaluationPlan>> {
+  return request<EvaluationPlanEnvelope<ExtractedEvaluationPlan>>(EVALUATION_PLANS_EXTRACT_PATH, {
+    method: 'POST',
+    body: { documentId },
+    timeoutMs: EXTRACT_EVALUATION_PLAN_TIMEOUT_MS,
+  });
+}
+
+/** Lists confirmed evaluation plans owned by the authenticated student. */
+export function listEvaluationPlans(): Promise<EvaluationPlanEnvelope<EvaluationPlanListData>> {
+  return request<EvaluationPlanEnvelope<EvaluationPlanListData>>(EVALUATION_PLANS_PATH, {
+    method: 'GET',
+  });
+}
+
+/** Saves and confirms an evaluation plan, replacing any previous plan for the same document. */
+export function saveEvaluationPlan(
+  input: SaveEvaluationPlanInput,
+): Promise<EvaluationPlanEnvelope<EvaluationPlan>> {
+  return request<EvaluationPlanEnvelope<EvaluationPlan>>(EVALUATION_PLANS_PATH, {
+    method: 'POST',
+    body: input,
+  });
+}
+
+/** Deletes a confirmed evaluation plan owned by the authenticated student. */
+export function deleteEvaluationPlan(
+  planId: string,
+): Promise<EvaluationPlanEnvelope<DeleteEvaluationPlanData>> {
+  return request<EvaluationPlanEnvelope<DeleteEvaluationPlanData>>(
+    `${EVALUATION_PLANS_PATH}/${encodeURIComponent(planId)}`,
+    {
+      method: 'DELETE',
+    },
+  );
+}
+
+/** Lists owned and shared SyncNotes study materials visible to the authenticated student. */
+export function listSyncnotesMaterials(): Promise<SyncnotesMaterialListResponse> {
+  return request<SyncnotesMaterialListResponse>('/g1/syncnotes/materials', {
+    method: 'GET',
+  });
+}
+
+/** Lists classmates who currently have VIEWER access to an owned SyncNotes material. */
+export function listMaterialShares(materialId: string): Promise<MaterialShareListResponse> {
+  return request<MaterialShareListResponse>(
+    `/g1/syncnotes/materials/${encodeURIComponent(materialId)}/shares`,
+    { method: 'GET' },
+  );
+}
+
+/** Grants VIEWER access on an owned SyncNotes material to a classmate by email. */
+export function shareMaterial(materialId: string, email: string): Promise<unknown> {
+  return request<unknown>(`/g1/syncnotes/materials/${encodeURIComponent(materialId)}/shares`, {
+    method: 'POST',
+    body: { email },
+  });
+}
+
+/** Revokes a classmate's VIEWER access from an owned SyncNotes material. */
+export function revokeMaterialShare(materialId: string, userId: string): Promise<unknown> {
+  return request<unknown>(
+    `/g1/syncnotes/materials/${encodeURIComponent(materialId)}/shares/${encodeURIComponent(userId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+/** Withdraws an owned note: AURA stops reading it and classmates lose access. */
+export function retireMaterial(materialId: string, version: number): Promise<void> {
+  return request<void>(
+    `/g1/syncnotes/materials/${encodeURIComponent(materialId)}?version=${version}`,
+    { method: 'DELETE' },
+  );
+}
+
+/** Builds the authenticated same-origin URL to open a material's original uploaded file. */
+export function getMaterialOriginalUrl(materialId: string): string {
+  return `${API_BASE_PATH}/g1/syncnotes/materials/${encodeURIComponent(materialId)}/original`;
+}
+
+/** Generates a consolidated Spanish Markdown study guide from selected SyncNotes materials. */
+export function generateStudyGuide(
+  input: GenerateStudyGuideInput,
+): Promise<GenerateStudyGuideResponse> {
+  return request<GenerateStudyGuideResponse>('/g1/syncnotes/study-guides', {
+    method: 'POST',
+    body: input,
+    timeoutMs: EXTRACT_EVALUATION_PLAN_TIMEOUT_MS,
+  });
+}
+
+/** Lists the student's saved study guides, newest first. */
+export function listStudyGuides(): Promise<SavedStudyGuide[]> {
+  return request<SavedStudyGuide[]>('/g1/syncnotes/study-guides', { method: 'GET' });
+}
+
+/** Reads the Markdown text of a saved study guide. */
+export async function getStudyGuideMarkdown(documentId: string): Promise<string> {
+  const response = await fetchOk(`/documents/${encodeURIComponent(documentId)}/content`, {
+    method: 'GET',
+    accept: 'text/markdown',
+  });
+  return response.text();
+}
+
+/** Creates (expectedVersion 0) or updates an institutional reference. Administrators only. */
+export function saveAcademicReference(
+  referenceId: string,
+  input: AcademicReferenceInput,
+): Promise<unknown> {
+  return request<unknown>(`/g1/syncacademia/references/${encodeURIComponent(referenceId)}`, {
+    method: 'PUT',
+    body: input,
+  });
+}
+
+/** Publishes an owned Markdown study guide document to Notion via the official API. */
+export function publishStudyGuideToNotion(
+  input: PublishStudyGuideNotionInput,
+): Promise<PublishStudyGuideNotionResponse> {
+  return request<PublishStudyGuideNotionResponse>('/g1/syncnotes/study-guides/publish-notion', {
+    method: 'POST',
+    body: input,
+    timeoutMs: REQUEST_TIMEOUT_MS,
+  });
 }

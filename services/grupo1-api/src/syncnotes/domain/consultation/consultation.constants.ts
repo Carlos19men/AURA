@@ -5,6 +5,13 @@ export const MAX_REPORTED_MISSING_TERMS = 8;
 export const MAX_REPORTED_TERM_LENGTH = 40;
 export const MAX_REPORTED_UNAVAILABLE_MATERIALS = 5;
 
+/**
+ * Semantic cut-offs, measured with gemini-embedding-2 on eval/retrieval. Below the floor
+ * nothing is cited; above it, only blocks close to the best one.
+ */
+export const SEMANTIC_MIN_SIMILARITY = 0.64;
+export const SEMANTIC_SCORE_BAND = 0.1;
+
 /** Stable, machine-readable error codes raised by consultation domain logic. */
 export const ConsultationErrorCode = {
   INVALID_CONSULTATION_INPUT: 'INVALID_CONSULTATION_INPUT',

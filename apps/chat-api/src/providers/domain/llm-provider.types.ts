@@ -1,8 +1,4 @@
-import {
-  LLM_ERROR_HTTP_STATUS,
-  LLM_ERROR_MESSAGES,
-  LlmErrorCode,
-} from '../providers.constants.js';
+import { LLM_ERROR_HTTP_STATUS, LLM_ERROR_MESSAGES, LlmErrorCode } from '../providers.constants.js';
 
 /** Conversation role understood by LLM providers. */
 export const LlmRole = {
@@ -35,10 +31,17 @@ export interface LlmToolResult {
   result: unknown;
 }
 
+/** Inline binary attachment (such as a PDF) sent directly to the LLM provider. */
+export interface LlmInlineData {
+  mimeType: string;
+  dataBase64: string;
+}
+
 /** Single chat turn or tool exchange passed to an LLM provider. */
 export interface LlmMessage {
   role: LlmRole;
   content: string;
+  inlineData?: LlmInlineData[];
   toolCalls?: LlmToolCall[];
   toolResult?: LlmToolResult;
 }
@@ -49,7 +52,15 @@ export interface LlmGenerateInput {
   systemPrompt?: string;
   maxOutputTokens?: number;
   timeoutMs?: number;
+  temperature?: number;
+  responseMimeType?: string;
+  responseSchema?: Record<string, unknown>;
   tools?: LlmToolDeclaration[];
+  disableToolCalling?: boolean;
+  /** When present, the provider streams and reports each visible text fragment as it arrives. */
+  onTextDelta?: (delta: string) => void;
+  /** Cancels the request from outside, on top of `timeoutMs`. */
+  signal?: AbortSignal;
 }
 
 /** Optional token usage metadata reported by the provider. */

@@ -114,10 +114,10 @@ export async function defaultExecuteImportJob(
   }
 
   const { format, fileName, fileSize, purpose } = context.source.metadata;
-  if (format !== 'pdf' && format !== 'xlsx') {
+  if (format !== 'pdf' && format !== 'xlsx' && format !== 'md') {
     throw new SyncnotesProcessingError(
       'INVALID_IMPORT_METADATA',
-      'Persisted import format must be pdf or xlsx',
+      'Persisted import format must be pdf, xlsx, or md',
     );
   }
 

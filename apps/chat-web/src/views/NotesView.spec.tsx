@@ -1,10 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ChatMessageRole, NotesAnswerStatus } from '../api/chat-api.types';
+import { ChatMessageRole, NotesAnswerStatus, NotesImportStatus } from '../api/chat-api.types';
 import type {
   ConsultNotesResponse,
   ConversationDetail,
+  ImportReference,
   MessageCitation,
 } from '../api/chat-api.types';
 import { AppRoutes } from '../App';
@@ -15,7 +16,7 @@ import {
   NOTES_PAGE_COPY,
   SIDEBAR_COPY,
 } from '../constants/copy';
-import { ROUTES } from '../constants/routes';
+import { NOTES_ADD_ROUTE, ROUTES } from '../constants/routes';
 import { createFakeChatApi } from '../test-utils/fake-chat-api';
 
 const EXISTING_CONVERSATION: ConversationDetail = {
@@ -77,10 +78,7 @@ function renderAtRoute(initialEntry: string) {
   );
 }
 
-function stubConsultResponses(
-  baseFetch: typeof globalThis.fetch,
-  overrides: ConsultOverride[],
-) {
+function stubConsultResponses(baseFetch: typeof globalThis.fetch, overrides: ConsultOverride[]) {
   let nextSequence = 100;
   let nextId = 1;
   const queue = [...overrides];
@@ -88,17 +86,13 @@ function stubConsultResponses(
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const method = (init?.method ?? 'GET').toUpperCase();
-    const consultMatch = /^\/api\/conversations\/([^/]+)\/g1\/syncnotes\/consultations$/.exec(
-      url,
-    );
+    const consultMatch = /^\/api\/conversations\/([^/]+)\/g1\/syncnotes\/consultations$/.exec(url);
 
     if (method === 'POST' && consultMatch && queue.length > 0) {
       const override = queue.shift()!;
       const conversationId = decodeURIComponent(consultMatch[1]);
       const body =
-        typeof init?.body === 'string'
-          ? (JSON.parse(init.body) as Record<string, unknown>)
-          : {};
+        typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
       const question = typeof body.question === 'string' ? body.question : '';
       const now = '2026-12-30T04:00:00.000Z';
       const payload: ConsultNotesResponse = {
@@ -145,7 +139,8 @@ describe('NotesView (CHAT-12 / AUR-74)', () => {
     const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
     const fetchMock = stubConsultResponses(api.fetch, [
       {
-        answer: 'Según tus apuntes, la derivada mide la razón de cambio instantánea de una función.',
+        answer:
+          'Según tus apuntes, la derivada mide la razón de cambio instantánea de una función.',
         citations: [
           {
             materialId: 'mat-pdf-calculo',
@@ -194,9 +189,7 @@ describe('NotesView (CHAT-12 / AUR-74)', () => {
     await within(resultRegion).findByText(
       'Según tus apuntes, la derivada mide la razón de cambio instantánea de una función.',
     );
-    expect(
-      within(resultRegion).getByText('¿Qué mide la derivada según mis apuntes?'),
-    ).toBeTruthy();
+    expect(within(resultRegion).getByText('¿Qué mide la derivada según mis apuntes?')).toBeTruthy();
     expect(within(resultRegion).getByText(CONVERSATION_COPY.ANSWER_STATUS_ANSWERED)).toBeTruthy();
     expect(within(resultRegion).getByText('Juan_Perez_apuntes_calculo.pdf')).toBeTruthy();
     expect(within(resultRegion).getByText(/Ubicación: página 1/)).toBeTruthy();
@@ -394,7 +387,7 @@ describe('NotesView (CHAT-12 / AUR-74)', () => {
     expect(screen.queryByText('Juan_Perez_apuntes_calculo.pdf')).toBeNull();
     expect(screen.queryByText('Extracto confidencial de cuenta A.')).toBeNull();
     expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
-    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL)).toBeNull();
 
     // La pregunta redactada se conserva en solo lectura y los reenvíos quedan bloqueados.
     const readonlyInput = screen.getByLabelText(
@@ -534,7 +527,11 @@ describe('NotesView (CHAT-12 / AUR-74)', () => {
     }) as HTMLButtonElement;
     expect(busyButton.disabled).toBe(true);
     expect(consultInput.readOnly).toBe(true);
-    expect(screen.getByRole('status').textContent).toBe(CONVERSATION_COPY.CONSULTING);
+    expect(
+      screen
+        .getAllByRole('status')
+        .some((status) => status.textContent === CONVERSATION_COPY.CONSULTING),
+    ).toBe(true);
 
     fireEvent.click(busyButton);
     fireEvent.submit(consultInput.closest('form')!);
@@ -550,5 +547,143 @@ describe('NotesView (CHAT-12 / AUR-74)', () => {
     await waitFor(() => {
       expect(consultInput.value).toBe('');
     });
+  });
+});
+
+describe('NotesView — estado de importaciones (CHAT-14 / AUR-77)', () => {
+  it('recupera una importación en processing al recargar y tres actualizaciones seguidas mantienen una sola fila sin nuevos POST', async () => {
+    const processingImport: ImportReference = {
+      importId: '8a1c3f40-51a4-4f6a-8c3e-6b4e93db2001',
+      documentId: '550e8400-e29b-41d4-a716-446655440010',
+      documentName: 'apuntes-calculo-parcial.pdf',
+      operationId: 'op-syncnotes-processing-1',
+      statusUrl: '/api/v1/syncnotes/operations/op-syncnotes-processing-1',
+      materialId: null,
+      status: NotesImportStatus.PROCESSING,
+      errorCode: null,
+      errorMessage: null,
+      expiresAt: '2027-01-05T17:00:00.000Z',
+      createdAt: '2026-12-30T10:00:00.000Z',
+      updatedAt: '2026-12-30T10:01:00.000Z',
+    };
+    const api = createFakeChatApi({
+      initialConversations: [EXISTING_CONVERSATION],
+      initialImportsByConversation: { 'conv-1': [processingImport] },
+    });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderAtRoute(NOTES_ADD_ROUTE);
+    const firstList = await screen.findByRole('list', {
+      name: CONVERSATION_COPY.IMPORT_LIST_HEADING,
+    });
+    expect(within(firstList).getByText(CONVERSATION_COPY.IMPORT_STATUS_PROCESSING)).toBeTruthy();
+    expect(screen.queryByText('op-syncnotes-processing-1')).toBeNull();
+
+    // Recargar la vista: recupera la misma importación en "Procesando" sin volver a importar.
+    cleanup();
+    renderAtRoute(NOTES_ADD_ROUTE);
+
+    const reloadedList = await screen.findByRole('list', {
+      name: CONVERSATION_COPY.IMPORT_LIST_HEADING,
+    });
+    expect(within(reloadedList).getByText(CONVERSATION_COPY.IMPORT_STATUS_PROCESSING)).toBeTruthy();
+    expect(screen.queryByText('op-syncnotes-processing-1')).toBeNull();
+    expect(api.createImportPostCount).toBe(0);
+    expect(api.refreshImportGetCount).toBe(0);
+
+    // Tres actualizaciones consecutivas de estado.
+    api.setNextImportRefreshOutcome({ status: NotesImportStatus.PROCESSING });
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }));
+    await waitFor(() => {
+      expect(api.refreshImportGetCount).toBe(1);
+      const btn = screen.getByRole('button', {
+        name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON,
+      }) as HTMLButtonElement;
+      expect(btn.disabled).toBe(false);
+    });
+
+    api.setNextImportRefreshOutcome({ status: NotesImportStatus.PROCESSING });
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }));
+    await waitFor(() => {
+      expect(api.refreshImportGetCount).toBe(2);
+      const btn = screen.getByRole('button', {
+        name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON,
+      }) as HTMLButtonElement;
+      expect(btn.disabled).toBe(false);
+    });
+
+    api.setNextImportRefreshOutcome({
+      status: NotesImportStatus.SUCCEEDED,
+      materialId: 'mat-syncnotes-final-processing',
+    });
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }));
+
+    const importList = screen.getByRole('list', { name: CONVERSATION_COPY.IMPORT_LIST_HEADING });
+    await within(importList).findByText(CONVERSATION_COPY.IMPORT_STATUS_SUCCEEDED);
+    expect(within(importList).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryByText('mat-syncnotes-final-processing')).toBeNull();
+    expect(screen.queryByText('op-syncnotes-processing-1')).toBeNull();
+    expect(api.createImportPostCount).toBe(0);
+    expect(api.refreshImportGetCount).toBe(3);
+  });
+
+  it('muestra alerta con IMPORT_UNAVAILABLE cuando G1 está detenido conservando la fila, y al recuperarse quita la alerta y muestra Completada sin POST', async () => {
+    const processingImport: ImportReference = {
+      importId: '8a1c3f40-51a4-4f6a-8c3e-6b4e93db2002',
+      documentId: '550e8400-e29b-41d4-a716-446655440011',
+      documentName: 'apuntes-redes.pdf',
+      operationId: 'op-syncnotes-g1-down-1',
+      statusUrl: '/api/v1/syncnotes/operations/op-syncnotes-g1-down-1',
+      materialId: null,
+      status: NotesImportStatus.PROCESSING,
+      errorCode: null,
+      errorMessage: null,
+      expiresAt: '2027-01-05T17:00:00.000Z',
+      createdAt: '2026-12-30T11:00:00.000Z',
+      updatedAt: '2026-12-30T11:01:00.000Z',
+    };
+    const api = createFakeChatApi({
+      initialConversations: [EXISTING_CONVERSATION],
+      initialImportsByConversation: { 'conv-1': [processingImport] },
+    });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderAtRoute(NOTES_ADD_ROUTE);
+    await screen.findByRole('list', { name: CONVERSATION_COPY.IMPORT_LIST_HEADING });
+    expect(screen.queryByText('op-syncnotes-g1-down-1')).toBeNull();
+
+    // Grupo 1 detenido (503) al actualizar estado.
+    api.setNextImportRefreshFailure('g1-unavailable-503');
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(CONVERSATION_COPY.IMPORT_UNAVAILABLE);
+
+    const importList = screen.getByRole('list', { name: CONVERSATION_COPY.IMPORT_LIST_HEADING });
+    expect(within(importList).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(importList).getByText('apuntes-redes.pdf')).toBeTruthy();
+    expect(screen.queryByText('op-syncnotes-g1-down-1')).toBeNull();
+    expect(within(importList).getByText(CONVERSATION_COPY.IMPORT_STATUS_PROCESSING)).toBeTruthy();
+    expect(api.createImportPostCount).toBe(0);
+
+    // Siguiente actualización correcta: quita la alerta y muestra "Completada" sin POST.
+    api.setNextImportRefreshOutcome({
+      status: NotesImportStatus.SUCCEEDED,
+      materialId: 'mat-syncnotes-recovered-1',
+    });
+    const refreshButton = (await screen.findByRole('button', {
+      name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON,
+    })) as HTMLButtonElement;
+    await waitFor(() => {
+      expect(refreshButton.disabled).toBe(false);
+    });
+    fireEvent.click(refreshButton);
+
+    await within(importList).findByText(CONVERSATION_COPY.IMPORT_STATUS_SUCCEEDED);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(within(importList).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(importList).queryByText('mat-syncnotes-recovered-1')).toBeNull();
+    expect(api.createImportPostCount).toBe(0);
+    expect(api.refreshImportGetCount).toBe(2);
   });
 });

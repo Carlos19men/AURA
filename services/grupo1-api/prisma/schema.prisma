@@ -78,6 +78,11 @@ enum AcademicEventStatus {
   DRAFT
 }
 
+enum AcademicEvaluationState {
+  SCHEDULED
+  CANCELLED
+}
+
 enum InstitutionalResourceType {
   LIBRARY
   LABORATORY
@@ -145,6 +150,10 @@ model StudyMaterial {
   ownerId        String                @map("owner_id") @db.Uuid
   subjectId      String                @map("subject_id")
   periodId       String                @map("period_id")
+  nrc            String?
+  teacherName    String?               @map("teacher_name")
+  termCut        Int?                  @map("term_cut") @db.SmallInt
+  topic          String?
   title          String
   visibility     MaterialVisibility    @default(PRIVATE)
   status         MaterialStatus        @default(ACTIVE)
@@ -161,6 +170,8 @@ model StudyMaterial {
   @@index([ownerId, visibility])
   @@index([subjectId])
   @@index([periodId])
+  @@index([nrc])
+  @@index([termCut])
   @@map("study_materials")
 }
 
@@ -186,6 +197,7 @@ model ContentBlock {
   ordinal       Int
   blockType     ContentBlockType @map("block_type")
   text          String
+  embedding     Unsupported("vector(768)")?
   sourceLocator Json             @map("source_locator") @db.JsonB
   createdAt     DateTime         @default(now()) @map("created_at")
   version       MaterialVersion  @relation(fields: [versionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
@@ -376,6 +388,68 @@ model ReferenceIdempotencyKey {
   @@map("reference_idempotency_keys")
 }
 
+model AcademicEvaluation {
+  id               String                  @id @default(uuid()) @db.Uuid
+  externalId       String                  @unique @map("external_id")
+  subjectId        String                  @map("subject_id")
+  courseOfferingId String                  @map("course_offering_id")
+  periodId         String                  @map("period_id")
+  title            String
+  dueAt            DateTime                @map("due_at")
+  kind             String
+  weightPercent    Float?                  @map("weight_percent")
+  state            AcademicEvaluationState
+  version          Int                     @default(1)
+  sourceId         String?                 @map("source_id") @db.Uuid
+  sourceExternalId String                  @map("source_external_id")
+  sourceTitle      String                  @map("source_title")
+  sourceDocumentId String?                 @map("source_document_id")
+  sourceVersion    Int                     @default(1) @map("source_version")
+  validationScope  String                  @default("project_review") @map("validation_scope")
+  reviewedAt       DateTime                @default(now()) @map("reviewed_at")
+  reviewedBy       String                  @map("reviewed_by")
+  validFrom        DateTime                @map("valid_from") @db.Date
+  validUntil       DateTime?               @map("valid_until") @db.Date
+  createdAt        DateTime                @default(now()) @map("created_at")
+  updatedAt        DateTime                @updatedAt @map("updated_at")
+  source           AcademicSource?         @relation(fields: [sourceId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([periodId, subjectId])
+  @@index([courseOfferingId])
+  @@index([dueAt])
+  @@index([sourceId])
+  @@map("academic_evaluations")
+}
+
+model AcademicDateReference {
+  id               String          @id @default(uuid()) @db.Uuid
+  externalId       String          @unique @map("external_id")
+  title            String
+  startAt          DateTime        @map("start_at")
+  endAt            DateTime        @map("end_at")
+  campus           String
+  nonTeaching      Boolean         @map("non_teaching")
+  version          Int             @default(1)
+  sourceId         String?         @map("source_id") @db.Uuid
+  sourceExternalId String          @map("source_external_id")
+  sourceTitle      String          @map("source_title")
+  sourceDocumentId String?         @map("source_document_id")
+  sourceVersion    Int             @default(1) @map("source_version")
+  validationScope  String          @default("project_review") @map("validation_scope")
+  reviewedAt       DateTime        @default(now()) @map("reviewed_at")
+  reviewedBy       String          @map("reviewed_by")
+  validFrom        DateTime        @map("valid_from") @db.Date
+  validUntil       DateTime?       @map("valid_until") @db.Date
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+  source           AcademicSource? @relation(fields: [sourceId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([campus, startAt])
+  @@index([nonTeaching])
+  @@index([sourceId])
+  @@map("academic_date_references")
+}
+
 model ResourceAvailability {
   id                   String                     @id @default(uuid()) @db.Uuid
   resourceId           String                     @map("resource_id") @db.Uuid
@@ -410,6 +484,8 @@ model AcademicSource {
   events         AcademicEvent[]
   availabilities ResourceAvailability[]
   resources      InstitutionalResource[]
+  evaluations    AcademicEvaluation[]
+  academicDates  AcademicDateReference[]
   operations     ImportOperation[]
   academicLoads  AcademicLoad[]
 
@@ -518,4 +594,90 @@ model ScheduleConfirmationIdempotencyKey {
   @@index([importOperationId])
   @@index([expiresAt])
   @@map("schedule_confirmation_idempotency_keys")
+}
+
+model CanvasConnection {
+  id              String             @id @default(uuid()) @db.Uuid
+  ownerExternalId String             @unique @map("owner_external_id")
+  encryptedToken  String             @map("encrypted_token")
+  canvasUserId    String             @map("canvas_user_id")
+  canvasUserName  String?            @map("canvas_user_name")
+  lastSyncedAt    DateTime?          @map("last_synced_at")
+  lastSyncError   String?            @map("last_sync_error")
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
+  assignments     CanvasAssignment[]
+
+  @@map("canvas_connections")
+}
+
+model CanvasAssignment {
+  id                 String           @id @default(uuid()) @db.Uuid
+  connectionId       String           @map("connection_id") @db.Uuid
+  ownerExternalId    String           @map("owner_external_id")
+  canvasCourseId     String           @map("canvas_course_id")
+  canvasCourseName   String           @map("canvas_course_name")
+  canvasAssignmentId String           @map("canvas_assignment_id")
+  title              String
+  dueAt              DateTime         @map("due_at")
+  pointsPossible     Float?           @map("points_possible")
+  htmlUrl            String?          @map("html_url")
+  submissionTypes    String[]         @default([]) @map("submission_types")
+  published          Boolean          @default(true)
+  syncedAt           DateTime         @default(now()) @map("synced_at")
+  createdAt          DateTime         @default(now()) @map("created_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+  connection         CanvasConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([ownerExternalId, canvasCourseId, canvasAssignmentId])
+  @@index([ownerExternalId, dueAt])
+  @@index([connectionId])
+  @@map("canvas_assignments")
+}
+
+model GoogleCalendarConnection {
+  id                    String    @id @default(uuid()) @db.Uuid
+  ownerExternalId       String    @unique @map("owner_external_id")
+  encryptedRefreshToken String    @map("encrypted_refresh_token")
+  calendarId            String?   @map("calendar_id")
+  needsReconnection     Boolean   @default(false) @map("needs_reconnection")
+  lastSyncedAt          DateTime? @map("last_synced_at")
+  lastSyncError         String?   @map("last_sync_error")
+  syncedEventIds        String[]  @default([]) @map("synced_event_ids")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  @@map("google_calendar_connections")
+}
+
+model EvaluationPlan {
+  id              String               @id @default(uuid()) @db.Uuid
+  ownerExternalId String               @map("owner_external_id")
+  documentId      String               @map("document_id")
+  courseName      String               @map("course_name")
+  confirmedAt     DateTime             @default(now()) @map("confirmed_at")
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
+  evaluations     EvaluationPlanItem[]
+
+  @@unique([ownerExternalId, documentId])
+  @@index([ownerExternalId])
+  @@map("evaluation_plans")
+}
+
+model EvaluationPlanItem {
+  id        String         @id @default(uuid()) @db.Uuid
+  planId    String         @map("plan_id") @db.Uuid
+  ordinal   Int
+  title     String
+  date      String
+  time      String?
+  weight    Float?
+  createdAt DateTime       @default(now()) @map("created_at")
+  plan      EvaluationPlan @relation(fields: [planId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([planId, ordinal])
+  @@index([planId])
+  @@index([date])
+  @@map("evaluation_plan_items")
 }

@@ -13,6 +13,10 @@ export interface CreateImportedMaterialInput {
   ownerId: string;
   subjectId: string;
   periodId: string;
+  nrc?: string | null;
+  teacherName?: string | null;
+  termCut?: number | null;
+  topic?: string | null;
   title: string;
   visibility: Prisma.StudyMaterialCreateInput['visibility'];
   documentId: string;
@@ -27,6 +31,17 @@ export interface AtomicRetireMaterialInput {
   materialId: string;
   ownerId: string;
   expectedVersion: number;
+}
+
+const ACTIVE_IMPORT_OPERATION_STATUSES: OperationStatus[] = [
+  OperationStatus.QUEUED,
+  OperationStatus.PROCESSING,
+  OperationStatus.SUCCEEDED,
+];
+
+/** pgvector's text input format. */
+function toVector(values: readonly number[]): string {
+  return `[${values.join(',')}]`;
 }
 
 /**
@@ -46,11 +61,49 @@ export class SyncnotesRepository {
     return typeof this.prisma.processingOperation?.updateMany === 'function';
   }
 
+  /** Returns whether the underlying Prisma client supports studyMaterial.findFirst. */
+  canFindActiveImportByOwnerAndDocument(): boolean {
+    return typeof this.prisma.studyMaterial?.findFirst === 'function';
+  }
+
   /** Finds a source by its external reference along with its owning material ownerId. */
   findSourceWithMaterialOwner(reference: string) {
     return this.prisma.source.findFirst({
       where: { reference },
       include: { material: { select: { ownerId: true } } },
+    });
+  }
+
+  /**
+   * Finds the latest non-revoked material for an owner and documentId whose ingest
+   * operation is queued, processing, or succeeded.
+   */
+  findActiveImportByOwnerAndDocument(ownerId: string, documentId: string) {
+    return this.prisma.studyMaterial.findFirst({
+      where: {
+        ownerId,
+        status: { not: MaterialStatus.REVOKED },
+        sources: {
+          some: { reference: documentId },
+        },
+        operations: {
+          some: {
+            operationType: OperationType.INGEST,
+            status: { in: ACTIVE_IMPORT_OPERATION_STATUSES },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        operations: {
+          where: {
+            operationType: OperationType.INGEST,
+            status: { in: ACTIVE_IMPORT_OPERATION_STATUSES },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+      },
     });
   }
 
@@ -61,6 +114,10 @@ export class SyncnotesRepository {
         ownerId: input.ownerId,
         subjectId: input.subjectId,
         periodId: input.periodId,
+        ...(input.nrc !== undefined ? { nrc: input.nrc } : {}),
+        ...(input.teacherName !== undefined ? { teacherName: input.teacherName } : {}),
+        ...(input.termCut !== undefined ? { termCut: input.termCut } : {}),
+        ...(input.topic !== undefined ? { topic: input.topic } : {}),
         title: input.title,
         visibility: input.visibility,
         status: MaterialStatus.ACTIVE,
@@ -236,6 +293,36 @@ export class SyncnotesRepository {
         },
       },
     });
+  }
+
+  /** Persists embedding vectors for a batch of content blocks. */
+  async updateContentBlockEmbeddings(
+    updates: readonly { id: string; embedding: number[] }[],
+  ): Promise<void> {
+    if (updates.length === 0) {
+      return;
+    }
+    await this.prisma.$transaction(
+      updates.map(
+        (update) => this.prisma.$executeRaw`
+          UPDATE content_blocks SET embedding = ${toVector(update.embedding)}::vector
+          WHERE id = ${update.id}::uuid`,
+      ),
+    );
+  }
+
+  /** Cosine similarity, computed by pgvector, for the blocks already indexed. */
+  async findContentBlockSimilarities(
+    blockIds: readonly string[],
+    queryVector: readonly number[],
+  ): Promise<Map<string, number>> {
+    const rows = await this.prisma.$queryRaw<
+      Array<{ id: string; similarity: number }>
+    >`
+      SELECT id, 1 - (embedding <=> ${toVector(queryVector)}::vector) AS similarity
+      FROM content_blocks
+      WHERE id = ANY(${[...blockIds]}::uuid[]) AND embedding IS NOT NULL`;
+    return new Map(rows.map((row) => [row.id, row.similarity]));
   }
 
   /** Loads version numbers and block counts for retirement concurrency checks. */

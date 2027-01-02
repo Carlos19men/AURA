@@ -32,7 +32,77 @@ export interface MessageCitation {
   locator?: string;
   excerpt?: string;
   documentId?: string | null;
+  contributorName?: string | null;
   url?: string;
+}
+
+/** Classmate granted VIEWER access to a study material. */
+export interface MaterialShareItem {
+  granteeId: string;
+  granteeName: string | null;
+  grantedAt: string;
+}
+
+/** Response envelope returned by GET /g1/syncnotes/materials/:materialId/shares. */
+export interface MaterialShareListResponse {
+  data: {
+    items: MaterialShareItem[];
+  };
+}
+
+/** Summary representation of an owned or shared SyncNotes study material. */
+export interface SyncnotesMaterialItem {
+  materialId: string;
+  title: string;
+  contributorName?: string | null;
+  ownedByMe?: boolean;
+  version?: number | null;
+}
+
+/** Response envelope returned by GET /g1/syncnotes/materials. */
+export interface SyncnotesMaterialListResponse {
+  items: SyncnotesMaterialItem[];
+}
+
+/** Source material attributed inside a generated study guide. */
+export interface StudyGuideSource {
+  materialId: string;
+  title: string;
+  contributorName: string | null;
+}
+
+/** Request payload for POST /g1/syncnotes/study-guides. */
+export interface GenerateStudyGuideInput {
+  materialIds: string[];
+  title?: string;
+}
+
+/** Response returned by POST /g1/syncnotes/study-guides. */
+export interface GenerateStudyGuideResponse {
+  documentId: string;
+  fileName: string;
+  markdown: string;
+  truncated: boolean;
+  sources: StudyGuideSource[];
+}
+
+/** Study guide saved privately, listed by GET /g1/syncnotes/study-guides. */
+export interface SavedStudyGuide {
+  documentId: string;
+  fileName: string;
+  createdAt: string;
+}
+
+/** Request payload for POST /g1/syncnotes/study-guides/publish-notion. */
+export interface PublishStudyGuideNotionInput {
+  documentId: string;
+  parentPageUrl: string;
+  notionToken: string;
+}
+
+/** Response returned by POST /g1/syncnotes/study-guides/publish-notion. */
+export interface PublishStudyGuideNotionResponse {
+  pageUrl: string;
 }
 
 /** Summary representation of a private conversation. */
@@ -91,12 +161,30 @@ export interface SendMessageResponse {
   agentRun: AgentRun;
 }
 
+/** Live progress reported while the assistant prepares an answer. */
+export type MessageProgressEvent =
+  | { type: 'thinking' }
+  | { type: 'tool'; name: string; status: 'running' | 'succeeded' | 'failed' }
+  | { type: 'delta'; text: string };
+
+/** Any event of the live response of POST /conversations/:conversationId/messages. */
+export type MessageStreamEvent =
+  | MessageProgressEvent
+  | { type: 'done'; result: SendMessageResponse }
+  | { type: 'error'; status: number; code: string; message: string };
+
 /** Request payload accepted by POST /conversations/:conversationId/g1/syncnotes/consultations. */
 export interface ConsultNotesInput {
   question: string;
   subjectId?: string;
   periodId?: string;
   materialId?: string;
+  nrc?: string;
+  teacherName?: string;
+  termCut?: number;
+  topic?: string;
+  createdFrom?: string;
+  createdTo?: string;
   maxCitations?: number;
 }
 
@@ -166,6 +254,13 @@ export const DocumentErrorCode = {
 
 export type DocumentErrorCode = (typeof DocumentErrorCode)[keyof typeof DocumentErrorCode];
 
+/** Lifecycle status exposed for owned private documents. */
+export const DocumentStatus = {
+  AVAILABLE: 'available',
+} as const;
+
+export type DocumentStatus = (typeof DocumentStatus)[keyof typeof DocumentStatus];
+
 /** Sanitized private document metadata returned by chat-api (never contains storageKey or public URLs). */
 export interface StoredDocument {
   documentId: string;
@@ -177,6 +272,23 @@ export interface StoredDocument {
   purpose: DocumentPurpose;
   createdAt: string;
   expiresAt: string;
+}
+
+/** Private document item returned in cursor-paginated list responses. */
+export interface DocumentListItem extends StoredDocument {
+  status: DocumentStatus;
+}
+
+/** Cursor-paginated response returned by GET /documents. */
+export interface DocumentListResponse {
+  items: DocumentListItem[];
+  nextCursor: string | null;
+}
+
+/** Optional query parameters accepted by GET /documents. */
+export interface ListDocumentsInput {
+  limit?: number;
+  cursor?: string;
 }
 
 /** Normalized asynchronous status values for SyncNotes material imports. */
@@ -205,6 +317,27 @@ export interface NotesImportInput {
   subjectId: string;
   periodId: string;
   purpose?: NotesImportPurpose;
+  nrc?: string;
+  teacherName?: string;
+  termCut?: number;
+  topic?: string;
+}
+
+/** Option item used to populate subject and period dropdowns without manual ID entry. */
+export interface AcademicOptionItem {
+  id: string;
+  label: string;
+}
+
+/** Subject option, which only exists inside one academic period. */
+export interface SubjectOptionItem extends AcademicOptionItem {
+  periodId: string;
+}
+
+/** Available subjects and periods for registering a SyncNotes import. */
+export interface NotesImportOptionsResponse {
+  subjects: SubjectOptionItem[];
+  periods: AcademicOptionItem[];
 }
 
 /** Public import reference returned by SyncNotes import and status endpoints. */
@@ -230,8 +363,7 @@ export const AcademicResourceKind = {
   STUDY_ROOM: 'study_room',
 } as const;
 
-export type AcademicResourceKind =
-  (typeof AcademicResourceKind)[keyof typeof AcademicResourceKind];
+export type AcademicResourceKind = (typeof AcademicResourceKind)[keyof typeof AcademicResourceKind];
 
 /** Source validation scopes returned by SyncAcademia resources. */
 export const ResourceValidationScope = {
@@ -285,6 +417,16 @@ export interface ResourceItem {
   source: ResourceSource;
 }
 
+/** Kinds of institutional reference an administrator maintains. */
+export type AcademicReferenceKind = 'resource' | 'evaluation' | 'academic_date';
+
+/** Body of PUT /g1/syncacademia/references/:referenceId. */
+export interface AcademicReferenceInput {
+  expectedVersion: number;
+  kind: AcademicReferenceKind;
+  record: Record<string, unknown>;
+}
+
 /** Optional query filters accepted by GET /g1/syncacademia/resources. */
 export interface ResourceQueryInput {
   kind?: AcademicResourceKind;
@@ -314,11 +456,256 @@ export interface ResourceQueryResponse {
   meta: ResourceQueryMeta;
 }
 
+/** Delivery modality values for confirmed academic classes. */
+export const ClassModality = {
+  IN_PERSON: 'in_person',
+  ONLINE: 'online',
+  HYBRID: 'hybrid',
+  UNKNOWN: 'unknown',
+} as const;
+
+export type ClassModality = (typeof ClassModality)[keyof typeof ClassModality];
+
+/** Confirmed class occurrence returned by GET /g1/syncacademia/agenda. */
+export interface AgendaClassOccurrence {
+  classId: string;
+  subjectId: string;
+  courseOfferingId: string | null;
+  title: string;
+  startAt: string;
+  endAt: string;
+  room: string | null;
+  teacher: string | null;
+  modality: ClassModality;
+  source: ResourceSource;
+}
+
+/** Query parameters accepted by GET /g1/syncacademia/agenda. */
+export interface AgendaQueryInput {
+  periodId: string;
+  from: string;
+  to: string;
+}
+
+/** Canvas connection status values returned by SyncAcademia. */
+export const CanvasConnectionStatus = {
+  UNAVAILABLE: 'unavailable',
+  DISCONNECTED: 'disconnected',
+  CONNECTED: 'connected',
+} as const;
+
+export type CanvasConnectionStatus =
+  (typeof CanvasConnectionStatus)[keyof typeof CanvasConnectionStatus];
+
+/** Public status payload returned by GET /integrations/canvas/status. */
+export interface CanvasStatusData {
+  status: CanvasConnectionStatus;
+  canvasUserId: string | null;
+  canvasUserName: string | null;
+  lastSyncedAt: string | null;
+  lastSyncError: string | null;
+}
+
+/** Public result payload returned by POST /integrations/canvas/sync. */
+export interface CanvasSyncResultData {
+  status: CanvasConnectionStatus;
+  syncedCourses: number;
+  upsertedAssignments: number;
+  removedAssignments: number;
+  syncedAt: string;
+}
+
+/** Standard `{ data, meta }` envelope for Canvas endpoints. */
+export interface CanvasEnvelope<T> {
+  data: T;
+  meta: {
+    requestId: string;
+    generatedAt: string;
+  };
+}
+
+/** Google Calendar connection status values returned by chat-api. */
+export const GoogleCalendarConnectionStatus = {
+  UNAVAILABLE: 'unavailable',
+  DISCONNECTED: 'disconnected',
+  CONNECTED: 'connected',
+  RECONNECT_REQUIRED: 'needs_reconnection',
+} as const;
+
+export type GoogleCalendarConnectionStatus =
+  (typeof GoogleCalendarConnectionStatus)[keyof typeof GoogleCalendarConnectionStatus];
+
+/** Public status payload returned by GET /integrations/google-calendar/status. */
+export interface GoogleCalendarStatusData {
+  status: GoogleCalendarConnectionStatus;
+  calendarId: string | null;
+  needsReconnection: boolean;
+  lastSyncedAt: string | null;
+  lastSyncError: string | null;
+}
+
+/** Public result payload returned by POST /integrations/google-calendar/sync. */
+export interface GoogleCalendarSyncResultData {
+  status: GoogleCalendarConnectionStatus;
+  calendarId: string;
+  upsertedEvents: number;
+  deletedEvents: number;
+  recreatedCalendar: boolean;
+  syncedAt: string;
+}
+
+/** Standard `{ data, meta }` envelope for Google Calendar endpoints. */
+export interface GoogleCalendarEnvelope<T> {
+  data: T;
+  meta: {
+    requestId: string;
+    generatedAt: string;
+  };
+}
+
+/** Evaluation or Canvas assignment occurrence returned by GET /g1/syncacademia/agenda. */
+export interface AgendaEvaluationItem {
+  evaluationId?: string;
+  title?: string;
+  subjectId?: string;
+  courseName?: string;
+  dueAt?: string;
+  kind?: string;
+  pointsPossible?: number | null;
+  htmlUrl?: string | null;
+  source?: Partial<ResourceSource>;
+}
+
+/** Free time window in America/Caracas local time returned by GET /g1/syncacademia/agenda. */
+export interface AgendaFreeWindow {
+  date: string;
+  start: string;
+  end: string;
+}
+
+/** Institutional academic date returned by GET /g1/syncacademia/agenda. */
+export interface AgendaAcademicDate {
+  academicDateId: string;
+  title: string;
+  startAt: string;
+  endAt: string;
+  campus: string | null;
+  nonTeaching: boolean;
+}
+
+/** `{ data, meta }` envelope returned by GET /g1/syncacademia/agenda. */
+export interface AgendaQueryResponse {
+  data: {
+    periodId: string;
+    classes: AgendaClassOccurrence[];
+    evaluations: AgendaEvaluationItem[];
+    academicDates: AgendaAcademicDate[];
+    freeWindows?: AgendaFreeWindow[];
+  };
+  meta: ResourceQueryMeta;
+}
+
+/** Evaluation plan issue codes emitted during PDF extraction. */
+export const EvaluationPlanIssueCode = {
+  MISSING_DATE: 'MISSING_DATE',
+  DATE_OUT_OF_RANGE: 'DATE_OUT_OF_RANGE',
+  WEIGHT_TOTAL_NOT_100: 'WEIGHT_TOTAL_NOT_100',
+  NO_EVALUATIONS_FOUND: 'NO_EVALUATIONS_FOUND',
+} as const;
+
+export type EvaluationPlanIssueCode =
+  (typeof EvaluationPlanIssueCode)[keyof typeof EvaluationPlanIssueCode];
+
+/** Draft evaluation row returned by POST /g1/syncacademia/evaluation-plans/extract. */
+export interface ExtractedEvaluationItem {
+  title: string;
+  date: string | null;
+  time: string | null;
+  weight: number | null;
+  issues: string[];
+}
+
+/** Extraction result payload returned by POST /g1/syncacademia/evaluation-plans/extract. */
+export interface ExtractedEvaluationPlan {
+  documentId: string;
+  courseName: string;
+  evaluations: ExtractedEvaluationItem[];
+  issues: string[];
+}
+
+/** Confirmed evaluation item input accepted by POST /g1/syncacademia/evaluation-plans. */
+export interface EvaluationPlanItemInput {
+  title: string;
+  date: string;
+  time: string | null;
+  weight: number | null;
+}
+
+/** Request payload accepted by POST /g1/syncacademia/evaluation-plans. */
+export interface SaveEvaluationPlanInput {
+  documentId: string;
+  courseName: string;
+  evaluations: EvaluationPlanItemInput[];
+}
+
+/** Persisted evaluation item belonging to a confirmed plan. */
+export interface EvaluationPlanItem {
+  evaluationId: string;
+  title: string;
+  date: string;
+  time: string | null;
+  weight: number | null;
+}
+
+/** Persisted confirmed evaluation plan. */
+export interface EvaluationPlan {
+  planId: string;
+  documentId: string;
+  courseName: string;
+  confirmedAt: string;
+  evaluations: EvaluationPlanItem[];
+}
+
+/** Standard `{ data, meta }` envelope for evaluation plan endpoints. */
+export interface EvaluationPlanEnvelope<T> {
+  data: T;
+  meta: Record<string, unknown>;
+}
+
+/** List payload returned by GET /g1/syncacademia/evaluation-plans. */
+export interface EvaluationPlanListData {
+  items: EvaluationPlan[];
+}
+
+/** Delete payload returned by DELETE /g1/syncacademia/evaluation-plans/:planId. */
+export interface DeleteEvaluationPlanData {
+  planId: string;
+  deleted: boolean;
+}
+
 /** Public session summary returned by GET /auth/session. */
 export interface SessionSummary {
   userId: string;
+  role?: 'USER' | 'ADMIN';
   email: string;
   displayName: string | null;
+}
+
+/** Result summary returned by POST /g1/syncacademia/laboratory-availability. */
+export interface LaboratoryAvailabilityUploadResponse {
+  data: {
+    processedRows: number;
+    updatedLaboratories: number;
+    freeWindowsCount: number;
+    exceptionsCount: number;
+    laboratories: Array<{
+      name: string;
+      campus: string;
+      freeWindowCount: number;
+      exceptionCount: number;
+    }>;
+  };
+  meta: Record<string, unknown>;
 }
 
 /** Standardized error payload returned by chat-api. */

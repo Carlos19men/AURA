@@ -41,6 +41,14 @@ export class MaterialContentResponseDto {
   ownerDisplayName!: string | null;
 
   @ApiProperty({
+    type: String,
+    nullable: true,
+    example: SyncnotesSwaggerExample.OWNER_DISPLAY_NAME,
+    description: 'Display name of the contributing owner, or null.',
+  })
+  contributorName!: string | null;
+
+  @ApiProperty({
     example: SyncnotesSwaggerExample.SUBJECT_ID,
     description: 'Identifier of the subject associated with the material.',
   })

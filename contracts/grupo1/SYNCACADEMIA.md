@@ -51,6 +51,21 @@ Los esquemas, parámetros, ejemplos y errores están en OpenAPI. La tabla añade
 | syncacademia_consultar_evaluacion | GET /evaluaciones/{evaluationId} | Evaluación autorizada, versión, fuente y datos faltantes. | syncacademia:read / not_required. |
 | syncacademia_consultar_recursos | GET /recursos | Página filtrada de espacios, capacidades y franjas habilitadas de referencia. | syncacademia:read / not_required. |
 | syncacademia_mantener_referencia | PUT /referencias/{referenceId} | Registro administrativo de recurso/evaluación/fecha académica. expectedVersion=0 crea, otro valor actualiza una versión existente. | syncacademia:admin / explicit; no se expone al agente estudiantil. |
+| syncacademia_upload_laboratory_availability | POST /laboratory-availability | Carga XLSX (campo `file`, máx. 2 MB, máx. 2000 filas) con bloques ocupados de laboratorios; calcula franjas libres (07:00-21:00) y excepciones fechadas. | syncacademia:admin / not_required; no se expone al agente estudiantil. |
+
+### Formato XLSX de disponibilidad de laboratorios
+
+La primera fila contiene encabezados en español (insensibles a mayúsculas y acentos):
+
+| Columna | Obligatoria | Descripción / valores permitidos |
+| --- | --- | --- |
+| `laboratorio` | Sí | Nombre del laboratorio (texto no vacío). |
+| `sede` | Sí | Sede o campus (texto no vacío). |
+| `dia` | Sí | Día de la semana: `lunes`..`sabado`. |
+| `desde` | Sí | Hora de inicio en formato `HH:mm` (`desde < hasta`). |
+| `hasta` | Sí | Hora de fin en formato `HH:mm`. |
+| `motivo` | Sí | `clase`, `mantenimiento` o `reserva`. |
+| `fecha` | No | Fecha puntual `YYYY-MM-DD` para excepciones (se almacena en `knownExceptions`). |
 
 ### Condiciones y datos
 

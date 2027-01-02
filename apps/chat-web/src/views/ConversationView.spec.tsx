@@ -5,8 +5,8 @@ import { ChatMessageRole, NotesImportStatus } from '../api/chat-api.types';
 import type { ConversationDetail } from '../api/chat-api.types';
 import { AppRoutes } from '../App';
 import { AcademicResourcesPanel } from '../components/AcademicResourcesPanel';
-import { APP_COPY, CONVERSATION_COPY, SIDEBAR_COPY } from '../constants/copy';
-import { ROUTES } from '../constants/routes';
+import { APP_COPY, CONVERSATION_COPY, NOTES_PAGE_COPY, SIDEBAR_COPY } from '../constants/copy';
+import { NOTES_ADD_ROUTE, ROUTES } from '../constants/routes';
 import { createFakeChatApi } from '../test-utils/fake-chat-api';
 
 const EXISTING_CONVERSATION: ConversationDetail = {
@@ -67,10 +67,11 @@ function goToMaterialsSection() {
 
 function goToNotesSection() {
   fireEvent.click(screen.getByRole('button', { name: SIDEBAR_COPY.ADD_NOTES_BUTTON }));
+  fireEvent.click(screen.getByRole('tab', { name: NOTES_PAGE_COPY.TAB_ADD }));
 }
 
 function goToChatSection() {
-  fireEvent.click(screen.getByRole('button', { name: /Chat de asesoría/i }));
+  fireEvent.click(screen.getByRole('button', { name: SIDEBAR_COPY.CHAT_BUTTON }));
 }
 
 afterEach(() => {
@@ -85,19 +86,21 @@ describe('ConversationView', () => {
 
     renderConversation();
 
-    expect(screen.getByRole('status').textContent).toBe(APP_COPY.LOADING_MESSAGES);
+    // The composer is there from the start; only the messages load.
+    expect(screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL)).toBeTruthy();
 
     const items = await screen.findAllByRole('listitem');
     expect(items).toHaveLength(2);
     expect(items[0].textContent).toContain('Buenas tardes AURA');
     expect(items[1].textContent).toContain('Hola, soy AURA. ¿En qué te ayudo?');
 
-    expect(api.calls[0]).toMatchObject({
+    const historyCalls = api.calls.filter(({ url }) => url.startsWith('/api/conversations'));
+    expect(historyCalls[0]).toMatchObject({
       url: '/api/conversations',
       method: 'GET',
       credentials: 'same-origin',
     });
-    expect(api.calls[1]).toMatchObject({
+    expect(historyCalls[1]).toMatchObject({
       url: '/api/conversations/conv-1',
       method: 'GET',
       credentials: 'same-origin',
@@ -152,14 +155,15 @@ describe('ConversationView', () => {
     fireEvent.click(submitButton);
     await deferred.started;
 
-    const busyButton = screen.getByRole('button', {
-      name: CONVERSATION_COPY.SEND_BUTTON_BUSY,
-    }) as HTMLButtonElement;
-    expect(busyButton.disabled).toBe(true);
-    expect(input.readOnly).toBe(true);
+    const stopButton = screen.getByRole('button', { name: CONVERSATION_COPY.STOP_BUTTON });
+    // The message leaves the composer at once and the next one can already be written.
+    expect(input.value).toBe('');
+    expect(screen.getByText('Mensaje único')).toBeTruthy();
+    fireEvent.change(input, { target: { value: 'Siguiente pregunta' } });
     expect(screen.getByRole('status').textContent).toBe(CONVERSATION_COPY.SENDING);
 
-    fireEvent.click(busyButton);
+    fireEvent.click(stopButton, { detail: 2 });
+    expect(api.calls.some((call) => call.url.endsWith('/messages/stop'))).toBe(false);
     fireEvent.submit(form);
     fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
 
@@ -169,11 +173,61 @@ describe('ConversationView', () => {
 
     await screen.findByText('Mensaje único');
     await screen.findByText('Respuesta de AURA: Mensaje único');
-    await waitFor(() => {
-      expect(input.value).toBe('');
-    });
+    expect(input.value).toBe('Siguiente pregunta');
     expect(api.sendMessagePostCount).toBe(1);
     expect(screen.getAllByRole('listitem')).toHaveLength(4);
+  });
+
+  it('should ask the server to stop when the student stops the answer', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    const deferred = api.deferNextSend();
+    fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.FORM_LABEL), {
+      target: { value: 'Respuesta larga' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.SEND_BUTTON }));
+    await deferred.started;
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.STOP_BUTTON }));
+
+    await waitFor(() =>
+      expect(api.calls.at(-1)).toMatchObject({
+        method: 'POST',
+        url: `/api/conversations/${EXISTING_CONVERSATION.id}/messages/stop`,
+      }),
+    );
+    deferred.resolve();
+    await screen.findByRole('button', { name: CONVERSATION_COPY.SEND_BUTTON });
+  });
+
+  it('should rename and delete a chat from the history', async () => {
+    const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
+    vi.stubGlobal('fetch', api.fetch);
+    const title = EXISTING_CONVERSATION.title!;
+
+    renderConversation();
+    await screen.findByText('Buenas tardes AURA');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: `${SIDEBAR_COPY.RENAME_BUTTON}: ${title}` }),
+    );
+    const nameInput = screen.getByLabelText(SIDEBAR_COPY.RENAME_INPUT_LABEL);
+    fireEvent.change(nameInput, { target: { value: '  Cálculo  ' } });
+    fireEvent.keyDown(nameInput, { key: 'Enter' });
+    await screen.findByRole('button', { name: 'Cálculo' });
+
+    fireEvent.click(screen.getByRole('button', { name: `${SIDEBAR_COPY.DELETE_BUTTON}: Cálculo` }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: SIDEBAR_COPY.DELETE_DIALOG_CONFIRM }),
+    );
+
+    await screen.findByText(SIDEBAR_COPY.HISTORY_EMPTY);
+    expect(screen.queryByText('Buenas tardes AURA')).toBeNull();
+    expect(api.conversations).toHaveLength(0);
   });
 
   it('should keep the drafted text on 500 error when reconciliation confirms non-persistence and allow a single retry', async () => {
@@ -380,7 +434,6 @@ describe('ConversationView', () => {
     const submitButton = screen.getByRole('button', {
       name: CONVERSATION_COPY.SEND_BUTTON,
     }) as HTMLButtonElement;
-    const form = input.closest('form')!;
 
     api.setNextSendFailure('unauthorized');
     fireEvent.change(input, { target: { value: 'Texto que no debe perderse' } });
@@ -396,13 +449,18 @@ describe('ConversationView', () => {
     expect(screen.queryByRole('list')).toBeNull();
 
     // Draft remains present in the input, while further sends are blocked.
-    expect(input.value).toBe('Texto que no debe perderse');
-    expect(input.readOnly).toBe(true);
-    expect(submitButton.disabled).toBe(true);
+    const keptInput = (await screen.findByDisplayValue(
+      'Texto que no debe perderse',
+    )) as HTMLInputElement;
+    const blockedButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.SEND_BUTTON,
+    }) as HTMLButtonElement;
+    expect(keptInput.readOnly).toBe(true);
+    expect(blockedButton.disabled).toBe(true);
 
-    fireEvent.click(submitButton);
-    fireEvent.submit(form);
-    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+    fireEvent.click(blockedButton);
+    fireEvent.submit(keptInput.closest('form')!);
+    fireEvent.keyDown(keptInput, { key: 'Enter', code: 'Enter' });
 
     expect(api.createConversationPostCount).toBe(0);
     expect(api.sendMessagePostCount).toBe(1);
@@ -597,9 +655,7 @@ describe('ConversationView', () => {
     fireEvent.submit(form);
     expect(api.sendMessagePostCount).toBe(1);
 
-    fireEvent.click(
-      screen.getByRole('button', { name: CONVERSATION_COPY.CHECK_HISTORY_BUTTON }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.CHECK_HISTORY_BUTTON }));
 
     await screen.findByText('Consulta con corte al reconciliar');
     await waitFor(() => {
@@ -623,45 +679,46 @@ describe('ConversationView', () => {
     expect(container.querySelectorAll('form')).toHaveLength(1);
   });
 
-  it('should upload a private PDF document, display opaque documentId without public links, and not re-upload on reload', async () => {
+  it('should upload a private PDF document, confirm it without public links or internal ids, and not re-upload on reload', async () => {
     const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
     vi.stubGlobal('fetch', api.fetch);
 
     const { container } = renderConversation();
     await screen.findByText('Buenas tardes AURA');
     expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
-    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL)).toBeNull();
 
     goToMaterialsSection();
 
     const fileInput = screen.getByLabelText(
       CONVERSATION_COPY.UPLOAD_FILE_LABEL,
     ) as HTMLInputElement;
-    const purposeSelect = screen.getByLabelText(
-      CONVERSATION_COPY.UPLOAD_PURPOSE_LABEL,
-    ) as HTMLSelectElement;
-    const uploadButton = screen.getByRole('button', {
-      name: CONVERSATION_COPY.UPLOAD_BUTTON,
-    }) as HTMLButtonElement;
 
     expect(fileInput.accept).toBe(
       '.pdf,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     );
-    expect(uploadButton.disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: CONVERSATION_COPY.UPLOAD_BUTTON })).toBeNull();
 
     const pdfFile = new File(['%PDF-1.7\nhorario'], 'horario-ucab.pdf', {
       type: 'application/pdf',
     });
     fireEvent.change(fileInput, { target: { files: [pdfFile] } });
-    fireEvent.change(purposeSelect, { target: { value: 'academic_schedule_import' } });
+    const uploadButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.UPLOAD_BUTTON,
+    }) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.UPLOAD_PURPOSE_LABEL), {
+      target: { value: 'academic_schedule_import' },
+    });
     expect(uploadButton.disabled).toBe(false);
 
     fireEvent.click(uploadButton);
 
-    await screen.findByText('550e8400-e29b-41d4-a716-446655440001');
-    expect(screen.getByText(CONVERSATION_COPY.UPLOAD_SUCCESS_TITLE)).toBeTruthy();
-    expect(screen.getByText('horario-ucab.pdf')).toBeTruthy();
-    expect(screen.getByText(`${pdfFile.size} B`)).toBeTruthy();
+    await screen.findByText(CONVERSATION_COPY.UPLOAD_SUCCESS_TITLE);
+    expect(container.textContent).not.toContain('550e8400-e29b-41d4-a716-446655440001');
+    const uploadResult = container.querySelector('.document-upload-result') as HTMLElement;
+    expect(within(uploadResult).getByText(CONVERSATION_COPY.UPLOAD_SUCCESS_TITLE)).toBeTruthy();
+    expect(within(uploadResult).getByText('horario-ucab.pdf')).toBeTruthy();
+    expect(uploadResult.textContent).toContain('1 KB');
     expect(container.querySelectorAll('.document-upload-result a')).toHaveLength(0);
     expect(api.uploadDocumentPostCount).toBe(1);
     expect(api.uploadedDocuments[0]?.purpose).toBe('academic_schedule_import');
@@ -684,12 +741,12 @@ describe('ConversationView', () => {
     const fileInput = screen.getByLabelText(
       CONVERSATION_COPY.UPLOAD_FILE_LABEL,
     ) as HTMLInputElement;
-    const uploadButton = screen.getByRole('button', {
-      name: CONVERSATION_COPY.UPLOAD_BUTTON,
-    }) as HTMLButtonElement;
 
     const badFile = new File(['plain text'], 'notas.txt', { type: 'text/plain' });
     fireEvent.change(fileInput, { target: { files: [badFile] } });
+    const uploadButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.UPLOAD_BUTTON,
+    }) as HTMLButtonElement;
 
     api.setNextUploadFailure('unsupported-415');
     fireEvent.click(uploadButton);
@@ -722,15 +779,15 @@ describe('ConversationView', () => {
     const fileInput = screen.getByLabelText(
       CONVERSATION_COPY.UPLOAD_FILE_LABEL,
     ) as HTMLInputElement;
-    const uploadButton = screen.getByRole('button', {
-      name: CONVERSATION_COPY.UPLOAD_BUTTON,
-    }) as HTMLButtonElement;
     const form = fileInput.closest('form')!;
 
     const xlsxFile = new File(['PK\x03\x04sheet'], 'calendario.xlsx', {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });
     fireEvent.change(fileInput, { target: { files: [xlsxFile] } });
+    const uploadButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.UPLOAD_BUTTON,
+    }) as HTMLButtonElement;
 
     const deferred = api.deferNextUpload();
     fireEvent.click(uploadButton);
@@ -740,7 +797,8 @@ describe('ConversationView', () => {
       name: CONVERSATION_COPY.UPLOAD_BUTTON_BUSY,
     }) as HTMLButtonElement;
     expect(busyButton.disabled).toBe(true);
-    expect(screen.getByRole('status').textContent).toBe(CONVERSATION_COPY.UPLOADING);
+    const uploadSection = form.closest('section')!;
+    expect(within(uploadSection).getByRole('status').textContent).toBe(CONVERSATION_COPY.UPLOADING);
 
     fireEvent.click(busyButton);
     fireEvent.submit(form);
@@ -748,7 +806,7 @@ describe('ConversationView', () => {
 
     deferred.resolve();
 
-    await screen.findByText('550e8400-e29b-41d4-a716-446655440001');
+    await screen.findByText(CONVERSATION_COPY.UPLOAD_SUCCESS_TITLE);
     expect(api.uploadDocumentPostCount).toBe(1);
   });
 
@@ -763,12 +821,12 @@ describe('ConversationView', () => {
     const fileInput = screen.getByLabelText(
       CONVERSATION_COPY.UPLOAD_FILE_LABEL,
     ) as HTMLInputElement;
-    const uploadButton = screen.getByRole('button', {
-      name: CONVERSATION_COPY.UPLOAD_BUTTON,
-    }) as HTMLButtonElement;
 
     const pdfFile = new File(['%PDF-1.7\nprivado'], 'privado.pdf', { type: 'application/pdf' });
     fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+    const uploadButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.UPLOAD_BUTTON,
+    }) as HTMLButtonElement;
 
     api.setNextUploadFailure('unauthorized');
     fireEvent.click(uploadButton);
@@ -798,18 +856,18 @@ describe('ConversationView', () => {
 
     expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
     expect(screen.queryByRole('button', { name: CONVERSATION_COPY.UPLOAD_BUTTON })).toBeNull();
-    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL)).toBeNull();
     expect(screen.queryByLabelText(CONVERSATION_COPY.RESOURCES_KIND_LABEL)).toBeNull();
   });
 
-  it('should upload PDF, prefill documentId, create queued import, preserve it across reload without extra POST, and refresh status to succeeded or failed', async () => {
+  it('should upload PDF, prefill documentId, create queued import, preserve it across reload without extra POST, and refresh status until it finishes', async () => {
     const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
     vi.stubGlobal('fetch', api.fetch);
 
     const { container } = renderConversation();
     await screen.findByText('Buenas tardes AURA');
     expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
-    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL)).toBeNull();
 
     goToMaterialsSection();
 
@@ -817,114 +875,113 @@ describe('ConversationView', () => {
     const fileInput = screen.getByLabelText(
       CONVERSATION_COPY.UPLOAD_FILE_LABEL,
     ) as HTMLInputElement;
-    const uploadButton = screen.getByRole('button', {
-      name: CONVERSATION_COPY.UPLOAD_BUTTON,
-    }) as HTMLButtonElement;
 
     const pdfFile = new File(['%PDF-1.7\napuntes nube'], 'apuntes-nube.pdf', {
       type: 'application/pdf',
     });
     fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+    const uploadButton = screen.getByRole('button', {
+      name: CONVERSATION_COPY.UPLOAD_BUTTON,
+    }) as HTMLButtonElement;
     fireEvent.click(uploadButton);
 
-    await screen.findByText('550e8400-e29b-41d4-a716-446655440001');
+    await screen.findByText(CONVERSATION_COPY.UPLOAD_SUCCESS_TITLE);
 
-    // 2. Switch to Notes section; documentId is automatically prefilled in NotesImportPanel
+    // 2. Switch to Notes section; uploaded file name is automatically shown in NotesImportPanel
     goToNotesSection();
-    const docIdInput = screen.getByLabelText(
-      CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL,
-    ) as HTMLInputElement;
-    const subjectInput = screen.getByLabelText(
+    const subjectInput = (await screen.findByLabelText(
       CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL,
-    ) as HTMLInputElement;
+    )) as HTMLSelectElement;
     const periodInput = screen.getByLabelText(
       CONVERSATION_COPY.IMPORT_PERIOD_ID_LABEL,
-    ) as HTMLInputElement;
-    const importButton = screen.getByRole('button', {
+    ) as HTMLSelectElement;
+    const importForm = subjectInput.closest('form')!;
+    const importButton = within(importForm).getByRole('button', {
       name: CONVERSATION_COPY.IMPORT_BUTTON,
     }) as HTMLButtonElement;
 
-    expect(docIdInput.value).toBe('550e8400-e29b-41d4-a716-446655440001');
+    expect(within(importForm).getByText('apuntes-nube.pdf')).toBeTruthy();
     expect(importButton.disabled).toBe(true);
 
+    await waitFor(() => {
+      expect(subjectInput.disabled).toBe(false);
+    });
     fireEvent.change(subjectInput, { target: { value: 'INF-101' } });
     fireEvent.change(periodInput, { target: { value: '2026-1' } });
     expect(importButton.disabled).toBe(false);
 
     fireEvent.click(importButton);
 
-    // Shows queued ("Pendiente") with fileName and operationId
-    await screen.findByText('op-syncnotes-1');
-    expect(screen.getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
-    expect(screen.getAllByText('apuntes-nube.pdf').length).toBeGreaterThanOrEqual(1);
-    expect(container.querySelectorAll('.notes-import-section a')).toHaveLength(0);
+    // Shows queued ("Pendiente") with fileName and hides raw operationId
+    const importList = await screen.findByRole('list', {
+      name: CONVERSATION_COPY.IMPORT_LIST_HEADING,
+    });
+    expect(within(importList).getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
+    expect(within(importList).getByText('apuntes-nube.pdf')).toBeTruthy();
+    expect(screen.queryByText('op-syncnotes-1')).toBeNull();
+    expect(container.querySelectorAll('.section a')).toHaveLength(0);
     expect(api.createImportPostCount).toBe(1);
     expect(api.refreshImportGetCount).toBe(0);
 
     // 3. Reload view: persisted import is recovered via GET without any extra POST
     cleanup();
-    renderConversation(ROUTES.NOTES);
-    await screen.findByText('op-syncnotes-1');
-    expect(screen.getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
+    renderConversation(NOTES_ADD_ROUTE);
+    const reloadedList = await screen.findByRole('list', {
+      name: CONVERSATION_COPY.IMPORT_LIST_HEADING,
+    });
+    expect(within(reloadedList).getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
+    expect(within(reloadedList).getByText('apuntes-nube.pdf')).toBeTruthy();
+    expect(screen.queryByText('op-syncnotes-1')).toBeNull();
     expect(api.createImportPostCount).toBe(1);
     expect(api.refreshImportGetCount).toBe(0);
 
-    // 4. Refresh status -> succeeded ("Completada")
-    api.setNextImportRefreshOutcome({
-      status: NotesImportStatus.SUCCEEDED,
-      materialId: 'mat-syncnotes-final-1',
-    });
-    const refreshButton = screen.getByRole('button', {
-      name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON,
-    });
-    fireEvent.click(refreshButton);
-
-    await screen.findByText(CONVERSATION_COPY.IMPORT_STATUS_SUCCEEDED);
-    expect(screen.getByText('mat-syncnotes-final-1')).toBeTruthy();
-    expect(api.createImportPostCount).toBe(1);
-    expect(api.refreshImportGetCount).toBe(1);
-
-    // 5. Refresh status -> failed ("Fallida") with plain-text error reason (no raw HTML)
+    // 4. Refresh status -> failed with a plain-text reason (no raw HTML)
     api.setNextImportRefreshOutcome({
       status: NotesImportStatus.FAILED,
       errorCode: 'PDF_PARSE_ERROR',
       errorMessage: '<script>alert(1)</script> El archivo no es legible.',
     });
-    fireEvent.click(
-      screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }));
 
     await screen.findByText(CONVERSATION_COPY.IMPORT_STATUS_FAILED);
     expect(
       screen.getByText(/<script>alert\(1\)<\/script> El archivo no es legible\./),
     ).toBeTruthy();
     expect(api.createImportPostCount).toBe(1);
-    expect(api.refreshImportGetCount).toBe(2);
+    expect(api.refreshImportGetCount).toBe(1);
+    expect(
+      screen.queryByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }),
+    ).toBeNull();
   });
 
   it('should preserve import fields on creation errors and block duplicate submissions while in flight', async () => {
     const api = createFakeChatApi({ initialConversations: [EXISTING_CONVERSATION] });
     vi.stubGlobal('fetch', api.fetch);
 
-    renderConversation(ROUTES.NOTES);
-    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
+    renderConversation(NOTES_ADD_ROUTE);
+    const fileInput = (await screen.findByLabelText(
+      CONVERSATION_COPY.UPLOAD_FILE_LABEL,
+    )) as HTMLInputElement;
+    const pdfFile = new File(['%PDF-1.7\napuntes error'], 'apuntes-error.pdf', {
+      type: 'application/pdf',
+    });
+    fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.UPLOAD_BUTTON }));
+    await screen.findByText(CONVERSATION_COPY.UPLOAD_SUCCESS_TITLE);
 
-    const docIdInput = screen.getByLabelText(
-      CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL,
-    ) as HTMLInputElement;
     const subjectInput = screen.getByLabelText(
       CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL,
-    ) as HTMLInputElement;
+    ) as HTMLSelectElement;
     const periodInput = screen.getByLabelText(
       CONVERSATION_COPY.IMPORT_PERIOD_ID_LABEL,
-    ) as HTMLInputElement;
-    const form = docIdInput.closest('form')!;
+    ) as HTMLSelectElement;
+    const form = subjectInput.closest('form')!;
     const importButton = within(form).getByRole('button', {
       name: CONVERSATION_COPY.IMPORT_BUTTON,
     }) as HTMLButtonElement;
 
-    fireEvent.change(docIdInput, {
-      target: { value: '550e8400-e29b-41d4-a716-446655440099' },
+    await waitFor(() => {
+      expect(subjectInput.disabled).toBe(false);
     });
     fireEvent.change(subjectInput, { target: { value: 'INF-202' } });
     fireEvent.change(periodInput, { target: { value: '2026-2' } });
@@ -935,7 +992,7 @@ describe('ConversationView', () => {
     const notFoundAlert = await screen.findByRole('alert');
     expect(notFoundAlert.textContent).toContain(CONVERSATION_COPY.IMPORT_DOCUMENT_NOT_FOUND);
     // All fields must be preserved on error
-    expect(docIdInput.value).toBe('550e8400-e29b-41d4-a716-446655440099');
+    expect(within(form).getByText('apuntes-error.pdf')).toBeTruthy();
     expect(subjectInput.value).toBe('INF-202');
     expect(periodInput.value).toBe('2026-2');
 
@@ -954,7 +1011,10 @@ describe('ConversationView', () => {
 
     deferred.resolve();
 
-    await screen.findByText('op-syncnotes-1');
+    const importList = await screen.findByRole('list', {
+      name: CONVERSATION_COPY.IMPORT_LIST_HEADING,
+    });
+    expect(within(importList).getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
     expect(api.createImportPostCount).toBe(2);
     expect(api.refreshImportGetCount).toBe(0);
   });
@@ -983,20 +1043,18 @@ describe('ConversationView', () => {
     });
     vi.stubGlobal('fetch', api.fetch);
 
-    renderConversation(ROUTES.NOTES);
-    await screen.findByText('op-user-a-only');
-    expect(screen.getByText('privado-usuario-a.pdf')).toBeTruthy();
+    renderConversation(NOTES_ADD_ROUTE);
+    await screen.findByText('privado-usuario-a.pdf');
+    expect(screen.queryByText('op-user-a-only')).toBeNull();
 
     api.setNextImportRefreshFailure('unauthorized');
-    fireEvent.click(
-      screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.IMPORT_REFRESH_BUTTON }));
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain(CONVERSATION_COPY.SESSION_EXPIRED);
     expect(screen.queryByText('op-user-a-only')).toBeNull();
     expect(screen.queryByText('privado-usuario-a.pdf')).toBeNull();
-    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL)).toBeNull();
 
     // Switching to session B must never show user A's imports
     api.replaceConversations([SECOND_USER_CONVERSATION]);
@@ -1028,30 +1086,40 @@ describe('ConversationView', () => {
     const api = createFakeChatApi({ initialConversations: [] });
     vi.stubGlobal('fetch', api.fetch);
 
-    renderConversation(ROUTES.NOTES);
-    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
+    renderConversation(NOTES_ADD_ROUTE);
+    const fileInput = (await screen.findByLabelText(
+      CONVERSATION_COPY.UPLOAD_FILE_LABEL,
+    )) as HTMLInputElement;
+    const pdfFile = new File(['%PDF-1.7\nprimer apunte'], 'primer-apunte.pdf', {
+      type: 'application/pdf',
+    });
+    fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+    fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.UPLOAD_BUTTON }));
+    await screen.findByText(CONVERSATION_COPY.UPLOAD_SUCCESS_TITLE);
 
-    const docIdInput = screen.getByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
-    fireEvent.change(docIdInput, {
-      target: { value: '550e8400-e29b-41d4-a716-446655440001' },
+    const subjectSelect = screen.getByLabelText(
+      CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL,
+    ) as HTMLSelectElement;
+    await waitFor(() => {
+      expect(subjectSelect.disabled).toBe(false);
     });
-    fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL), {
-      target: { value: 'INF-101' },
-    });
+    fireEvent.change(subjectSelect, { target: { value: 'INF-101' } });
     fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.IMPORT_PERIOD_ID_LABEL), {
       target: { value: '2026-1' },
     });
     fireEvent.click(
-      within(docIdInput.closest('form')!).getByRole('button', {
+      within(subjectSelect.closest('form')!).getByRole('button', {
         name: CONVERSATION_COPY.IMPORT_BUTTON,
       }),
     );
 
-    await screen.findByText('op-syncnotes-1');
+    const importList = await screen.findByRole('list', {
+      name: CONVERSATION_COPY.IMPORT_LIST_HEADING,
+    });
+    expect(within(importList).getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
     expect(api.createConversationPostCount).toBe(1);
     expect(api.createImportPostCount).toBe(1);
   });
-
 });
 
 describe('AcademicResourcesPanel in isolation', () => {
@@ -1065,7 +1133,7 @@ describe('AcademicResourcesPanel in isolation', () => {
 
     const { container } = renderResources();
     expect(screen.queryByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL)).toBeNull();
-    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL)).toBeNull();
 
     const kindSelect = screen.getByLabelText(
       CONVERSATION_COPY.RESOURCES_KIND_LABEL,
@@ -1076,7 +1144,7 @@ describe('AcademicResourcesPanel in isolation', () => {
     const capabilityInput = screen.getByLabelText(
       CONVERSATION_COPY.RESOURCES_CAPABILITY_LABEL,
     ) as HTMLInputElement;
-    const queryButton = screen.getByRole('button', {
+    const queryButton = await screen.findByRole('button', {
       name: CONVERSATION_COPY.RESOURCES_BUTTON,
     });
 
@@ -1087,11 +1155,13 @@ describe('AcademicResourcesPanel in isolation', () => {
     api.setNextResourcesMode('unverified-warning');
     fireEvent.click(queryButton);
 
-    await screen.findByText('Laboratorio de Computación 1');
+    await screen.findByText(CONVERSATION_COPY.RESOURCES_WARNING_UNVERIFIED_SOURCE);
+    expect(screen.getByText('Laboratorio de Computación 1')).toBeTruthy();
     expect(screen.getByText('Módulo B, Piso 1')).toBeTruthy();
     expect(screen.getByText('30')).toBeTruthy();
-    expect(screen.getByText('pc_linux, compiladores, proyector')).toBeTruthy();
-    expect(screen.getByText('Martes: 14:00–16:00 (America/Caracas)')).toBeTruthy();
+    expect(screen.getByText('pc linux, compiladores, proyector')).toBeTruthy();
+    expect(screen.getByText('Martes')).toBeTruthy();
+    expect(screen.getByText('14:00–16:00')).toBeTruthy();
     expect(
       screen.getByText(
         'Confirmar disponibilidad presencialmente con el encargado del laboratorio.',
@@ -1102,8 +1172,8 @@ describe('AcademicResourcesPanel in isolation', () => {
     expect(screen.getByText('v1')).toBeTruthy();
     expect(screen.getByText('2026-01-01 a 2026-12-31')).toBeTruthy();
     expect(screen.getByText(CONVERSATION_COPY.RESOURCES_WARNING_UNVERIFIED_SOURCE)).toBeTruthy();
-    expect(container.querySelectorAll('.academic-resources-section a')).toHaveLength(0);
-    expect(api.queryResourcesGetCount).toBe(1);
+    expect(container.querySelectorAll('.section a')).toHaveLength(0);
+    expect(api.queryResourcesGetCount).toBe(2);
     expect(api.calls.at(-1)).toMatchObject({
       method: 'GET',
       url: '/api/g1/syncacademia/resources?kind=laboratory&campus=Guayana&capability=pc_linux',
@@ -1125,6 +1195,7 @@ describe('AcademicResourcesPanel in isolation', () => {
     vi.stubGlobal('fetch', api.fetch);
 
     renderResources();
+    await screen.findByRole('button', { name: CONVERSATION_COPY.RESOURCES_BUTTON });
 
     api.setNextResourcesMode('empty');
     fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.RESOURCES_BUTTON }));
@@ -1140,9 +1211,9 @@ describe('AcademicResourcesPanel in isolation', () => {
 
     renderResources();
 
-    const queryButton = screen.getByRole('button', {
+    const queryButton = (await screen.findByRole('button', {
       name: CONVERSATION_COPY.RESOURCES_BUTTON,
-    }) as HTMLButtonElement;
+    })) as HTMLButtonElement;
 
     // 403 Forbidden
     api.setNextResourcesMode('forbidden');
@@ -1174,11 +1245,11 @@ describe('AcademicResourcesPanel in isolation', () => {
     expect(busyButton.disabled).toBe(true);
     fireEvent.click(busyButton);
     fireEvent.submit(busyButton.closest('form')!);
-    expect(api.queryResourcesGetCount).toBe(3);
+    expect(api.queryResourcesGetCount).toBe(4);
 
     deferred.resolve();
     await screen.findByText('Laboratorio de Computación 1');
-    expect(api.queryResourcesGetCount).toBe(3);
+    expect(api.queryResourcesGetCount).toBe(4);
   });
 
   it('should notify the parent when a resource request returns 401', async () => {
@@ -1187,6 +1258,7 @@ describe('AcademicResourcesPanel in isolation', () => {
 
     const onSessionExpired = vi.fn();
     render(<AcademicResourcesPanel onSessionExpired={onSessionExpired} isBlocked={false} />);
+    await screen.findByRole('button', { name: CONVERSATION_COPY.RESOURCES_BUTTON });
 
     api.setNextResourcesMode('unauthorized');
     fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.RESOURCES_BUTTON }));

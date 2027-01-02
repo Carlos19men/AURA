@@ -90,6 +90,10 @@ export interface AuthorizedStudyMaterialSummary {
   ownerId: string;
   subjectId: string;
   periodId: string;
+  nrc?: string | null;
+  teacherName?: string | null;
+  termCut?: number | null;
+  topic?: string | null;
   title: string;
   visibility: MaterialVisibility;
   status: MaterialStatus;

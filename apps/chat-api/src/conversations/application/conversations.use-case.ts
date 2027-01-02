@@ -4,6 +4,7 @@ import { AgentExecutionService } from '../../agent/application/agent-execution.s
 import type {
   AgentImportReferenceInput,
   AgentImportedDocument,
+  AgentProgressEvent,
   AgentRunRecord,
   ResolvedImportedDocument,
 } from '../../agent/domain/agent.types.js';
@@ -26,6 +27,7 @@ import {
   IMPORT_SERVICE_SYNCNOTES,
   NotesImportStatus,
 } from '../conversations.constants.js';
+import { buildAutomaticTitle } from '../domain/conversation-title.policy.js';
 import type {
   ConversationMessage,
   ConversationSummary,
@@ -56,6 +58,7 @@ export interface SendUserMessageInput {
   conversationId: string;
   user: AuthenticatedUser;
   content: string;
+  onProgress?: (event: AgentProgressEvent) => void;
 }
 
 /** Result of sending a user message and completing an assistant turn. */
@@ -74,6 +77,12 @@ export interface ConsultNotesUseCaseInput {
   periodId?: string;
   materialId?: string;
   maxCitations?: number;
+  nrc?: string;
+  teacherName?: string;
+  termCut?: number;
+  topic?: string;
+  createdFrom?: string;
+  createdTo?: string;
 }
 
 /** Result of consulting private SyncNotes notes and persisting the question and cited answer. */
@@ -90,6 +99,10 @@ export interface CreateNotesImportUseCaseInput {
   subjectId: string;
   periodId: string;
   purpose?: string;
+  nrc?: string;
+  teacherName?: string;
+  termCut?: number;
+  topic?: string;
 }
 
 /** Input accepted by the use case when polling the status of a persisted SyncNotes import. */
@@ -129,6 +142,9 @@ function normalizeTitle(title?: string | null): string | null {
 /** Application use case enforcing owner-scoped access to private conversations and messages. */
 @Injectable()
 export class ConversationsUseCase {
+  // ponytail: one process answers each turn; with several replicas, share the stop over Redis.
+  private readonly activeTurns = new Map<string, AbortController>();
+
   constructor(
     @Inject(CONVERSATIONS_REPOSITORY)
     private readonly conversationsRepository: ConversationsRepositoryPort,
@@ -172,6 +188,54 @@ export class ConversationsUseCase {
     };
   }
 
+  /** Renames an owned conversation. */
+  async renameConversation(
+    conversationId: string,
+    ownerId: string,
+    title: string,
+  ): Promise<ConversationSummary> {
+    const renamed = await this.conversationsRepository.renameConversation(
+      conversationId,
+      ownerId,
+      title,
+    );
+    if (!renamed) {
+      throw new NotFoundException(
+        buildConversationError(ConversationErrorCode.CONVERSATION_NOT_FOUND),
+      );
+    }
+    return renamed;
+  }
+
+  /** Deletes an owned conversation, stopping first the answer being written in it. */
+  async deleteConversation(conversationId: string, ownerId: string): Promise<void> {
+    this.stopAnswer(conversationId, ownerId);
+    if (!(await this.conversationsRepository.deleteConversation(conversationId, ownerId))) {
+      throw new NotFoundException(
+        buildConversationError(ConversationErrorCode.CONVERSATION_NOT_FOUND),
+      );
+    }
+  }
+
+  /** Stops the answer being written in an owned conversation; does nothing when there is none. */
+  stopAnswer(conversationId: string, ownerId: string): void {
+    this.activeTurns.get(`${ownerId}:${conversationId}`)?.abort();
+  }
+
+  /** Names an untitled conversation after the question that opens it. */
+  private async titleFromQuestion(
+    conversation: ConversationSummary | null,
+    question: string,
+  ): Promise<void> {
+    if (conversation && !conversation.title) {
+      await this.conversationsRepository.renameConversation(
+        conversation.id,
+        conversation.ownerId,
+        buildAutomaticTitle(question),
+      );
+    }
+  }
+
   /** Lists persisted agent execution runs for an owned conversation without re-executing the LLM. */
   async listConversationRuns(conversationId: string, ownerId: string): Promise<AgentRunRecord[]> {
     const conversation = await this.conversationsRepository.getConversationWithMessages(
@@ -213,6 +277,8 @@ export class ConversationsUseCase {
       ownerId,
     );
 
+    await this.titleFromQuestion(conversation, userMessage.content);
+
     const history = conversation ? conversation.messages : [userMessage];
     const recentDocuments = await this.documentsUseCase.listRecentDocuments(ownerId);
     const importReferences = await this.conversationsRepository.listImportReferencesByConversation(
@@ -237,13 +303,26 @@ export class ConversationsUseCase {
           input.conversationId,
           ownerId,
         );
-      const candidates = currentReferences.filter(
+      const currentCandidates = currentReferences.filter(
         (reference) =>
           reference.materialId !== null && reference.status !== NotesImportStatus.FAILED,
       );
-      const match = documentId
-        ? candidates.find((reference) => reference.documentId === documentId)
-        : candidates[0];
+      let match = documentId
+        ? currentCandidates.find((reference) => reference.documentId === documentId)
+        : currentCandidates[0];
+
+      if (!match) {
+        const otherReferences =
+          await this.conversationsRepository.listImportReferencesByOwner(ownerId);
+        const otherCandidates = otherReferences.filter(
+          (reference) =>
+            reference.materialId !== null && reference.status !== NotesImportStatus.FAILED,
+        );
+        match = documentId
+          ? otherCandidates.find((reference) => reference.documentId === documentId)
+          : otherCandidates[0];
+      }
+
       if (!match || !match.materialId) {
         return null;
       }
@@ -295,36 +374,50 @@ export class ConversationsUseCase {
       });
     };
 
-    const execution = await this.agentExecutionService.executeTurn({
-      conversationId: input.conversationId,
-      user: input.user,
-      history,
-      recentDocuments,
-      importedDocuments,
-      resolveImportedDocument,
-      persistImportReference,
-      persistAssistantMessage: async (assistantContent, metadata): Promise<ConversationMessage> => {
-        const persistedAssistant = await this.conversationsRepository.addMessage({
-          conversationId: input.conversationId,
-          ownerId,
-          role: ChatMessageRole.ASSISTANT,
-          content: assistantContent,
-          ...(metadata?.answerStatus !== undefined
-            ? { answerStatus: metadata.answerStatus }
-            : {}),
-          ...(metadata?.citations !== undefined ? { citations: metadata.citations } : {}),
-          ...(metadata?.limitations !== undefined ? { limitations: metadata.limitations } : {}),
-        });
+    const turnKey = `${ownerId}:${input.conversationId}`;
+    const turn = new AbortController();
+    this.activeTurns.set(turnKey, turn);
+    const execution = await this.agentExecutionService
+      .executeTurn({
+        signal: turn.signal,
+        conversationId: input.conversationId,
+        user: input.user,
+        history,
+        recentDocuments,
+        importedDocuments,
+        resolveImportedDocument,
+        persistImportReference,
+        ...(input.onProgress ? { onProgress: input.onProgress } : {}),
+        persistAssistantMessage: async (
+          assistantContent,
+          metadata,
+        ): Promise<ConversationMessage> => {
+          const persistedAssistant = await this.conversationsRepository.addMessage({
+            conversationId: input.conversationId,
+            ownerId,
+            role: ChatMessageRole.ASSISTANT,
+            content: assistantContent,
+            ...(metadata?.answerStatus !== undefined
+              ? { answerStatus: metadata.answerStatus }
+              : {}),
+            ...(metadata?.citations !== undefined ? { citations: metadata.citations } : {}),
+            ...(metadata?.limitations !== undefined ? { limitations: metadata.limitations } : {}),
+          });
 
-        if (!persistedAssistant) {
-          throw new NotFoundException(
-            buildConversationError(ConversationErrorCode.CONVERSATION_NOT_FOUND),
-          );
+          if (!persistedAssistant) {
+            throw new NotFoundException(
+              buildConversationError(ConversationErrorCode.CONVERSATION_NOT_FOUND),
+            );
+          }
+
+          return persistedAssistant;
+        },
+      })
+      .finally(() => {
+        if (this.activeTurns.get(turnKey) === turn) {
+          this.activeTurns.delete(turnKey);
         }
-
-        return persistedAssistant;
-      },
-    });
+      });
 
     return {
       userMessage: normalizeConversationMessage(userMessage),
@@ -358,6 +451,12 @@ export class ConversationsUseCase {
       ...(input.periodId !== undefined ? { periodId: input.periodId } : {}),
       ...(input.materialId !== undefined ? { materialId: input.materialId } : {}),
       ...(input.maxCitations !== undefined ? { maxCitations: input.maxCitations } : {}),
+      ...(input.nrc !== undefined ? { nrc: input.nrc } : {}),
+      ...(input.teacherName !== undefined ? { teacherName: input.teacherName } : {}),
+      ...(input.termCut !== undefined ? { termCut: input.termCut } : {}),
+      ...(input.topic !== undefined ? { topic: input.topic } : {}),
+      ...(input.createdFrom !== undefined ? { createdFrom: input.createdFrom } : {}),
+      ...(input.createdTo !== undefined ? { createdTo: input.createdTo } : {}),
     };
 
     let executionData: Record<string, unknown>;
@@ -402,6 +501,8 @@ export class ConversationsUseCase {
         buildConversationError(ConversationErrorCode.CONVERSATION_NOT_FOUND),
       );
     }
+
+    await this.titleFromQuestion(conversation, normalizedQuestion);
 
     const assistantMessage = await this.conversationsRepository.addMessage({
       conversationId: input.conversationId,
@@ -463,6 +564,10 @@ export class ConversationsUseCase {
             fileSize: document.sizeBytes,
             mediaType: document.mediaType,
             extension: document.extension,
+            ...(input.nrc !== undefined ? { nrc: input.nrc } : {}),
+            ...(input.teacherName !== undefined ? { teacherName: input.teacherName } : {}),
+            ...(input.termCut !== undefined ? { termCut: input.termCut } : {}),
+            ...(input.topic !== undefined ? { topic: input.topic } : {}),
           },
         },
       });
@@ -484,6 +589,14 @@ export class ConversationsUseCase {
         },
         HttpStatus.BAD_GATEWAY,
       );
+    }
+
+    const existing = await this.conversationsRepository.findImportReferenceByOperationId(
+      accepted.operationId,
+      ownerId,
+    );
+    if (existing) {
+      return toPublicImportReference(existing);
     }
 
     const created = await this.conversationsRepository.createImportReference({
@@ -598,7 +711,7 @@ export class ConversationsUseCase {
 
     const updated = await this.conversationsRepository.updateImportReferenceStatus({
       id: existing.id,
-      conversationId: existing.conversationId,
+      conversationId: input.conversationId,
       ownerId,
       status: refreshed.status,
       statusUrl: refreshed.statusUrl,

@@ -8,14 +8,13 @@ import {
   Req,
   UseFilters,
   UseGuards,
-  UsePipes,
-  ValidationPipe,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiBody,
   ApiConflictResponse,
+  ApiExtraModels,
   ApiForbiddenResponse,
   ApiHeader,
   ApiNotFoundResponse,
@@ -25,12 +24,14 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
   ApiUnprocessableEntityResponse,
+  getSchemaPath,
 } from '@nestjs/swagger';
 import { randomUUID } from 'node:crypto';
 import {
   HttpHeader,
   SWAGGER_BEARER_AUTH_NAME,
 } from '../../common/constants/http.constants.js';
+import { AcademicReferencesService } from '../application/academic-references.service.js';
 import { ResourceCatalogService } from '../application/resource-catalog.service.js';
 import { SyncacademiaScope } from '../domain/syncacademia.enums.js';
 import {
@@ -46,11 +47,17 @@ import {
   SyncacademiaErrorDetail,
   SyncacademiaSwaggerText,
 } from '../syncacademia.constants.js';
+import {
+  UpsertAcademicDateReferenceDto,
+  UpsertEvaluationReferenceDto,
+  type UpsertReferenceRequestDto,
+} from './dto/academic-reference.dto.js';
 import { SyncacademiaProblemDto } from './dto/import-schedule.dto.js';
 import {
   ReferenceRecordEnvelopeDto,
   UpsertResourceReferenceDto,
 } from './dto/resource-catalog.dto.js';
+import { ReferenceUpsertValidationPipe } from './validators/reference-upsert-validation.pipe.js';
 import { SyncacademiaProblemException } from './errors/syncacademia-problem.exception.js';
 import { SyncacademiaProblemExceptionFilter } from './filters/syncacademia-problem.filter.js';
 import {
@@ -59,26 +66,24 @@ import {
   type SyncacademiaAuthenticatedRequest,
 } from './guards/actor-context.guard.js';
 
-const STRICT_VALIDATION_PIPE = new ValidationPipe({
-  whitelist: true,
-  forbidNonWhitelisted: true,
-  transform: true,
-  stopAtFirstError: false,
-});
-
-/** HTTP controller exposing SyncAcademia resource catalog administrative routes. */
+/** HTTP controller exposing SyncAcademia administrative reference routes. */
 @ApiTags(SYNCACADEMIA_SWAGGER_TAG)
+@ApiExtraModels(
+  UpsertResourceReferenceDto,
+  UpsertEvaluationReferenceDto,
+  UpsertAcademicDateReferenceDto,
+)
 @UseFilters(SyncacademiaProblemExceptionFilter)
 @Controller(SYNCACADEMIA_BASE_PATH)
 export class ResourceCatalogController {
   constructor(
     private readonly resourceCatalogService: ResourceCatalogService,
+    private readonly academicReferencesService: AcademicReferencesService,
   ) {}
 
   @Put(ResourceCatalogRoute.REFERENCES_BY_ID)
   @UseGuards(ActorContextGuard)
   @RequireSyncacademiaScopes(SyncacademiaScope.ADMIN)
-  @UsePipes(STRICT_VALIDATION_PIPE)
   @ApiBearerAuth(SWAGGER_BEARER_AUTH_NAME)
   @ApiOperation({
     operationId: ResourceCatalogOperationId.UPSERT_REFERENCE,
@@ -105,7 +110,15 @@ export class ResourceCatalogController {
     required: false,
     description: SyncacademiaSwaggerText.REQUEST_ID_HEADER_DESCRIPTION,
   })
-  @ApiBody({ type: UpsertResourceReferenceDto })
+  @ApiBody({
+    schema: {
+      oneOf: [
+        { $ref: getSchemaPath(UpsertResourceReferenceDto) },
+        { $ref: getSchemaPath(UpsertEvaluationReferenceDto) },
+        { $ref: getSchemaPath(UpsertAcademicDateReferenceDto) },
+      ],
+    },
+  })
   @ApiOkResponse({
     type: ReferenceRecordEnvelopeDto,
     description: ResourceCatalogSwaggerText.UPSERT_OK_DESCRIPTION,
@@ -136,7 +149,7 @@ export class ResourceCatalogController {
   })
   async upsertReference(
     @Param('referenceId') referenceId: string,
-    @Body() dto: UpsertResourceReferenceDto,
+    @Body(ReferenceUpsertValidationPipe) dto: UpsertReferenceRequestDto,
     @Req() request: SyncacademiaAuthenticatedRequest,
     @Headers(HttpHeader.IDEMPOTENCY_KEY_LOWER) idempotencyKey?: string,
     @Headers(HttpHeader.CONFIRMATION_ID_LOWER) confirmationId?: string,
@@ -150,11 +163,25 @@ export class ResourceCatalogController {
     }
 
     const requestId = request.requestId ?? randomUUID();
+    const headerContext = { requestId, idempotencyKey, confirmationId };
+
+    if (
+      dto instanceof UpsertEvaluationReferenceDto ||
+      dto instanceof UpsertAcademicDateReferenceDto
+    ) {
+      return this.academicReferencesService.upsertReference(
+        referenceId,
+        dto,
+        request.actor,
+        headerContext,
+      );
+    }
+
     return this.resourceCatalogService.upsertResourceReference(
       referenceId,
       dto,
       request.actor,
-      { requestId, idempotencyKey, confirmationId },
+      headerContext,
     );
   }
 }

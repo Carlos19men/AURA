@@ -9,6 +9,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Res,
   StreamableFile,
   UploadedFile,
@@ -41,6 +42,8 @@ import type { ValidationError } from 'class-validator';
 import type { Response } from 'express';
 import type { AuthenticatedUser } from '../../auth/domain/session.types.js';
 import { CurrentUser } from '../../auth/presentation/current-user.decorator.js';
+import { LimitPerUser } from '../../common/rate-limit/limit-per-user.decorator.js';
+import { UserRateLimits } from '../../common/rate-limit/rate-limit.constants.js';
 import { SESSION_COOKIE_AUTH_NAME } from '../../common/swagger/swagger.setup.js';
 import { DocumentsUseCase } from '../application/documents.use-case.js';
 import {
@@ -59,6 +62,8 @@ import type { UploadedFileInput } from '../domain/documents.types.js';
 import { DocumentUploadExceptionFilter } from './document-upload-exception.filter.js';
 import {
   DocumentErrorResponseDto,
+  DocumentListResponseDto,
+  ListDocumentsQueryDto,
   StoredDocumentDto,
   UploadDocumentBodyDto,
   UploadDocumentMultipartDto,
@@ -115,15 +120,16 @@ function createDocumentIdPipe(): ParseUUIDPipe {
 export class DocumentsController {
   constructor(private readonly documentsUseCase: DocumentsUseCase) {}
 
-  /** Uploads and validates a private PDF or XLSX document owned by the authenticated session user. */
+  /** Uploads and validates a private PDF, XLSX, or Markdown document owned by the authenticated session user. */
   @Post()
+  @LimitPerUser(UserRateLimits.UPLOAD)
   @HttpCode(HttpStatus.CREATED)
   @UseInterceptors(FileInterceptor(DOCUMENT_UPLOAD_FIELD_NAME))
   @UsePipes(createDocumentsValidationPipe())
   @ApiOperation({
-    summary: 'Upload a private PDF or XLSX document',
+    summary: 'Upload a private PDF, XLSX, or Markdown document',
     description:
-      'Accepts a multipart upload in field "file" (PDF or XLSX only), validates size, filename safety, MIME/extension coherence, and binary magic bytes, stores bytes + sidecar atomically under a server-generated UUID, and returns sanitized metadata without storage keys or public URLs.',
+      'Accepts a multipart upload in field "file" (PDF, XLSX, or Markdown), validates size, filename safety, MIME/extension coherence, and binary magic bytes when applicable, stores bytes + sidecar atomically under a server-generated UUID, and returns sanitized metadata without storage keys or public URLs.',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody({ type: UploadDocumentMultipartDto })
@@ -161,6 +167,38 @@ export class DocumentsController {
       ownerId: user.userId,
       file,
       purpose: body?.purpose,
+    });
+  }
+
+  /** Lists active private documents owned by the authenticated user with cursor pagination. */
+  @Get()
+  @HttpCode(HttpStatus.OK)
+  @UsePipes(createDocumentsValidationPipe())
+  @ApiOperation({
+    summary: 'List own private documents',
+    description:
+      'Returns a cursor-paginated list of active (non-deleted, non-expired) private documents strictly owned by the authenticated user, ordered newest first.',
+  })
+  @ApiOkResponse({
+    description: 'Cursor-paginated page of owned private documents.',
+    type: DocumentListResponseDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid pagination limit or malformed cursor.',
+    type: DocumentErrorResponseDto,
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Session cookie is missing, invalid, expired, or revoked.',
+    type: DocumentErrorResponseDto,
+  })
+  async listDocuments(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ListDocumentsQueryDto,
+  ): Promise<DocumentListResponseDto> {
+    return this.documentsUseCase.listDocuments({
+      ownerId: user.userId,
+      limit: query.limit,
+      cursor: query.cursor,
     });
   }
 
@@ -218,6 +256,7 @@ export class DocumentsController {
   @ApiProduces(
     'application/pdf',
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'text/markdown',
   )
   @ApiOkResponse({
     description: 'Authorized binary document content.',

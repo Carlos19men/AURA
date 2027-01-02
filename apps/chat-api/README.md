@@ -151,7 +151,10 @@ como `ownerId` o `role` en el cuerpo JSON:
 - `GET /conversations/:conversationId`: devuelve el detalle y los mensajes ordenados por `sequence`
   ascendente (`200 OK`), o `404` (`CONVERSATION_NOT_FOUND`) si no existe o pertenece a otro usuario.
 - `POST /conversations/:conversationId/messages`: persiste un mensaje con rol `USER` y procesa la
-  respuesta del asistente, o responde `404` si la conversación no pertenece al usuario.
+  respuesta del asistente, o responde `404` si la conversación no pertenece al usuario. Con
+  `Accept: text/event-stream` la respuesta llega en vivo como eventos `data: {json}`: `thinking`,
+  `tool` (qué se consulta y su estado), `delta` (texto nuevo) y uno final, `done` (el mismo JSON de
+  siempre en `result`) o `error` (`status`, `code`, `message`).
 - **Swagger / OpenAPI**: documentación interactiva en `GET /docs` (JSON en `/docs-json`) con DTOs,
   estados HTTP, esquema de cookie `aura_session` y códigos de error. No se publica con
   `NODE_ENV=production`.
@@ -510,3 +513,36 @@ npm run test:db
 # Prueba manual separada contra la API real de Gemini (requiere RUN_REAL_GEMINI_TEST=true y GEMINI_API_KEY local)
 npm run test:gemini:real
 ```
+
+## Confirmaciones verificables de acciones (`CHAT-18` / `AUR-83`)
+
+Las acciones sensibles (como retirar un material en SyncNotes o futuras confirmaciones de `SA-09`)
+exigen un código verificable vinculado a usuario, operación, hash SHA-256 de parámetros canónicos
+(`v1`), versión y vencimiento:
+
+- **Rutas de estudiante (solo cookie de sesión; rechazan `Authorization: Bearer` y cabeceras HMAC):**
+  - `POST /confirmations` — crea una confirmación `PENDING` con TTL `CHAT_CONFIRMATION_TTL_SECONDS` (por defecto `300`, rango `30..3600`). Si se envía `agentRunId`, debe existir y ser del estudiante; si no, responde `404 CONFIRMATION_AGENT_RUN_NOT_FOUND`.
+  - `GET /confirmations/:confirmationId` — consulta una confirmación propia, con los `parameters` exactos que se confirman (`null` en registros anteriores a guardarlos).
+  - `POST /confirmations/:confirmationId/approve` — aprueba explícitamente (`PENDING → CONFIRMED`).
+  - `POST /confirmations/:confirmationId/reject` — rechaza explícitamente (`PENDING → REJECTED`).
+- **Ruta interna (solo servicio-a-servicio, excluida de Swagger):**
+  - `POST /internal/confirmations/verify` — firmada con HMAC-SHA256 (`AURA_DELEGATED_TOKEN_SECRET`, contexto `aura.internal-confirmation-verify.v1`, cabeceras `x-aura-confirmation-time` y `x-aura-confirmation-signature`, ventana de reloj `30 s`).
+  - Transición atómica `CONFIRMED → CONSUMED` mediante `updateMany` en Prisma. Repetir con la misma `Idempotency-Key` devuelve `{ verified: true, replayed: true }`.
+- **El agente no puede aprobar:** no existe herramienta de retiro en `executeG1AgentTool`, y `SessionOnlyConfirmationGuard` bloquea tokens delegados y firmas internas.
+
+### Mapa criterio → prueba (`CHAT-18` / `AUR-83`)
+
+| Criterio | Prueba |
+|---|---|
+| Confirmación válida permite la acción una sola vez | `confirmations.use-case.spec.ts`, `confirmations.e2e-spec.ts`, `prisma-confirmations.repository.db-spec.ts`, `syncnotes-retirement-confirmation.spec.ts` |
+| Código inventado rechazado (`CONFIRMATION_NOT_FOUND`) | `confirmation.policy.spec.ts`, `confirmations.use-case.spec.ts`, `chat-api-confirmation-verifier.adapter.spec.ts`, `syncnotes-retirement-confirmation.spec.ts` |
+| Código vencido rechazado (`CONFIRMATION_EXPIRED`, `410`) | `confirmation.policy.spec.ts`, `confirmations.use-case.spec.ts`, `syncnotes-retirement-confirmation.spec.ts` |
+| Código ya usado rechazado (`CONFIRMATION_ALREADY_USED`, `409`) | `confirmation.policy.spec.ts`, `confirmations.use-case.spec.ts` (concurrencia), `prisma-confirmations.repository.db-spec.ts`, `syncnotes-retirement-confirmation.spec.ts` |
+| Otro usuario rechazado (`CONFIRMATION_OWNER_MISMATCH`, `403`) | `confirmation.policy.spec.ts`, `confirmations.use-case.spec.ts`, `syncnotes-retirement-confirmation.spec.ts` |
+| Otra operación rechazada (`CONFIRMATION_OPERATION_MISMATCH`, `403`) | `confirmation.policy.spec.ts`, `confirmations.use-case.spec.ts`, `syncnotes-retirement-confirmation.spec.ts` |
+| Parámetros distintos rechazados (`CONFIRMATION_PARAMETERS_MISMATCH`, `403`) | `confirmation-parameters.hash.spec.ts`, `confirmation.policy.spec.ts`, `confirmations.use-case.spec.ts`, `prisma-confirmations.repository.db-spec.ts`, `syncnotes-retirement-confirmation.spec.ts` |
+| Sin aprobar (`PENDING`/`REJECTED`) rechazado (`CONFIRMATION_NOT_APPROVED`, `403`) | `confirmation.policy.spec.ts`, `confirmations.use-case.spec.ts`, `syncnotes-retirement-confirmation.spec.ts` |
+| El rechazo no modifica datos | `prisma-confirmations.repository.db-spec.ts`, `syncnotes-retirement-confirmation.spec.ts` (`retireMaterialAtomically` no llamado) |
+| Replay idempotente con misma `Idempotency-Key` | `confirmation.policy.spec.ts`, `confirmations.use-case.spec.ts`, `syncnotes-retirement-confirmation.spec.ts` |
+| El agente no puede aprobar | `confirmations.e2e-spec.ts` (Bearer delegado, cabeceras HMAC y `TOOL_NOT_ALLOWED`) |
+| Firma interna inválida/ausente/expirada | `confirmations.e2e-spec.ts` (`401`), `chat-api-confirmation-verifier.adapter.spec.ts` (fallo cerrado) |

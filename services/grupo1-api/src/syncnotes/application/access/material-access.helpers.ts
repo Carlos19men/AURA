@@ -43,6 +43,10 @@ export interface EvaluatableMaterialRecord {
   ownerId: string;
   subjectId: string;
   periodId: string;
+  nrc?: string | null;
+  teacherName?: string | null;
+  termCut?: number | null;
+  topic?: string | null;
   title: string;
   visibility: MaterialVisibility;
   status: MaterialStatus;
@@ -160,6 +164,10 @@ export function mapAuthorizedMaterialSummary(
     ownerId: material.ownerId,
     subjectId: material.subjectId,
     periodId: material.periodId,
+    nrc: material.nrc ?? null,
+    teacherName: material.teacherName ?? null,
+    termCut: material.termCut ?? null,
+    topic: material.topic ?? null,
     title: material.title,
     visibility: material.visibility ?? MaterialVisibility.PRIVATE,
     status: material.status,

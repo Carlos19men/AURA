@@ -3,8 +3,11 @@ import type { ChangeEvent, FormEvent } from 'react';
 import { ChatApiError, ChatApiErrorKind, uploadDocument } from '../api/chat-api-client';
 import { DocumentErrorCode, DocumentPurpose } from '../api/chat-api.types';
 import type { StoredDocument } from '../api/chat-api.types';
+import { getErrorMessage } from '../utils/rate-limit';
 import { CONVERSATION_COPY } from '../constants/copy';
+import { formatFileSize } from '../utils/file';
 import { ErrorState } from './ErrorState';
+import { FilePicker } from './FilePicker';
 import { LoadingState } from './LoadingState';
 
 const ACCEPTED_DOCUMENT_TYPES =
@@ -29,16 +32,6 @@ const PURPOSE_OPTIONS: ReadonlyArray<{ value: DocumentPurpose; label: string }> 
     label: CONVERSATION_COPY.UPLOAD_PURPOSE_COURSE_MATERIAL,
   },
 ];
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
 
 function formatExpiration(isoTimestamp: string): string {
   const parsed = new Date(isoTimestamp);
@@ -78,7 +71,7 @@ function mapUploadErrorMessage(error: unknown): string {
     return CONVERSATION_COPY.UPLOAD_ERROR_PURPOSE;
   }
 
-  return CONVERSATION_COPY.UPLOAD_ERROR_GENERIC;
+  return getErrorMessage(error, CONVERSATION_COPY.UPLOAD_ERROR_GENERIC);
 }
 
 /** Props for {@link PrivateDocumentUpload}. */
@@ -90,7 +83,7 @@ export interface PrivateDocumentUploadProps {
 
 /**
  * Accessible private file upload section for PDF and XLSX documents stored in chat-api.
- * Preserves the selected file on error, blocks duplicate submits, and displays only opaque metadata.
+ * Preserves the selected file on error, blocks duplicate submits, and never displays internal identifiers.
  */
 export function PrivateDocumentUpload({
   onSessionExpired,
@@ -98,7 +91,6 @@ export function PrivateDocumentUpload({
   isBlocked = false,
 }: PrivateDocumentUploadProps) {
   const headingId = useId();
-  const fileInputId = useId();
   const purposeSelectId = useId();
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -108,7 +100,6 @@ export function PrivateDocumentUpload({
   const [uploadedDocument, setUploadedDocument] = useState<StoredDocument | null>(null);
 
   const submittingRef = useRef(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isMountedRef = useRef(true);
 
   useEffect(() => {
@@ -118,13 +109,10 @@ export function PrivateDocumentUpload({
     };
   }, []);
 
-  const handleFileChange = (event: ChangeEvent<HTMLInputElement>): void => {
-    if (isUploading || isBlocked) {
-      return;
-    }
-    const nextFile = event.target.files?.[0] ?? null;
-    setSelectedFile(nextFile);
+  const handleFileSelect = (file: File | null): void => {
+    setSelectedFile(file);
     setUploadError(null);
+    setUploadedDocument(null);
   };
 
   const handlePurposeChange = (event: ChangeEvent<HTMLSelectElement>): void => {
@@ -152,9 +140,6 @@ export function PrivateDocumentUpload({
       setUploadedDocument(stored);
       onUploaded?.(stored);
       setSelectedFile(null);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
     } catch (error) {
       if (!isMountedRef.current) {
         return;
@@ -182,83 +167,64 @@ export function PrivateDocumentUpload({
   };
 
   const isInputDisabled = isUploading || isBlocked;
-  const isSubmitDisabled = !selectedFile || isInputDisabled;
 
   return (
-    <section className="document-upload-section" aria-labelledby={headingId}>
-      <h2 id={headingId} className="document-upload-heading">
+    <section className="section" aria-labelledby={headingId}>
+      <h2 id={headingId} className="section-title">
         {CONVERSATION_COPY.UPLOAD_SECTION_TITLE}
       </h2>
-      <p className="helper-text document-upload-description">
-        {CONVERSATION_COPY.UPLOAD_SECTION_DESCRIPTION}
-      </p>
-
       {uploadError ? <ErrorState message={uploadError} /> : null}
-      {isUploading ? <LoadingState message={CONVERSATION_COPY.UPLOADING} /> : null}
 
-      <form className="document-upload-form" onSubmit={handleSubmit} aria-busy={isUploading}>
-        <div className="document-upload-field">
-          <label className="message-form-label" htmlFor={fileInputId}>
-            {CONVERSATION_COPY.UPLOAD_FILE_LABEL}
-          </label>
-          <input
-            ref={fileInputRef}
-            id={fileInputId}
-            className="document-upload-file-input"
-            type="file"
-            accept={ACCEPTED_DOCUMENT_TYPES}
-            onChange={handleFileChange}
-            disabled={isInputDisabled}
-          />
-        </div>
+      <form className="form" onSubmit={handleSubmit} aria-busy={isUploading}>
+        <FilePicker
+          label={CONVERSATION_COPY.UPLOAD_FILE_LABEL}
+          accept={ACCEPTED_DOCUMENT_TYPES}
+          file={selectedFile}
+          onSelect={handleFileSelect}
+          disabled={isInputDisabled}
+          isBusy={isUploading}
+        />
 
-        <div className="document-upload-field">
-          <label className="message-form-label" htmlFor={purposeSelectId}>
-            {CONVERSATION_COPY.UPLOAD_PURPOSE_LABEL}
-          </label>
-          <select
-            id={purposeSelectId}
-            className="document-upload-select"
-            value={purpose}
-            onChange={handlePurposeChange}
-            disabled={isInputDisabled}
-          >
-            {PURPOSE_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <button type="submit" className="button button-primary" disabled={isSubmitDisabled}>
-            {isUploading ? CONVERSATION_COPY.UPLOAD_BUTTON_BUSY : CONVERSATION_COPY.UPLOAD_BUTTON}
-          </button>
-        </div>
+        {selectedFile ? (
+          <>
+            <div className="field">
+              <label className="field-label" htmlFor={purposeSelectId}>
+                {CONVERSATION_COPY.UPLOAD_PURPOSE_LABEL}
+              </label>
+              <select
+                id={purposeSelectId}
+                className="input"
+                value={purpose}
+                onChange={handlePurposeChange}
+                disabled={isInputDisabled}
+              >
+                {PURPOSE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button type="submit" className="button button-primary" disabled={isInputDisabled}>
+              {isUploading ? CONVERSATION_COPY.UPLOAD_BUTTON_BUSY : CONVERSATION_COPY.UPLOAD_BUTTON}
+            </button>
+          </>
+        ) : null}
       </form>
 
+      {isUploading ? <LoadingState message={CONVERSATION_COPY.UPLOADING} /> : null}
+
       {uploadedDocument ? (
-        <div className="document-upload-result" aria-live="polite">
-          <p className="document-upload-result-title">{CONVERSATION_COPY.UPLOAD_SUCCESS_TITLE}</p>
-          <dl className="document-upload-meta-list">
-            <div className="document-upload-meta-row">
-              <dt>{CONVERSATION_COPY.UPLOAD_RESULT_ID_LABEL}</dt>
-              <dd className="document-upload-id">{uploadedDocument.documentId}</dd>
-            </div>
-            <div className="document-upload-meta-row">
-              <dt>{CONVERSATION_COPY.UPLOAD_RESULT_NAME_LABEL}</dt>
-              <dd>{uploadedDocument.fileName}</dd>
-            </div>
-            <div className="document-upload-meta-row">
-              <dt>{CONVERSATION_COPY.UPLOAD_RESULT_SIZE_LABEL}</dt>
-              <dd>{formatFileSize(uploadedDocument.sizeBytes)}</dd>
-            </div>
-            <div className="document-upload-meta-row">
-              <dt>{CONVERSATION_COPY.UPLOAD_RESULT_EXPIRES_LABEL}</dt>
-              <dd>{formatExpiration(uploadedDocument.expiresAt)}</dd>
-            </div>
-          </dl>
+        <div className="notice document-upload-result" aria-live="polite">
+          <strong>{CONVERSATION_COPY.UPLOAD_SUCCESS_TITLE}</strong>
+          <p>
+            <span>{uploadedDocument.fileName}</span>{' '}
+            <span className="helper-text">
+              {formatFileSize(uploadedDocument.sizeBytes)}.{' '}
+              {CONVERSATION_COPY.UPLOAD_RESULT_EXPIRES_LABEL}{' '}
+              {formatExpiration(uploadedDocument.expiresAt)}
+            </span>
+          </p>
         </div>
       ) : null}
     </section>

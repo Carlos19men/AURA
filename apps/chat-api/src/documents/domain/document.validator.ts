@@ -7,14 +7,20 @@ import {
   DOCUMENT_FORMAT_SPECS,
   DocumentDomainError,
   DocumentErrorCode,
+  DocumentStatus,
   type DocumentPurpose,
 } from '../documents.constants.js';
 import type {
+  DocumentListCursor,
+  DocumentListItem,
   PublicStoredDocument,
   StoredDocumentRecord,
   UploadedFileInput,
   ValidatedDocumentUpload,
 } from './documents.types.js';
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const DISALLOWED_FILENAME_CHARS_PATTERN = /[<>:"/\\|?*]/;
 const ALLOWED_PURPOSES_SET = new Set<string>(ALLOWED_DOCUMENT_PURPOSES);
@@ -227,6 +233,69 @@ export function buildSafeContentDisposition(fileName: string): string {
 }
 
 /**
+ * Encodes a pagination cursor for a stored document ordered by `(createdAt DESC, id DESC)`.
+ */
+export function encodeDocumentCursor(cursor: DocumentListCursor): string {
+  const payload = JSON.stringify({
+    id: cursor.id,
+    createdAt: cursor.createdAt.toISOString(),
+  });
+  return Buffer.from(payload, 'utf8').toString('base64url');
+}
+
+/**
+ * Decodes and validates a base64url pagination cursor produced by {@link encodeDocumentCursor}.
+ * Throws {@link DocumentDomainError} with {@link DocumentErrorCode.DOCUMENT_INVALID_CURSOR}
+ * when malformed.
+ */
+export function decodeDocumentCursor(rawCursor: string): DocumentListCursor {
+  if (typeof rawCursor !== 'string' || rawCursor.trim().length === 0) {
+    throw new DocumentDomainError(
+      HttpStatus.BAD_REQUEST,
+      DocumentErrorCode.DOCUMENT_INVALID_CURSOR,
+    );
+  }
+
+  let parsed: unknown;
+  try {
+    const decoded = Buffer.from(rawCursor, 'base64url').toString('utf8');
+    parsed = JSON.parse(decoded);
+  } catch {
+    throw new DocumentDomainError(
+      HttpStatus.BAD_REQUEST,
+      DocumentErrorCode.DOCUMENT_INVALID_CURSOR,
+    );
+  }
+
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new DocumentDomainError(
+      HttpStatus.BAD_REQUEST,
+      DocumentErrorCode.DOCUMENT_INVALID_CURSOR,
+    );
+  }
+
+  const record = parsed as Record<string, unknown>;
+  const id = record.id;
+  const createdAtRaw = record.createdAt;
+  if (typeof id !== 'string' || !UUID_PATTERN.test(id) || typeof createdAtRaw !== 'string') {
+    throw new DocumentDomainError(
+      HttpStatus.BAD_REQUEST,
+      DocumentErrorCode.DOCUMENT_INVALID_CURSOR,
+    );
+  }
+
+  const createdAt = new Date(createdAtRaw);
+  if (Number.isNaN(createdAt.getTime())) {
+    throw new DocumentDomainError(
+      HttpStatus.BAD_REQUEST,
+      DocumentErrorCode.DOCUMENT_INVALID_CURSOR,
+    );
+  }
+
+  return { id, createdAt };
+}
+
+/**
  * Maps an internal stored document record to the sanitized public DTO shape.
  * Explicitly omits `storageKey`, `ownerId`, and any filesystem path or public URL.
  */
@@ -241,5 +310,15 @@ export function toPublicStoredDocument(record: StoredDocumentRecord): PublicStor
     purpose: record.purpose,
     createdAt: record.createdAt,
     expiresAt: record.expiresAt,
+  };
+}
+
+/**
+ * Maps an internal active stored document record to a list item including lifecycle status.
+ */
+export function toDocumentListItem(record: StoredDocumentRecord): DocumentListItem {
+  return {
+    ...toPublicStoredDocument(record),
+    status: DocumentStatus.AVAILABLE,
   };
 }

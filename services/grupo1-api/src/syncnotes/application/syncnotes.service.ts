@@ -43,9 +43,14 @@ import {
   SYNCNOTES_DOMAIN_EVENT_PUBLISHER,
   type SyncnotesDomainEventPublisher,
 } from '../domain/domain-events.types.js';
+import {
+  CONFIRMATION_VERIFIER_PORT,
+  type ConfirmationVerifierPort,
+} from '../../common/confirmation/confirmation-verifier.port.js';
 import { SyncnotesRepository } from '../infrastructure/persistence/syncnotes.repository.js';
 import { SyncnotesImportService } from './syncnotes-import.service.js';
 import { SyncnotesQueryService } from './syncnotes-query.service.js';
+import { SyncnotesSemanticSearchService } from './syncnotes-semantic-search.service.js';
 import { SyncnotesRetirementService } from './syncnotes-retirement.service.js';
 
 /**
@@ -75,6 +80,11 @@ export class SyncnotesService {
     @Optional()
     @Inject(SYNCNOTES_DOMAIN_EVENT_PUBLISHER)
     eventPublisher?: SyncnotesDomainEventPublisher,
+    @Optional()
+    @Inject(CONFIRMATION_VERIFIER_PORT)
+    confirmationVerifier?: ConfirmationVerifierPort,
+    @Optional()
+    semanticSearch?: SyncnotesSemanticSearchService,
   ) {
     this.access =
       materialAccess ??
@@ -92,6 +102,7 @@ export class SyncnotesService {
       this.access,
       this.clock,
       this.eventPublisher,
+      confirmationVerifier,
     );
     this.importService = new SyncnotesImportService(
       this.repository,
@@ -100,7 +111,11 @@ export class SyncnotesService {
       this.clock,
       this.retirementService,
     );
-    this.queryService = new SyncnotesQueryService(this.repository, this.access);
+    this.queryService = new SyncnotesQueryService(
+      this.repository,
+      this.access,
+      semanticSearch,
+    );
     this.retentionCleanup.registerInMemoryPruner((now, dryRun) =>
       this.retirementService.pruneExpiredIdempotencyRecords(now, dryRun),
     );

@@ -24,6 +24,7 @@
     "test:gemini:real": "vitest run --config ./vitest.config.manual.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1200.0",
     "@nestjs/common": "^12.0.1",
     "@nestjs/config": "^12.0.0",
     "@nestjs/core": "^12.0.1",
@@ -31,6 +32,7 @@
     "@nestjs/swagger": "^12.1.3",
     "@nestjs/throttler": "^6.8.0",
     "@prisma/client": "6.19.1",
+    "bullmq": "^6.9.13",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "google-auth-library": "^9.15.1",

@@ -156,7 +156,7 @@ describe('validateEnvironment', () => {
     expect(() => validateEnvironment({ G1_HTTP_TIMEOUT_MS: '100' })).toThrow(
       ENV_ERROR_MESSAGES.INVALID_G1_HTTP_TIMEOUT_MS,
     );
-    expect(() => validateEnvironment({ G1_HTTP_TIMEOUT_MS: '60000' })).toThrow(
+    expect(() => validateEnvironment({ G1_HTTP_TIMEOUT_MS: '180000' })).toThrow(
       ENV_ERROR_MESSAGES.INVALID_G1_HTTP_TIMEOUT_MS,
     );
   });

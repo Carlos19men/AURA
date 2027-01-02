@@ -1,20 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
+import { ChatMessageRole } from '../api/chat-api.types';
 import type { ConversationMessage } from '../api/chat-api.types';
 import { CONVERSATION_COPY } from '../constants/copy';
+import { useTypewriter } from '../hooks/useTypewriter';
+import type { LiveTurn } from '../utils/live-turn';
+import { AssistantActivity } from './AssistantActivity';
 import { MessageList } from './MessageList';
+import { MessageMarkdown } from './MessageMarkdown';
 
 const SCROLL_EDGE_THRESHOLD = 48;
 
 /** Keeps history scrollable without moving the composer or interrupting history reading. */
 export function ConversationTimeline({
   messages,
-  isSending,
-  pendingMessage,
+  liveTurn = null,
 }: {
   messages: ConversationMessage[];
-  isSending: boolean;
-  pendingMessage?: string;
+  liveTurn?: LiveTurn | null;
 }) {
+  const answered = messages.find((message) => message.id === liveTurn?.messageId);
+  const typedText = useTypewriter(answered?.content ?? liveTurn?.text ?? '');
+  const pendingTurn = liveTurn && !answered ? liveTurn : null;
+  const lastMessage = messages.at(-1);
+  // Coming back to a chat that is still answering, the question is already in its history.
+  const isQuestionListed =
+    lastMessage?.role === ChatMessageRole.USER && lastMessage.content === pendingTurn?.content;
+  const isAnswering = pendingTurn !== null;
   const viewportRef = useRef<HTMLDivElement>(null);
   const followLatestRef = useRef(true);
   const [canScrollUp, setCanScrollUp] = useState(false);
@@ -31,11 +42,15 @@ export function ConversationTimeline({
   };
 
   useEffect(() => {
+    if (isAnswering) followLatestRef.current = true;
+  }, [isAnswering]);
+
+  useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
     if (followLatestRef.current) viewport.scrollTop = viewport.scrollHeight;
     updateScrollState();
-  }, [messages, isSending]);
+  }, [messages, liveTurn, typedText]);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -66,19 +81,28 @@ export function ConversationTimeline({
         aria-label={CONVERSATION_COPY.MESSAGE_LIST_LABEL}
         tabIndex={0}
       >
-        <MessageList messages={messages} />
-        {isSending && pendingMessage ? (
-          <div className="pending-message" aria-label={`${CONVERSATION_COPY.AUTHOR_USER}: ${pendingMessage}`}>
-            <span className="message-author">{CONVERSATION_COPY.AUTHOR_USER}</span>
-            <p className="message-content">{pendingMessage}</p>
+        {messages.length > 0 ? (
+          <MessageList messages={messages} liveTurn={liveTurn} typedText={typedText} />
+        ) : null}
+        {pendingTurn && !isQuestionListed ? (
+          <div
+            className="pending-message"
+            aria-label={`${CONVERSATION_COPY.AUTHOR_USER}: ${pendingTurn.content}`}
+          >
+            <p className="message-content message-content-user">{pendingTurn.content}</p>
           </div>
         ) : null}
-        {isSending ? (
-          <div className="assistant-processing" role="status" aria-live="polite" aria-atomic="true">
-            <span className="processing-dots" aria-hidden="true">
-              <i /><i /><i />
-            </span>
-            <span>{CONVERSATION_COPY.SENDING}</span>
+        {pendingTurn ? (
+          <div className="live-answer message-item">
+            <div className="message-mark" aria-hidden="true" />
+            <div className="message-body">
+              <AssistantActivity steps={pendingTurn.steps} isWorking={typedText.length === 0} />
+              {typedText.length > 0 ? (
+                <div className="message-content is-typing">
+                  <MessageMarkdown content={typedText} />
+                </div>
+              ) : null}
+            </div>
           </div>
         ) : null}
       </div>

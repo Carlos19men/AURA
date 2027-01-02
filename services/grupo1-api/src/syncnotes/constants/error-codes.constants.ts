@@ -40,6 +40,8 @@ export const SyncnotesErrorCode = {
   PDF_EXTRACTION_FAILED: 'PDF_EXTRACTION_FAILED',
   XLSX_DOCUMENT_UNAVAILABLE: 'XLSX_DOCUMENT_UNAVAILABLE',
   XLSX_EXTRACTION_FAILED: 'XLSX_EXTRACTION_FAILED',
+  MARKDOWN_DOCUMENT_UNAVAILABLE: 'MARKDOWN_DOCUMENT_UNAVAILABLE',
+  MARKDOWN_EXTRACTION_FAILED: 'MARKDOWN_EXTRACTION_FAILED',
   SOURCE_VERSION_PROCESSING: 'SOURCE_VERSION_PROCESSING',
   SOURCE_VERSION_NOT_FOUND: 'SOURCE_VERSION_NOT_FOUND',
   NORMALIZATION_UNSUPPORTED_SOURCE: 'NORMALIZATION_UNSUPPORTED_SOURCE',
@@ -68,6 +70,7 @@ export const SyncnotesErrorCode = {
   EXPECTED_VERSION_REQUIRED: 'EXPECTED_VERSION_REQUIRED',
   INVALID_EXPECTED_VERSION: 'INVALID_EXPECTED_VERSION',
   IDEMPOTENCY_KEY_REQUIRED: 'IDEMPOTENCY_KEY_REQUIRED',
+  CANNOT_SHARE_WITH_SELF: 'CANNOT_SHARE_WITH_SELF',
 } as const;
 
 /** Default human-readable English error messages for SyncNotes HTTP responses. */
@@ -88,7 +91,7 @@ export const SyncnotesErrorMessage = {
     'An unexpected internal error occurred while processing the request',
   CONFLICTING_ACTOR_IDENTIFIERS: 'Conflicting actor identifiers provided',
   UNHANDLED_EXCEPTION: 'Unhandled SyncNotes exception',
-  UNSUPPORTED_PDF_XLSX: 'Only PDF and XLSX documents are supported',
+  UNSUPPORTED_PDF_XLSX: 'Only PDF, XLSX, and Markdown documents are supported',
   ASYNC_IMPORT_FAILED: 'Asynchronous import processing failed',
   IMPORT_INTERRUPTED_BY_RESTART:
     'Operation was interrupted by a service restart and can be retried',
@@ -154,6 +157,9 @@ export const SyncnotesErrorMessage = {
     'Authorized XLSX content could not be read from document storage',
   XLSX_EXTRACTION_FAILED: 'XLSX content extraction failed',
   XLSX_PERSIST_FAILED: 'Unexpected error while persisting XLSX extraction',
+  MARKDOWN_DOCUMENT_UNAVAILABLE:
+    'No Markdown document reader was provided',
+  MARKDOWN_EXTRACTION_FAILED: 'Markdown content extraction failed',
   SOURCE_VERSION_PROCESSING:
     'Source extraction version is still processing and cannot be normalized ' +
     'yet',
@@ -241,6 +247,7 @@ export const SyncnotesErrorMessage = {
   EXPECTED_VERSION_MIN: 'expectedVersion must be a positive integer (>= 1)',
   IDEMPOTENCY_KEY_REQUIRED:
     'Idempotency-Key header is required for write operations',
+  CANNOT_SHARE_WITH_SELF: 'A material cannot be shared with its own owner',
 } as const;
 
 /** Typed builders for SyncNotes error messages with interpolated values. */

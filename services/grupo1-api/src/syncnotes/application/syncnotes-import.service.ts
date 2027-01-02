@@ -115,6 +115,14 @@ export class SyncnotesImportService {
         }
       }
 
+      const activeImport = await this.findExistingActiveImport(
+        owner.id,
+        validated.documentId,
+      );
+      if (activeImport) {
+        return activeImport;
+      }
+
       const sourceMetadata = JSON.parse(
         JSON.stringify({
           purpose: validated.purpose,
@@ -137,6 +145,12 @@ export class SyncnotesImportService {
           ownerId: owner.id,
           subjectId: validated.subjectId,
           periodId: validated.periodId,
+          ...(validated.nrc !== undefined ? { nrc: validated.nrc } : {}),
+          ...(validated.teacherName !== undefined
+            ? { teacherName: validated.teacherName }
+            : {}),
+          ...(validated.termCut !== undefined ? { termCut: validated.termCut } : {}),
+          ...(validated.topic !== undefined ? { topic: validated.topic } : {}),
           title: validated.title,
           visibility: this.access.getDefaultVisibility(),
           documentId: validated.documentId,
@@ -238,6 +252,36 @@ export class SyncnotesImportService {
     }
 
     return owner;
+  }
+
+  private async findExistingActiveImport(
+    ownerId: string,
+    documentId: string,
+  ): Promise<ImportMaterialAcceptedDto | null> {
+    if (!this.repository.canFindActiveImportByOwnerAndDocument()) {
+      return null;
+    }
+
+    const existing = await this.repository.findActiveImportByOwnerAndDocument(
+      ownerId,
+      documentId,
+    );
+    const operation = existing?.operations?.[0];
+    if (!existing || !operation) {
+      return null;
+    }
+
+    const expiresAt =
+      operation.retentionUntil ??
+      calculateOperationRetentionUntil(operation.createdAt);
+
+    return {
+      operationId: operation.id,
+      status: SyncnotesOperationStatusValue.QUEUED,
+      statusUrl: buildOperationStatusUrl(operation.id),
+      materialId: existing.id,
+      expiresAt: expiresAt.toISOString(),
+    };
   }
 
   private async resolveExistingImportIdempotency(

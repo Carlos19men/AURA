@@ -1,10 +1,22 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
+  ContentBlockType,
   MaterialVersionStatus,
   OperationStatus,
   OperationType,
+  Prisma,
 } from '@prisma/client';
+import { createHash } from 'node:crypto';
 import { ContentNormalizationService } from './application/content-normalization.service.js';
+import {
+  parseMarkdownBlocks,
+  type MarkdownContentBlock,
+} from './domain/markdown-parser.js';
+import {
+  SyncnotesErrorCode,
+  SyncnotesErrorMessage,
+  SyncnotesFormat,
+} from './syncnotes.constants.js';
 import {
   SyncnotesImportJobContext,
   SyncnotesImportJobExecutor,
@@ -49,7 +61,12 @@ export class SyncnotesImportPipelineExecutor
       : null;
     const format = metadata?.format;
 
-    if (format !== 'pdf' && format !== 'xlsx') {
+    if (format !== 'pdf' && format !== 'xlsx' && format !== 'md') {
+      return;
+    }
+
+    if (format === SyncnotesFormat.MD) {
+      await this.executeMarkdownImport(context);
       return;
     }
 
@@ -173,6 +190,112 @@ export class SyncnotesImportPipelineExecutor
       }
     }
   }
+
+  private async executeMarkdownImport(
+    context: SyncnotesImportJobContext,
+  ): Promise<void> {
+    const reader = this.pdfReader as
+      | (PdfDocumentReader & {
+          readMarkdown?: (request: {
+            documentId: string;
+            ownerId: string;
+            materialId: string;
+          }) => Promise<{ content: Buffer }>;
+        })
+      | undefined;
+
+    if (!reader?.readMarkdown) {
+      throw new SyncnotesProcessingError(
+        SyncnotesErrorCode.MARKDOWN_DOCUMENT_UNAVAILABLE,
+        SyncnotesErrorMessage.MARKDOWN_DOCUMENT_UNAVAILABLE,
+      );
+    }
+
+    const documentId = context.source.reference?.trim();
+    if (!documentId) {
+      throw new SyncnotesProcessingError(
+        SyncnotesErrorCode.INVALID_IMPORT_SOURCE,
+        SyncnotesErrorMessage.INVALID_IMPORT_SOURCE_REF_MISSING,
+      );
+    }
+
+    const payload = await reader.readMarkdown({
+      documentId,
+      ownerId: context.ownerId,
+      materialId: context.materialId,
+    });
+    const content = Buffer.isBuffer(payload.content)
+      ? payload.content
+      : Buffer.from(payload.content);
+    const parsed = parseMarkdownBlocks(content.toString('utf8'));
+    if (parsed.length === 0) {
+      throw new SyncnotesProcessingError(
+        SyncnotesErrorCode.MARKDOWN_EXTRACTION_FAILED,
+        SyncnotesErrorMessage.MARKDOWN_EXTRACTION_FAILED,
+      );
+    }
+
+    if (!this.prisma) {
+      return;
+    }
+
+    const latestVersion =
+      typeof this.prisma.materialVersion?.findFirst === 'function'
+        ? await this.prisma.materialVersion.findFirst({
+            where: { materialId: context.materialId },
+            orderBy: { versionNumber: 'desc' },
+            select: { versionNumber: true },
+          })
+        : null;
+    const versionNumber = (latestVersion?.versionNumber ?? 0) + 1;
+    const checksum = createHash('sha256').update(content).digest('hex');
+
+    await this.prisma.materialVersion.create({
+      data: {
+        materialId: context.materialId,
+        versionNumber,
+        status: MaterialVersionStatus.READY,
+        checksum,
+        blocks: {
+          create: parsed.map((block, ordinal) =>
+            mapMarkdownBlockToCreateInput(block, ordinal),
+          ),
+        },
+      },
+    });
+  }
+}
+
+function mapMarkdownBlockToCreateInput(
+  block: MarkdownContentBlock,
+  ordinal: number,
+): {
+  ordinal: number;
+  blockType: ContentBlockType;
+  text: string;
+  sourceLocator: Prisma.InputJsonValue;
+} {
+  const blockType =
+    block.kind === 'code'
+      ? ContentBlockType.CODE
+      : block.kind === 'formula'
+        ? ContentBlockType.FORMULA
+        : ContentBlockType.TEXT;
+
+  return {
+    ordinal,
+    blockType,
+    text: block.text,
+    sourceLocator: {
+      format: SyncnotesFormat.MD,
+      kind: block.kind,
+      headingPath: block.headingPath,
+      ...(block.headingLevel !== undefined
+        ? { headingLevel: block.headingLevel }
+        : {}),
+      ...(block.language !== undefined ? { language: block.language } : {}),
+    },
+  };
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

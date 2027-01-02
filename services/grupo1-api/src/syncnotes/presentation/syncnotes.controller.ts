@@ -8,12 +8,14 @@ import {
   HttpStatus,
   Param,
   Post,
+  Put,
   Query,
   UseFilters,
 } from '@nestjs/common';
 import { ApiExtraModels, ApiTags } from '@nestjs/swagger';
 import { DelegatedScope } from '../../common/auth/delegated-auth.constants.js';
 import { HttpHeader } from '../../common/constants/http.constants.js';
+import { MaterialPermissionsService } from '../application/material-permissions.service.js';
 import { SyncnotesService } from '../application/syncnotes.service.js';
 import { extractCorrelationIdFromHeaders } from '../domain/domain-events.utils.js';
 import {
@@ -54,6 +56,11 @@ import {
   MaterialSourceDetailDto,
   MaterialVersionSummaryDto,
 } from './dto/material-content.dto.js';
+import {
+  GrantMaterialPermissionDto,
+  ListMaterialPermissionsResponseDto,
+  MaterialPermissionItemDto,
+} from './dto/material-permissions.dto.js';
 import {
   OperationResultRefDto,
   OperationStatusDto,
@@ -116,11 +123,17 @@ import { ApiGetOperationStatus } from './swagger/syncnotes-operations.swagger.js
   MaterialRetirementAffectedResourcesDto,
   SyncnotesDomainEventEnvelopeDto,
   SyncnotesMaterialEventDataDto,
+  GrantMaterialPermissionDto,
+  MaterialPermissionItemDto,
+  ListMaterialPermissionsResponseDto,
 )
 @UseFilters(SyncnotesProblemDetailsFilter)
 @Controller(SYNCNOTES_BASE_PATH)
 export class SyncnotesController {
-  constructor(private readonly syncnotesService: SyncnotesService) {}
+  constructor(
+    private readonly syncnotesService: SyncnotesService,
+    private readonly materialPermissionsService: MaterialPermissionsService,
+  ) {}
 
   /** Returns the operational health status of the SyncNotes module. */
   @Get()
@@ -288,6 +301,80 @@ export class SyncnotesController {
       ...(correlationId !== undefined ? { correlationId } : {}),
     });
     return wrapSyncnotesEnvelope(result, requestIdHeader ?? correlationId);
+  }
+
+  /** Idempotently grants VIEWER access on an owned material to a classmate. */
+  @Put(SyncnotesRoute.MATERIAL_PERMISSION_BY_GRANTEE)
+  @HttpCode(HttpStatus.OK)
+  async grantMaterialPermission(
+    @Param(SyncnotesParam.MATERIAL_ID) materialId: string,
+    @Param(SyncnotesParam.GRANTEE_ID) granteeId: string,
+    @Body() dto: GrantMaterialPermissionDto,
+    @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
+    @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
+    @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
+    @Headers(HttpHeader.AUTHORIZATION) authorizationHeader?: string,
+    @Headers(SyncnotesHeader.REQUEST_ID) requestIdHeader?: string | string[],
+  ): Promise<SyncnotesEnvelope<MaterialPermissionItemDto>> {
+    const result = await this.materialPermissionsService.grantPermission(
+      materialId,
+      granteeId,
+      dto,
+      {
+        headerActorId: ownerIdHeader,
+        scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
+        authorizationHeader,
+        requiredScopes: [DelegatedScope.SYNCNOTES_WRITE],
+      },
+    );
+    return wrapSyncnotesEnvelope(result, requestIdHeader);
+  }
+
+  /** Idempotently revokes VIEWER access from a classmate on an owned material. */
+  @Delete(SyncnotesRoute.MATERIAL_PERMISSION_BY_GRANTEE)
+  @HttpCode(HttpStatus.OK)
+  async revokeMaterialPermission(
+    @Param(SyncnotesParam.MATERIAL_ID) materialId: string,
+    @Param(SyncnotesParam.GRANTEE_ID) granteeId: string,
+    @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
+    @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
+    @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
+    @Headers(HttpHeader.AUTHORIZATION) authorizationHeader?: string,
+    @Headers(SyncnotesHeader.REQUEST_ID) requestIdHeader?: string | string[],
+  ): Promise<SyncnotesEnvelope<{ revoked: true }>> {
+    const result = await this.materialPermissionsService.revokePermission(
+      materialId,
+      granteeId,
+      {
+        headerActorId: ownerIdHeader,
+        scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
+        authorizationHeader,
+        requiredScopes: [DelegatedScope.SYNCNOTES_WRITE],
+      },
+    );
+    return wrapSyncnotesEnvelope(result, requestIdHeader);
+  }
+
+  /** Lists classmates granted VIEWER access to an owned material. */
+  @Get(SyncnotesRoute.MATERIAL_PERMISSIONS)
+  async listMaterialPermissions(
+    @Param(SyncnotesParam.MATERIAL_ID) materialId: string,
+    @Headers(SyncnotesHeader.OWNER_ID) ownerIdHeader?: string,
+    @Headers(SyncnotesHeader.SYNCNOTES_SCOPE) syncnotesScopeHeader?: string,
+    @Headers(SyncnotesHeader.SCOPES) scopesHeader?: string,
+    @Headers(HttpHeader.AUTHORIZATION) authorizationHeader?: string,
+    @Headers(SyncnotesHeader.REQUEST_ID) requestIdHeader?: string | string[],
+  ): Promise<SyncnotesEnvelope<ListMaterialPermissionsResponseDto>> {
+    const result = await this.materialPermissionsService.listPermissions(
+      materialId,
+      {
+        headerActorId: ownerIdHeader,
+        scopes: extractScopeHeaders(syncnotesScopeHeader, scopesHeader),
+        authorizationHeader,
+        requiredScopes: [DelegatedScope.SYNCNOTES_READ],
+      },
+    );
+    return wrapSyncnotesEnvelope(result, requestIdHeader);
   }
 
   /** Retrieves the persisted status of an asynchronous SyncNotes operation. */

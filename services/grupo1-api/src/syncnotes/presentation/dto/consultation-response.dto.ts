@@ -34,6 +34,54 @@ export class ConsultationAppliedFiltersDto {
     description: 'Applied specific material filter, or null when omitted.',
   })
   materialId!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    required: false,
+    description: 'Applied NRC filter, or null when omitted.',
+  })
+  nrc?: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    required: false,
+    description: 'Applied teacherName filter, or null when omitted.',
+  })
+  teacherName?: string | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    required: false,
+    description: 'Applied termCut filter, or null when omitted.',
+  })
+  termCut?: number | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    required: false,
+    description: 'Applied topic filter, or null when omitted.',
+  })
+  topic?: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    required: false,
+    description: 'Applied createdFrom ISO date filter, or null when omitted.',
+  })
+  createdFrom?: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    required: false,
+    description: 'Applied createdTo ISO date filter, or null when omitted.',
+  })
+  createdTo?: string | null;
 }
 
 /** Verifiable citation pointing to a persisted authorized content block. */
@@ -99,6 +147,14 @@ export class ConsultationCitationDto {
   ownerDisplayName!: string | null;
 
   @ApiProperty({
+    type: String,
+    nullable: true,
+    example: SyncnotesSwaggerExample.OWNER_DISPLAY_NAME,
+    description: 'Display name of the contributing owner, or null.',
+  })
+  contributorName!: string | null;
+
+  @ApiProperty({
     example: SyncnotesSwaggerExample.OWNER_EXTERNAL_ID,
     description: 'Attributed author identifier (owner externalId).',
   })
@@ -121,6 +177,38 @@ export class ConsultationCitationDto {
     description: 'Academic period identifier of the cited material.',
   })
   periodId!: string;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    required: false,
+    description: 'Optional NRC (course offering code) of the cited material.',
+  })
+  nrc?: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    required: false,
+    description: 'Optional teacher name of the cited material.',
+  })
+  teacherName?: string | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    required: false,
+    description: 'Optional term cut (1 to 4) of the cited material.',
+  })
+  termCut?: number | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    required: false,
+    description: 'Optional topic of the cited material.',
+  })
+  topic?: string | null;
 
   @ApiProperty({
     type: 'integer',

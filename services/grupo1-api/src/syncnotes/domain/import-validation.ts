@@ -19,6 +19,7 @@ import {
   parsePositiveIntEnv,
 } from '../infrastructure/syncnotes.config.js';
 import {
+  SYNCNOTES_MARKDOWN_MIME_TYPE,
   SYNCNOTES_XLSX_MIME_TYPE,
   SyncnotesErrorCode,
   SyncnotesErrorMessage,
@@ -29,10 +30,12 @@ import {
 
 export type SyncnotesDocumentFormat =
   | typeof SyncnotesFormat.PDF
-  | typeof SyncnotesFormat.XLSX;
+  | typeof SyncnotesFormat.XLSX
+  | typeof SyncnotesFormat.MD;
 
 export const PDF_MEDIA_TYPE = MimeType.APPLICATION_PDF;
 export const XLSX_MEDIA_TYPE = SYNCNOTES_XLSX_MIME_TYPE;
+export const MARKDOWN_MEDIA_TYPE = SYNCNOTES_MARKDOWN_MIME_TYPE;
 
 export {
   DEFAULT_MIN_FILE_SIZE_BYTES,
@@ -43,10 +46,13 @@ export {
 
 const MAX_IDENTIFIER_LENGTH = SyncnotesFieldBounds.MAX_ID_LENGTH;
 const MAX_FILE_NAME_LENGTH = 255;
+const MIN_TERM_CUT = 1;
+const MAX_TERM_CUT = 4;
 
 const MEDIA_TYPE_TO_FORMAT = new Map<string, SyncnotesDocumentFormat>([
   [PDF_MEDIA_TYPE, SyncnotesFormat.PDF],
   [XLSX_MEDIA_TYPE, SyncnotesFormat.XLSX],
+  [MARKDOWN_MEDIA_TYPE, SyncnotesFormat.MD],
 ]);
 
 const EXTENSION_TO_FORMAT = new Map<string, SyncnotesDocumentFormat>([
@@ -54,6 +60,8 @@ const EXTENSION_TO_FORMAT = new Map<string, SyncnotesDocumentFormat>([
   [SyncnotesFormat.PDF, SyncnotesFormat.PDF],
   [SyncnotesExtension.XLSX, SyncnotesFormat.XLSX],
   [SyncnotesFormat.XLSX, SyncnotesFormat.XLSX],
+  [SyncnotesExtension.MD, SyncnotesFormat.MD],
+  [SyncnotesFormat.MD, SyncnotesFormat.MD],
 ]);
 
 const FORMAT_TO_CANONICAL: Record<
@@ -71,6 +79,10 @@ const FORMAT_TO_CANONICAL: Record<
     mediaType: XLSX_MEDIA_TYPE,
     extension: SyncnotesExtension.XLSX,
   },
+  [SyncnotesFormat.MD]: {
+    mediaType: MARKDOWN_MEDIA_TYPE,
+    extension: SyncnotesExtension.MD,
+  },
 };
 
 export interface SyncnotesSizeLimits {
@@ -83,6 +95,10 @@ export interface ValidatedImportMaterial {
   ownerId: string;
   subjectId: string;
   periodId: string;
+  nrc?: string;
+  teacherName?: string;
+  termCut?: number;
+  topic?: string;
   purpose: (typeof SYNCNOTES_IMPORT_PURPOSES)[number];
   fileName: string;
   fileSize: number;
@@ -104,11 +120,12 @@ export function getSyncnotesSizeLimits(
     'SYNCNOTES_MAX_FILE_SIZE_BYTES',
     DEFAULT_MAX_FILE_SIZE_BYTES,
   );
-  const formatEnvName =
+  const maxBytes =
     format === SyncnotesFormat.PDF
-      ? 'SYNCNOTES_MAX_PDF_SIZE_BYTES'
-      : 'SYNCNOTES_MAX_XLSX_SIZE_BYTES';
-  const maxBytes = parsePositiveIntEnv(formatEnvName, defaultMaxBytes);
+      ? parsePositiveIntEnv('SYNCNOTES_MAX_PDF_SIZE_BYTES', defaultMaxBytes)
+      : format === SyncnotesFormat.XLSX
+        ? parsePositiveIntEnv('SYNCNOTES_MAX_XLSX_SIZE_BYTES', defaultMaxBytes)
+        : defaultMaxBytes;
 
   return { minBytes, maxBytes };
 }
@@ -159,6 +176,10 @@ export function validateImportMaterialInput(
 
   const fileSize = validateFileSize(dto.fileSize, format);
   const metadata = validateMetadata(dto.metadata, format);
+  const nrc = parseOptionalClassificationText(dto.nrc, 'nrc');
+  const teacherName = parseOptionalClassificationText(dto.teacherName, 'teacherName');
+  const termCut = parseOptionalTermCut(dto.termCut);
+  const topic = parseOptionalClassificationText(dto.topic, 'topic');
 
   const canonical = FORMAT_TO_CANONICAL[format];
   const declaredTitle =
@@ -169,6 +190,10 @@ export function validateImportMaterialInput(
     ownerId,
     subjectId,
     periodId,
+    ...(nrc !== undefined ? { nrc } : {}),
+    ...(teacherName !== undefined ? { teacherName } : {}),
+    ...(termCut !== undefined ? { termCut } : {}),
+    ...(topic !== undefined ? { topic } : {}),
     purpose: purpose as (typeof SYNCNOTES_IMPORT_PURPOSES)[number],
     fileName,
     fileSize,
@@ -178,6 +203,42 @@ export function validateImportMaterialInput(
     title: declaredTitle || fileName,
     metadata,
   };
+}
+
+function parseOptionalClassificationText(value: unknown, field: string): string | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value !== 'string') {
+    throw new UnprocessableEntityException({
+      code: SyncnotesErrorCode.INVALID_INPUT,
+      message: `${field} must be a string`,
+    });
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+  validateIdentifierLength(trimmed, field);
+  return trimmed;
+}
+
+function parseOptionalTermCut(value: unknown): number | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < MIN_TERM_CUT ||
+    value > MAX_TERM_CUT
+  ) {
+    throw new UnprocessableEntityException({
+      code: SyncnotesErrorCode.INVALID_INPUT,
+      message: `termCut must be an integer between ${MIN_TERM_CUT} and ${MAX_TERM_CUT}`,
+    });
+  }
+  return value;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -488,7 +549,7 @@ function validateMetadata(
 
   if (format === SyncnotesFormat.XLSX) {
     validateExcelMetadata(metadata);
-  } else {
+  } else if (format === SyncnotesFormat.PDF) {
     validatePdfMetadata(metadata);
   }
 

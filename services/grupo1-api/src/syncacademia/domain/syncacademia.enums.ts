@@ -189,6 +189,15 @@ export const ReferenceKind = {
 
 export type ReferenceKind = (typeof ReferenceKind)[keyof typeof ReferenceKind];
 
+/** Public lifecycle states exposed for academic evaluations. */
+export const AcademicEvaluationState = {
+  SCHEDULED: 'scheduled',
+  CANCELLED: 'cancelled',
+} as const;
+
+export type AcademicEvaluationState =
+  (typeof AcademicEvaluationState)[keyof typeof AcademicEvaluationState];
+
 /** Delivery modality values for draft and confirmed schedule classes. */
 export const ScheduleClassModality = {
   IN_PERSON: 'in_person',

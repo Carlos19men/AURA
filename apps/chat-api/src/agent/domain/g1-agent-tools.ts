@@ -34,14 +34,24 @@ import type {
   LlmToolCall,
   LlmToolDeclaration,
 } from '../../providers/domain/llm-provider.types.js';
+import {
+  ACADEMIC_SCHEDULE_IMPORT_PURPOSE,
+  AGENT_IMPORT_GUARD_ERROR_MESSAGES,
+  AgentImportGuardErrorCode,
+  IMPORT_INTENT_VERB_STEMS,
+} from '../agent.constants.js';
 import type {
   AgentImportReferenceInput,
   ResolvedImportedDocument,
 } from './agent.types.js';
+import { executeConsultAgenda } from './g1-agenda-tool.js';
+
+const DIACRITICS_REGEX = /[\u0300-\u036f]/g;
+const IMPORT_INTENT_PATTERN = new RegExp(`\\b(?:${IMPORT_INTENT_VERB_STEMS.join('|')})`, 'i');
 
 const IMPORT_POLL_ATTEMPTS = 4;
 const IMPORT_POLL_DELAY_MS = 200;
-const MAX_MATERIAL_CONTENT_CHARS = 30_000;
+const MAX_MATERIAL_CONTENT_CHARS = 200_000;
 const CITATION_EXCERPT_MAX_CHARS = 240;
 const MAX_REFERENCE_ID_LENGTH = 128;
 const MATERIAL_NOT_FOUND = 'MATERIAL_NOT_FOUND';
@@ -56,9 +66,9 @@ const MATERIAL_NOT_FOUND_MESSAGE =
 const MATERIAL_NOT_AUTHORIZED_MESSAGE =
   'No se pudo acceder al documento seleccionado por falta de autorizacion.';
 const DOCUMENT_NOT_IMPORTED_MESSAGE =
-  'No hay un documento importado disponible para esta conversacion.';
+  'No hay un documento importado disponible para esta conversacion. No reintentes sin una referencia valida; usa syncnotes_listar_materiales o syncnotes_consultar_apuntes primero, o importa un documento con syncnotes_incorporar_material.';
 const DOCUMENT_REFERENCE_NOT_FOUND_MESSAGE =
-  'El documento indicado no pertenece a las importaciones de esta conversacion.';
+  'El documento indicado no pertenece a las importaciones de esta conversacion. No reintentes con la misma referencia invalida; usa syncnotes_listar_materiales o syncnotes_consultar_apuntes primero, u omite documentId para usar el documento actual.';
 const OPERATION_SUMMARY_KEYS = [
   'operationId',
   'status',
@@ -71,6 +81,24 @@ const OPERATION_SUMMARY_KEYS = [
 
 /** Tools exposed to the model: only enabled, non-destructive G1 agent operations. */
 export const G1_AGENT_TOOL_DECLARATIONS: readonly LlmToolDeclaration[] = [
+  {
+    name: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+    description:
+      'Consulta las clases personales confirmadas, evaluaciones y fechas academicas del estudiante en zona America/Caracas. El servidor resuelve usuario, periodo activo y zona horaria; no envies userId ni periodId. Indica from y to en formato YYYY-MM-DD (rango maximo 31 dias). Si hasConfirmedSchedule es false o classes esta vacio, di claramente que no hay horario confirmado registrado y no inventes clases.',
+    parameters: {
+      type: 'object',
+      properties: {
+        from: {
+          type: 'string',
+          description: 'Fecha inicial inclusive en formato YYYY-MM-DD (America/Caracas).',
+        },
+        to: {
+          type: 'string',
+          description: 'Fecha final inclusive en formato YYYY-MM-DD (America/Caracas).',
+        },
+      },
+    },
+  },
   {
     name: G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS,
     description:
@@ -115,7 +143,7 @@ export const G1_AGENT_TOOL_DECLARATIONS: readonly LlmToolDeclaration[] = [
   {
     name: G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
     description:
-      'Lee el contenido estructurado de un documento importado por el estudiante para resumirlo o repasarlo. El servidor resuelve el material; no uses materialId. Si omites documentId se usa el documento actual de la conversacion.',
+      'Lee el contenido estructurado de un documento importado por el estudiante para resumirlo o repasarlo. El servidor resuelve el material; no uses materialId. Si omites documentId se usa el documento actual de la conversacion. Si no conoces un documentId valido, usa syncnotes_listar_materiales o syncnotes_consultar_apuntes primero; no reintentes con la misma referencia invalida.',
     parameters: {
       type: 'object',
       properties: {
@@ -129,12 +157,12 @@ export const G1_AGENT_TOOL_DECLARATIONS: readonly LlmToolDeclaration[] = [
   {
     name: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
     description:
-      'Responde una pregunta academica de forma extractiva usando solo los apuntes autorizados del estudiante y devuelve citas verificables. No uses materialId; el servidor resuelve el documento actual o el documentId indicado.',
+      'Responde una pregunta academica de forma extractiva usando solo los apuntes autorizados del estudiante y devuelve citas verificables. No uses materialId; el servidor resuelve el documento actual o el documentId indicado. Si no conoces un documentId valido, omite documentId o usa allDocuments:true o syncnotes_listar_materiales primero; no reintentes con la misma referencia invalida. Los filtros opcionales excluyen los apuntes sin esa etiqueta: usalos solo si el estudiante pide explicitamente restringir por docente, corte, NRC o fechas; nunca para el tema ni el nombre de la materia, que van en question.',
     parameters: {
       type: 'object',
       properties: {
         question: { type: 'string', description: 'Pregunta academica del estudiante.' },
-        subjectId: { type: 'string', description: 'Filtro opcional por materia.' },
+        subjectId: { type: 'string', description: 'subjectId exacto devuelto por syncnotes_listar_materiales. No lo inventes a partir del nombre de la materia.' },
         periodId: { type: 'string', description: 'Filtro opcional por periodo academico.' },
         documentId: {
           type: 'string',
@@ -145,6 +173,20 @@ export const G1_AGENT_TOOL_DECLARATIONS: readonly LlmToolDeclaration[] = [
           description: 'true para consultar todos los apuntes en lugar del documento actual.',
         },
         maxCitations: { type: 'integer', minimum: 1, maximum: 10 },
+        nrc: { type: 'string', description: 'Filtro opcional exacto por NRC.' },
+        teacherName: {
+          type: 'string',
+          description: 'Filtro opcional por docente (contiene, sin distinguir mayusculas).',
+        },
+        termCut: { type: 'integer', minimum: 1, maximum: 4, description: 'Filtro opcional por corte (1-4).' },
+        createdFrom: {
+          type: 'string',
+          description: 'Fecha ISO inicial inclusive para filtrar por creacion del material.',
+        },
+        createdTo: {
+          type: 'string',
+          description: 'Fecha ISO final inclusive para filtrar por creacion del material.',
+        },
       },
       required: ['question'],
     },
@@ -164,11 +206,31 @@ export const G1_AGENT_TOOL_DECLARATIONS: readonly LlmToolDeclaration[] = [
           enum: [...SYNCNOTES_ALLOWED_PURPOSES],
           description: 'Proposito opcional de la importacion.',
         },
+        nrc: { type: 'string', description: 'NRC opcional asociado al material.' },
+        teacherName: { type: 'string', description: 'Nombre del docente opcional.' },
+        termCut: { type: 'integer', minimum: 1, maximum: 4, description: 'Corte opcional (1-4).' },
+        topic: { type: 'string', description: 'Tema opcional asociado al material.' },
       },
       required: ['documentId', 'subjectId', 'periodId'],
     },
   },
 ];
+
+/** Returns true when a student message explicitly asks to import, incorporate, or add a file. */
+export function hasExplicitImportIntent(message: string): boolean {
+  const normalized = message.normalize('NFD').replace(DIACRITICS_REGEX, '').toLowerCase();
+  return IMPORT_INTENT_PATTERN.test(normalized);
+}
+
+/** Returns the tool declarations exposed to the model for the current turn. */
+export function getAgentToolDeclarations(allowImport: boolean): readonly LlmToolDeclaration[] {
+  if (allowImport) {
+    return G1_AGENT_TOOL_DECLARATIONS;
+  }
+  return G1_AGENT_TOOL_DECLARATIONS.filter(
+    (tool) => tool.name !== G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
+  );
+}
 
 /** Trusted execution context resolved by the backend, never from model arguments. */
 export interface G1AgentToolContext {
@@ -179,6 +241,7 @@ export interface G1AgentToolContext {
     documentId?: string,
   ) => Promise<ResolvedImportedDocument | null>;
   persistImportReference?: (input: AgentImportReferenceInput) => Promise<void>;
+  allowImport?: boolean;
   deadlineMs: number;
 }
 
@@ -391,6 +454,17 @@ async function executeImportMaterial(
     context.user.userId,
   );
   audit.documentId = document.documentId;
+  if (document.purpose === ACADEMIC_SCHEDULE_IMPORT_PURPOSE) {
+    return {
+      error: {
+        code: AgentImportGuardErrorCode.SCHEDULE_DOCUMENT_NOT_NOTES,
+        message:
+          AGENT_IMPORT_GUARD_ERROR_MESSAGES[
+            AgentImportGuardErrorCode.SCHEDULE_DOCUMENT_NOT_NOTES
+          ],
+      },
+    };
+  }
   const purpose = resolveSyncnotesImportPurpose(
     typeof args.purpose === 'string' ? args.purpose : undefined,
     document.purpose,
@@ -409,6 +483,10 @@ async function executeImportMaterial(
         fileSize: document.sizeBytes,
         mediaType: document.mediaType,
         extension: document.extension,
+        ...(args.nrc !== undefined ? { nrc: args.nrc } : {}),
+        ...(args.teacherName !== undefined ? { teacherName: args.teacherName } : {}),
+        ...(args.termCut !== undefined ? { termCut: args.termCut } : {}),
+        ...(args.topic !== undefined ? { topic: args.topic } : {}),
       },
     },
     { idempotencyKey: randomUUID() },
@@ -500,6 +578,8 @@ function buildContentToolResult(
   const title = readOptionalString(raw.title) ?? document.documentName;
   const subjectId = readOptionalString(raw.subjectId);
   const periodId = readOptionalString(raw.periodId);
+  const contributorName =
+    raw.contributorName === null ? null : readOptionalString(raw.contributorName);
   const rawBlocks = Array.isArray(raw.blocks) ? raw.blocks : [];
   const parsedBlocks = rawBlocks
     .filter(isPlainRecord)
@@ -558,6 +638,7 @@ function buildContentToolResult(
       ...(locator ? { locator } : {}),
       excerpt: truncateText(includedText, CITATION_EXCERPT_MAX_CHARS),
       documentId: document.documentId,
+      ...(contributorName !== undefined ? { contributorName } : {}),
     });
     if (citation) {
       citations.push(citation);
@@ -586,6 +667,7 @@ function buildContentToolResult(
         status: document.status,
         ...(subjectId ? { subjectId } : {}),
         ...(periodId ? { periodId } : {}),
+        ...(contributorName !== undefined ? { contributorName } : {}),
         totalBlocks,
       },
       content: {
@@ -704,6 +786,16 @@ async function executeConsultNotes(
     ...(call.arguments.maxCitations !== undefined
       ? { maxCitations: call.arguments.maxCitations }
       : {}),
+    ...(call.arguments.nrc !== undefined ? { nrc: call.arguments.nrc } : {}),
+    ...(call.arguments.teacherName !== undefined
+      ? { teacherName: call.arguments.teacherName }
+      : {}),
+    ...(call.arguments.termCut !== undefined ? { termCut: call.arguments.termCut } : {}),
+    ...(call.arguments.topic !== undefined ? { topic: call.arguments.topic } : {}),
+    ...(call.arguments.createdFrom !== undefined
+      ? { createdFrom: call.arguments.createdFrom }
+      : {}),
+    ...(call.arguments.createdTo !== undefined ? { createdTo: call.arguments.createdTo } : {}),
     ...(resolvedMaterialId ? { materialId: resolvedMaterialId } : {}),
   };
 
@@ -762,6 +854,11 @@ export async function executeG1AgentTool(
   const audit: G1AgentToolAudit = { documentId: null, materialId: null };
   try {
     switch (call.name) {
+      case G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA:
+        return {
+          output: await executeConsultAgenda(call, context, executeOperation),
+          audit,
+        };
       case G1OperationId.SYNCACADEMIA_CONSULTAR_RECURSOS:
         return {
           output: await executeOperation(
@@ -785,6 +882,20 @@ export async function executeG1AgentTool(
       case G1OperationId.SYNCNOTES_CONSULTAR_APUNTES:
         return await executeConsultNotes(call, context, audit);
       case G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL:
+        if (context.allowImport === false) {
+          return {
+            output: {
+              error: {
+                code: AgentImportGuardErrorCode.IMPORT_INTENT_REQUIRED,
+                message:
+                  AGENT_IMPORT_GUARD_ERROR_MESSAGES[
+                    AgentImportGuardErrorCode.IMPORT_INTENT_REQUIRED
+                  ],
+              },
+            },
+            audit,
+          };
+        }
         return { output: await executeImportMaterial(call, context, audit), audit };
       default:
         return {

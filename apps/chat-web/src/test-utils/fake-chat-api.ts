@@ -94,12 +94,7 @@ export type FakeImportListFailureMode = 'none' | 'unauthorized' | 'server-500' |
 
 /** Failure modes supported by {@link FakeChatApi} when refreshing a SyncNotes import status. */
 export type FakeImportRefreshFailureMode =
-  | 'none'
-  | 'unauthorized'
-  | 'not-found-404'
-  | 'g1-unavailable-503'
-  | 'g1-timeout-504'
-  | 'network';
+  'none' | 'unauthorized' | 'not-found-404' | 'g1-unavailable-503' | 'g1-timeout-504' | 'network';
 
 /** Status outcomes simulated when polling a SyncNotes import status. */
 export interface FakeImportRefreshOutcome {
@@ -520,6 +515,20 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
         return jsonResponse(ordered.map(toSummary));
       }
 
+      const managedId = /^\/api\/conversations\/([^/]+)$/.exec(url)?.[1];
+      const managed = conversations.find((item) => item.id === managedId);
+      if (managed && method === 'PATCH') {
+        managed.title = (JSON.parse(String(init?.body)) as { title: string }).title;
+        return jsonResponse(toSummary(managed));
+      }
+      if (managed && method === 'DELETE') {
+        conversations.splice(conversations.indexOf(managed), 1);
+        return new Response(null, { status: 204 });
+      }
+      if (method === 'POST' && url.endsWith('/messages/stop')) {
+        return new Response(null, { status: 204 });
+      }
+
       if (method === 'POST' && url === '/api/conversations') {
         api.createConversationPostCount += 1;
         const now = new Date().toISOString();
@@ -681,7 +690,8 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
           'llm-unavailable-502': {
             status: 502,
             code: LlmErrorCode.LLM_PROVIDER_UNAVAILABLE,
-            message: 'The AI assistant provider is temporarily unavailable. Please try again later.',
+            message:
+              'The AI assistant provider is temporarily unavailable. Please try again later.',
           },
           'llm-empty-502': {
             status: 502,
@@ -739,8 +749,9 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
         return jsonResponse(envelope, 201);
       }
 
-      const consultMatch =
-        /^\/api\/conversations\/([^/]+)\/g1\/syncnotes\/consultations$/.exec(url);
+      const consultMatch = /^\/api\/conversations\/([^/]+)\/g1\/syncnotes\/consultations$/.exec(
+        url,
+      );
       if (method === 'POST' && consultMatch) {
         api.consultNotesPostCount += 1;
         const id = decodeURIComponent(consultMatch[1]);
@@ -1047,6 +1058,14 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
         return jsonResponse(stored, 201);
       }
 
+      if (method === 'GET' && /^\/api\/documents(\?|$)/.test(url)) {
+        const items = uploadedDocuments.map((doc) => ({
+          ...doc,
+          status: 'available',
+        }));
+        return jsonResponse({ items, nextCursor: null }, 200);
+      }
+
       const deleteDocumentMatch = /^\/api\/documents\/([^/]+)$/.exec(url);
       if (method === 'DELETE' && deleteDocumentMatch) {
         api.deleteDocumentCount += 1;
@@ -1062,8 +1081,7 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
         return new Response(null, { status: 204 });
       }
 
-      const importsRouteMatch =
-        /^\/api\/conversations\/([^/]+)\/g1\/syncnotes\/imports$/.exec(url);
+      const importsRouteMatch = /^\/api\/conversations\/([^/]+)\/g1\/syncnotes\/imports$/.exec(url);
       if (method === 'GET' && importsRouteMatch) {
         api.listImportsGetCount += 1;
         const failure = nextImportListFailure;
@@ -1193,7 +1211,9 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
 
         const matchedDoc = uploadedDocuments.find((doc) => doc.documentId === documentId);
         const importSeq = nextImportNumber++;
-        const now = new Date(Date.parse('2026-12-28T17:00:00.000Z') + importSeq * 1000).toISOString();
+        const now = new Date(
+          Date.parse('2026-12-28T17:00:00.000Z') + importSeq * 1000,
+        ).toISOString();
         const operationId = `op-syncnotes-${importSeq}`;
         const created: ImportReference = {
           importId: `8a1c3f40-51a4-4f6a-8c3e-6b4e93db100${importSeq}`,
@@ -1280,10 +1300,11 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
         const updated: ImportReference = {
           ...current,
           status: outcome.status,
-          materialId:
-            outcome.materialId !== undefined ? outcome.materialId : current.materialId,
+          materialId: outcome.materialId !== undefined ? outcome.materialId : current.materialId,
           errorCode:
-            outcome.status === NotesImportStatus.FAILED ? (outcome.errorCode ?? 'INGESTION_ERROR') : null,
+            outcome.status === NotesImportStatus.FAILED
+              ? (outcome.errorCode ?? 'INGESTION_ERROR')
+              : null,
           errorMessage:
             outcome.status === NotesImportStatus.FAILED
               ? (outcome.errorMessage ?? 'No se pudo procesar el archivo en SyncNotes.')
@@ -1322,7 +1343,8 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
           return jsonResponse(
             {
               code: G1ErrorCode.G1_INVALID_INPUT,
-              message: 'The arguments provided for the Grupo 1 operation failed contract validation.',
+              message:
+                'The arguments provided for the Grupo 1 operation failed contract validation.',
             },
             400,
           );
@@ -1437,6 +1459,32 @@ export function createFakeChatApi(options: FakeChatApiOptions = {}): FakeChatApi
           },
         };
         return jsonResponse(payload, 200);
+      }
+
+      if (method === 'GET' && url === '/api/g1/syncacademia/catalog') {
+        const subject = (subjectId: string, name: string, periodId: string) => ({
+          subjectId,
+          name,
+          periodId,
+        });
+        const period = (periodId: string, name: string) => ({ periodId, name, status: 'ACTIVE' });
+        return jsonResponse(
+          {
+            data: {
+              subjects: [
+                subject('INF-101', 'Algoritmos y Programación', '2026-1'),
+                subject('INF-202', 'Computación en la Nube', '2026-2'),
+                subject('subject-calculo-1', 'Cálculo I', 'period-2026-1'),
+              ],
+              periods: [
+                period('2026-1', 'Semestre 2026-1'),
+                period('2026-2', 'Semestre 2026-2'),
+                period('period-2026-1', 'Período 2026-1'),
+              ],
+            },
+          },
+          200,
+        );
       }
 
       return jsonResponse({ code: 'NOT_FOUND', message: `Unhandled route: ${method} ${url}` }, 404);

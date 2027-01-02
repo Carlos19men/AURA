@@ -11,8 +11,8 @@ import { parseDocumentStorageDir } from '../../../config/env.validation.js';
 import type { DocumentStoragePort } from '../../application/document-storage.port.js';
 import type { DocumentSidecarMetadata } from '../../domain/documents.types.js';
 
-const SAFE_STORAGE_KEY_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(pdf|xlsx)$/i;
+export const SAFE_STORAGE_KEY_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(pdf|xlsx|md)$/i;
 const STORAGE_DIR_MODE = 0o700;
 const STORAGE_FILE_MODE = 0o600;
 

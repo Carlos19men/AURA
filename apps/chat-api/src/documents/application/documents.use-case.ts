@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  BadRequestException,
   GoneException,
   HttpException,
   Inject,
@@ -14,6 +15,7 @@ import {
   EnvKey,
 } from '../../common/constants/app.constants.js';
 import {
+  DEFAULT_DOCUMENT_LIST_LIMIT,
   DOCUMENT_ERROR_MESSAGES,
   DOCUMENT_STORAGE,
   DOCUMENTS_REPOSITORY,
@@ -21,14 +23,20 @@ import {
   DocumentErrorCode,
   MILLISECONDS_PER_DAY,
   type DocumentErrorBody,
+  type DocumentPurpose,
 } from '../documents.constants.js';
 import {
+  decodeDocumentCursor,
+  encodeDocumentCursor,
   parseDocumentPurpose,
+  toDocumentListItem,
   toPublicStoredDocument,
   validateUploadedDocument,
 } from '../domain/document.validator.js';
 import type {
   AuthorizedDocumentContent,
+  DocumentListCursor,
+  DocumentListPage,
   PublicStoredDocument,
   UploadedFileInput,
 } from '../domain/documents.types.js';
@@ -77,6 +85,8 @@ export class DocumentsUseCase {
     ownerId: string;
     file: UploadedFileInput | undefined;
     purpose?: unknown;
+    /** Days the document is kept, when it differs from the configured retention. */
+    retentionDays?: number;
   }): Promise<PublicStoredDocument> {
     let validated;
     let purpose;
@@ -94,7 +104,8 @@ export class DocumentsUseCase {
     const storageKey = `${documentId}${validated.extension}`;
     const checksumSha256 = createHash('sha256').update(validated.buffer).digest('hex');
     const createdAt = new Date();
-    const expiresAt = new Date(createdAt.getTime() + this.getRetentionDays() * MILLISECONDS_PER_DAY);
+    const retentionDays = input.retentionDays ?? this.getRetentionDays();
+    const expiresAt = new Date(createdAt.getTime() + retentionDays * MILLISECONDS_PER_DAY);
 
     try {
       await this.storage.write({
@@ -208,6 +219,59 @@ export class DocumentsUseCase {
   async listRecentDocuments(ownerId: string, limit = 5): Promise<PublicStoredDocument[]> {
     const records = await this.repository.listRecentActiveByOwner(ownerId, limit, new Date());
     return records.map(toPublicStoredDocument);
+  }
+
+  /** Lists the owner's non-expired documents with one purpose, newest first. */
+  async listDocumentsByPurpose(
+    ownerId: string,
+    purpose: DocumentPurpose,
+  ): Promise<PublicStoredDocument[]> {
+    const records = await this.repository.listActiveByOwnerAndPurpose(ownerId, purpose, new Date());
+    return records.map(toPublicStoredDocument);
+  }
+
+  /**
+   * Lists active (non-expired, non-deleted) private documents owned by the user
+   * using keyset cursor pagination ordered by `(createdAt DESC, id DESC)`.
+   */
+  async listDocuments(input: {
+    ownerId: string;
+    limit?: number;
+    cursor?: string;
+  }): Promise<DocumentListPage> {
+    const limit = input.limit ?? DEFAULT_DOCUMENT_LIST_LIMIT;
+    let decodedCursor: DocumentListCursor | undefined;
+    if (input.cursor !== undefined) {
+      try {
+        decodedCursor = decodeDocumentCursor(input.cursor);
+      } catch (error) {
+        if (error instanceof DocumentDomainError) {
+          const body: DocumentErrorBody = {
+            code: error.code,
+            message: error.message,
+            ...(error.details ? { details: error.details } : {}),
+          };
+          throw new BadRequestException(body);
+        }
+        throw error;
+      }
+    }
+
+    const records = await this.repository.listActiveByOwnerPaginated({
+      ownerId: input.ownerId,
+      limit,
+      now: new Date(),
+      cursor: decodedCursor,
+    });
+    const hasMore = records.length > limit;
+    const pageRecords = hasMore ? records.slice(0, limit) : records;
+    const lastRecord = pageRecords.length > 0 ? pageRecords[pageRecords.length - 1] : undefined;
+    const nextCursor = hasMore && lastRecord ? encodeDocumentCursor(lastRecord) : null;
+
+    return {
+      items: pageRecords.map(toDocumentListItem),
+      nextCursor,
+    };
   }
 
   /**

@@ -104,6 +104,7 @@ export class AuthController {
   getCurrentSession(@CurrentUser() user: AuthenticatedUser): SessionSummary {
     return {
       userId: user.userId,
+      role: user.role,
       email: user.email,
       displayName: user.displayName,
     };

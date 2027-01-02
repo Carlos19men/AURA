@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CONVERSATION_COPY, SIDEBAR_COPY } from '../constants/copy';
+import { CONVERSATION_COPY, NOTES_PAGE_COPY, SIDEBAR_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
 import { createFakeChatApi } from '../test-utils/fake-chat-api';
 import { ConversationView } from './ConversationView';
@@ -17,25 +17,35 @@ function buildConversation(id: string, title: string, updatedAt: string) {
 const CONVERSATION_A = buildConversation('conv-a', 'Conversación A', '2026-12-30T02:00:00.000Z');
 const CONVERSATION_B = buildConversation('conv-b', 'Conversación B', '2026-12-30T01:00:00.000Z');
 
-function submitImportForm() {
-  const documentInput = screen.getByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
-  fireEvent.change(documentInput, { target: { value: '550e8400-e29b-41d4-a716-446655440001' } });
-  fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL), {
-    target: { value: 'subject-calculo-1' },
+async function submitImportForm() {
+  const fileInput = screen.getByLabelText(CONVERSATION_COPY.UPLOAD_FILE_LABEL);
+  const pdfFile = new File(['%PDF-1.7\napuntes'], 'apuntes-workspace.pdf', {
+    type: 'application/pdf',
   });
+  fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+  fireEvent.click(screen.getByRole('button', { name: CONVERSATION_COPY.UPLOAD_BUTTON }));
+  await screen.findByText(CONVERSATION_COPY.UPLOAD_SUCCESS_TITLE);
+
+  const subjectSelect = screen.getByLabelText(
+    CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL,
+  ) as HTMLSelectElement;
+  await waitFor(() => {
+    expect(subjectSelect.disabled).toBe(false);
+  });
+  fireEvent.change(subjectSelect, { target: { value: 'subject-calculo-1' } });
   fireEvent.change(screen.getByLabelText(CONVERSATION_COPY.IMPORT_PERIOD_ID_LABEL), {
     target: { value: 'period-2026-1' },
   });
   fireEvent.click(
-    within(documentInput.closest('form')!).getByRole('button', {
+    within(subjectSelect.closest('form')!).getByRole('button', {
       name: CONVERSATION_COPY.IMPORT_BUTTON,
     }),
   );
 }
 
 function openNotes() {
-  // The rail and the sidebar both offer this shortcut.
-  fireEvent.click(screen.getAllByRole('button', { name: SIDEBAR_COPY.ADD_NOTES_BUTTON })[0]);
+  fireEvent.click(screen.getByRole('button', { name: SIDEBAR_COPY.ADD_NOTES_BUTTON }));
+  fireEvent.click(screen.getByRole('tab', { name: NOTES_PAGE_COPY.TAB_ADD }));
 }
 
 function renderWorkspace() {
@@ -155,9 +165,9 @@ describe('WorkspaceLayout conversation isolation and persistence', () => {
     await waitFor(() => {
       expect(screen.getByText('Respuesta de AURA: Hola tras recarga')).toBeTruthy();
     });
-    expect(screen.getAllByRole('button', { name: SIDEBAR_COPY.UNTITLED_CONVERSATION })).toHaveLength(
-      1,
-    );
+    expect(
+      screen.getAllByRole('button', { name: SIDEBAR_COPY.UNTITLED_CONVERSATION }),
+    ).toHaveLength(1);
   });
 
   it('should isolate pending sends, drafts, and errors when switching conversations', async () => {
@@ -277,9 +287,9 @@ describe('WorkspaceLayout conversation isolation and persistence', () => {
     await screen.findByRole('heading', { name: 'Conversación A' });
 
     openNotes();
-    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
+    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL);
     const deferred = fakeApi.deferNextCreateImport();
-    submitImportForm();
+    await submitImportForm();
     await deferred.started;
 
     fireEvent.click(screen.getByRole('button', { name: 'Conversación B' }));
@@ -292,13 +302,16 @@ describe('WorkspaceLayout conversation isolation and persistence', () => {
     });
 
     openNotes();
-    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
+    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL);
     expect(screen.queryByText('op-syncnotes-1')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Conversación A' }));
     await screen.findByRole('heading', { name: 'Conversación A' });
     openNotes();
-    expect(await screen.findByText('op-syncnotes-1')).toBeTruthy();
+    const convAList = await screen.findByRole('list', {
+      name: CONVERSATION_COPY.IMPORT_LIST_HEADING,
+    });
+    expect(within(convAList).getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
   });
 
   it('should list the conversation created by the first import of a new account', async () => {
@@ -308,10 +321,13 @@ describe('WorkspaceLayout conversation isolation and persistence', () => {
     await screen.findByText(SIDEBAR_COPY.HISTORY_EMPTY);
 
     openNotes();
-    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_DOCUMENT_ID_LABEL);
-    submitImportForm();
+    await screen.findByLabelText(CONVERSATION_COPY.IMPORT_SUBJECT_ID_LABEL);
+    await submitImportForm();
 
-    await screen.findByText('op-syncnotes-1');
+    const importList = await screen.findByRole('list', {
+      name: CONVERSATION_COPY.IMPORT_LIST_HEADING,
+    });
+    expect(within(importList).getByText(CONVERSATION_COPY.IMPORT_STATUS_QUEUED)).toBeTruthy();
     expect(fakeApi.createConversationPostCount).toBe(1);
     expect(
       screen.getAllByRole('button', { name: SIDEBAR_COPY.UNTITLED_CONVERSATION }),

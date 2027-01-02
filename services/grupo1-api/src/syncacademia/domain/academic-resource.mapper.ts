@@ -6,6 +6,7 @@ import {
   ResourceCatalogDefaults,
   ScheduleTimeBounds,
 } from '../syncacademia.constants.js';
+import { ResourceCatalogWarning } from '../resource-catalog.constants.js';
 import type {
   AcademicResourceCursorPosition,
   AcademicResourceItem,
@@ -16,6 +17,11 @@ import type {
   PersistedResourceAvailabilityRecord,
 } from './academic-resource.types.js';
 import { isArbitraryUrlOrUnsafeReference } from './document-reference.js';
+import {
+  isResourceExpired,
+  isResourceReviewStale,
+  toCaracasIsoDateString,
+} from './resource-catalog.policy.js';
 import {
   AcademicResourceKind,
   ResourceValidationScope,
@@ -230,17 +236,22 @@ function resolveValidationScope(raw: string): ResourceValidationScope {
 
 function mapActiveWeeklyWindows(
   availabilities: readonly PersistedResourceAvailabilityRecord[],
+  todayInCaracas: string,
 ): {
   activeAvailabilities: PersistedResourceAvailabilityRecord[];
   weeklyWindows: AcademicResourceWeeklyWindow[];
 } {
   const activeAvailabilities = availabilities
-    .filter(
-      (row) =>
-        row.status === 'ACTIVE' &&
+    .filter((row) => {
+      const isActiveStatus = row.status === 'ACTIVE';
+      const isValidDay =
         row.dayOfWeek >= ScheduleTimeBounds.MIN_ISO_WEEKDAY &&
-        row.dayOfWeek <= ScheduleTimeBounds.MAX_ISO_WEEKDAY,
-    )
+        row.dayOfWeek <= ScheduleTimeBounds.MAX_ISO_WEEKDAY;
+      const isSlotValid =
+        row.validUntil === null ||
+        formatDateOnly(row.validUntil) >= todayInCaracas;
+      return isActiveStatus && isValidDay && isSlotValid;
+    })
     .sort((left, right) => {
       if (left.dayOfWeek !== right.dayOfWeek) {
         return left.dayOfWeek - right.dayOfWeek;
@@ -342,16 +353,20 @@ function resolveResourceSource(
 
 /**
  * Maps a persisted institutional resource into the SyncAcademia OpenAPI Resource
- * contract, enforcing requiresOnSiteConfirmation=true and traceable source fallback.
+ * contract, enforcing requiresOnSiteConfirmation=true, Caracas-date expiry checks,
+ * and traceable source fallback.
  */
 export function mapPersistedResourceToItem(
   record: PersistedInstitutionalResourceRecord,
+  referenceDate: Date = new Date(),
 ): MappedAcademicResource {
   const warnings: string[] = [];
   const missingFields: string[] = [];
+  const todayInCaracas = toCaracasIsoDateString(referenceDate);
 
   const { activeAvailabilities, weeklyWindows } = mapActiveWeeklyWindows(
     record.availability,
+    todayInCaracas,
   );
   const { source, unverified } = resolveResourceSource(
     record,
@@ -361,6 +376,15 @@ export function mapPersistedResourceToItem(
   if (unverified) {
     warnings.push(RESOURCE_UNVERIFIED_SOURCE_WARNING);
     missingFields.push('source');
+  }
+
+  const isExpired = isResourceExpired(source.validUntil, referenceDate);
+  if (isExpired) {
+    warnings.push(ResourceCatalogWarning.EXPIRED_RESOURCE);
+  }
+
+  if (isResourceReviewStale(source.reviewedAt, referenceDate)) {
+    warnings.push(ResourceCatalogWarning.STALE_REVIEW);
   }
 
   const campus =
@@ -395,7 +419,7 @@ export function mapPersistedResourceToItem(
       ? { capacity: record.capacity }
       : {}),
     capabilities,
-    weeklyWindows,
+    weeklyWindows: isExpired ? [] : weeklyWindows,
     conditions,
     requiresOnSiteConfirmation: true,
     knownExceptions,

@@ -14,6 +14,8 @@ RUN npm run prisma:generate --workspace grupo1-api \
 
 WORKDIR /app/services/grupo1-api
 
+USER node
+
 EXPOSE 3000
 
 CMD ["npm", "run", "start:prod"]

@@ -70,8 +70,18 @@ export interface RecordAgentToolCallInput {
   durationMs: number;
 }
 
+/** Live progress of a turn: a reasoning step, a tool being used, or a fragment of the answer. */
+export type AgentProgressEvent =
+  | { type: 'thinking' }
+  | { type: 'tool'; name: string; status: 'running' | 'succeeded' | 'failed' }
+  | { type: 'delta'; text: string };
+
 /** Input required to execute one bounded assistant turn for a conversation. */
 export interface ExecuteAgentTurnInput {
+  /** Aborted when the student stops the answer; what was written so far becomes the reply. */
+  signal?: AbortSignal;
+  /** Reports what the agent is doing while the turn is still running. */
+  onProgress?: (event: AgentProgressEvent) => void;
   conversationId: string;
   user: AuthenticatedUser;
   history: ConversationMessage[];
@@ -85,9 +95,9 @@ export interface ExecuteAgentTurnInput {
   ) => Promise<ConversationMessage>;
 }
 
-/** Output returned when an agent turn completes successfully. */
+/** Output returned when an agent turn completes or the student stops it. */
 export interface ExecuteAgentTurnResult {
   run: AgentRunRecord;
   assistantMessage: ConversationMessage;
-  model: string;
+  model: string | null;
 }

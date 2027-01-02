@@ -1,24 +1,27 @@
 import { useId, useRef } from 'react';
-import type { ChangeEvent, FormEvent } from 'react';
+import type { ChangeEvent, FormEvent, MouseEvent } from 'react';
 import { Link } from 'react-router';
 import { MESSAGE_CONTENT_MAX_LENGTH } from '../constants/config';
 import { CONVERSATION_COPY } from '../constants/copy';
 import { ROUTES } from '../constants/routes';
+import { Icon } from './Icon';
 
 /** Props for the {@link MessageForm} component. */
 export interface MessageFormProps {
   draft: string;
   onDraftChange: (nextDraft: string) => void;
   onSubmit: (content: string) => Promise<boolean>;
+  onStop: () => void;
   isSending: boolean;
   isBlocked?: boolean;
 }
 
-/** Message composer that blocks duplicate or unsafe submissions and preserves drafts on error. */
+/** Message composer. The next message can be written while the previous one is being answered. */
 export function MessageForm({
   draft,
   onDraftChange,
   onSubmit,
+  onStop,
   isSending,
   isBlocked = false,
 }: MessageFormProps) {
@@ -26,7 +29,7 @@ export function MessageForm({
   const submittingRef = useRef(false);
 
   const handleInputChange = (event: ChangeEvent<HTMLInputElement>): void => {
-    if (isSending || isBlocked) {
+    if (isBlocked) {
       return;
     }
     onDraftChange(event.target.value);
@@ -40,11 +43,7 @@ export function MessageForm({
 
     submittingRef.current = true;
     try {
-      const sent = await onSubmit(trimmed);
-      // The draft belongs to the conversation it was sent from, even if this form is gone.
-      if (sent) {
-        onDraftChange('');
-      }
+      await onSubmit(trimmed);
     } finally {
       submittingRef.current = false;
     }
@@ -55,103 +54,51 @@ export function MessageForm({
     void submit();
   };
 
+  const handleStop = (event: MouseEvent<HTMLButtonElement>): void => {
+    // The second click of a double click on "send" lands here and must not stop the answer.
+    if (event.detail < 2) {
+      onStop();
+    }
+  };
+
   const isEmptyDraft = draft.trim().length === 0;
-  const isReadOnly = isSending || isBlocked;
-  const isDisabled = isEmptyDraft || isSending || isBlocked;
-  const sendLabel = isSending ? CONVERSATION_COPY.SEND_BUTTON_BUSY : CONVERSATION_COPY.SEND_BUTTON;
+  const actionLabel = isSending ? CONVERSATION_COPY.STOP_BUTTON : CONVERSATION_COPY.SEND_BUTTON;
 
   return (
-    <form className="message-form composer-card" onSubmit={handleSubmit} aria-busy={isSending}>
+    <form className="composer" onSubmit={handleSubmit} aria-busy={isSending}>
+      <Link
+        to={ROUTES.MATERIALS}
+        className="icon-button"
+        aria-label={CONVERSATION_COPY.COMPOSER_ATTACH}
+        title={CONVERSATION_COPY.COMPOSER_ATTACH}
+      >
+        <Icon name="attach" />
+      </Link>
       <label className="visually-hidden" htmlFor={inputId}>
         {CONVERSATION_COPY.FORM_LABEL}
       </label>
       <input
         id={inputId}
-        className="message-input composer-input"
+        className="composer-input"
         type="text"
         value={draft}
         onChange={handleInputChange}
         placeholder={CONVERSATION_COPY.INPUT_PLACEHOLDER}
         maxLength={MESSAGE_CONTENT_MAX_LENGTH}
-        readOnly={isReadOnly}
+        readOnly={isBlocked}
+        // Sending the first message moves the composer; the cursor moves with it.
+        autoFocus={isSending}
       />
-      <div className="composer-bar">
-        <div
-          className="composer-chips"
-          role="group"
-          aria-label={CONVERSATION_COPY.COMPOSER_CHIPS_LABEL}
-        >
-          <Link to={ROUTES.MATERIALS} className="composer-chip">
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M12 16V4m0 0L7 9m5-5 5 5M5 20h14" />
-            </svg>
-            <span>{CONVERSATION_COPY.COMPOSER_CHIP_ATTACH}</span>
-          </Link>
-          <Link to={ROUTES.RESOURCES} className="composer-chip">
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zm0 13a3 3 0 0 1 3-3h11" />
-            </svg>
-            <span>{CONVERSATION_COPY.COMPOSER_CHIP_RESOURCES}</span>
-          </Link>
-          <Link to={ROUTES.NOTES} className="composer-chip">
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4" />
-            </svg>
-            <span>{CONVERSATION_COPY.COMPOSER_CHIP_NOTES}</span>
-          </Link>
-        </div>
-        <button
-          type="submit"
-          className="composer-send-button"
-          disabled={isDisabled}
-          aria-label={sendLabel}
-          title={sendLabel}
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M12 19V5m-6 6 6-6 6 6" />
-          </svg>
-        </button>
-      </div>
+      <button
+        type={isSending ? 'button' : 'submit'}
+        className="composer-send"
+        disabled={!isSending && (isEmptyDraft || isBlocked)}
+        aria-label={actionLabel}
+        title={actionLabel}
+        onClick={isSending ? handleStop : undefined}
+      >
+        <Icon name={isSending ? 'stop' : 'send'} />
+      </button>
     </form>
   );
 }

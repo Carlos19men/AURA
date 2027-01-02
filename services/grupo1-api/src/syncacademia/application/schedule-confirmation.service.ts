@@ -1,5 +1,7 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { AcademicImportOperationStatus } from '@prisma/client';
+import { computeConfirmationParametersHash } from '../../common/confirmation/confirmation-parameters.hash.js';
+import { CONFIRMATION_PARAMETERS_VERSION_V1 } from '../../common/confirmation/confirmation.constants.js';
 import {
   MAX_HEADER_ID_LENGTH,
   ResponseCompleteness,
@@ -141,10 +143,16 @@ export class ScheduleConfirmationService {
       context.confirmationId,
       ScheduleConfirmationErrorDetail.MISSING_CONFIRMATION_ID,
     );
+    const parametersHash = computeConfirmationParametersHash(
+      { importId: normalizedId, ...command },
+      CONFIRMATION_PARAMETERS_VERSION_V1,
+    );
     const confirmationMode = await this.verifyConfirmationOrThrow({
       confirmationId,
       actorId: actor.actorId,
       importId: normalizedId,
+      parametersHash,
+      idempotencyKey,
     });
 
     const record = await this.loadOwnedImport(normalizedId, actor.actorId);
@@ -257,12 +265,17 @@ export class ScheduleConfirmationService {
     confirmationId: string;
     actorId: string;
     importId: string;
+    parametersHash: string;
+    idempotencyKey: string;
   }): Promise<AuthContextMode> {
     const result = await this.confirmationVerifier.verifyConfirmation({
       confirmationId: params.confirmationId,
       actorId: params.actorId,
       operationId: ScheduleConfirmationOperationId.CONFIRM_SCHEDULE,
       resourceId: params.importId,
+      parametersHash: params.parametersHash,
+      parametersVersion: CONFIRMATION_PARAMETERS_VERSION_V1,
+      idempotencyKey: params.idempotencyKey,
     });
     if (!result.verified) {
       const reason = this.asRejectionReason(result.reason);

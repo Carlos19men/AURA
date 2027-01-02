@@ -56,6 +56,12 @@ export function validateConsultationInput(
   const subjectId = parseOptionalIdentifier(record.subjectId, 'subjectId');
   const periodId = parseOptionalIdentifier(record.periodId, 'periodId');
   const materialId = parseOptionalIdentifier(record.materialId, 'materialId');
+  const nrc = parseOptionalIdentifier(record.nrc, 'nrc');
+  const teacherName = parseOptionalIdentifier(record.teacherName, 'teacherName');
+  const termCut = parseOptionalTermCut(record.termCut);
+  const topic = parseOptionalIdentifier(record.topic, 'topic');
+  const createdFrom = parseOptionalIsoDate(record.createdFrom, 'createdFrom');
+  const createdTo = parseOptionalIsoDate(record.createdTo, 'createdTo');
 
   let ownerId: string | undefined;
   if (record.ownerId !== undefined && record.ownerId !== null) {
@@ -87,6 +93,12 @@ export function validateConsultationInput(
     subjectId,
     periodId,
     materialId,
+    nrc,
+    teacherName,
+    termCut,
+    topic,
+    createdFrom,
+    createdTo,
     maxCitations,
     ownerId,
   };
@@ -149,6 +161,39 @@ function parseOptionalIdentifier(
   if (trimmed.length === 0 || trimmed.length > MAX_FILTER_ID_LENGTH) {
     throw createInvalidConsultationInputException(
       `${fieldName} must be between 1 and ${MAX_FILTER_ID_LENGTH} characters`,
+    );
+  }
+  return trimmed;
+}
+
+function parseOptionalTermCut(raw: unknown): number | undefined {
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > 4) {
+    throw createInvalidConsultationInputException(
+      'termCut must be an integer between 1 and 4',
+    );
+  }
+  return raw;
+}
+
+function parseOptionalIsoDate(
+  raw: unknown,
+  fieldName: string,
+): string | undefined {
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  if (typeof raw !== 'string') {
+    throw createInvalidConsultationInputException(
+      `${fieldName} must be an ISO date string`,
+    );
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || Number.isNaN(Date.parse(trimmed))) {
+    throw createInvalidConsultationInputException(
+      `${fieldName} must be a valid ISO date string`,
     );
   }
   return trimmed;

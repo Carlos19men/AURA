@@ -41,6 +41,14 @@ export class MaterialDetailResponseDto {
   ownerDisplayName!: string | null;
 
   @ApiProperty({
+    type: String,
+    nullable: true,
+    example: SyncnotesSwaggerExample.OWNER_DISPLAY_NAME,
+    description: 'Display name of the contributing owner, or null.',
+  })
+  contributorName!: string | null;
+
+  @ApiProperty({
     example: SyncnotesSwaggerExample.SUBJECT_ID,
     description: 'Identifier of the subject associated with the material.',
   })
@@ -52,6 +60,38 @@ export class MaterialDetailResponseDto {
       'Identifier of the academic period associated with the material.',
   })
   periodId!: string;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    required: false,
+    description: 'Optional NRC (course offering code) associated with the material.',
+  })
+  nrc?: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    required: false,
+    description: 'Optional teacher name associated with the material.',
+  })
+  teacherName?: string | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    required: false,
+    description: 'Optional term cut (1 to 4) associated with the material.',
+  })
+  termCut?: number | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    required: false,
+    description: 'Optional topic associated with the material.',
+  })
+  topic?: string | null;
 
   @ApiProperty({
     example: SyncnotesSwaggerExample.TITLE_PDF,

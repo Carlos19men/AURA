@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Injectable, Optional } from '@nestjs/common';
+import { MaterialVersionStatus, Prisma } from '@prisma/client';
 import { SyncnotesErrorCode } from '../syncnotes.constants.js';
 import {
   ConsultationRequestDto,
@@ -37,6 +37,7 @@ import {
 } from '../domain/material-list.utils.js';
 import { rethrowSyncnotesDependencyError } from '../presentation/syncnotes-problem-details.js';
 import { SyncnotesRepository } from '../infrastructure/persistence/syncnotes.repository.js';
+import { SyncnotesSemanticSearchService } from './syncnotes-semantic-search.service.js';
 import {
   buildMaterialContentResponse,
   buildMaterialDetailResponse,
@@ -54,6 +55,8 @@ export class SyncnotesQueryService {
   constructor(
     private readonly repository: SyncnotesRepository,
     private readonly access: MaterialAccessService,
+    @Optional()
+    private readonly semanticSearch?: SyncnotesSemanticSearchService,
   ) {}
 
   async listMaterials(
@@ -95,6 +98,18 @@ export class SyncnotesQueryService {
       const where: Prisma.StudyMaterialWhereInput = {
         AND: [
           authorizedWhere,
+          {
+            NOT: {
+              AND: [
+                { versions: { some: {} } },
+                {
+                  versions: {
+                    every: { status: MaterialVersionStatus.FAILED },
+                  },
+                },
+              ],
+            },
+          },
           ...filterClauses,
           ...(cursorClause ? [cursorClause] : []),
         ],
@@ -215,6 +230,12 @@ export class SyncnotesQueryService {
       subjectId: validated.subjectId ?? null,
       periodId: validated.periodId ?? null,
       materialId: validated.materialId ?? null,
+      nrc: validated.nrc ?? null,
+      teacherName: validated.teacherName ?? null,
+      termCut: validated.termCut ?? null,
+      topic: validated.topic ?? null,
+      createdFrom: validated.createdFrom ?? null,
+      createdTo: validated.createdTo ?? null,
     };
 
     if (validated.materialId !== undefined) {
@@ -256,6 +277,32 @@ export class SyncnotesQueryService {
     if (validated.materialId !== undefined) {
       filterClauses.push({ id: validated.materialId });
     }
+    if (validated.nrc !== undefined) {
+      filterClauses.push({ nrc: validated.nrc });
+    }
+    if (validated.teacherName !== undefined) {
+      filterClauses.push({
+        teacherName: { contains: validated.teacherName, mode: 'insensitive' },
+      });
+    }
+    if (validated.termCut !== undefined) {
+      filterClauses.push({ termCut: validated.termCut });
+    }
+    if (validated.topic !== undefined) {
+      filterClauses.push({
+        topic: { contains: validated.topic, mode: 'insensitive' },
+      });
+    }
+    if (validated.createdFrom !== undefined) {
+      filterClauses.push({
+        createdAt: { gte: new Date(validated.createdFrom) },
+      });
+    }
+    if (validated.createdTo !== undefined) {
+      filterClauses.push({
+        createdAt: { lte: new Date(validated.createdTo) },
+      });
+    }
 
     const where: Prisma.StudyMaterialWhereInput =
       filterClauses.length > 0
@@ -271,11 +318,20 @@ export class SyncnotesQueryService {
       rethrowConsultationDependencyError(error);
     }
 
+    const semanticScores =
+      materials.length > 0 && this.semanticSearch
+        ? await this.semanticSearch.computeSemanticScores(
+            validated.question,
+            materials,
+          )
+        : undefined;
+
     return evaluateExtractiveConsultation({
       question: validated.question,
       appliedFilters,
       materials,
       maxCitations: validated.maxCitations,
+      semanticScores,
     });
   }
 

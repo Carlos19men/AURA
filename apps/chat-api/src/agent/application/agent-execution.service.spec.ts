@@ -1,8 +1,13 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
+import { AGENT_STOPPED_MESSAGE } from '../agent.constants.js';
 import { ConfigService } from '@nestjs/config';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EnvKey } from '../../common/constants/app.constants.js';
-import { ChatMessageRole, ChatUserRole, NotesAnswerStatus } from '../../conversations/conversations.constants.js';
+import {
+  ChatMessageRole,
+  ChatUserRole,
+  NotesAnswerStatus,
+} from '../../conversations/conversations.constants.js';
 import type { ConversationMessage } from '../../conversations/domain/conversations.types.js';
 import { DelegatedAudience } from '../../auth/domain/delegated-token.types.js';
 import type { AuthenticatedUser } from '../../auth/domain/session.types.js';
@@ -21,15 +26,14 @@ import { LlmProviderError, LlmRole } from '../../providers/domain/llm-provider.t
 import { LlmErrorCode, LlmProviderName } from '../../providers/providers.constants.js';
 import {
   AGENT_DOCUMENT_READ_FAILURE_MESSAGES,
+  AGENT_IMPORT_GUARD_ERROR_MESSAGES,
   AgentDocumentReadFailureCode,
   AgentErrorCode,
+  AgentImportGuardErrorCode,
   AgentRunStatus,
   AgentToolResultStatus,
 } from '../agent.constants.js';
-import type {
-  AgentRunRecord,
-  AssistantMessageMetadata,
-} from '../domain/agent.types.js';
+import type { AgentRunRecord, AssistantMessageMetadata } from '../domain/agent.types.js';
 import { AgentExecutionService } from './agent-execution.service.js';
 import type { AgentRunsRepositoryPort } from './agent-runs.repository.port.js';
 
@@ -64,6 +68,7 @@ describe('AgentExecutionService', () => {
   let markRunningMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['markRunning']>>;
   let markSucceededMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['markSucceeded']>>;
   let markFailedMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['markFailed']>>;
+  let markCancelledMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['markCancelled']>>;
   let listRunsMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['listRunsByConversation']>>;
   let recordToolCallMock: ReturnType<typeof vi.fn<AgentRunsRepositoryPort['recordToolCall']>>;
   let service: AgentExecutionService;
@@ -99,6 +104,11 @@ describe('AgentExecutionService', () => {
           errorCode,
         }),
       );
+    markCancelledMock = vi
+      .fn<AgentRunsRepositoryPort['markCancelled']>()
+      .mockImplementation(async (runId, finishedAt) =>
+        makeRun({ id: runId, status: AgentRunStatus.CANCELLED, finishedAt }),
+      );
     listRunsMock = vi.fn<AgentRunsRepositoryPort['listRunsByConversation']>().mockResolvedValue([]);
     recordToolCallMock = vi
       .fn<AgentRunsRepositoryPort['recordToolCall']>()
@@ -115,6 +125,7 @@ describe('AgentExecutionService', () => {
       markRunning: markRunningMock,
       markSucceeded: markSucceededMock,
       markFailed: markFailedMock,
+      markCancelled: markCancelledMock,
       listRunsByConversation: listRunsMock,
       recordToolCall: recordToolCallMock,
     };
@@ -141,6 +152,35 @@ describe('AgentExecutionService', () => {
       g1CatalogExecutor,
       documentsUseCase,
     );
+  });
+
+  it.each([
+    { written: 'Serverless es', saved: 'Serverless es' },
+    { written: '', saved: AGENT_STOPPED_MESSAGE },
+  ])('should keep "$saved" as the reply when the student stops', async ({ written, saved }) => {
+    const stop = new AbortController();
+    generateResponseMock.mockImplementation(async ({ onTextDelta, signal }) => {
+      if (written) {
+        onTextDelta?.(written);
+      }
+      stop.abort();
+      signal?.throwIfAborted();
+      throw new Error('The request was not cancelled.');
+    });
+    const persistAssistantMessage = vi.fn().mockResolvedValue({ content: saved });
+
+    const result = await service.executeTurn({
+      signal: stop.signal,
+      onProgress: vi.fn(),
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      history: [],
+      persistAssistantMessage,
+    });
+
+    expect(persistAssistantMessage).toHaveBeenCalledExactlyOnceWith(saved);
+    expect(result.run.status).toBe(AgentRunStatus.CANCELLED);
+    expect(markFailedMock).not.toHaveBeenCalled();
   });
 
   it('should persist QUEUED -> RUNNING -> SUCCEEDED transitions and assistant message on success', async () => {
@@ -272,9 +312,9 @@ describe('AgentExecutionService', () => {
         G1OperationId.SYNCNOTES_LISTAR_MATERIALES,
         G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
         G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
-        G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
       ]),
     );
+    expect(toolNames).not.toContain(G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL);
     expect(toolNames).not.toContain(G1OperationId.SYNCNOTES_RETIRAR_MATERIAL);
     const readTool = (firstInput.tools ?? []).find(
       (tool) => tool.name === G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
@@ -340,8 +380,7 @@ describe('AgentExecutionService', () => {
       },
     );
     const persistedMetadata = persistAssistantMessage.mock.calls[0]?.[1] as
-      | AssistantMessageMetadata
-      | undefined;
+      AssistantMessageMetadata | undefined;
     expect(persistedMetadata?.citations?.[0]).not.toHaveProperty('url');
     expect(persistedMetadata?.citations?.[0]).not.toHaveProperty('authorizationToken');
     expect(result.run.status).toBe(AgentRunStatus.SUCCEEDED);
@@ -507,7 +546,11 @@ describe('AgentExecutionService', () => {
       user: OWNER_USER,
       history: [userMessage],
       importedDocuments: [
-        { documentId: 'doc-1', documentName: 'Juan_Perez_apuntes_calculo.pdf', status: 'succeeded' },
+        {
+          documentId: 'doc-1',
+          documentName: 'Juan_Perez_apuntes_calculo.pdf',
+          status: 'succeeded',
+        },
       ],
       resolveImportedDocument,
       persistAssistantMessage,
@@ -528,7 +571,9 @@ describe('AgentExecutionService', () => {
       {
         answerStatus: NotesAnswerStatus.INSUFFICIENT_EVIDENCE,
         citations: [],
-        limitations: ['No se pudo recuperar el contenido del documento seleccionado desde SyncNotes.'],
+        limitations: [
+          'No se pudo recuperar el contenido del documento seleccionado desde SyncNotes.',
+        ],
       },
     );
     expect(persistAssistantMessage).not.toHaveBeenCalledWith(
@@ -851,8 +896,7 @@ describe('AgentExecutionService', () => {
     });
 
     const persistedMetadata = persistAssistantMessage.mock.calls[0]?.[1] as
-      | AssistantMessageMetadata
-      | undefined;
+      AssistantMessageMetadata | undefined;
     expect(persistedMetadata?.citations).toHaveLength(2);
     expect(
       persistedMetadata?.citations?.every(
@@ -1017,8 +1061,7 @@ describe('AgentExecutionService', () => {
     });
 
     const persistedMetadata = persistAssistantMessage.mock.calls[0]?.[1] as
-      | AssistantMessageMetadata
-      | undefined;
+      AssistantMessageMetadata | undefined;
     expect(persistedMetadata?.citations).toHaveLength(2);
     expect(
       persistedMetadata?.citations?.every(
@@ -1029,5 +1072,584 @@ describe('AgentExecutionService', () => {
       ),
     ).toBe(true);
     expect(result.run.status).toBe(AgentRunStatus.SUCCEEDED);
+  });
+
+  it('should disable tools on the last allowed step and preserve gathered citations', async () => {
+    const userMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000030',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: 'Resume mis apuntes de cálculo y cita de dónde sale cada idea',
+      sequence: 1,
+      createdAt: new Date('2026-12-30T05:00:00.000Z'),
+    };
+    const finalSummary = 'Resumen basado en las citas recopiladas.';
+    const assistantMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000031',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: finalSummary,
+      sequence: 2,
+      answerStatus: NotesAnswerStatus.ANSWERED,
+      citations: [],
+      limitations: [],
+      createdAt: new Date('2026-12-30T05:00:01.000Z'),
+    };
+    generateResponseMock
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCNOTES_CONSULTAR_MATERIAL,
+            arguments: { documentId: 'invalid-ref' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+            arguments: { question: 'Resume mis apuntes de cálculo' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: finalSummary,
+        model: 'gemini-3.5-flash-lite',
+      });
+    g1ExecuteMock.mockResolvedValue({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+      service: DelegatedAudience.SYNCNOTES,
+      method: G1HttpMethod.POST,
+      resolvedPath: '/api/v1/syncnotes/consultas',
+      status: 200,
+      durationMs: 10,
+      data: {
+        answerStatus: NotesAnswerStatus.ANSWERED,
+        answer: 'La derivada mide la razón de cambio instantánea.',
+        citations: [
+          {
+            materialId: 'mat-calculo-1',
+            title: 'Apuntes Cálculo',
+            locator: 'página 1',
+            excerpt: 'La derivada mide la razón de cambio instantánea.',
+          },
+        ],
+        limitations: [],
+      },
+    });
+    const resolveImportedDocument = vi.fn().mockResolvedValue(null);
+    const persistAssistantMessage = vi.fn().mockResolvedValue(assistantMessage);
+
+    const result = await service.executeTurn({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      history: [userMessage],
+      resolveImportedDocument,
+      persistAssistantMessage,
+    });
+
+    expect(generateResponseMock).toHaveBeenCalledTimes(3);
+    expect(generateResponseMock.mock.calls[0][0].tools?.length).toBeGreaterThan(0);
+    expect(generateResponseMock.mock.calls[1][0].tools?.length).toBeGreaterThan(0);
+    expect(generateResponseMock.mock.calls[2][0].tools).toBeUndefined();
+    expect(persistAssistantMessage).toHaveBeenCalledWith(finalSummary, {
+      answerStatus: NotesAnswerStatus.ANSWERED,
+      citations: [
+        expect.objectContaining({
+          materialId: 'mat-calculo-1',
+          title: 'Apuntes Cálculo',
+          locator: 'página 1',
+        }),
+      ],
+      limitations: [],
+    });
+    expect(result.run.status).toBe(AgentRunStatus.SUCCEEDED);
+  });
+
+  it('should declare syncnotes_incorporar_material when the student explicitly asks to import a file', async () => {
+    const userMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000040',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: 'Importa este archivo a mis apuntes',
+      sequence: 1,
+      createdAt: new Date('2026-12-30T06:00:00.000Z'),
+    };
+    const assistantMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000041',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: 'Listo, dime la materia y el periodo.',
+      sequence: 2,
+      createdAt: new Date('2026-12-30T06:00:01.000Z'),
+    };
+    generateResponseMock.mockResolvedValueOnce({
+      text: assistantMessage.content,
+      model: 'gemini-3.5-flash-lite',
+    });
+    const persistAssistantMessage = vi.fn().mockResolvedValue(assistantMessage);
+
+    await service.executeTurn({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      history: [userMessage],
+      persistAssistantMessage,
+    });
+
+    const toolNames = (generateResponseMock.mock.calls[0][0].tools ?? []).map((tool) => tool.name);
+    expect(toolNames).toContain(G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL);
+  });
+
+  it('should omit and reject syncnotes_incorporar_material when the student asks to summarize notes without import intent', async () => {
+    const userMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000050',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: 'Resume mis apuntes',
+      sequence: 1,
+      createdAt: new Date('2026-12-30T06:05:00.000Z'),
+    };
+    const assistantMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000051',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: 'No importé el archivo porque no lo solicitaste.',
+      sequence: 2,
+      createdAt: new Date('2026-12-30T06:05:01.000Z'),
+    };
+    generateResponseMock
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
+            arguments: { documentId: 'doc-1', subjectId: 'INF-101', periodId: '2026-1' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: assistantMessage.content,
+        model: 'gemini-3.5-flash-lite',
+      });
+    const persistAssistantMessage = vi.fn().mockResolvedValue(assistantMessage);
+
+    await service.executeTurn({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      history: [userMessage],
+      persistAssistantMessage,
+    });
+
+    const firstToolNames = (generateResponseMock.mock.calls[0][0].tools ?? []).map(
+      (tool) => tool.name,
+    );
+    expect(firstToolNames).not.toContain(G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL);
+    expect(getDocumentMetadataMock).not.toHaveBeenCalled();
+    expect(g1ExecuteMock).not.toHaveBeenCalled();
+    expect(recordToolCallMock).toHaveBeenCalledWith({
+      agentRunId: RUN_ID,
+      toolName: G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
+      documentId: null,
+      materialId: null,
+      resultStatus: AgentToolResultStatus.FAILED,
+      errorCode: AgentImportGuardErrorCode.IMPORT_INTENT_REQUIRED,
+      durationMs: expect.any(Number),
+    });
+    expect(generateResponseMock.mock.calls[1][0].messages.at(-1)).toMatchObject({
+      role: LlmRole.TOOL,
+      toolResult: {
+        name: G1OperationId.SYNCNOTES_INCORPORAR_MATERIAL,
+        result: {
+          error: {
+            code: AgentImportGuardErrorCode.IMPORT_INTENT_REQUIRED,
+            message:
+              AGENT_IMPORT_GUARD_ERROR_MESSAGES[AgentImportGuardErrorCode.IMPORT_INTENT_REQUIRED],
+          },
+        },
+      },
+    });
+  });
+
+  it('should disable tool calling on the last step and use returned text with citations when toolCalls are still returned', async () => {
+    const userMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000090',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: 'Resume mis apuntes de cálculo',
+      sequence: 1,
+      createdAt: new Date('2026-12-30T22:00:00.000Z'),
+    };
+    const finalText = 'Resumen de cálculo basado en la página 1.';
+    const assistantMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000091',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: finalText,
+      sequence: 2,
+      createdAt: new Date('2026-12-30T22:00:01.000Z'),
+    };
+    generateResponseMock
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+            arguments: { question: 'Resume cálculo' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCNOTES_LISTAR_MATERIALES,
+            arguments: {},
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: finalText,
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCNOTES_LISTAR_MATERIALES,
+            arguments: {},
+          },
+        ],
+      });
+    g1ExecuteMock
+      .mockResolvedValueOnce({
+        operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+        service: DelegatedAudience.SYNCNOTES,
+        method: G1HttpMethod.POST,
+        resolvedPath: '/api/v1/syncnotes/consultas',
+        status: 200,
+        durationMs: 10,
+        data: {
+          answerStatus: NotesAnswerStatus.ANSWERED,
+          answer: 'Derivadas e integrales.',
+          citations: [
+            {
+              materialId: 'mat-calc',
+              title: 'Cálculo.pdf',
+              locator: 'página 1',
+              excerpt: 'Límites',
+            },
+          ],
+          limitations: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        operationId: G1OperationId.SYNCNOTES_LISTAR_MATERIALES,
+        service: DelegatedAudience.SYNCNOTES,
+        method: G1HttpMethod.GET,
+        resolvedPath: '/api/v1/syncnotes/materials',
+        status: 200,
+        durationMs: 8,
+        data: { items: [] },
+      });
+    const persistAssistantMessage = vi.fn().mockResolvedValue(assistantMessage);
+
+    const result = await service.executeTurn({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      history: [userMessage],
+      persistAssistantMessage,
+    });
+
+    expect(generateResponseMock).toHaveBeenCalledTimes(3);
+    expect(generateResponseMock.mock.calls[2]?.[0].disableToolCalling).toBe(true);
+    expect(generateResponseMock.mock.calls[2]?.[0].tools).toBeUndefined();
+    expect(persistAssistantMessage).toHaveBeenCalledWith(finalText, {
+      answerStatus: NotesAnswerStatus.ANSWERED,
+      citations: [
+        expect.objectContaining({
+          materialId: 'mat-calc',
+          title: 'Cálculo.pdf',
+          locator: 'página 1',
+          excerpt: 'Límites',
+        }),
+      ],
+      limitations: [],
+    });
+    expect(result.run.status).toBe(AgentRunStatus.SUCCEEDED);
+  });
+
+  it('should call syncacademia_consultar_agenda with active period and record the call when asked about Monday classes', async () => {
+    const userMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000060',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: 'Que clases tengo el lunes?',
+      sequence: 1,
+      createdAt: new Date('2026-12-30T15:00:00.000Z'),
+    };
+    const finalReply = 'El lunes tienes Computacion en la Nube de 08:00 a 10:00 en A-204.';
+    const assistantMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000061',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: finalReply,
+      sequence: 2,
+      createdAt: new Date('2026-12-30T15:00:01.000Z'),
+    };
+    generateResponseMock
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+            arguments: { from: '2027-01-04', to: '2027-01-04' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: finalReply,
+        model: 'gemini-3.5-flash-lite',
+      });
+    g1ExecuteMock
+      .mockResolvedValueOnce({
+        operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_CATALOGO,
+        service: DelegatedAudience.SYNCACADEMIA,
+        method: G1HttpMethod.GET,
+        resolvedPath: '/api/v1/syncacademia/catalogo',
+        status: 200,
+        durationMs: 5,
+        data: {
+          data: {
+            periods: [{ periodId: 'period-2026-1', name: '2026-1', status: 'ACTIVE' }],
+            subjects: [],
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+        service: DelegatedAudience.SYNCACADEMIA,
+        method: G1HttpMethod.GET,
+        resolvedPath: '/api/v1/syncacademia/agenda',
+        status: 200,
+        durationMs: 8,
+        data: {
+          data: {
+            periodId: 'period-2026-1',
+            classes: [
+              {
+                classId: 'cls-1',
+                subjectId: 'INF-101',
+                title: 'Computacion en la Nube',
+                startAt: '2027-01-04T08:00:00-04:00',
+                endAt: '2027-01-04T10:00:00-04:00',
+                room: 'A-204',
+              },
+            ],
+            evaluations: [],
+            academicDates: [],
+          },
+        },
+      });
+    const persistAssistantMessage = vi.fn().mockResolvedValue(assistantMessage);
+
+    const result = await service.executeTurn({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      history: [userMessage],
+      persistAssistantMessage,
+    });
+
+    const firstInput = generateResponseMock.mock.calls[0][0];
+    expect(firstInput.systemPrompt).toContain('America/Caracas');
+    expect((firstInput.tools ?? []).map((tool) => tool.name)).toContain(
+      G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+    );
+    expect(g1ExecuteMock).toHaveBeenNthCalledWith(2, {
+      operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+      callerContext: G1CallerContext.AGENT,
+      user: OWNER_USER,
+      input: {
+        query: {
+          periodId: 'period-2026-1',
+          from: '2027-01-04T00:00:00-04:00',
+          to: '2027-01-04T23:59:59.999-04:00',
+        },
+      },
+    });
+    expect(recordToolCallMock).toHaveBeenCalledWith({
+      agentRunId: RUN_ID,
+      toolName: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+      documentId: null,
+      materialId: null,
+      resultStatus: AgentToolResultStatus.SUCCEEDED,
+      errorCode: null,
+      durationMs: expect.any(Number),
+    });
+    expect(result.run.status).toBe(AgentRunStatus.SUCCEEDED);
+  });
+
+  it('should return no classes for another account when that account has no confirmed schedule', async () => {
+    const otherUser: AuthenticatedUser = {
+      userId: '00000000-0000-4000-8000-000000000099',
+      email: 'other@est.ucab.edu.ve',
+      displayName: 'Other Student',
+      role: ChatUserRole.USER,
+    };
+    const userMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000070',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: 'Que clases tengo el lunes?',
+      sequence: 1,
+      createdAt: new Date('2026-12-30T15:00:00.000Z'),
+    };
+    const finalReply = 'No tienes un horario confirmado registrado para el lunes.';
+    const assistantMessage: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000071',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.ASSISTANT,
+      content: finalReply,
+      sequence: 2,
+      createdAt: new Date('2026-12-30T15:00:01.000Z'),
+    };
+    generateResponseMock
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini-3.5-flash-lite',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+            arguments: { from: '2027-01-04', to: '2027-01-04' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: finalReply,
+        model: 'gemini-3.5-flash-lite',
+      });
+    g1ExecuteMock
+      .mockResolvedValueOnce({
+        operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_CATALOGO,
+        service: DelegatedAudience.SYNCACADEMIA,
+        method: G1HttpMethod.GET,
+        resolvedPath: '/api/v1/syncacademia/catalogo',
+        status: 200,
+        durationMs: 5,
+        data: {
+          data: {
+            periods: [{ periodId: 'period-2026-1', name: '2026-1', status: 'ACTIVE' }],
+            subjects: [],
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+        service: DelegatedAudience.SYNCACADEMIA,
+        method: G1HttpMethod.GET,
+        resolvedPath: '/api/v1/syncacademia/agenda',
+        status: 200,
+        durationMs: 6,
+        data: {
+          data: {
+            periodId: 'period-2026-1',
+            classes: [],
+            evaluations: [],
+            academicDates: [],
+          },
+          meta: { completeness: 'partial', missingFields: ['classes'] },
+        },
+      });
+    const persistAssistantMessage = vi.fn().mockResolvedValue(assistantMessage);
+
+    await service.executeTurn({
+      conversationId: CONVERSATION_ID,
+      user: otherUser,
+      history: [userMessage],
+      persistAssistantMessage,
+    });
+
+    expect(g1ExecuteMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        operationId: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+        user: otherUser,
+      }),
+    );
+    const secondInput = generateResponseMock.mock.calls[1][0];
+    expect(secondInput.messages.at(-1)).toMatchObject({
+      role: LlmRole.TOOL,
+      toolResult: {
+        name: G1OperationId.SYNCACADEMIA_CONSULTAR_AGENDA,
+        result: {
+          hasConfirmedSchedule: false,
+          classes: [],
+        },
+      },
+    });
+  });
+
+  it('should report each step in order when the caller follows the progress', async () => {
+    const message: ConversationMessage = {
+      id: '00000000-0000-4000-8000-000000000010',
+      conversationId: CONVERSATION_ID,
+      role: ChatMessageRole.USER,
+      content: '¿Qué es serverless?',
+      sequence: 1,
+      createdAt: new Date('2026-12-27T15:00:00.000Z'),
+    };
+    generateResponseMock
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gemini',
+        toolCalls: [
+          {
+            name: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+            arguments: { question: '¿Qué es serverless?' },
+          },
+        ],
+      })
+      .mockImplementationOnce(async ({ onTextDelta }) => {
+        onTextDelta?.('Es un ');
+        onTextDelta?.('modelo.');
+        return { text: 'Es un modelo.', model: 'gemini' };
+      });
+    g1ExecuteMock.mockResolvedValue({
+      operationId: G1OperationId.SYNCNOTES_CONSULTAR_APUNTES,
+      service: DelegatedAudience.SYNCNOTES,
+      method: G1HttpMethod.POST,
+      resolvedPath: '/api/v1/syncnotes/consultas',
+      status: 200,
+      durationMs: 1,
+      data: {
+        answerStatus: NotesAnswerStatus.ANSWERED,
+        answer: 'Es un modelo.',
+        citations: [],
+        limitations: [],
+      },
+    });
+    const onProgress = vi.fn();
+
+    await service.executeTurn({
+      conversationId: CONVERSATION_ID,
+      user: OWNER_USER,
+      history: [message],
+      persistAssistantMessage: vi.fn().mockResolvedValue(message),
+      onProgress,
+    });
+
+    const name = G1OperationId.SYNCNOTES_CONSULTAR_APUNTES;
+    expect(onProgress.mock.calls.flat()).toEqual([
+      { type: 'thinking' },
+      { type: 'tool', name, status: 'running' },
+      { type: 'tool', name, status: 'succeeded' },
+      { type: 'thinking' },
+      { type: 'delta', text: 'Es un ' },
+      { type: 'delta', text: 'modelo.' },
+    ]);
   });
 });

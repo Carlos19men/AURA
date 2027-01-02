@@ -7,10 +7,13 @@ export interface WorkspaceContextValue {
   session: SessionSummary | null;
   draft: string;
   setDraft: (next: string) => void;
+  sendDraft: (content: string) => Promise<boolean>;
   consultDraft: string;
   setConsultDraft: (next: string) => void;
   importDocumentId: string;
   setImportDocumentId: (next: string) => void;
+  importDocumentName: string;
+  setImportDocumentName: (next: string) => void;
   importSubjectId: string;
   setImportSubjectId: (next: string) => void;
   importPeriodId: string;
@@ -20,6 +23,8 @@ export interface WorkspaceContextValue {
   uploadSessionExpired: boolean;
   effectiveSessionExpired: boolean;
   isReady: boolean;
+  /** True while a section may show its content, even if the chat history is still loading. */
+  isContentVisible: boolean;
   isUploadBlocked: boolean;
   loadStatus: LoadStatus;
   handleSessionRevalidate: () => void;

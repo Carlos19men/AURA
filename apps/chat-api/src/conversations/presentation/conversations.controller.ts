@@ -2,12 +2,16 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
+  Res,
   UseGuards,
   UsePipes,
   ValidationPipe,
@@ -20,18 +24,23 @@ import {
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiGatewayTimeoutResponse,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiProduces,
   ApiServiceUnavailableResponse,
   ApiTags,
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { ValidationError } from 'class-validator';
+import type { Response } from 'express';
 import type { AuthenticatedUser } from '../../auth/domain/session.types.js';
 import { CurrentUser } from '../../auth/presentation/current-user.decorator.js';
+import { LimitPerUser } from '../../common/rate-limit/limit-per-user.decorator.js';
+import { UserRateLimits } from '../../common/rate-limit/rate-limit.constants.js';
 import { SESSION_COOKIE_AUTH_NAME } from '../../common/swagger/swagger.setup.js';
 import { ConversationsUseCase } from '../application/conversations.use-case.js';
 import {
@@ -40,6 +49,7 @@ import {
   CONVERSATION_ID_PARAM,
   CONVERSATION_MESSAGES_ROUTE,
   CONVERSATION_RUNS_ROUTE,
+  CONVERSATION_STOP_ROUTE,
   CONVERSATION_SYNCNOTES_CONSULTATIONS_ROUTE,
   CONVERSATION_SYNCNOTES_IMPORT_STATUS_ROUTE,
   CONVERSATION_SYNCNOTES_IMPORTS_ROUTE,
@@ -59,9 +69,11 @@ import {
   CreateConversationDto,
   CreateNotesImportDto,
   ImportReferenceDto,
+  RenameConversationDto,
   SendMessageDto,
   SendMessageResponseDto,
 } from './dto/conversations.dto.js';
+import { acceptsEventStream, MessageEventStream } from './message-event-stream.js';
 import { UserMessageThrottlerGuard } from './user-message-throttler.guard.js';
 
 function flattenValidationErrors(errors: ValidationError[]): string[] {
@@ -269,8 +281,9 @@ export class ConversationsController {
   @ApiOperation({
     summary: 'Send a message to a private conversation and receive an assistant reply',
     description:
-      'Persists the USER message in sequence order, executes the configured backend LLM adapter (Gemini) within context/time/step limits, persists the ASSISTANT reply, and records the AgentRun lifecycle state.',
+      'Persists the USER message in sequence order, executes the configured backend LLM adapter (Gemini) within context/time/step limits, persists the ASSISTANT reply, and records the AgentRun lifecycle state. With "Accept: text/event-stream" the same turn is reported live as thinking, tool, delta, and a final done or error event.',
   })
+  @ApiProduces('application/json', 'text/event-stream')
   @ApiParam({
     name: CONVERSATION_ID_PARAM,
     description: 'UUID of the target conversation.',
@@ -315,16 +328,77 @@ export class ConversationsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param(CONVERSATION_ID_PARAM, createConversationIdPipe()) conversationId: string,
     @Body() body: SendMessageDto,
-  ): Promise<SendMessageResponseDto> {
-    return this.conversationsUseCase.sendMessage({
-      conversationId,
-      user,
-      content: body.content,
-    });
+    @Headers('accept') accept: string | undefined,
+    @Res() response: Response,
+  ): Promise<void> {
+    const input = { conversationId, user, content: body.content };
+    if (!acceptsEventStream(accept)) {
+      response.json(await this.conversationsUseCase.sendMessage(input));
+      return;
+    }
+
+    const stream = new MessageEventStream(response);
+    try {
+      const result: SendMessageResponseDto = await this.conversationsUseCase.sendMessage({
+        ...input,
+        onProgress: (event) => stream.send(event),
+      });
+      stream.end({ type: 'done', result });
+    } catch (error) {
+      stream.fail(error);
+    }
+  }
+
+  /** Stops the answer being written; what was already written is kept as the reply. */
+  @Post(CONVERSATION_STOP_ROUTE)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Stop the answer being written in an owned conversation' })
+  @ApiNoContentResponse({ description: 'The answer was stopped, or none was being written.' })
+  stopAnswer(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param(CONVERSATION_ID_PARAM, createConversationIdPipe()) conversationId: string,
+  ): void {
+    this.conversationsUseCase.stopAnswer(conversationId, user.userId);
+  }
+
+  /** Renames a conversation owned by the authenticated session user. */
+  @Patch(CONVERSATION_DETAIL_ROUTE)
+  @ApiOperation({ summary: 'Rename an owned conversation' })
+  @ApiBody({ type: RenameConversationDto })
+  @ApiOkResponse({ description: 'Conversation renamed.', type: ConversationSummaryDto })
+  @ApiBadRequestResponse({ description: 'Invalid ID or title.', type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({
+    description: 'Conversation was not found for the authenticated user.',
+    type: ApiErrorResponseDto,
+  })
+  async renameConversation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param(CONVERSATION_ID_PARAM, createConversationIdPipe()) conversationId: string,
+    @Body() body: RenameConversationDto,
+  ): Promise<ConversationSummaryDto> {
+    return this.conversationsUseCase.renameConversation(conversationId, user.userId, body.title);
+  }
+
+  /** Deletes an owned conversation and its messages; the imported notes are kept. */
+  @Delete(CONVERSATION_DETAIL_ROUTE)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Delete an owned conversation with its messages' })
+  @ApiNoContentResponse({ description: 'Conversation deleted.' })
+  @ApiBadRequestResponse({ description: 'Invalid ID.', type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({
+    description: 'Conversation was not found for the authenticated user.',
+    type: ApiErrorResponseDto,
+  })
+  async deleteConversation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param(CONVERSATION_ID_PARAM, createConversationIdPipe()) conversationId: string,
+  ): Promise<void> {
+    await this.conversationsUseCase.deleteConversation(conversationId, user.userId);
   }
 
   /** Consults authorized private SyncNotes notes via G1 catalog and persists the cited answer. */
   @Post(CONVERSATION_SYNCNOTES_CONSULTATIONS_ROUTE)
+  @LimitPerUser(UserRateLimits.CONSULTATION)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Consult private SyncNotes notes with verifiable citations',
@@ -356,7 +430,8 @@ export class ConversationsController {
     type: ApiErrorResponseDto,
   })
   @ApiNotFoundResponse({
-    description: 'Conversation was not found for the authenticated user, or requested material was not found.',
+    description:
+      'Conversation was not found for the authenticated user, or requested material was not found.',
     type: ApiErrorResponseDto,
   })
   @ApiTooManyRequestsResponse({
@@ -388,11 +463,18 @@ export class ConversationsController {
       periodId: body.periodId,
       materialId: body.materialId,
       maxCitations: body.maxCitations,
+      nrc: body.nrc,
+      teacherName: body.teacherName,
+      termCut: body.termCut,
+      topic: body.topic,
+      createdFrom: body.createdFrom,
+      createdTo: body.createdTo,
     });
   }
 
   /** Registers an asynchronous SyncNotes material import for an owned private document. */
   @Post(CONVERSATION_SYNCNOTES_IMPORTS_ROUTE)
+  @LimitPerUser(UserRateLimits.IMPORT)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Register an asynchronous SyncNotes material import from a private document',
@@ -455,6 +537,10 @@ export class ConversationsController {
       subjectId: body.subjectId,
       periodId: body.periodId,
       purpose: body.purpose,
+      nrc: body.nrc,
+      teacherName: body.teacherName,
+      termCut: body.termCut,
+      topic: body.topic,
     });
   }
 

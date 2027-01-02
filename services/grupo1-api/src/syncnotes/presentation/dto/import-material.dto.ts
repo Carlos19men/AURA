@@ -48,6 +48,29 @@ export class ImportMaterialDto {
   })
   periodId!: string;
 
+  @ApiPropertyOptional({
+    description: 'Optional NRC (course offering code) associated with the material.',
+  })
+  nrc?: string;
+
+  @ApiPropertyOptional({
+    description: 'Optional teacher name associated with the material.',
+  })
+  teacherName?: string;
+
+  @ApiPropertyOptional({
+    type: 'integer',
+    minimum: 1,
+    maximum: 4,
+    description: 'Optional term cut (1 to 4) associated with the material.',
+  })
+  termCut?: number;
+
+  @ApiPropertyOptional({
+    description: 'Optional topic associated with the material.',
+  })
+  topic?: string;
+
   @ApiProperty({
     enum: SYNCNOTES_IMPORT_PURPOSES,
     example: SyncnotesSwaggerExample.PURPOSE_STUDY,

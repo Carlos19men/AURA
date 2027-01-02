@@ -11,3 +11,6 @@ export const API_BASE_PATH = '/api';
 export const REQUEST_TIMEOUT_MS = 15_000;
 
 export const MESSAGE_CONTENT_MAX_LENGTH = 10_000;
+
+/** Longest name accepted by chat-api for a conversation. */
+export const CONVERSATION_TITLE_MAX_LENGTH = 200;

@@ -17,7 +17,10 @@ import { AuthModule } from '../src/auth/auth.module.js';
 import type { GoogleIdentityProviderPort } from '../src/auth/application/google-identity-provider.port.js';
 import type { SessionRepositoryPort } from '../src/auth/application/session.repository.port.js';
 import { DelegatedAudience } from '../src/auth/domain/delegated-token.types.js';
-import type { CreateSessionInput, StoredSessionWithUser } from '../src/auth/domain/session.types.js';
+import type {
+  CreateSessionInput,
+  StoredSessionWithUser,
+} from '../src/auth/domain/session.types.js';
 import { hashSessionToken } from '../src/auth/domain/session.validator.js';
 import {
   createSwaggerDocument,
@@ -110,9 +113,7 @@ describe('Private conversations endpoints (e2e)', () => {
   let generateResponseMock: ReturnType<typeof vi.fn<LlmProviderPort['generateResponse']>>;
   let g1ExecuteMock: ReturnType<typeof vi.fn<G1CatalogExecutorService['execute']>>;
   let getDocumentMetadataMock: ReturnType<typeof vi.fn<DocumentsUseCase['getDocumentMetadata']>>;
-  let listRecentDocumentsMock: ReturnType<
-    typeof vi.fn<DocumentsUseCase['listRecentDocuments']>
-  >;
+  let listRecentDocumentsMock: ReturnType<typeof vi.fn<DocumentsUseCase['listRecentDocuments']>>;
 
   beforeEach(async () => {
     sessions = new Map<string, StoredSessionWithUser>();
@@ -235,6 +236,22 @@ describe('Private conversations endpoints (e2e)', () => {
           .filter((conversation) => conversation.ownerId === ownerId)
           .sort((left, right) => right.updatedAt.getTime() - left.updatedAt.getTime());
       },
+      async renameConversation(conversationId, ownerId, title) {
+        const conversation = conversations.get(conversationId);
+        if (!conversation || conversation.ownerId !== ownerId) {
+          return null;
+        }
+        const renamed = { ...conversation, title };
+        conversations.set(conversationId, renamed);
+        return renamed;
+      },
+      async deleteConversation(conversationId, ownerId) {
+        const isOwned = conversations.get(conversationId)?.ownerId === ownerId;
+        return isOwned && conversations.delete(conversationId);
+      },
+      async listImportReferencesByOwner() {
+        return [];
+      },
       async addMessage(input: AddMessageInput): Promise<ConversationMessage | null> {
         const conversation = conversations.get(input.conversationId);
         if (!conversation || conversation.ownerId !== input.ownerId) {
@@ -325,6 +342,16 @@ describe('Private conversations endpoints (e2e)', () => {
         }
         return found;
       },
+      async findImportReferenceByOperationId(
+        operationId: string,
+        ownerId: string,
+      ): Promise<ImportReferenceRecord | null> {
+        return (
+          Array.from(importsById.values()).find(
+            (item) => item.operationId === operationId && item.ownerId === ownerId,
+          ) ?? null
+        );
+      },
       async updateImportReferenceStatus(
         input: UpdateImportReferenceStatusInput,
       ): Promise<ImportReferenceRecord | null> {
@@ -398,7 +425,16 @@ describe('Private conversations endpoints (e2e)', () => {
         runsById.set(runId, updated);
         return updated;
       },
-      async markFailed(runId: string, finishedAt: Date, errorCode: string): Promise<AgentRunRecord> {
+      async markCancelled(runId, finishedAt) {
+        const updated = { ...runsById.get(runId)!, status: AgentRunStatus.CANCELLED, finishedAt };
+        runsById.set(runId, updated);
+        return updated;
+      },
+      async markFailed(
+        runId: string,
+        finishedAt: Date,
+        errorCode: string,
+      ): Promise<AgentRunRecord> {
         const existing = runsById.get(runId);
         if (!existing) {
           throw new Error(`Missing run ${runId}`);
@@ -705,7 +741,9 @@ describe('Private conversations endpoints (e2e)', () => {
       .send({ title: 'Cuota agotada' });
     const conversationId = createdResponse.body.id as string;
 
-    generateResponseMock.mockRejectedValueOnce(new LlmProviderError(LlmErrorCode.LLM_QUOTA_EXCEEDED));
+    generateResponseMock.mockRejectedValueOnce(
+      new LlmProviderError(LlmErrorCode.LLM_QUOTA_EXCEEDED),
+    );
 
     const failedTurn = await request(app.getHttpServer())
       .post(`${CONVERSATIONS_URL}/${conversationId}/messages`)
@@ -729,6 +767,106 @@ describe('Private conversations endpoints (e2e)', () => {
       status: AgentRunStatus.FAILED,
       errorCode: LlmErrorCode.LLM_QUOTA_EXCEEDED,
     });
+  });
+
+  it('should stream the answer and end with the saved turn or its error when events are accepted', async () => {
+    const sendLive = async (conversationId: string) => {
+      const response = await request(app.getHttpServer())
+        .post(`${CONVERSATIONS_URL}/${conversationId}/messages`)
+        .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+        .set('Accept', 'text/event-stream, application/json')
+        .buffer(true)
+        .send({ content: 'Hola en vivo' });
+      const events = (response.text ?? '')
+        .split('\n\n')
+        .filter((block) => block.startsWith('data: '))
+        .map((block) => JSON.parse(block.slice('data: '.length)) as Record<string, unknown>);
+      return { response, events };
+    };
+    const created = await request(app.getHttpServer())
+      .post(CONVERSATIONS_URL)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=${OWNER_SESSION_TOKEN}`)
+      .send({});
+    const conversationId = created.body.id as string;
+
+    generateResponseMock.mockImplementationOnce(async ({ onTextDelta }) => {
+      onTextDelta?.('Hola');
+      return { text: 'Hola', model: 'gemini' };
+    });
+    const live = await sendLive(conversationId);
+    expect(live.response.headers['content-type']).toContain('text/event-stream');
+    expect(live.events).toMatchObject([
+      { type: 'thinking' },
+      { type: 'delta', text: 'Hola' },
+      {
+        type: 'done',
+        result: {
+          userMessage: { content: 'Hola en vivo' },
+          assistantMessage: { content: 'Hola' },
+          agentRun: { status: AgentRunStatus.SUCCEEDED },
+        },
+      },
+    ]);
+
+    generateResponseMock.mockRejectedValueOnce(
+      new LlmProviderError(LlmErrorCode.LLM_QUOTA_EXCEEDED),
+    );
+    const failed = await sendLive(conversationId);
+    expect(failed.events.at(-1)).toMatchObject({
+      type: 'error',
+      status: HttpStatus.TOO_MANY_REQUESTS,
+      code: LlmErrorCode.LLM_QUOTA_EXCEEDED,
+    });
+
+    // Nothing was sent yet, so a conversation that does not exist is still a plain HTTP error.
+    const missing = await sendLive(randomUUID());
+    expect(missing.response.status).toBe(HttpStatus.NOT_FOUND);
+  });
+
+  it('should title, rename, stop and delete a conversation only for its owner', async () => {
+    const as = (token: string) => `${SESSION_COOKIE_NAME}=${token}`;
+    const server = app.getHttpServer();
+    const created = await request(server)
+      .post(CONVERSATIONS_URL)
+      .set('Cookie', as(OWNER_SESSION_TOKEN))
+      .send({});
+    const url = `${CONVERSATIONS_URL}/${created.body.id as string}`;
+
+    generateResponseMock.mockImplementationOnce(async ({ onTextDelta, signal }) => {
+      onTextDelta?.('Serverless es');
+      await request(server).post(`${url}/messages/stop`).set('Cookie', as(OTHER_SESSION_TOKEN));
+      expect(signal?.aborted).toBe(false);
+      await request(server)
+        .post(`${url}/messages/stop`)
+        .set('Cookie', as(OWNER_SESSION_TOKEN))
+        .expect(HttpStatus.NO_CONTENT);
+      signal?.throwIfAborted();
+      return { text: 'Respuesta completa', model: 'gemini' };
+    });
+    const live = await request(server)
+      .post(`${url}/messages`)
+      .set('Cookie', as(OWNER_SESSION_TOKEN))
+      .set('Accept', 'text/event-stream')
+      .buffer(true)
+      .send({ content: '  ¿Qué es\n serverless? ' });
+    expect(live.text).toContain('"status":"CANCELLED"');
+
+    const detail = await request(server).get(url).set('Cookie', as(OWNER_SESSION_TOKEN));
+    expect(detail.body).toMatchObject({
+      title: '¿Qué es serverless?',
+      messages: [{}, { role: ChatMessageRole.ASSISTANT, content: 'Serverless es' }],
+    });
+
+    const rename = (token: string, title: unknown) =>
+      request(server).patch(url).set('Cookie', as(token)).send({ title });
+    await rename(OTHER_SESSION_TOKEN, 'Ajeno').expect(HttpStatus.NOT_FOUND);
+    await rename(OWNER_SESSION_TOKEN, '   ').expect(HttpStatus.BAD_REQUEST);
+    await rename(OWNER_SESSION_TOKEN, ' Repaso ').expect(HttpStatus.OK);
+
+    const remove = (token: string) => request(server).delete(url).set('Cookie', as(token));
+    await remove(OTHER_SESSION_TOKEN).expect(HttpStatus.NOT_FOUND);
+    await remove(OWNER_SESSION_TOKEN).expect(HttpStatus.NO_CONTENT);
+    await remove(OWNER_SESSION_TOKEN).expect(HttpStatus.NOT_FOUND);
   });
 
   it('should prevent another authenticated user from listing, reading, or posting to the owner conversation', async () => {

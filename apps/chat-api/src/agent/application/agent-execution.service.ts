@@ -8,12 +8,15 @@ import {
   DEFAULT_GEMINI_TIMEOUT_MS,
   EnvKey,
 } from '../../common/constants/app.constants.js';
-import { NotesAnswerStatus } from '../../conversations/conversations.constants.js';
+import { ChatMessageRole, NotesAnswerStatus } from '../../conversations/conversations.constants.js';
 import type { MessageCitation } from '../../conversations/domain/conversations.types.js';
 import { DocumentsUseCase } from '../../documents/application/documents.use-case.js';
 import type { PublicStoredDocument } from '../../documents/domain/documents.types.js';
 import { G1CatalogExecutorService } from '../../g1-catalog/application/g1-catalog-executor.service.js';
-import { G1OperationId } from '../../g1-catalog/g1-catalog.constants.js';
+import {
+  G1OperationId,
+  SYNCACADEMIA_ACADEMIC_TIMEZONE,
+} from '../../g1-catalog/g1-catalog.constants.js';
 import type { LlmProviderPort } from '../../providers/application/llm-provider.port.js';
 import {
   LlmProviderError,
@@ -26,6 +29,7 @@ import {
   AGENT_ERROR_HTTP_STATUS,
   AGENT_ERROR_MESSAGES,
   AGENT_RUNS_REPOSITORY,
+  AGENT_STOPPED_MESSAGE,
   AgentErrorCode,
   AgentToolResultStatus,
   AURA_SYSTEM_PROMPT,
@@ -39,9 +43,11 @@ import type {
   ExecuteAgentTurnResult,
 } from '../domain/agent.types.js';
 import { buildBoundedContext } from '../domain/context-window.policy.js';
+import { getCaracasTodayDate } from '../domain/g1-agenda-tool.js';
 import {
-  G1_AGENT_TOOL_DECLARATIONS,
   executeG1AgentTool,
+  getAgentToolDeclarations,
+  hasExplicitImportIntent,
 } from '../domain/g1-agent-tools.js';
 import type { AgentRunsRepositoryPort } from './agent-runs.repository.port.js';
 
@@ -52,12 +58,25 @@ const DOCUMENT_READ_TOOL_NAMES = new Set<string>([
 const GENERIC_DOCUMENT_READ_FAILURE_MESSAGE =
   'No pude consultar el documento seleccionado. No usaré fragmentos anteriores del historial como evidencia.';
 
+function getCurrentStudentMessage(history: ExecuteAgentTurnInput['history']): string {
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const message = history[index];
+    if (message && message.role === ChatMessageRole.USER) {
+      return message.content;
+    }
+  }
+  return '';
+}
+
 function buildSystemPrompt(
   recentDocuments: PublicStoredDocument[],
   importedDocuments: AgentImportedDocument[],
+  allowImport: boolean,
 ): string {
+  const todayCaracas = getCaracasTodayDate();
   const guidance = [
     AURA_SYSTEM_PROMPT,
+    `Fecha actual en zona ${SYNCACADEMIA_ACADEMIC_TIMEZONE}: ${todayCaracas}. Usa esta fecha para resolver referencias relativas como hoy, manana o el lunes al consultar syncacademia_consultar_agenda.`,
     'Usa las herramientas disponibles para consultar apuntes privados, materiales de SyncNotes y recursos academicos institucionales antes de responder sobre ellos.',
     'Para leer, resumir o repasar un documento importado usa syncnotes_consultar_material. No pidas ni proporciones materialId: el servidor resuelve la importacion autorizada. Si omites documentId, se usa el documento actual de la conversacion.',
     'Si la herramienta de lectura devuelve complete:false, indica que la lectura es parcial. Si devuelve error, no presentes fragmentos previos del historial como evidencia nueva ni inventes una causa; explica que no se pudo consultar.',
@@ -76,9 +95,12 @@ function buildSystemPrompt(
       purpose: document.purpose,
       createdAt: document.createdAt.toISOString(),
     }));
+    const importHint = allowImport
+      ? ' Para importar uno a SyncNotes usa syncnotes_incorporar_material con su documentId, subjectId y periodId; los metadatos del archivo se completan en el servidor.'
+      : '';
     sections.push(
       `Documentos privados recientes del estudiante (solo puedes usar estos documentId): ` +
-        `${JSON.stringify(documents)}. Para importar uno a SyncNotes usa syncnotes_incorporar_material con su documentId, subjectId y periodId; los metadatos del archivo se completan en el servidor.`,
+        `${JSON.stringify(documents)}.${importHint}`,
     );
   }
 
@@ -167,8 +189,7 @@ export class AgentExecutionService {
         DEFAULT_GEMINI_MAX_CONTEXT_CHARS,
       timeoutMs:
         this.configService.get<number>(EnvKey.GEMINI_TIMEOUT_MS) ?? DEFAULT_GEMINI_TIMEOUT_MS,
-      maxSteps:
-        this.configService.get<number>(EnvKey.GEMINI_MAX_STEPS) ?? DEFAULT_GEMINI_MAX_STEPS,
+      maxSteps: this.configService.get<number>(EnvKey.GEMINI_MAX_STEPS) ?? DEFAULT_GEMINI_MAX_STEPS,
       maxOutputTokens:
         this.configService.get<number>(EnvKey.GEMINI_MAX_OUTPUT_TOKENS) ??
         DEFAULT_GEMINI_MAX_OUTPUT_TOKENS,
@@ -186,21 +207,25 @@ export class AgentExecutionService {
   /**
    * Executes one bounded turn against the configured LLM provider, running allowed G1 tools
    * for requested function calls, and persists run state transitions
-   * (QUEUED -> RUNNING -> SUCCEEDED | FAILED).
+   * (QUEUED -> RUNNING -> SUCCEEDED | FAILED | CANCELLED).
    */
   async executeTurn(input: ExecuteAgentTurnInput): Promise<ExecuteAgentTurnResult> {
     const limits = this.getExecutionLimits();
     const queuedRun = await this.agentRunsRepository.createRun(input.conversationId);
     const runningRun = await this.agentRunsRepository.markRunning(queuedRun.id, new Date());
+    let writtenText = '';
 
     try {
       const boundedMessages = buildBoundedContext(input.history, {
         maxMessages: limits.maxContextMessages,
         maxChars: limits.maxContextChars,
       });
+      const allowImport = hasExplicitImportIntent(getCurrentStudentMessage(input.history));
+      const declaredTools = getAgentToolDeclarations(allowImport);
       const systemPrompt = buildSystemPrompt(
         input.recentDocuments ?? [],
         input.importedDocuments ?? [],
+        allowImport,
       );
       const workingMessages: LlmMessage[] = [...boundedMessages];
       const stepDeadline = Date.now() + limits.timeoutMs;
@@ -212,6 +237,7 @@ export class AgentExecutionService {
       let stepsExecuted = 0;
 
       while (true) {
+        input.signal?.throwIfAborted();
         if (stepsExecuted >= limits.maxSteps) {
           throw new HttpException(
             {
@@ -225,23 +251,40 @@ export class AgentExecutionService {
 
         stepsExecuted += 1;
         const remainingTimeoutMs = Math.max(1, stepDeadline - Date.now());
+        const isLastStep = stepsExecuted >= limits.maxSteps;
+        const { onProgress } = input;
+        writtenText = '';
+        onProgress?.({ type: 'thinking' });
         const generation = await this.llmProvider.generateResponse({
           messages: workingMessages,
           systemPrompt,
           maxOutputTokens: limits.maxOutputTokens,
           timeoutMs: remainingTimeoutMs,
-          tools: [...G1_AGENT_TOOL_DECLARATIONS],
+          ...(input.signal ? { signal: input.signal } : {}),
+          ...(isLastStep ? { disableToolCalling: true } : { tools: [...declaredTools] }),
+          // After a failed document read the text is replaced below, so it must never be shown.
+          ...(onProgress && !documentReadFailureCode
+            ? {
+                onTextDelta: (text: string) => {
+                  writtenText += text;
+                  onProgress({ type: 'delta', text });
+                },
+              }
+            : {}),
         });
 
         const toolCalls = generation.toolCalls ?? [];
-        if (toolCalls.length === 0) {
+        const hasTextFallbackOnLastStep = isLastStep && generation.text.trim().length > 0;
+        if (toolCalls.length === 0 || hasTextFallbackOnLastStep) {
           const finalText = documentReadFailureCode
             ? getDocumentReadFailureMessage(documentReadFailureCode)
             : generation.text;
           const metadata = documentReadFailureCode
-            ? buildAssistantMetadata(NotesAnswerStatus.INSUFFICIENT_EVIDENCE, [], [
-                'No se pudo recuperar el contenido del documento seleccionado desde SyncNotes.',
-              ])
+            ? buildAssistantMetadata(
+                NotesAnswerStatus.INSUFFICIENT_EVIDENCE,
+                [],
+                ['No se pudo recuperar el contenido del documento seleccionado desde SyncNotes.'],
+              )
             : buildAssistantMetadata(answerStatus, citations, limitations);
           const assistantMessage = metadata
             ? await input.persistAssistantMessage(finalText, metadata)
@@ -266,6 +309,7 @@ export class AgentExecutionService {
 
         for (const call of toolCalls) {
           const toolStartedAt = Date.now();
+          onProgress?.({ type: 'tool', name: call.name, status: 'running' });
           const toolResult = await executeG1AgentTool(call, {
             user: input.user,
             g1CatalogExecutor: this.g1CatalogExecutor,
@@ -276,10 +320,16 @@ export class AgentExecutionService {
             ...(input.persistImportReference
               ? { persistImportReference: input.persistImportReference }
               : {}),
+            allowImport,
             deadlineMs: stepDeadline,
           });
           const durationMs = Math.max(0, Date.now() - toolStartedAt);
           const errorCode = getToolErrorCode(toolResult.output);
+          onProgress?.({
+            type: 'tool',
+            name: call.name,
+            status: errorCode ? 'failed' : 'succeeded',
+          });
           const isDocumentTool = DOCUMENT_READ_TOOL_NAMES.has(call.name);
           if (isDocumentTool) {
             if (!errorCode && toolResult.consultation) {
@@ -333,6 +383,15 @@ export class AgentExecutionService {
         }
       }
     } catch (error) {
+      if (input.signal?.aborted) {
+        return {
+          assistantMessage: await input.persistAssistantMessage(
+            writtenText.trim() || AGENT_STOPPED_MESSAGE,
+          ),
+          run: await this.agentRunsRepository.markCancelled(runningRun.id, new Date()),
+          model: null,
+        };
+      }
       throw await this.handleFailure(runningRun.id, input.conversationId, error);
     }
   }

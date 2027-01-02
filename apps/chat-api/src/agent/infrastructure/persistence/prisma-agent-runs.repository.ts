@@ -50,6 +50,13 @@ export class PrismaAgentRunsRepository implements AgentRunsRepositoryPort {
     });
   }
 
+  async markCancelled(runId: string, finishedAt: Date): Promise<AgentRunRecord> {
+    return this.prisma.agentRun.update({
+      where: { id: runId },
+      data: { status: AgentRunStatus.CANCELLED, finishedAt },
+    });
+  }
+
   async listRunsByConversation(conversationId: string, ownerId: string): Promise<AgentRunRecord[]> {
     return this.prisma.agentRun.findMany({
       where: {

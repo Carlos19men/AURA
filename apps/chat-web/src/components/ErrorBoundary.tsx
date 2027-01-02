@@ -36,8 +36,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     if (this.state.hasError) {
       return (
         <PageLayout>
-          <section className="card">
-            <h1 className="heading">{APP_COPY.GENERIC_ERROR_TITLE}</h1>
+          <section className="centered-page">
+            <h1 className="view-title">{APP_COPY.GENERIC_ERROR_TITLE}</h1>
             <ErrorState message={APP_COPY.GENERIC_ERROR_MESSAGE} onRetry={this.handleReset} />
           </section>
         </PageLayout>

@@ -15,6 +15,12 @@ export interface ValidatedConsultationInput {
   subjectId?: string;
   periodId?: string;
   materialId?: string;
+  nrc?: string;
+  teacherName?: string;
+  termCut?: number;
+  topic?: string;
+  createdFrom?: string;
+  createdTo?: string;
   maxCitations: number;
   ownerId?: string;
 }
@@ -55,6 +61,11 @@ export interface ConsultationCandidateMaterial {
   ownerId: string;
   subjectId: string;
   periodId: string;
+  nrc?: string | null;
+  teacherName?: string | null;
+  termCut?: number | null;
+  topic?: string | null;
+  createdAt?: Date;
   title: string;
   status: MaterialStatus;
   owner: {

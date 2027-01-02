@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "content_blocks" ADD COLUMN "embedding" DOUBLE PRECISION[] DEFAULT ARRAY[]::DOUBLE PRECISION[];

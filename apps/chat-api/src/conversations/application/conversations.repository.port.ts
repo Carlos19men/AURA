@@ -16,6 +16,13 @@ export interface ConversationsRepositoryPort {
   getOrCreateUserByGoogleSub(input: GetOrCreateUserInput): Promise<ChatUser>;
   createConversation(input: CreateConversationInput): Promise<ConversationSummary>;
   listConversationsByOwner(ownerId: string): Promise<ConversationSummary[]>;
+  /** Changes the title without moving the conversation in the recent order. */
+  renameConversation(
+    conversationId: string,
+    ownerId: string,
+    title: string,
+  ): Promise<ConversationSummary | null>;
+  deleteConversation(conversationId: string, ownerId: string): Promise<boolean>;
   addMessage(input: AddMessageInput): Promise<ConversationMessage | null>;
   getConversationWithMessages(
     conversationId: string,
@@ -26,9 +33,14 @@ export interface ConversationsRepositoryPort {
     conversationId: string,
     ownerId: string,
   ): Promise<ImportReferenceRecord[]>;
+  listImportReferencesByOwner(ownerId: string): Promise<ImportReferenceRecord[]>;
   findImportReferenceById(
     importId: string,
     conversationId: string,
+    ownerId: string,
+  ): Promise<ImportReferenceRecord | null>;
+  findImportReferenceByOperationId(
+    operationId: string,
     ownerId: string,
   ): Promise<ImportReferenceRecord | null>;
   updateImportReferenceStatus(

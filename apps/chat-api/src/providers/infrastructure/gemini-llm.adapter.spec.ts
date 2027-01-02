@@ -386,6 +386,83 @@ describe('GeminiLlmAdapter', () => {
     ]);
   });
 
+  it('should set functionCallingConfig mode NONE and omit tools when disableToolCalling is true', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Resumen final.' }] }, finishReason: 'STOP' }],
+          modelVersion: 'gemini-3.5-flash-lite',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    const adapter = new GeminiLlmAdapter(createConfig(), fetchMock);
+
+    await adapter.generateResponse({
+      messages: [{ role: LlmRole.USER, content: 'Resume' }],
+      disableToolCalling: true,
+      tools: [
+        {
+          name: 'syncnotes_consultar_material',
+          description: 'Lee material',
+          parameters: { type: 'object', properties: {} },
+        },
+      ],
+    });
+
+    const parsedBody = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string) as {
+      tools?: unknown;
+      toolConfig?: unknown;
+    };
+    expect(parsedBody.tools).toBeUndefined();
+    expect(parsedBody.toolConfig).toEqual({
+      functionCallingConfig: { mode: 'NONE' },
+    });
+  });
+
+  it('should forward inlineData, temperature, responseMimeType, and responseSchema', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '{"ok":true}' }] }, finishReason: 'STOP' }],
+          modelVersion: 'gemini-3.5-flash-lite',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    const adapter = new GeminiLlmAdapter(createConfig(), fetchMock);
+
+    await adapter.generateResponse({
+      messages: [
+        {
+          role: LlmRole.USER,
+          content: 'Extract',
+          inlineData: [{ mimeType: 'application/pdf', dataBase64: 'JVBERg==' }],
+        },
+      ],
+      temperature: 0,
+      responseMimeType: 'application/json',
+      responseSchema: { type: 'object', properties: { ok: { type: 'boolean' } } },
+      disableToolCalling: true,
+    });
+
+    const parsedBody = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string) as {
+      contents: Array<{ parts: unknown[] }>;
+      generationConfig: Record<string, unknown>;
+      toolConfig?: unknown;
+    };
+    expect(parsedBody.contents[0]?.parts).toEqual([
+      { text: 'Extract' },
+      { inlineData: { mimeType: 'application/pdf', data: 'JVBERg==' } },
+    ]);
+    expect(parsedBody.generationConfig).toMatchObject({
+      temperature: 0,
+      responseMimeType: 'application/json',
+      responseSchema: { type: 'OBJECT', properties: { ok: { type: 'BOOLEAN' } } },
+    });
+    expect(parsedBody.toolConfig).toEqual({ functionCallingConfig: { mode: 'NONE' } });
+  });
+
   it('should map empty candidate text to LLM_EMPTY_RESPONSE (502)', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify({ candidates: [{ content: { parts: [] } }] }), {
@@ -404,5 +481,73 @@ describe('GeminiLlmAdapter', () => {
       code: LlmErrorCode.LLM_EMPTY_RESPONSE,
       httpStatus: 502,
     });
+  });
+
+  it('should report text as it arrives and return the whole answer when a listener is given', async () => {
+    const events = [
+      { candidates: [{ content: { parts: [{ text: 'razonando', thought: true }] } }] },
+      { candidates: [{ content: { parts: [{ text: 'La nube ' }] } }] },
+      {
+        candidates: [
+          {
+            content: {
+              parts: [
+                { text: 'es rápida ñ' },
+                { functionCall: { name: 'agenda', args: { a: 1 } } },
+              ],
+            },
+            finishReason: 'STOP',
+          },
+        ],
+        usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 4, totalTokenCount: 7 },
+      },
+    ];
+    const bytes = new TextEncoder().encode(
+      events.map((event) => `data: ${JSON.stringify(event)}\r\n\r\n`).join(''),
+    );
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            // One byte at a time: every line and the multi-byte letters get split.
+            bytes.forEach((byte) => controller.enqueue(Uint8Array.of(byte)));
+            controller.close();
+          },
+        }),
+      ),
+    );
+    const onTextDelta = vi.fn<(delta: string) => void>();
+
+    const result = await new GeminiLlmAdapter(createConfig(), fetchMock).generateResponse({
+      messages: [{ role: LlmRole.USER, content: 'Hola' }],
+      onTextDelta,
+    });
+
+    expect(String(fetchMock.mock.calls[0][0])).toContain(':streamGenerateContent?alt=sse');
+    expect(onTextDelta.mock.calls.flat()).toEqual(['La nube ', 'es rápida ñ']);
+    expect(result.text).toBe('La nube es rápida ñ');
+    expect(result.toolCalls?.[0]).toMatchObject({ name: 'agenda', arguments: { a: 1 } });
+    expect(result.usage?.totalTokens).toBe(7);
+  });
+
+  it('should throw LLM_TIMEOUT when the answer stalls halfway', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+      const body = new ReadableStream({
+        start(controller) {
+          init?.signal?.addEventListener('abort', () =>
+            controller.error(new DOMException('Aborted', 'AbortError')),
+          );
+        },
+      });
+      return new Response(body);
+    });
+
+    await expect(
+      new GeminiLlmAdapter(createConfig(), fetchMock).generateResponse({
+        messages: [{ role: LlmRole.USER, content: 'Hola' }],
+        timeoutMs: 20,
+        onTextDelta: vi.fn(),
+      }),
+    ).rejects.toMatchObject({ code: LlmErrorCode.LLM_TIMEOUT });
   });
 });

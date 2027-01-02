@@ -6,7 +6,8 @@ import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ChatApiConfirmationVerifierAdapter } from '../../common/confirmation/chat-api-confirmation-verifier.adapter.js';
 import { AppModule } from '../../app.module.js';
 import {
   SyncnotesContractRoute,
@@ -231,6 +232,13 @@ describe('SyncNotes OpenAPI contract validation (real PostgreSQL)', () => {
       .useValue(readers.pdfReader)
       .overrideProvider(SYNCNOTES_XLSX_DOCUMENT_READER)
       .useValue(readers.xlsxReader)
+      .overrideProvider(ChatApiConfirmationVerifierAdapter)
+      .useValue({
+        verifyConfirmation: vi.fn(async () => ({
+          verified: true,
+          mode: 'platform_auth' as const,
+        })),
+      })
       .compile();
 
     app = moduleFixture.createNestApplication();

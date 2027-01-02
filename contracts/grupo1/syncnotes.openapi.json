@@ -1390,6 +1390,26 @@
               }
             }
           },
+          "410": {
+            "description": "CONFIRMATION_EXPIRED",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "CONFIRMATION_EXPIRED",
+                  "status": 410,
+                  "detail": "Ejemplo sin datos personales.",
+                  "instance": "/requests/req-example-01",
+                  "code": "CONFIRMATION_EXPIRED",
+                  "requestId": "req-example-01",
+                  "retryable": false
+                }
+              }
+            }
+          },
           "413": {
             "description": "FILE_TOO_LARGE",
             "content": {
@@ -5127,6 +5147,19 @@
           "ownerExternalId": {
             "type": "string"
           },
+          "contributorName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ownedByMe": {
+            "type": "boolean"
+          },
           "subjectId": {
             "type": "string",
             "minLength": 1,
@@ -5136,6 +5169,48 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
+          },
+          "nrc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "teacherName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termCut": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "title": {
             "type": "string"
@@ -5211,6 +5286,8 @@
           "materialId",
           "ownerId",
           "ownerExternalId",
+          "contributorName",
+          "ownedByMe",
           "subjectId",
           "periodId",
           "title",
@@ -5282,6 +5359,16 @@
               }
             ]
           },
+          "contributorName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "subjectId": {
             "type": "string",
             "minLength": 1,
@@ -5291,6 +5378,48 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
+          },
+          "nrc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "teacherName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termCut": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "title": {
             "type": "string"
@@ -5404,6 +5533,7 @@
           "ownerId",
           "ownerExternalId",
           "ownerDisplayName",
+          "contributorName",
           "subjectId",
           "periodId",
           "title",
@@ -5450,6 +5580,16 @@
               }
             ]
           },
+          "contributorName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "subjectId": {
             "type": "string",
             "minLength": 1,
@@ -5459,6 +5599,48 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
+          },
+          "nrc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "teacherName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termCut": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "title": {
             "type": "string"
@@ -5559,6 +5741,7 @@
           "ownerId",
           "ownerExternalId",
           "ownerDisplayName",
+          "contributorName",
           "subjectId",
           "periodId",
           "title",
@@ -5607,6 +5790,70 @@
             "anyOf": [
               {
                 "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nrc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "teacherName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termCut": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdFrom": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdTo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
               },
               {
                 "type": "null"
@@ -5670,6 +5917,16 @@
               }
             ]
           },
+          "contributorName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "authorId": {
             "type": "string"
           },
@@ -5681,6 +5938,48 @@
           },
           "periodId": {
             "type": "string"
+          },
+          "nrc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "teacherName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termCut": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "ordinal": {
             "type": "integer",
@@ -5759,6 +6058,7 @@
           "ownerId",
           "ownerExternalId",
           "ownerDisplayName",
+          "contributorName",
           "authorId",
           "title",
           "subjectId",

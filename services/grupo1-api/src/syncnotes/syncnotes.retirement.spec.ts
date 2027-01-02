@@ -19,6 +19,7 @@ import { SyncnotesImportWorker } from './infrastructure/import-worker.service.js
 import { MaterialAccessService } from './application/material-access.service.js';
 import { MaterialAccessRepository } from './infrastructure/persistence/material-access.repository.js';
 import { PrismaService } from './infrastructure/prisma.service.js';
+import { ChatApiConfirmationVerifierAdapter } from '../common/confirmation/chat-api-confirmation-verifier.adapter.js';
 import { SyncnotesModule } from './syncnotes.module.js';
 import { SyncnotesService } from './application/syncnotes.service.js';
 
@@ -665,6 +666,13 @@ describe('SyncNotes material logical retirement (SN-15)', () => {
     })
       .overrideProvider(PrismaService)
       .useValue(store.prisma)
+      .overrideProvider(ChatApiConfirmationVerifierAdapter)
+      .useValue({
+        verifyConfirmation: vi.fn(async () => ({
+          verified: true,
+          mode: 'platform_auth' as const,
+        })),
+      })
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -1219,7 +1227,15 @@ databaseSuite(
     beforeAll(async () => {
       const moduleFixture = await Test.createTestingModule({
         imports: [SyncnotesModule],
-      }).compile();
+      })
+        .overrideProvider(ChatApiConfirmationVerifierAdapter)
+        .useValue({
+          verifyConfirmation: vi.fn(async () => ({
+            verified: true,
+            mode: 'platform_auth' as const,
+          })),
+        })
+        .compile();
 
       app = moduleFixture.createNestApplication();
       await app.init();
@@ -1459,6 +1475,15 @@ databaseSuite(
         prisma,
         importWorker,
         new MaterialAccessService(new MaterialAccessRepository(prisma)),
+        undefined,
+        undefined,
+        undefined,
+        {
+          verifyConfirmation: vi.fn(async () => ({
+            verified: true,
+            mode: 'platform_auth' as const,
+          })),
+        },
       );
       const afterRestartRetry = await freshService.retireMaterial(
         material.id,
