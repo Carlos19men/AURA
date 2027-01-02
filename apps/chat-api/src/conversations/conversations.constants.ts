@@ -1,3 +1,5 @@
+import { USER_RATE_LIMIT_NAME } from '../common/rate-limit/rate-limit.constants.js';
+
 /** Dependency injection token for the conversations repository port. */
 export const CONVERSATIONS_REPOSITORY = Symbol('CONVERSATIONS_REPOSITORY');
 
@@ -18,6 +20,9 @@ export const CONVERSATION_DETAIL_ROUTE = `:${CONVERSATION_ID_PARAM}`;
 
 /** Route segment for appending a message to a conversation. */
 export const CONVERSATION_MESSAGES_ROUTE = `:${CONVERSATION_ID_PARAM}/messages`;
+
+/** Route segment for stopping the answer being written in a conversation. */
+export const CONVERSATION_STOP_ROUTE = `:${CONVERSATION_ID_PARAM}/messages/stop`;
 
 /** Route segment for listing persisted agent runs of a conversation. */
 export const CONVERSATION_RUNS_ROUTE = `:${CONVERSATION_ID_PARAM}/runs`;
@@ -53,6 +58,9 @@ export const CONVERSATIONS_SWAGGER_TAG = 'Conversations';
 /** Maximum character length accepted for an optional conversation title. */
 export const CONVERSATION_TITLE_MAX_LENGTH = 200;
 
+/** Maximum character length of a title taken from the first question. */
+export const AUTOMATIC_TITLE_MAX_LENGTH = 60;
+
 /** Minimum trimmed character length required for a user message. */
 export const MESSAGE_CONTENT_MIN_LENGTH = 1;
 
@@ -60,7 +68,7 @@ export const MESSAGE_CONTENT_MIN_LENGTH = 1;
 export const MESSAGE_CONTENT_MAX_LENGTH = 10_000;
 
 /** Throttler bucket name applied to the message sending route. */
-export const MESSAGE_RATE_LIMIT_NAME = 'send-message';
+export const MESSAGE_RATE_LIMIT_NAME = USER_RATE_LIMIT_NAME;
 
 /** Rate-limit window in milliseconds for sending messages (1 minute). */
 export const MESSAGE_RATE_LIMIT_TTL_MS = 60_000;

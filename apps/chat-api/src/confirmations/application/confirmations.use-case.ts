@@ -87,18 +87,12 @@ export class ConfirmationsUseCase {
 
   /** Creates a pending confirmation bound to user, operation, hash, and TTL. */
   async request(input: RequestConfirmationInput): Promise<ConfirmationRecord> {
-    const version =
-      input.parametersVersion?.trim() || CONFIRMATION_PARAMETERS_VERSION_V1;
+    const version = input.parametersVersion?.trim() || CONFIRMATION_PARAMETERS_VERSION_V1;
     let parametersHash: string;
     try {
-      parametersHash = computeConfirmationParametersHash(
-        input.parameters,
-        version,
-      );
+      parametersHash = computeConfirmationParametersHash(input.parameters, version);
     } catch {
-      throw new ConfirmationException(
-        ConfirmationErrorCode.CONFIRMATION_INVALID_PARAMETERS,
-      );
+      throw new ConfirmationException(ConfirmationErrorCode.CONFIRMATION_INVALID_PARAMETERS);
     }
 
     const agentRunId = input.agentRunId ?? null;
@@ -106,17 +100,13 @@ export class ConfirmationsUseCase {
       agentRunId !== null &&
       !(await this.repository.isAgentRunOwnedBy(agentRunId, input.userId))
     ) {
-      throw new ConfirmationException(
-        ConfirmationErrorCode.CONFIRMATION_AGENT_RUN_NOT_FOUND,
-      );
+      throw new ConfirmationException(ConfirmationErrorCode.CONFIRMATION_AGENT_RUN_NOT_FOUND);
     }
 
     const ttlSeconds =
       this.config.get<number>(EnvKey.CHAT_CONFIRMATION_TTL_SECONDS) ??
       DEFAULT_CHAT_CONFIRMATION_TTL_SECONDS;
-    const expiresAt = new Date(
-      Date.now() + ttlSeconds * MILLISECONDS_PER_SECOND,
-    );
+    const expiresAt = new Date(Date.now() + ttlSeconds * MILLISECONDS_PER_SECOND);
 
     return this.repository.create({
       userId: input.userId,
@@ -129,38 +119,34 @@ export class ConfirmationsUseCase {
     });
   }
 
+  /**
+   * Creates an already approved confirmation for an action the user has just accepted in
+   * the interface. Only routes with a user session may call it, never the agent.
+   */
+  async requestApproved(input: RequestConfirmationInput): Promise<ConfirmationRecord> {
+    const pending = await this.request(input);
+    return this.approve(pending.id, input.userId);
+  }
+
   /** Returns a confirmation owned by the requesting student. */
-  async getById(
-    confirmationId: string,
-    userId: string,
-  ): Promise<ConfirmationRecord> {
+  async getById(confirmationId: string, userId: string): Promise<ConfirmationRecord> {
     const record = await this.repository.findById(confirmationId);
     if (!record) {
-      throw new ConfirmationException(
-        ConfirmationErrorCode.CONFIRMATION_NOT_FOUND,
-      );
+      throw new ConfirmationException(ConfirmationErrorCode.CONFIRMATION_NOT_FOUND);
     }
     if (record.userId !== userId) {
-      throw new ConfirmationException(
-        ConfirmationErrorCode.CONFIRMATION_OWNER_MISMATCH,
-      );
+      throw new ConfirmationException(ConfirmationErrorCode.CONFIRMATION_OWNER_MISMATCH);
     }
     return record;
   }
 
   /** Approves a pending confirmation strictly on behalf of the owning student. */
-  async approve(
-    confirmationId: string,
-    userId: string,
-  ): Promise<ConfirmationRecord> {
+  async approve(confirmationId: string, userId: string): Promise<ConfirmationRecord> {
     return this.resolve(confirmationId, userId, ConfirmationStatus.CONFIRMED);
   }
 
   /** Rejects a pending confirmation strictly on behalf of the owning student. */
-  async reject(
-    confirmationId: string,
-    userId: string,
-  ): Promise<ConfirmationRecord> {
+  async reject(confirmationId: string, userId: string): Promise<ConfirmationRecord> {
     return this.resolve(confirmationId, userId, ConfirmationStatus.REJECTED);
   }
 
@@ -169,12 +155,9 @@ export class ConfirmationsUseCase {
    * marks it CONSUMED on success (or allows idempotent replay for the exact
    * same `Idempotency-Key`).
    */
-  async verifyAndConsume(
-    input: VerifyConfirmationInput,
-  ): Promise<VerifyConfirmationResult> {
+  async verifyAndConsume(input: VerifyConfirmationInput): Promise<VerifyConfirmationResult> {
     const now = new Date();
-    const version =
-      input.parametersVersion?.trim() || CONFIRMATION_PARAMETERS_VERSION_V1;
+    const version = input.parametersVersion?.trim() || CONFIRMATION_PARAMETERS_VERSION_V1;
     const normalizedKey = input.idempotencyKey?.trim() || null;
 
     const record = await this.repository.findById(input.confirmationId);
@@ -254,9 +237,7 @@ export class ConfirmationsUseCase {
     const now = new Date();
     const record = await this.repository.findById(confirmationId);
     if (!record) {
-      throw new ConfirmationException(
-        ConfirmationErrorCode.CONFIRMATION_NOT_FOUND,
-      );
+      throw new ConfirmationException(ConfirmationErrorCode.CONFIRMATION_NOT_FOUND);
     }
 
     const evaluation = evaluateConfirmationResolution(record, userId, now);
@@ -275,16 +256,12 @@ export class ConfirmationsUseCase {
       now,
     });
     if (!updated) {
-      throw new ConfirmationException(
-        ConfirmationErrorCode.CONFIRMATION_INVALID_STATE,
-      );
+      throw new ConfirmationException(ConfirmationErrorCode.CONFIRMATION_INVALID_STATE);
     }
     return updated;
   }
 
-  private buildRejection(
-    reason: ConfirmationErrorCode,
-  ): VerifyConfirmationResult {
+  private buildRejection(reason: ConfirmationErrorCode): VerifyConfirmationResult {
     return {
       verified: false,
       replayed: false,

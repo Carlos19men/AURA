@@ -6,10 +6,7 @@ import type {
 } from '../../../../generated/client/index.js';
 import { PrismaService } from '../../../prisma/prisma.service.js';
 import { ConversationsRepositoryPort } from '../../application/conversations.repository.port.js';
-import {
-  INITIAL_MESSAGE_SEQUENCE,
-  NotesImportStatus,
-} from '../../conversations.constants.js';
+import { INITIAL_MESSAGE_SEQUENCE, NotesImportStatus } from '../../conversations.constants.js';
 import {
   AddMessageInput,
   ChatUser,
@@ -97,6 +94,32 @@ export class PrismaConversationsRepository implements ConversationsRepositoryPor
       where: { ownerId },
       orderBy: { updatedAt: 'desc' },
     });
+  }
+
+  async renameConversation(
+    conversationId: string,
+    ownerId: string,
+    title: string,
+  ): Promise<ConversationSummary | null> {
+    const current = await this.prisma.conversation.findFirst({
+      where: { id: conversationId, ownerId },
+    });
+    if (!current) {
+      return null;
+    }
+    const { updatedAt } = current;
+    const renamed = await this.prisma.conversation.updateMany({
+      where: { id: conversationId, ownerId },
+      data: { title, updatedAt },
+    });
+    return renamed.count > 0 ? { ...current, title } : null;
+  }
+
+  async deleteConversation(conversationId: string, ownerId: string): Promise<boolean> {
+    const deleted = await this.prisma.conversation.deleteMany({
+      where: { id: conversationId, ownerId },
+    });
+    return deleted.count > 0;
   }
 
   async addMessage(input: AddMessageInput): Promise<ConversationMessage | null> {
@@ -201,6 +224,15 @@ export class PrismaConversationsRepository implements ConversationsRepositoryPor
         conversationId,
         ownerId,
       },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return rows.map(mapPrismaImportReference);
+  }
+
+  async listImportReferencesByOwner(ownerId: string): Promise<ImportReferenceRecord[]> {
+    const rows = await this.prisma.importReference.findMany({
+      where: { ownerId },
       orderBy: { createdAt: 'desc' },
     });
 

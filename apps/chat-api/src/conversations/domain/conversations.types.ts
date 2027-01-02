@@ -83,7 +83,8 @@ export interface ConversationWithMessages extends ConversationSummary {
 export interface ImportReferenceRecord {
   id: string;
   ownerId: string;
-  conversationId: string;
+  /** Null once the conversation it was imported from is deleted. */
+  conversationId: string | null;
   documentId: string;
   documentName: string;
   service: string;

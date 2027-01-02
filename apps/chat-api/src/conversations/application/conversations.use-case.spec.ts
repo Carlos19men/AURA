@@ -61,6 +61,15 @@ describe('ConversationsUseCase', () => {
   let listConversationsByOwnerMock: ReturnType<
     typeof vi.fn<ConversationsRepositoryPort['listConversationsByOwner']>
   >;
+  let renameConversationMock: ReturnType<
+    typeof vi.fn<ConversationsRepositoryPort['renameConversation']>
+  >;
+  let deleteConversationMock: ReturnType<
+    typeof vi.fn<ConversationsRepositoryPort['deleteConversation']>
+  >;
+  let listImportReferencesByOwnerMock: ReturnType<
+    typeof vi.fn<ConversationsRepositoryPort['listImportReferencesByOwner']>
+  >;
   let addMessageMock: ReturnType<typeof vi.fn<ConversationsRepositoryPort['addMessage']>>;
   let getConversationWithMessagesMock: ReturnType<
     typeof vi.fn<ConversationsRepositoryPort['getConversationWithMessages']>
@@ -86,9 +95,7 @@ describe('ConversationsUseCase', () => {
   >;
   let g1ExecuteMock: ReturnType<typeof vi.fn<G1CatalogExecutorService['execute']>>;
   let getDocumentMetadataMock: ReturnType<typeof vi.fn<DocumentsUseCase['getDocumentMetadata']>>;
-  let listRecentDocumentsMock: ReturnType<
-    typeof vi.fn<DocumentsUseCase['listRecentDocuments']>
-  >;
+  let listRecentDocumentsMock: ReturnType<typeof vi.fn<DocumentsUseCase['listRecentDocuments']>>;
   let useCase: ConversationsUseCase;
 
   beforeEach(() => {
@@ -96,17 +103,22 @@ describe('ConversationsUseCase', () => {
     listConversationsByOwnerMock = vi
       .fn<ConversationsRepositoryPort['listConversationsByOwner']>()
       .mockResolvedValue([]);
+    renameConversationMock = vi.fn<ConversationsRepositoryPort['renameConversation']>();
+    deleteConversationMock = vi.fn<ConversationsRepositoryPort['deleteConversation']>();
+    listImportReferencesByOwnerMock = vi
+      .fn<ConversationsRepositoryPort['listImportReferencesByOwner']>()
+      .mockResolvedValue([]);
     addMessageMock = vi.fn<ConversationsRepositoryPort['addMessage']>();
     getConversationWithMessagesMock =
       vi.fn<ConversationsRepositoryPort['getConversationWithMessages']>();
     createImportReferenceMock = vi.fn<ConversationsRepositoryPort['createImportReference']>();
-    listImportReferencesByConversationMock =
-      vi.fn<ConversationsRepositoryPort['listImportReferencesByConversation']>()
-        .mockResolvedValue([]);
+    listImportReferencesByConversationMock = vi
+      .fn<ConversationsRepositoryPort['listImportReferencesByConversation']>()
+      .mockResolvedValue([]);
     findImportReferenceByIdMock = vi.fn<ConversationsRepositoryPort['findImportReferenceById']>();
-    findImportReferenceByOperationIdMock =
-      vi.fn<ConversationsRepositoryPort['findImportReferenceByOperationId']>()
-        .mockResolvedValue(null);
+    findImportReferenceByOperationIdMock = vi
+      .fn<ConversationsRepositoryPort['findImportReferenceByOperationId']>()
+      .mockResolvedValue(null);
     updateImportReferenceStatusMock =
       vi.fn<ConversationsRepositoryPort['updateImportReferenceStatus']>();
     executeTurnMock = vi.fn<AgentExecutionService['executeTurn']>();
@@ -118,9 +130,13 @@ describe('ConversationsUseCase', () => {
       .mockResolvedValue([]);
 
     const repository: ConversationsRepositoryPort = {
-      getOrCreateUserByGoogleSub: vi.fn<ConversationsRepositoryPort['getOrCreateUserByGoogleSub']>(),
+      getOrCreateUserByGoogleSub:
+        vi.fn<ConversationsRepositoryPort['getOrCreateUserByGoogleSub']>(),
       createConversation: createConversationMock,
       listConversationsByOwner: listConversationsByOwnerMock,
+      renameConversation: renameConversationMock,
+      deleteConversation: deleteConversationMock,
+      listImportReferencesByOwner: listImportReferencesByOwnerMock,
       addMessage: addMessageMock,
       getConversationWithMessages: getConversationWithMessagesMock,
       createImportReference: createImportReferenceMock,
@@ -190,6 +206,18 @@ describe('ConversationsUseCase', () => {
       ownerId: OWNER_ID,
       title: null,
     });
+  });
+
+  it('should answer 404 when renaming or deleting a conversation that is not owned', async () => {
+    renameConversationMock.mockResolvedValue(null);
+    deleteConversationMock.mockResolvedValue(false);
+
+    await expect(useCase.renameConversation(CONVERSATION_ID, OWNER_ID, 'Repaso')).rejects.toThrow(
+      NotFoundException,
+    );
+    await expect(useCase.deleteConversation(CONVERSATION_ID, OWNER_ID)).rejects.toThrow(
+      NotFoundException,
+    );
   });
 
   it('should list conversations scoped to the authenticated ownerId', async () => {
@@ -534,9 +562,7 @@ describe('ConversationsUseCase', () => {
       documentId: 'doc-calc',
       materialId: 'mat-real',
     });
-    await expect(
-      capturedInput?.resolveImportedDocument?.('doc-failed'),
-    ).resolves.toBeNull();
+    await expect(capturedInput?.resolveImportedDocument?.('doc-failed')).resolves.toBeNull();
   });
 
   it('should persist the agent import reference so later turns can resolve the material', async () => {
@@ -1375,25 +1401,7 @@ describe('ConversationsUseCase', () => {
       updatedAt: new Date('2026-12-30T22:00:00.000Z'),
       messages: [userMessage],
     });
-    listConversationsByOwnerMock.mockResolvedValue([
-      {
-        id: CONVERSATION_ID,
-        ownerId: OWNER_ID,
-        title: 'Nueva',
-        createdAt: new Date('2026-12-30T22:00:00.000Z'),
-        updatedAt: new Date('2026-12-30T22:00:00.000Z'),
-      },
-      {
-        id: otherConversationId,
-        ownerId: OWNER_ID,
-        title: 'Anterior',
-        createdAt: new Date('2026-12-29T10:00:00.000Z'),
-        updatedAt: new Date('2026-12-29T10:00:00.000Z'),
-      },
-    ]);
-    listImportReferencesByConversationMock.mockImplementation(async (convId) =>
-      convId === otherConversationId ? [olderImport, recentImport] : [],
-    );
+    listImportReferencesByOwnerMock.mockResolvedValue([recentImport, olderImport]);
     executeTurnMock.mockImplementation(async (turnInput) => {
       const resolvedLatest = await turnInput.resolveImportedDocument?.();
       const resolvedById = await turnInput.resolveImportedDocument?.('doc-old');
@@ -1432,10 +1440,6 @@ describe('ConversationsUseCase', () => {
       content: 'Resume mis apuntes de cálculo',
     });
 
-    expect(listConversationsByOwnerMock).toHaveBeenCalledWith(OWNER_ID);
-    expect(listImportReferencesByConversationMock).toHaveBeenCalledWith(
-      otherConversationId,
-      OWNER_ID,
-    );
+    expect(listImportReferencesByOwnerMock).toHaveBeenCalledWith(OWNER_ID);
   });
 });

@@ -109,14 +109,14 @@ model Message {
 }
 
 model AgentRun {
-  id             String         @id @default(uuid()) @db.Uuid
-  conversationId String         @map("conversation_id") @db.Uuid
-  status         AgentRunStatus @default(QUEUED)
-  startedAt      DateTime?      @map("started_at")
-  finishedAt     DateTime?      @map("finished_at")
-  errorCode      String?        @map("error_code")
-  createdAt      DateTime       @default(now()) @map("created_at")
-  conversation   Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  id             String          @id @default(uuid()) @db.Uuid
+  conversationId String          @map("conversation_id") @db.Uuid
+  status         AgentRunStatus  @default(QUEUED)
+  startedAt      DateTime?       @map("started_at")
+  finishedAt     DateTime?       @map("finished_at")
+  errorCode      String?         @map("error_code")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  conversation   Conversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   confirmations  Confirmation[]
   toolCalls      AgentToolCall[]
 
@@ -211,23 +211,23 @@ model NotionConnection {
 }
 
 model ImportReference {
-  id             String       @id @default(uuid()) @db.Uuid
-  ownerId        String       @map("owner_id") @db.Uuid
-  conversationId String       @map("conversation_id") @db.Uuid
-  documentId     String       @map("document_id") @db.Uuid
-  documentName   String       @map("document_name")
+  id             String        @id @default(uuid()) @db.Uuid
+  ownerId        String        @map("owner_id") @db.Uuid
+  conversationId String?       @map("conversation_id") @db.Uuid
+  documentId     String        @map("document_id") @db.Uuid
+  documentName   String        @map("document_name")
   service        String
-  operationId    String       @unique @map("operation_id")
-  statusUrl      String       @map("status_url")
-  materialId     String?      @map("material_id")
+  operationId    String        @unique @map("operation_id")
+  statusUrl      String        @map("status_url")
+  materialId     String?       @map("material_id")
   status         String
-  errorCode      String?      @map("error_code")
-  errorMessage   String?      @map("error_message")
-  expiresAt      DateTime?    @map("expires_at")
-  createdAt      DateTime     @default(now()) @map("created_at")
-  updatedAt      DateTime     @updatedAt @map("updated_at")
-  owner          User         @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  errorCode      String?       @map("error_code")
+  errorMessage   String?       @map("error_message")
+  expiresAt      DateTime?     @map("expires_at")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+  owner          User          @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
   @@index([ownerId, conversationId, createdAt])
   @@index([conversationId])
