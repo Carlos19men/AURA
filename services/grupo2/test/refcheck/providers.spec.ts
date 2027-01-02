@@ -137,6 +137,22 @@ describe('RC-06 · quotas and cache', () => {
   });
 });
 
+describe('RC-06 · a limit stops every call', () => {
+  it('sends nothing until the time in Retry-After is over, and then keeps its pace', async () => {
+    const starts: number[] = [];
+    web.interrupt = url => {
+      if (!url.hostname.includes('crossref')) return json({ results: [] });
+      starts.push(Date.now());
+      return starts.length === 1 ? new Response('', { status: 429, headers: { 'retry-after': '8' } }) : json({ message: { items: [] } });
+    };
+    // With an address, three calls share the limit.
+    await audit(Array.from({ length: 12 }, (_, i) => `Autor, A. (2020). Obra distinta ${i}.`));
+    expect(starts).toHaveLength(13);
+    expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(8000);
+    expect(Math.min(...starts.slice(1).map((at, i) => at - starts[i]!))).toBeGreaterThanOrEqual(333);
+  });
+});
+
 describe('RC-06 · outages never look like missing works', () => {
   const hang = (_: URL, signal: AbortSignal) => new Promise<Response>((_resolve, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason as Error));

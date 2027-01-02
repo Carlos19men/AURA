@@ -29,6 +29,7 @@ export class ProviderClient {
   reachable = true;
   private active = 0;
   private nextTurn = 0;
+  private restUntil = 0;
   private readonly waiting: (() => void)[] = [];
 
   constructor(readonly name: string, private readonly limits: Limits,
@@ -53,10 +54,13 @@ export class ProviderClient {
   }
 
   private async turn(signal: AbortSignal) {
-    const now = Date.now();
-    const at = Math.max(now, this.nextTurn);
-    this.nextTurn = at + 1000 / this.limits.perSecond;
-    if (at > now) await pause(at - now, signal);
+    // Another call can learn of a limit while this one waits, and then it queues again.
+    do {
+      const now = Date.now();
+      const at = Math.max(now, this.nextTurn);
+      this.nextTurn = at + 1000 / this.limits.perSecond;
+      if (at > now) await pause(at - now, signal);
+    } while (Date.now() < this.restUntil);
   }
 
   private async persist<T>(url: URL, init: RequestInit, read: (response: Response) => Promise<T>, signal: AbortSignal): Promise<Reply<T>> {
@@ -77,6 +81,11 @@ export class ProviderClient {
         wait = Math.max(wait, retryAfter(response.headers.get('retry-after')));
         // A daily quota can take hours to come back.
         if (wait > longestWaitMs) break;
+        if (response.status === 429) {
+          // The limit belongs to the whole client, not to this call.
+          this.restUntil = Math.max(this.restUntil, Date.now() + wait);
+          this.nextTurn = Math.max(this.nextTurn, this.restUntil);
+        }
       } catch (error) {
         signal.throwIfAborted();
         reason = error instanceof Error ? error.name : 'UNKNOWN';
